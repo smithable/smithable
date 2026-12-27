@@ -1,8 +1,8 @@
-import { identifier, pageModel } from "@smithable/core";
+import { identifier, pageModel, plural } from "@smithable/core";
 import { KINDS } from "../summary.js";
 import { modelFor } from "./concepts.js";
 import type { Rule, Scope } from "./rule.js";
-import { camel, dropArticles, key, list, plural, sentence, words } from "./words.js";
+import { camel, dropArticles, key, list, sentence, words } from "./words.js";
 
 interface NewField {
   name: string;

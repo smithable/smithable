@@ -13,12 +13,17 @@ export function projectRevision(dir: string, includeHead = true, at?: Standing):
 
 /**
  * Use the current authored sources while comparing a request made before an engine-only commit;
- * `before` holds the text of those that commit wrote in, as they were.
+ * `before` holds the text of those that commit wrote in, as they were (undefined for one that was not there).
  */
-export function revisionAt(dir: string, head: string, before: Record<string, string> = {}): string {
+export function revisionAt(
+  dir: string,
+  head: string,
+  before: Record<string, string | undefined> = {},
+): string {
   const hash = createHash("sha256").update(head);
   const digests = sourceDigests(dir);
-  for (const [name, text] of Object.entries(before)) digests[name] = digestOf(Buffer.from(text));
+  for (const [name, text] of Object.entries(before))
+    digests[name] = text === undefined ? "missing" : digestOf(Buffer.from(text));
   for (const [name, digest] of Object.entries(digests))
     hash.update(JSON.stringify(name)).update(":").update(digest).update("\n");
   return hash.digest("hex");

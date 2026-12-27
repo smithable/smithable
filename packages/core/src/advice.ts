@@ -4,11 +4,8 @@
 import type { ParseContext } from "./context.js";
 import { type Expr, fieldsUsed } from "./formula.js";
 import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
-import { article, plural } from "./naming.js";
+import { article, listed, plural, uncapitalize } from "./naming.js";
 import { pageModel } from "./patterns.js";
-import { namesOf } from "./visitor-warnings.js";
-
-const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
 /** The one reference of `from` to `to`, if there is exactly one and no list back. */
 function oneReference(from: ModelIR, to: ModelIR): FieldIR | undefined {
@@ -80,7 +77,7 @@ function lockedSums(ctx: ParseContext, ir: SpecIR, model: ModelIR): void {
     ctx.note(
       ctx.at(`field:${model.name}.${locked[0]}`),
       "lock-not-lines",
-      `A condition locks ${namesOf(locked)} of ${model.name}, but not its ${list.name}: whoever may add, change or delete ${article(line.name)} still can, and that changes ${namesOf(sums.map((f) => f.name))}.`,
+      `A condition locks ${listed(locked)} of ${model.name}, but not its ${list.name}: whoever may add, change or delete ${article(line.name)} still can, and that changes ${listed(sums.map((f) => f.name))}.`,
       undefined,
       "A lock is a rule of one field of the record itself: it does not reach the record's lines, or deleting.",
     );
@@ -113,7 +110,7 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
       // A model others refer to, with no list back: its page shows none of them.
       const ref = oneReference(other, model);
       if (ref && other.name !== "User") {
-        const field = plural(lower(other.name));
+        const field = plural(uncapitalize(other.name));
         if (!model.fields.some((f) => f.name === field))
           ctx.note(
             ctx.at(`model:${model.name}`),
@@ -132,7 +129,7 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
         ctx.note(
           ctx.at(`model:${other.name}`),
           "trash-together",
-          `${model.name} has a trash but ${other.name} has none, so a ${lower(model.name)} with ${plural(lower(other.name))} cannot be put in the trash.`,
+          `${model.name} has a trash but ${other.name} has none, so a ${uncapitalize(model.name)} with ${plural(uncapitalize(other.name))} cannot be put in the trash.`,
           { op: "setTrash", args: { model: other.name, trash: true } },
           `Give ${other.name} a trash too: they then go to the trash together and come back together.`,
         );
@@ -154,7 +151,7 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
     ctx.note(
       ctx.at(`page:${page.id}`),
       "filters-possible",
-      `${page.id} lists ${plural(lower(model.name))} with ${choices.join(" and ")}, but offers no filter.`,
+      `${page.id} lists ${plural(uncapitalize(model.name))} with ${choices.join(" and ")}, but offers no filter.`,
       { op: "setFilters", args: { page: page.id, fields: choices } },
       `Add "filters: [${choices.join(", ")}]" to the page: each becomes a row of chips over the list.`,
     );

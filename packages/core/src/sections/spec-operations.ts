@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml";
 import { COMPANIONS } from "../companion.js";
 import type { YamlValue } from "../edit.js";
-import { type SpecIR, storageOf, storesPictures } from "../ir.js";
+import { isLongText, type SpecIR, storageOf, storesPictures } from "../ir.js";
 import {
   type AnyOperation,
   convertsField,
@@ -47,6 +47,7 @@ function editEffects(before: SpecIR, after: SpecIR | undefined): Effect[] {
           ...names,
           choices: type.kind === "choice" ? type.values : [],
           picture: storesPictures(edited),
+          ...(isLongText({ type }) ? { longText: true as const } : {}),
         },
       ];
     });

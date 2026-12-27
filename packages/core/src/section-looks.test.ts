@@ -322,10 +322,47 @@ test("a records section may be a ledger: ruled rows with the amount as a figure 
       spec,
     );
   expect(read("{ layout: ledger }").ux?.pages.home?.looks?.prices).toEqual({ layout: "ledger" });
+  expect(read("{ layout: ledger, figure: false }").ux?.pages.home?.looks?.prices?.figure).toBe(
+    false,
+  );
+  expect(read("{ layout: ledger, figure: none }").ux?.pages.home?.looks?.prices?.figure).toBe(
+    "none",
+  );
+  expect(read("{ layout: list, figure: min }").diagnostics[0]?.code).toBe("invalid-key");
+  expect(read("{ layout: ledger, figure: true }").diagnostics[0]?.code).toBe("invalid-value");
   // One row per record: columns are a warning, as for a list.
   expect(read("{ layout: ledger, columns: 3 }").diagnostics.map((d) => d.severity)).toEqual([
     "warning",
   ]);
+});
+
+test("setSectionLook sets a ledger's unit, hides the figure and clears it when leaving the ledger", () => {
+  const files = {
+    spec: "smithable: 0.1\napp: { name: Classes }\nmodels:\n  Class: { fields: { name: string!, minutes: int } }\npages:\n  home:\n    route: /\n    landing:\n      classes: { records: Class }\n",
+    ux: "smithableUx: 0.1\npages: { home: { sections: { classes: { layout: ledger } } } }\n",
+  };
+  const section = { page: "home", section: "classes" };
+  const unit = applyOperation(files, "setSectionLook", { ...section, key: "figure", value: "min" });
+  expect(unit.ok).toBe(true);
+  if (!unit.ok) return;
+  expect(unit.files.ux).toContain("figure: min");
+  const hidden = applyOperation(unit.files, "setSectionLook", {
+    ...section,
+    key: "figure",
+    value: "false",
+  });
+  expect(hidden.ok).toBe(true);
+  if (!hidden.ok) return;
+  expect(hidden.files.ux).toContain("figure: false");
+  const list = applyOperation(hidden.files, "setSectionLook", {
+    ...section,
+    key: "layout",
+    value: "list",
+  });
+  expect(list.ok).toBe(true);
+  if (!list.ok) return;
+  expect(list.files.ux).toContain("layout: list");
+  expect(list.files.ux).not.toContain("figure:");
 });
 
 test("a band is checked with the brand's colours when the ux file names a brand colour", () => {

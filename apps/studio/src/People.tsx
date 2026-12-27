@@ -95,6 +95,7 @@ export function PeoplePanel({
       await api
         .people()
         .then(onState, () => setFailure("Saved. Sample users could not be refreshed."));
+      if (result.recovered) setFailure(result.recovered);
       return true;
     });
   const add = async () => {

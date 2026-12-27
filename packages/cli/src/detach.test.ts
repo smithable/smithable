@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { kitSources } from "@smithable/adapter-tanstack";
 import { checkStyleRule, withStyleRule } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
-import { detach } from "./detach.js";
+import { detach, detachedText } from "./detach.js";
 import { smithableEditor } from "./preview-editor.js";
 import { captureIo } from "./test-io.js";
 
@@ -100,5 +100,15 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   expect(detached).toContain("return HeroView(translated(props));");
   expect(detached).not.toMatch(
     /data-sm-background|"section-background"|sectionBackgrounds|usePreviewBackground/,
+  );
+});
+
+test("detaching changes the notice key and the hosted push choice only in their declarations", () => {
+  const title = 'const title = "smithable:notice-sound";';
+  const sound = 'const SOUND = "smithable:notice-sound";';
+  const choice =
+    '  const mine = process.env.SMITHABLE_HOSTED_LEVEL === "strict" ? [] : offered(viewer);';
+  expect(detachedText([title, sound, choice].join("\n"))).toEqual(
+    [title, 'const SOUND = "app:notice-sound";', "  const mine = offered(viewer);"].join("\n"),
   );
 });

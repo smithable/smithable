@@ -15,7 +15,14 @@ export {
   withoutReplyTo,
 } from "./generate.js";
 export { implementationIndex } from "./implementation.js";
-export { fieldColumn, insertRecord, recordTable, type StoredValue, storedValue } from "./import.js";
+export {
+  fieldColumn,
+  insertRecord,
+  nextNumbers,
+  recordTable,
+  type StoredValue,
+  storedValue,
+} from "./import.js";
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {
@@ -47,8 +54,10 @@ export {
   unsaidChanges,
 } from "./migrations.js";
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
+export { calendarBlockName } from "./pages/calendar.js";
+export { landingCardFields } from "./pages/landing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
-export { dataKey, tableNames, titleField } from "./shared.js";
+export { dataKey, scalarField, tableNames, titleField } from "./shared.js";
 export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
   RELEASE_AGE_EXCEPTIONS,

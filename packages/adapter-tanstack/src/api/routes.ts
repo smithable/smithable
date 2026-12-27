@@ -126,7 +126,7 @@ ${
             if (viewer === null) throw new BadInput("Add one at a time.");
 `
     : ""
-}            const { results, undo } = await importItems(viewer, ${JSON.stringify(model.name)}, body, (item) => ${n.data}.create(viewer, ${camelName}FromApi(item) as never));
+}            const { results, undo } = await importItems(viewer, ${JSON.stringify(model.name)}, body, (item) => ${n.data}.createNow(viewer, ${camelName}FromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/${path}/imports/\${undo}\` } : {}) };
           }
           const made = await ${n.data}.create(viewer, ${camelName}FromApi(body) as never);

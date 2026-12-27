@@ -2,11 +2,10 @@
 import { conditionText } from "../../condition.js";
 import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "../../ir.js";
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
-import { article, capitalize, humanize, plural } from "../../naming.js";
+import { article, capitalize, humanize, listed, plural } from "../../naming.js";
 import { clockText } from "../timers.js";
 import { withinText } from "./list.js";
 import { readTo, toArg } from "./recipients.js";
-import { andList } from "./shared.js";
 
 const EVENT_WORDS = { created: "added", changed: "changed", deleted: "deleted" } as const;
 
@@ -98,7 +97,7 @@ const VERBS: Record<Channel, string> = { mail: "mails", push: "pushes to", sms: 
  */
 export function tellsText(o: OutgoingIR, label?: (model: string) => string): string {
   const channels = channelsOf(o);
-  const verb = channels ? andList(channels.map((c) => VERBS[c])) : "tells";
+  const verb = channels ? listed(channels.map((c) => VERBS[c])) : "tells";
   const whom = whomText(o, "its owner", label);
   return whom ? `${verb} ${whom}` : verb;
 }
@@ -121,5 +120,5 @@ export function whomText(o: OutgoingIR, owner: string, label?: (model: string) =
 /** An operation's `--to` and `--recipient` in words: "mail and push staff", "tell kitchen". */
 export function howText(to: string, recipient: string | undefined): string {
   const t = readTo(toArg(to));
-  return "channels" in t ? `${andList([...t.channels])} ${recipient ?? "someone"}` : `tell ${to}`;
+  return "channels" in t ? `${listed([...t.channels])} ${recipient ?? "someone"}` : `tell ${to}`;
 }

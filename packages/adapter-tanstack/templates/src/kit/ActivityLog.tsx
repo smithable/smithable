@@ -3,6 +3,7 @@
 // and time. A deleted record or a removed user can be forgotten in the log from its line.
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
 import type { Forgotten } from "./audit.server";
 import { formatValue } from "./format";
 import type { AppUi } from "./model";
@@ -176,74 +177,76 @@ export function ActivityLog({
       {lines.length === 0 ? (
         <p className="text-muted-foreground">{w.nothingMatches}</p>
       ) : (
-        <ol className="divide-y divide-border rounded-lg border border-border bg-card">
-          {lines.map((line) => (
-            <li
-              key={line.id}
-              data-part="line"
-              className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm"
-            >
-              <time className="text-muted-foreground tabular-nums">
-                {formatValue(
-                  { name: "at", kind: "datetime", label: "", required: false },
-                  line.at,
-                  app,
+        <Card>
+          <ol className="divide-y divide-border">
+            {lines.map((line) => (
+              <li
+                key={line.id}
+                data-part="line"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-sm"
+              >
+                <time className="text-muted-foreground tabular-nums">
+                  {formatValue(
+                    { name: "at", kind: "datetime", label: "", required: false },
+                    line.at,
+                    app,
+                  )}
+                </time>
+                <span className="font-medium">{line.who}</span>
+                <span>{line.action}</span>
+                {line.record && <span className="font-medium">{line.record}</span>}
+                {line.fields?.length ? (
+                  <span className="text-muted-foreground">({line.fields.join(", ")})</span>
+                ) : null}
+                {line.details && Object.keys(line.details).length ? (
+                  <span className="text-muted-foreground">
+                    {Object.entries(line.details)
+                      .map(([k, v]) => `${(w.detail as Record<string, string>)[k] ?? k}: ${v}`)
+                      .join(", ")}
+                  </span>
+                ) : null}
+                {line.resend && onResend && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="ml-auto h-7"
+                    onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
+                  >
+                    {w.sendAgain}
+                  </Button>
                 )}
-              </time>
-              <span className="font-medium">{line.who}</span>
-              <span>{line.action}</span>
-              {line.record && <span className="font-medium">{line.record}</span>}
-              {line.fields?.length ? (
-                <span className="text-muted-foreground">({line.fields.join(", ")})</span>
-              ) : null}
-              {line.details && Object.keys(line.details).length ? (
-                <span className="text-muted-foreground">
-                  {Object.entries(line.details)
-                    .map(([k, v]) => `${(w.detail as Record<string, string>)[k] ?? k}: ${v}`)
-                    .join(", ")}
-                </span>
-              ) : null}
-              {line.resend && onResend && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="ml-auto h-7"
-                  onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
-                >
-                  {w.sendAgain}
-                </Button>
-              )}
-              {line.undo && onUndoImport && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="ml-auto h-7"
-                  onClick={() => act(line.id, async () => line.undo && onUndoImport(line.undo))}
-                >
-                  {w.importUndo}
-                </Button>
-              )}
-              {line.forget && onForget && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="ml-auto h-7"
-                  onClick={() => act(line.id, async () => line.forget && onForget(line.forget))}
-                >
-                  {w.forgetInLog}
-                </Button>
-              )}
-              {said?.id === line.id && (
-                <span
-                  role={said.refused ? "alert" : "status"}
-                  className={`w-full ${said.refused ? "text-destructive" : "text-muted-foreground"}`}
-                >
-                  {said.text}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
+                {line.undo && onUndoImport && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="ml-auto h-7"
+                    onClick={() => act(line.id, async () => line.undo && onUndoImport(line.undo))}
+                  >
+                    {w.importUndo}
+                  </Button>
+                )}
+                {line.forget && onForget && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="ml-auto h-7"
+                    onClick={() => act(line.id, async () => line.forget && onForget(line.forget))}
+                  >
+                    {w.forgetInLog}
+                  </Button>
+                )}
+                {said?.id === line.id && (
+                  <span
+                    role={said.refused ? "alert" : "status"}
+                    className={`w-full ${said.refused ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {said.text}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Card>
       )}
     </div>
   );

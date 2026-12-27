@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { inTurn } from "./changes";
+import { inTurn, withRecovery } from "./changes";
 
 const later = () => {
   let settle!: () => void;
@@ -56,4 +56,13 @@ test("tasks wrapped separately with one queue share it", async () => {
   first.settle();
   await done;
   expect(log).toEqual(["undo", "redo"]);
+});
+
+test("what an earlier interrupted change left is said below what this one did", () => {
+  const message = { ok: true, text: "Renamed the app." };
+  expect(withRecovery(message, "It went back.")).toEqual({
+    ok: true,
+    text: "Renamed the app.\nIt went back.",
+  });
+  expect(withRecovery(message)).toBe(message);
 });

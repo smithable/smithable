@@ -16,6 +16,7 @@ const kit = (await import(path)) as {
     now?: number,
     person?: boolean,
   ): void;
+  codeAllowed(email: string, headers: Headers): void;
   TooMany: new (what: string) => Error;
   address(headers: { get(name: string): string | null }): string;
   viewAllowed(headers: { get(name: string): string | null }, now?: number): void;
@@ -129,4 +130,12 @@ test("ten links that open nothing within the hour stop the address, a right link
   // Another address is not stopped, and the hour ends it.
   kit.viewAllowed(other, at(20));
   kit.viewAllowed(from, at(3601));
+});
+
+test("an hour allows five code requests per mailbox and twenty per network, including refusals", () => {
+  const request = new Headers();
+  for (let i = 0; i < 5; i++) kit.codeAllowed("one@example.com", request);
+  expect(() => kit.codeAllowed(" One@EXAMPLE.com ", request)).toThrow(kit.TooMany);
+  for (let i = 6; i < 20; i++) kit.codeAllowed(`person${i}@example.com`, request);
+  expect(() => kit.codeAllowed("another@example.com", request)).toThrow(kit.TooMany);
 });

@@ -45,6 +45,7 @@ export { type BrandColors, brandColors } from "./brand.js";
 export type { CardProject } from "./card.js";
 export { appCard, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { writeCardTexts } from "./card-text.js";
 export {
   clamp,
   contrast,
@@ -217,6 +218,7 @@ export {
 } from "./kept-rules.js";
 export {
   LOOK_KEYS,
+  type LookOrigin,
   type LookReset,
   lookAuthorship,
   type ProjectLook,
@@ -276,6 +278,8 @@ export {
   humanize,
   identifier,
   kebab,
+  listed,
+  lowerLabel,
   pascal,
   plural,
   snake,
@@ -294,7 +298,9 @@ export { type PreviewPage, previewPages, previewRecordPath } from "./preview-pag
 export { privacyCheck } from "./privacy-check.js";
 export { readProject } from "./read-project.js";
 export { type SummaryPart, summaryEligible } from "./record-emphasis.js";
-export { type ImportRefusal, readRecords } from "./records.js";
+export { recordNames, type StoredRow } from "./record-name.js";
+export { type ImportRefusal, parseCsv, readRecords } from "./records.js";
+export { requiredPaths } from "./required-paths.js";
 export {
   fitSamples,
   remapSampleReferences,
@@ -383,6 +389,8 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   emptyUx,
   FONTS,
@@ -390,6 +398,7 @@ export {
   HEADER_LOOKS,
   hasSite,
   inlineFields,
+  modelCardText,
   orderOnly,
   pageIcon,
   pageTokens,
@@ -431,6 +440,7 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
+  opensRecords,
   setCheck,
   testsCheck,
   unverified,
@@ -441,7 +451,6 @@ export { visitorChoiceReads } from "./visitor-choices.js";
 export {
   type ClosedRecords,
   closedRecords,
-  namesOf,
   VISITOR_WARNINGS,
   visitorWarnings,
 } from "./visitor-warnings.js";

@@ -22,7 +22,7 @@ import {
   type SectionKind,
   type SpecIR,
 } from "../ir.js";
-import { capitalize } from "../naming.js";
+import { capitalize, listed } from "../naming.js";
 import type { Effect, Note, Refusal } from "../operation.js";
 // patterns.ts imports this file: PATTERN_KINDS is read only when a page is parsed, never at load.
 import { PATTERN_KINDS, type PagePattern } from "../patterns.js";
@@ -432,8 +432,8 @@ export function readSections(
   const named = SECTION_KINDS.filter(
     (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text" && k !== "chart",
   );
-  const listed = own ? `the sections of ${where}` : `the landing of ${where}`;
-  for (const { key: name, keyNode, value } of mapEntries(ctx, node, listed) ?? []) {
+  const holder = own ? `the sections of ${where}` : `the landing of ${where}`;
+  for (const { key: name, keyNode, value } of mapEntries(ctx, node, holder) ?? []) {
     const sectionWhere = `section "${name}" of ${where}`;
     const empty = value === null || (isScalarNode(value) && value.value === null);
     if (own?.kind && name === own.kind) {
@@ -442,7 +442,7 @@ export function readSections(
         ctx.error(
           value,
           "invalid-value",
-          `"${name}" in ${listed} places the page's own ${own.label ?? own.kind} and takes no value.`,
+          `"${name}" in ${holder} places the page's own ${own.label ?? own.kind} and takes no value.`,
         );
       sections.push({ name, kind: own.kind as PageSection["kind"], own: true });
       continue;
@@ -668,7 +668,7 @@ export function readSections(
           ctx.error(
             optionKey,
             "invalid-key",
-            `Only a ${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)} section has a button.`,
+            `Only a ${listed(kinds, "or")} section has a button.`,
           );
         }
       } else {
@@ -749,6 +749,22 @@ export function readSections(
         );
     }
     if (view && section.model) section.view = view.value as PageSection["view"];
+    if (section.view === "calendar" && section.limit !== undefined)
+      ctx.warning(
+        options.find((option) => option.key === "limit")?.keyNode,
+        "calendar-limit-ignored",
+        `"limit" in ${sectionWhere} is ignored because a calendar shows the whole period.`,
+        'Leave out "limit" on this calendar section.',
+      );
+    // Beside a page's own section the generator leaves records out for now (pageRoutes): said, never
+    // refused.
+    if (own?.kind && section.model)
+      ctx.warning(
+        keyNode,
+        "records-not-shown",
+        `${capitalize(sectionWhere)} is not shown yet: a page that has its own ${own.label ?? own.kind} shows no other records beside it.`,
+        'Put it on a landing page, or on a page made of sections alone ("sections:" with no other kind).',
+      );
     if (section.kind === "chart") {
       // A chart refused above is said there once, and leaves no section behind.
       if (section.chart) sections.push(section);

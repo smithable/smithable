@@ -241,6 +241,7 @@ const hooks = globalThis as {
  * whose change it is is not told about their own change; a confirmation of what they created is
  * theirs (`own`). A visitor's change (no one signed in) mails only the app's users, never an
  * address typed into the record: otherwise a contact form would send anyone's text anywhere.
+ * Answers how many it queued.
  */
 export function queueMail(
   tx: Writer,
@@ -248,7 +249,7 @@ export function queueMail(
   happening: Happening,
   to: Recipient[],
   own = false,
-): void {
+): number {
   const thread = happening.thread;
   const text =
     happening.letter !== undefined
@@ -302,6 +303,7 @@ export function queueMail(
     if (thread && id) thread.keep(id);
   }
   if (sent.size) sendSoon();
+  return sent.size;
 }
 
 /**
