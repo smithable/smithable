@@ -70,7 +70,7 @@ export function ReviewPictures({
     const reader = new FileReader();
     reader.onerror = () => {
       setBusy(false);
-      setRefused("This file could not be read.");
+      setRefused("This file could not be read. Choose it again, or try another.");
     };
     reader.onload = () => {
       const data = String(reader.result).split(",")[1] ?? "";

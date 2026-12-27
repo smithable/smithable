@@ -1,9 +1,11 @@
 // Studio's top bar: the wordmark, the address, and what acts on the app.
+
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { PeopleState, Project } from "./api";
 import wordmark from "./brand/wordmark.svg";
 import wordmarkDark from "./brand/wordmark-dark.svg";
 import type { AudioActivity } from "./builder/Ask";
+import { MEDIA_LIBRARY } from "./builder/photo-library";
 import { SmithFace } from "./builder/SmithFace";
 import type { useChanges } from "./changes";
 import type { usePan } from "./pan";
@@ -158,7 +160,7 @@ export function Toolbar({
     </ToolbarButton>
   );
   const mediaAction = (
-    <ToolbarButton label="Media library" text={narrow} onClick={() => setMediaOpen(true)}>
+    <ToolbarButton label={MEDIA_LIBRARY} text={narrow} onClick={() => setMediaOpen(true)}>
       <path d="M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01" />
     </ToolbarButton>
   );

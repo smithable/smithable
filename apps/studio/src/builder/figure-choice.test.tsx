@@ -8,6 +8,7 @@ import {
   figureAnswered,
   figureChoice,
   figurePick,
+  figureSeen,
   figureTyped,
   figureUnsaved,
   figureValue,
@@ -195,6 +196,7 @@ test("in any order, a pick holds, an untouched box writes nothing and a refused 
     path: Event[],
   ) => {
     if (path.length === 4) return;
+    state = figureSeen(state, figure);
     for (const event of all) {
       const [kind, what] = event;
       const at = JSON.stringify([figure ?? null, ...path, event]);
@@ -231,4 +233,21 @@ test("on dates a number without a unit is not offered: money alone is shown so",
   );
   expect(html).toContain("Show money only");
   expect(html).not.toContain("Show the number");
+});
+
+test("an empty unit box is not back after an undo and a redo", () => {
+  const { state } = figurePick({}, false, "unit");
+  expect(figureSeen(state, false)).toBe(state);
+  // The undo brings "min", and the redo "false" again.
+  const undone = figureSeen(state, "min");
+  expect(figureView(figureSeen(undone, false), false).choice).toBe("none");
+});
+
+test("a unit asked for is kept while the save before it is on its way", () => {
+  const hiding = figurePick({}, "min", "none").state;
+  const asked = figurePick(hiding, "min", "unit").state;
+  // The file still says "min"; then the save lands and is answered.
+  expect(figureSeen(asked, "min")).toBe(asked);
+  const landed = figureSeen(figureAnswered(asked, "false", true), false);
+  expect(figureView(landed, false).choice).toBe("unit");
 });

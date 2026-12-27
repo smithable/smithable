@@ -192,8 +192,8 @@ export function MenuInfo({ onClose }: { onClose: () => void }) {
           pages: public pages keep their top bar.
         </p>
         <p>
-          <b>Menu background</b> is <b>As header</b> (the menu's own colours), <b>Plain</b>,{" "}
-          <b>Soft</b> or <b>Contrast</b>. It colours the workspace menu; the public top bar follows
+          <b>Menu background</b> is <b>As header</b> (the menu's own colors), <b>Plain</b>,{" "}
+          <b>Soft</b> or <b>Contrast</b>. It colors the workspace menu; the public top bar follows
           its Header style.
         </p>
         <p>

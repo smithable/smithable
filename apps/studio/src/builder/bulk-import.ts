@@ -30,7 +30,7 @@ export const AT_ONCE = 3;
 const KEPT = 50;
 const STORE = "smithable.media-import";
 const STOPPED = "The upload stopped when Studio was reloaded. Add the file again.";
-const GONE = "This file is no longer in your library. Add it again.";
+const GONE = "This file is no longer in the media library. Add it again.";
 const GONE_WAIT = "Making the file ready stopped. Try again.";
 
 export function createImports(
