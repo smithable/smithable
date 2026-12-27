@@ -10,7 +10,7 @@ const leaf = `
   setInterval(() => {}, 1_000);
 `;
 
-function fixture(leaderEnds: boolean) {
+function fixture(leaderEnds: boolean, hostSignal?: (typeof SHUTDOWN_SIGNALS)[number]) {
   const leader = `
     const { spawn } = require("node:child_process");
     console.log("group", process.pid);
@@ -27,6 +27,13 @@ function fixture(leaderEnds: boolean) {
       "-e",
       `import { spawn } from "node:child_process";
        import { ownedChild } from ${JSON.stringify(helper)};
+       ${
+         hostSignal
+           ? `process.once(${JSON.stringify(hostSignal)}, () => {
+                setTimeout(() => console.log("host cleanup complete"), 50);
+              });`
+           : ""
+       }
        ownedChild((detached) => spawn(process.execPath, ["-e", ${JSON.stringify(leader)}],
          { detached, stdio: "inherit" }));`,
     ],
@@ -44,8 +51,11 @@ function fixture(leaderEnds: boolean) {
     ready: () =>
       vi.waitFor(() => expect(output).toContain("ready"), { timeout: 5000, interval: 20 }),
     // Both the leader and its child inherit this pipe. "close" waits for every writer to go.
-    closed: (code: number) =>
-      vi.waitFor(() => expect(status, output).toBe(code), { timeout: 8000, interval: 20 }),
+    async closed(code: number) {
+      await vi.waitFor(() => expect(status, output).toBeDefined(), { timeout: 8000, interval: 20 });
+      expect(status, output).toBe(code);
+    },
+    output: () => output,
     clean() {
       if (status !== undefined) return;
       const group = /\bgroup (\d+)/.exec(output)?.[1];
@@ -66,6 +76,21 @@ test.skipIf(process.platform === "win32").each(SHUTDOWN_SIGNALS)(
       await running.ready();
       expect(running.cli.kill(signal)).toBe(true);
       await running.closed(128 + constants.signals[signal]);
+    } finally {
+      running.clean();
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32").each(SHUTDOWN_SIGNALS)(
+  "leave %s cleanup to a host that registered a once listener before spawning",
+  async (signal) => {
+    const running = fixture(false, signal);
+    try {
+      await running.ready();
+      expect(running.cli.kill(signal)).toBe(true);
+      await running.closed(0);
+      expect(running.output()).toContain("host cleanup complete");
     } finally {
       running.clean();
     }

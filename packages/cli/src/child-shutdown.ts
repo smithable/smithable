@@ -78,7 +78,8 @@ export function ownedChild<C extends OwnedProcess>(start: (detached: boolean) =>
   });
   if (child.pid) {
     if (!active.size) {
-      for (const signal of SHUTDOWN_SIGNALS) process.on(signal, forward);
+      // Check for a host listener before Node removes any one-time listeners for this signal.
+      for (const signal of SHUTDOWN_SIGNALS) process.prependListener(signal, forward);
       process.once("exit", killRemaining);
     }
     active.add(owned);
