@@ -11945,7 +11945,7 @@ async function askFlow(dir) {
         );
         if (
           result.code === 0 ||
-          !result.out.includes("which the AI policy (eu-only) does not allow")
+          !result.out.includes("runs outside the EU, which the AI policy does not allow")
         )
           throw new Error(result.out);
         if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("something changed");
@@ -12711,7 +12711,11 @@ async function workshopAccessFlow(base) {
     if (!card.includes(" on sqlite (the context file)."))
       throw new Error("the app card must name the configured database");
     // This describes the declared policy. Model routing is a separate decision.
-    if (!card.includes("only models on the maker's own machine"))
+    if (
+      !card.includes(
+        "The project requests only local models for building the app. The host may be stricter.",
+      )
+    )
       throw new Error("the card must describe the workshop's local policy");
   } finally {
     await browser.close();
