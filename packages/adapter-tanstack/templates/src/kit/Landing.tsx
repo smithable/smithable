@@ -1493,7 +1493,7 @@ function HeroView({
           <li key={String(s.to)} data-part="shortcut">
             <Link
               to={s.to}
-              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex size-20 items-center justify-center rounded-full border bg-card text-primary-text shadow-md transition group-hover:-translate-y-0.5 group-hover:shadow-lg">
                 <s.icon aria-hidden className="size-8" />
@@ -1785,7 +1785,7 @@ function HeroView({
                   <Link
                     to={s.to}
                     data-link-card={s.image ? "" : undefined}
-                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {s.image ? (
                       // A tile is a card: an AI's picture carries the small mark, over its scrim.
@@ -2351,7 +2351,7 @@ function RecordCardsView({
     card.href ? (
       <AppLink
         href={card.href}
-        className="outline-none after:absolute after:inset-0 focus-visible:underline"
+        className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
       >
         {card.title}
       </AppLink>
@@ -2417,7 +2417,7 @@ function RecordCardsView({
                   name="q"
                   aria-label={door.search.label}
                   placeholder={door.search.placeholder}
-                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <button type="submit" className={buttonVariants()}>
                   {w.searchAction}
@@ -2435,7 +2435,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>
@@ -2850,7 +2850,7 @@ function FaqView({
       <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <span {...mark(texts, `items.${i}.question`)}>{item.question}</span>
               <ChevronDown
                 aria-hidden
@@ -3090,7 +3090,7 @@ function ContactView({
             <Card
               ref={thanksRef}
               tabIndex={-1}
-              className="p-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="p-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <p role="status" className="text-lg" {...mark(texts, "thanks")}>
                 {thanks ?? w.thankYou}
@@ -3164,7 +3164,7 @@ function GalleryView({
             <figure>
               <button
                 type="button"
-                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                 aria-label={w.openPicture(item.image.alt)}
                 onClick={() => {
                   show(i);
@@ -3377,7 +3377,7 @@ function MediaTextView({
                   <button
                     type="button"
                     aria-label={w.openPicture(photo.alt)}
-                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     onClick={() => {
                       show(index);
                       dialog.current?.showModal();
@@ -3417,7 +3417,7 @@ function MediaTextView({
           >
             <button
               type="button"
-              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               aria-label={w.openPicture(image.alt)}
               onClick={() => dialog.current?.showModal()}
             >

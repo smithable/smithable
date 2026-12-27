@@ -93,7 +93,7 @@ const ACTIVE = {
 
 // Links and buttons on the sidebar's own colors, with 44 px targets.
 const sidebarItem =
-  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 export function AppShell({ children, ...shell }: ShellProps & { children: React.ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null);
@@ -205,7 +205,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
 
 // A link in the bar across the top: the page's name, the open one marked under it.
 const topItem =
-  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 /**
  * The menu's pages in a row, for the bar across the top on a wide screen: all of them, or half
@@ -315,7 +315,7 @@ function AppName({
     <Link
       to={start}
       onClick={onNavigate}
-      className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+      className="rounded-sm underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
     >
       {name}
     </Link>
@@ -479,7 +479,7 @@ function YourName({
           setOpened(true);
           dialog.current?.showModal();
         }}
-        className="block min-h-6 max-w-full truncate rounded-sm text-left font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+        className="block min-h-6 max-w-full truncate rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
       >
         {name.trim() || w.addYourName}
       </button>
@@ -630,7 +630,7 @@ export function BackTo({ to, title }: { to: LinkProps["to"]; title: string }) {
     <Link
       to={to}
       data-part="back"
-      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 focus-visible:outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span aria-hidden>←</span>
       {tx(title)}

@@ -134,7 +134,7 @@ function Waiting({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={500}
-              className="mt-1 block w-full rounded-md border bg-background p-2"
+              className="mt-1 block w-full rounded-md border border-input bg-background p-2"
             />
           </label>
           <div className="flex gap-2">
