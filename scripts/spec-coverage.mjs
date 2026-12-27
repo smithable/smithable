@@ -1,9 +1,15 @@
 // The inventory is independent of which constructs happen to occur in an example.
 // Paths use the notation of ultra-coverage, qualified by the file that defines them.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "@babel/parser";
 
+const { parse: parseYaml } = createRequire(
+  new URL("../packages/core/package.json", import.meta.url),
+)("yaml");
 const root = new URL("../", import.meta.url);
 const read = (file) => readFileSync(new URL(file, root), "utf8");
 
@@ -53,12 +59,12 @@ function inventory() {
 }
 
 // A reviewed link from an entry to an observable check in scripts/test-apps.mjs.
-// Use the failure message as an anchor, so moving a test does not change the report.
+// The third column is the ID passed to specFailed in the running flow.
 const checks = [
   [
     "booking",
     "calendarFlow",
-    "the days view does not show seven days",
+    "calendar-days",
     [
       "smithable.yml.pages",
       "smithable.yml.pages.*.calendar",
@@ -68,50 +74,30 @@ const checks = [
       "smithable.ux.yml.pages.*.calendar.view=days",
     ],
   ],
+  ["booking", "calendarFlow", "level-colour", ["smithable.ux.yml.pages.*.calendar.colorBy"]],
+  ["booking", "calendarFlow", "places", ["smithable.ux.yml.pages.*.calendar.capacity"]],
   [
     "booking",
     "calendarFlow",
-    "the blocks have no colour of their level",
-    ["smithable.ux.yml.pages.*.calendar.colorBy"],
-  ],
-  [
-    "booking",
-    "calendarFlow",
-    "a block shows no places left",
-    ["smithable.ux.yml.pages.*.calendar.capacity"],
-  ],
-  [
-    "booking",
-    "calendarFlow",
-    "Next dropped the time of day",
+    "time-filter",
     [
       "smithable.ux.yml.pages.*.calendar.filters",
       "smithable.ux.yml.pages.*.calendar.filters[]=timeOfDay",
     ],
   ],
-  ["booking", "calendarFlow", "Next dropped the class type", ["smithable.yml.pages.*.filters"]],
+  ["booking", "calendarFlow", "class-filter", ["smithable.yml.pages.*.filters"]],
   [
     "booking",
     "bookingsListFlow",
-    "a member must see My bookings and be refused the staff list",
+    "member-pages",
     ["smithable.auth.yml.roles", "smithable.auth.yml.roles.*.pages"],
   ],
-  [
-    "booking",
-    "bookingsListFlow",
-    "a member sees a booking that belongs to someone else",
-    ["smithable.auth.yml.defaultAccess=private"],
-  ],
-  [
-    "booking",
-    "bookingsListFlow",
-    "staff must see today's booking even though they did not make it",
-    ["smithable.auth.yml.roles.*.read"],
-  ],
+  ["booking", "bookingsListFlow", "private-bookings", ["smithable.auth.yml.defaultAccess=private"]],
+  ["booking", "bookingsListFlow", "staff-read", ["smithable.auth.yml.roles.*.read"]],
   [
     "booking",
     "articlesFlow",
-    "the public blog must show the published post and hide the draft",
+    "public-posts",
     [
       "smithable.auth.yml.public",
       "smithable.auth.yml.public.pages",
@@ -119,35 +105,15 @@ const checks = [
       "smithable.auth.yml.public.read[].*.where",
     ],
   ],
-  [
-    "booking",
-    "landingFlow",
-    "the visitor's contact message did not reach the admin",
-    ["smithable.auth.yml.public.create"],
-  ],
-  [
-    "booking",
-    "bookingFlow",
-    "not one booking in My bookings",
-    ["smithable.auth.yml.roles.*.create"],
-  ],
-  ["status", "statusFlow", "a model not offered answered", ["smithable.auth.yml.api.models"]],
-  [
-    "status",
-    "statusFlow",
-    "resolving gave ${JSON.stringify(resolved)}",
-    ["smithable.auth.yml.api.actions"],
-  ],
-  [
-    "status",
-    "statusFlow",
-    'the tools are ${names.join(", ")}',
-    ["smithable.auth.yml.api.assistants"],
-  ],
+  ["booking", "landingFlow", "contact-message", ["smithable.auth.yml.public.create"]],
+  ["booking", "bookingFlow", "member-create", ["smithable.auth.yml.roles.*.create"]],
+  ["status", "statusFlow", "api-excluded", ["smithable.auth.yml.api.models"]],
+  ["status", "statusFlow", "resolve", ["smithable.auth.yml.api.actions"]],
+  ["status", "statusFlow", "tools", ["smithable.auth.yml.api.assistants"]],
   [
     "api",
     "apiFlow",
-    "listing tasks gave ${JSON.stringify(listed).slice(0, 200)}",
+    "shared-tasks",
     [
       "smithable.auth.yml.api",
       "smithable.auth.yml.api.models=all",
@@ -155,54 +121,39 @@ const checks = [
       "smithable.auth.yml.defaultAccess=shared",
     ],
   ],
-  [
-    "api",
-    "apiFlow",
-    "changing gave ${JSON.stringify(changed)}",
-    ["smithable.auth.yml.roles.*.write"],
-  ],
-  [
-    "api",
-    "apiFlow",
-    "completing gave ${JSON.stringify(done)}",
-    ["smithable.auth.yml.api.actions=all"],
-  ],
+  ["api", "apiFlow", "edit-task", ["smithable.auth.yml.roles.*.write"]],
+  ["api", "apiFlow", "complete-task", ["smithable.auth.yml.api.actions=all"]],
   [
     "booking",
     "sessionsListFlow",
-    "the instructor filter is not behind the icon",
+    "hidden-filter",
     ["smithable.ux.yml.pages.*.filters", "smithable.ux.yml.pages.*.filters.shown"],
   ],
   [
     "booking",
     "sessionsListFlow",
-    "the instructor's chip has no portrait",
+    "teacher-portrait",
     ["smithable.ux.yml.pages.*.filters.look", "smithable.ux.yml.pages.*.filters.look=chips"],
   ],
   [
     "booking",
     "languagesFlow",
-    "/sv is not lang=sv",
+    "language",
     ["smithable.content.yml.languages", "smithable.content.yml.languages[]=sv"],
   ],
   [
     "booking",
     "languagesFlow",
-    "/sv does not show the Swedish hero",
+    "translated-title",
     ["smithable.content.yml.pages", "smithable.content.yml.pages.*.*.title"],
   ],
   [
     "invoicing",
     "invoicePaymentFlow",
-    "a draft invoice offers Pay",
+    "invoice-state",
     ["smithable.yml.payments", "smithable.yml.payments.*.when"],
   ],
-  [
-    "kiosk",
-    "kioskPaymentFlow",
-    "an order paid the wrong amount stays",
-    ["smithable.yml.payments.*.amount"],
-  ],
+  ["kiosk", "kioskPaymentFlow", "order-amount", ["smithable.yml.payments.*.amount"]],
 ];
 
 function* nodes(node) {
@@ -225,29 +176,155 @@ export function evidence(source, links) {
         calls.add(`${n.test.right.value}:${call.callee.name}`);
     }
   }
-  // Match a template verbatim, including its expressions. Keep the actual values in CI failures.
-  const messageOf = (arg) =>
-    arg?.type === "TemplateLiteral" ? source.slice(arg.start + 1, arg.end - 1) : arg?.value;
+  const markers = [...nodes(program)].filter(
+    (n) => n.type === "CallExpression" && n.callee.name === "specFailed",
+  );
   const found = new Map();
-  for (const [app, flow, message, paths] of links) {
+  const ids = new Set();
+  for (const [app, flow, id, paths] of links) {
     const fn = program.body.find((n) => n.type === "FunctionDeclaration" && n.id.name === flow);
     const matches = [...nodes(fn)].filter(
       (n) =>
         n.type === "IfStatement" &&
         n.consequent.type === "ThrowStatement" &&
-        n.consequent.argument.callee?.name === "Error" &&
-        messageOf(n.consequent.argument.arguments?.[0]) === message,
+        n.test.callee?.name === "specFailed" &&
+        n.test.arguments[0]?.value === id,
     );
-    if (!calls.has(`${app}:${flow}`) || matches.length !== 1)
-      throw new Error(`Missing or ambiguous running-app check: ${app} ${flow} ${message}`);
     const [check] = matches;
+    const predicate = check?.test.arguments[1];
+    if (
+      !calls.has(`${app}:${flow}`) ||
+      matches.length !== 1 ||
+      ids.has(id) ||
+      !predicate ||
+      predicate.type.endsWith("Literal") ||
+      markers.filter((n) => n.arguments[0]?.value === id).length !== 1
+    )
+      throw new Error(`Missing or ambiguous running-app check: ${app} ${flow} ${id}`);
+    ids.add(id);
     const assertion = source.slice(check.start, check.end).replace(/\s*\n\s*/g, " ");
     for (const path of paths) {
       if (found.has(path)) throw new Error(`Duplicate assertion for ${path}`);
       found.set(path, [app, flow, assertion]);
     }
   }
+  if (markers.length !== ids.size) throw new Error("Unlinked spec check");
   return found;
+}
+
+// Follow owner-supplied names and array items separately. Read the actual project
+// while the flow is running: some flows add a language or payment and undo it.
+export function contains(value, path) {
+  const [key, ...choice] = path.split("=");
+  let values = [value];
+  for (const step of key.replaceAll("[]", ".[]").split(".")) {
+    values = values.flatMap((item) => {
+      if (step === "[]") return Array.isArray(item) ? item : [];
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      if (step === "*") return Object.values(item);
+      return Object.hasOwn(item, step) ? [item[step]] : [];
+    });
+  }
+  return values.some(
+    (v) =>
+      !choice.length || (v !== null && typeof v !== "object" && String(v) === choice.join("=")),
+  );
+}
+
+export function recorder(example, dir, links = checks) {
+  const expected = new Map(
+    links.filter(([app]) => app === example).map(([, , id, paths]) => [id, paths]),
+  );
+  const passed = new Set();
+  const failed = new Set();
+  return {
+    specFailed(id, failure) {
+      // Remember failures even if the flow catches the exception or retries the check.
+      const prior = failed.has(id);
+      failed.add(id);
+      const paths = expected.get(id);
+      if (!paths) throw new Error(`Unexpected spec check for ${example}: ${id}`);
+      if (failure) return true;
+      const files = new Map();
+      for (const path of paths) {
+        const [file, key] = path.split(".yml.");
+        if (!files.has(file))
+          files.set(file, parseYaml(readFileSync(join(dir, `${file}.yml`), "utf8")));
+        if (!contains(files.get(file), key)) throw new Error(`${example} lacks ${path} at ${id}`);
+      }
+      if (!prior) failed.delete(id);
+      passed.add(id);
+      return false;
+    },
+    finish() {
+      const missing = [...expected.keys()].filter((id) => !passed.has(id));
+      if (missing.length || failed.size)
+        throw new Error(
+          `${example} spec checks not passed: ${[...new Set([...missing, ...failed])].join(", ")}`,
+        );
+      return [...passed].sort();
+    },
+  };
+}
+
+function examples() {
+  return readdirSync(new URL("examples/", root), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+}
+
+// A changed example or check requires new evidence, even when its ID stays the same.
+function revision() {
+  const hash = createHash("sha256");
+  for (const file of [
+    "scripts/test-apps.mjs",
+    "scripts/spec-coverage.mjs",
+    "scripts/test-apps-parallel.mjs",
+  ])
+    hash.update(read(file));
+  for (const dir of ["packages/core/schema/", ...examples().map((name) => `examples/${name}/`)]) {
+    for (const file of readdirSync(new URL(dir, root)).sort()) {
+      if (/^(smithable.*\.yml|.*\.schema\.json)$/.test(file))
+        hash.update(dir + file).update(read(dir + file));
+    }
+  }
+  return hash.digest("hex");
+}
+
+export function recordRun(directory, run, results, commit = process.env.GITHUB_SHA ?? "local") {
+  const version = revision();
+  for (const [app, ids] of results)
+    writeFileSync(
+      join(directory, `${app}.json`),
+      `${JSON.stringify({ run, commit, version, app, ids })}\n`,
+    );
+}
+
+// Each parallel job owns a disjoint set of apps. A partial set or a mixture of
+// workflow runs must never look like the result of a complete run.
+export function verified(directory, links = checks, apps = examples()) {
+  const version = revision();
+  let run, commit;
+  const paths = new Set();
+  for (const app of new Set([...apps, ...links.map(([app]) => app)])) {
+    const result = JSON.parse(readFileSync(join(directory, `${app}.json`), "utf8"));
+    run ??= result.run;
+    commit ??= result.commit;
+    const rows = links.filter(([name]) => name === app);
+    if (
+      !run ||
+      result.run !== run ||
+      !commit ||
+      result.commit !== commit ||
+      result.version !== version ||
+      result.app !== app ||
+      !isDeepStrictEqual(result.ids, rows.map((row) => row[2]).sort())
+    )
+      throw new Error(`Incomplete or stale spec results for ${app}`);
+    for (const row of rows) for (const path of row[3]) paths.add(path);
+  }
+  return { paths, run, commit };
 }
 
 // A task covers exactly the suffixes written here. Never infer new gaps from a
@@ -277,14 +354,23 @@ function report(tested) {
 
 if (import.meta.main) {
   const all = inventory();
-  const tested = evidence(read("scripts/test-apps.mjs"), checks);
-  checkInventory(all, tested, read("docs/testing/not-run.txt"));
+  const linked = evidence(read("scripts/test-apps.mjs"), checks);
+  checkInventory(all, linked, read("docs/testing/not-run.txt"));
   const file = "docs/testing/spec-assertions.tsv";
-  const expected = report(tested);
+  const expected = report(linked);
   if (process.argv.includes("--write")) writeFileSync(new URL(file, root), expected);
   else if (read(file) !== expected)
     throw new Error(`Stale ${file}. Run node scripts/spec-coverage.mjs --write`);
-  console.log(
-    `Spec coverage: ${tested.size} of ${all.size} entries linked to running-app assertions, ${all.size - tested.size} not yet linked.`,
-  );
+  const at = process.argv.indexOf("--results");
+  if (at !== -1) {
+    const { paths: passed, run, commit } = verified(process.argv[at + 1]);
+    const rows = new Map([...linked].filter(([key]) => passed.has(key)));
+    process.stdout.write(report(rows));
+    console.error(
+      `Spec coverage: ${passed.size} of ${all.size} entries passed in run ${run} (${commit}).`,
+    );
+  } else
+    console.log(
+      `Spec links (not a run): ${linked.size} of ${all.size} entries linked to running-app assertions, ${all.size - linked.size} not yet linked.`,
+    );
 }
