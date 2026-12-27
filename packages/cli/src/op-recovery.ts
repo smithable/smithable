@@ -18,6 +18,7 @@ import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
 import { agentQuestion, type CutOffQuestion, type OpFlags, type Outcome } from "./op-flags.js";
 import { withProjectMutation } from "./project-mutation.js";
+import { pruneRecoveryRefs } from "./stale-work.js";
 import { changeTree, removeTree } from "./tree-files.js";
 
 export type RuntimeDependencies = "keep" | "present" | "missing";
@@ -206,7 +207,9 @@ function keepTree(dir: string, ref: string, base: string, what: string): boolean
       `smithable: the files of ${what}`,
     ]);
     // Created only, never moved: "" as the old value refuses an existing ref.
-    return commit.ok && git(dir, ["update-ref", ref, commit.out, ""]).ok;
+    if (!commit.ok || !git(dir, ["update-ref", ref, commit.out, ""]).ok) return false;
+    pruneRecoveryRefs(dir, ref);
+    return true;
   } finally {
     rmSync(index, { force: true });
   }
@@ -318,7 +321,9 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
       const goesBack = marker.wrote !== false || migratedSince(dir, marker.id);
       if (goesBack && present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
         return left("kept aside");
-      restored = goesBack ? restoreDatabase(dir, marker.id) : undefined;
+      restored = goesBack
+        ? restoreDatabase(dir, marker.id, undefined, (warning) => said.push(warning))
+        : undefined;
     } catch (error) {
       return left(`put back (${error instanceof Error ? error.message : String(error)})`);
     }

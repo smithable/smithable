@@ -183,6 +183,7 @@ const checks = [
       "smithable.ux.yml.pages.*.calendar.filters[]=timeOfDay",
     ],
   ],
+  ["booking", "calendarFlow", "coming-dates", ["smithable.ux.yml.pages.*.sections.*.layout=dates"]],
   ["booking", "calendarFlow", "class-filter", ["smithable.yml.pages.*.filters"]],
   [
     "booking",

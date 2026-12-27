@@ -6,8 +6,8 @@
 #   scripts/typecheck-app.sh [example…]   booking, kiosk, invoicing, custom-action-inputs,
 #                                         action-names (every word an action may be called),
 #                                         custom-code, recipes (a reading view), access-rules (what the
-#                                         generated tests must follow) and product (without sign-in)
-#                                         when none is named
+#                                         generated tests must follow), plugin-hooks (plugins whose keys
+#                                         make no name) and product (without sign-in) when none is named
 #   scripts/typecheck-app.sh --lock-only [example]   booking when none is named; no type check
 # Last, after every app, the first example's lockfile (everything its install pulled in) is read against
 # the registry's release times (stack-release-age.mjs --lock, T2118): a version under a day old fails an install.
@@ -21,7 +21,7 @@ export npm_config_frozen_lockfile=false pnpm_config_frozen_lockfile=false
 lock_only=no
 if [ "${1:-}" = --lock-only ]; then lock_only=yes; shift; fi
 if [ $# -eq 0 ]; then
-  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs action-names custom-code recipes access-rules product; fi
+  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs action-names custom-code recipes access-rules plugin-hooks product; fi
 fi
 first=$1
 for example; do

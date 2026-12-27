@@ -39,6 +39,24 @@ test("a plugin that emits a hooks file in its folder is read too", () => {
   expect(pluginsWithHooks(withSection, [plugin]).map((p) => p.key)).toEqual(["newsletter"]);
   expect(pluginsWithHooks(ir, [plugin])).toEqual([]);
   const source = hooksModule(withSection, t, [plugin]);
-  expect(source).toContain('import * as newsletter from "./plugins/newsletter/hooks";');
-  expect(source).toContain("[custom.hooks, newsletter.hooks]");
+  expect(source).toContain('import * as plugin1 from "./plugins/newsletter/hooks";');
+  expect(source).toContain("[custom.hooks, plugin1.hooks]");
+});
+
+test("plugins whose keys make no name of their own are imported by their place", () => {
+  const keys = ["a-b", "a_b", "9x", "custom"];
+  const plugins: SpecPlugin[] = keys.map((key) => ({
+    key,
+    description: "d",
+    schema: { type: "object" },
+    generate: () => [{ path: `src/generated/plugins/${key}/hooks.ts`, content: "" }],
+  }));
+  const extensions = Object.fromEntries(keys.map((key) => [key, {}]));
+  const source = hooksModule({ ...ir, extensions }, t, plugins);
+  keys.forEach((key, i) => {
+    expect(source).toContain(`import * as plugin${i + 1} from "./plugins/${key}/hooks";`);
+  });
+  expect(source).toContain(
+    "[custom.hooks, plugin1.hooks, plugin2.hooks, plugin3.hooks, plugin4.hooks]",
+  );
 });

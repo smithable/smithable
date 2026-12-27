@@ -227,6 +227,14 @@ test("in any order, a pick holds, an untouched box writes nothing and a refused 
   expect(checked).toBeGreaterThan(1000);
 });
 
+test("on dates a number without a unit is not offered: money alone is shown so", () => {
+  const html = renderToStaticMarkup(
+    <FigureChoice section="Classes" dates figure={undefined} set={() => {}} />,
+  );
+  expect(html).toContain("Show money only");
+  expect(html).not.toContain("Show the number");
+});
+
 test("an empty unit box is not back after an undo and a redo", () => {
   const { state } = figurePick({}, false, "unit");
   expect(figureSeen(state, false)).toBe(state);

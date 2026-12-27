@@ -689,6 +689,36 @@ async function calendarFlow(base) {
     await page.waitForURL(`${base}/`);
     await page.getByRole("link", { name: "More below" }).click();
     await page.waitForURL(/#/);
+    // The home page's coming classes: none that has begun, the soonest first, though the samples hold
+    // this week's from Monday; one opens in the schedule, on its day.
+    const coming = page.locator('[data-section="coming"] li');
+    await coming.first().waitFor({ timeout: 10000 * P });
+    const clock = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Mariehamn",
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(Date.now() - 60_000);
+    const starts = [];
+    for (const card of await coming.all())
+      starts.push(
+        `${await card.locator("time").getAttribute("datetime")} ${/\d\d:\d\d/.exec(await card.locator('[data-part="times"]').innerText())}`,
+      );
+    if (
+      specFailed(
+        "coming-dates",
+        starts.length !== 6 ||
+          starts.some((at) => at < clock) ||
+          starts.join() !== starts.toSorted().join(),
+      )
+    )
+      throw new Error(`the coming classes at ${clock} are ${starts.join(", ")}`);
+    const next = (await coming.first().getByRole("heading").innerText()).trim();
+    await coming.first().getByRole("link").click();
+    await page.waitForURL((url) => url.pathname === "/schedule" && url.searchParams.has("open"));
+    await page
+      .getByRole("dialog")
+      .getByRole("heading", { name: next })
+      .waitFor({ timeout: 10000 * P });
     // An admin clicks an empty hour: the new session's start is that hour.
     await signInAs(page, base, "admin");
     // The week's grid, by its address: the days view has no hours to click.
@@ -718,9 +748,10 @@ async function calendarFlow(base) {
       throw new Error("Tab stops at each of a day's hours");
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
-    const starts = await page.getByLabel("Starts at").inputValue();
-    if (!starts.endsWith(`T${hour}`))
-      throw new Error(`the new session starts at ${starts}, from ${label}`);
+    const begins = await page.getByLabel("Starts at").inputValue();
+    if (!begins.endsWith(`T${hour}`))
+      throw new Error(`the new session starts at ${begins}, from ${label}`);
+    console.log("  ✓ browser: the home page's coming classes are those to come, and one opens");
     console.log(
       "  ✓ browser: the schedule shows this week's sessions to a visitor, in the site's frame, coloured by level with their places as dots, who opens one (its places, Sign in to book); Next and Previous change the week and the address; the app's name leads home, where the hero's arrow scrolls on; signed in, it keeps the site's frame with a Workspace link, and an admin's click on an empty hour starts a new session then",
     );
@@ -6646,8 +6677,9 @@ async function statusFlow(base) {
     // server's page and the page once it runs say the same.
     // The clock's times as the sample files have them, on a machine in any zone (T4986).
     const since = "1 Oct 2026, 14:05";
-    const upgrade = "12 Oct 2026, 22:00–23:00";
-    const update = "26 Oct 2026, 05:00–05:30";
+    // The planned ones come in the weeks ahead, on the samples' weekdays.
+    const upgrade = "Mon 22:00–23:00";
+    const update = "Mon 05:00–05:30";
     const away = await browser.newContext({ timezoneId: "America/New_York" });
     const visitor = await away.newPage();
     const when = async () => {
@@ -9458,6 +9490,39 @@ async function filmFlow(dir, base) {
       writeFileSync(content, before);
       build();
     }
+
+    // A hero only as high as its content keeps picture and film in one band below lg (T5925).
+    change("setSectionLook", "home", "hero", "height", "auto");
+    for (const overlay of ["brand", "paper"]) {
+      change("setSectionLook", "home", "hero", "overlay", overlay);
+      for (const [width, height] of [
+        [390, 256],
+        [768, 336],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () =>
+            (await hero.getAttribute("data-height")) === "auto" &&
+            (await hero.locator(`[data-wash="${overlay}"]`).count()) === 1 &&
+            (await plays()),
+          `the ${overlay} hero's film does not play at ${width}`,
+        );
+        const [picture, frame] = await hero.evaluate((section) =>
+          [":scope > img", ":scope > video"].map((part) => {
+            const box = section.querySelector(part).getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height].map(Math.round);
+          }),
+        );
+        if (picture.join() !== frame.join() || picture[3] !== height)
+          throw new Error(
+            `the ${overlay} hero at ${width}: picture ${picture}, film ${frame}, not ${height} high`,
+          );
+      }
+    }
+    console.log(
+      "  ✓ browser: under the brand's and the paper wash a film keeps to its picture's box on a phone and a tablet",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -12870,6 +12935,7 @@ async function browserFlow(dir, base) {
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
 
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.locator("main h1:focus").waitFor();
     await page.getByRole("textbox", { name: "Credit limit" }).fill("2750.50");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);

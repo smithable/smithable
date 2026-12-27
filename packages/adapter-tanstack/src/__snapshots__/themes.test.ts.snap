@@ -97,8 +97,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #eef0f5;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
-  --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -173,8 +177,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eef0f5;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The theme has one mode (modes: dark): no appearance to choose. */
@@ -286,8 +294,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -362,8 +374,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -474,8 +490,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -550,8 +570,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -658,8 +682,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -734,8 +762,12 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --paper-strength: 0.92;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(1deg) saturate(1.6) contrast(1.05);
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
