@@ -40,6 +40,20 @@ import { filterCode } from "./list.js";
 
 type CalendarPage = PageIR & { pattern: PatternOf<"calendar"> };
 
+/** The words on a block, in the same order as the record's configured name and its fallbacks. */
+export function calendarBlockName(model: ModelIR, title?: string) {
+  const explicit = model.fields.find((field) => field.name === title);
+  if (explicit) return { field: explicit, composed: false };
+  if (composedName(model)) return { composed: true };
+  const own = titleField(model);
+  const field =
+    (own !== "id" ? model.fields.find((field) => field.name === own) : undefined) ??
+    model.fields.find(
+      (field) => field.required && field.type.kind === "relation" && !field.type.many,
+    );
+  return { field, composed: false };
+}
+
 /** Where a model's records open and are made: its crud page, else a data page showing it. */
 export function recordPages(model: string, ir: GenContext["ir"]): string | undefined {
   const crud = ir.pages.find((p) => pageModel(p) === model);
@@ -158,17 +172,15 @@ function calendarCode(
         : `String(row.${f.name}?.${title} ?? "")`
       : `\`#\${row.${f.name}Id}\``;
   };
-  const own = titleField(model);
+  const block = calendarBlockName(model, pattern.title);
   // A name made of parts (record-names.md) by its function.
-  if (!pattern.title && composedName(model)) imports.add(`${n.module}.name`, nameFunction(model));
+  if (block.composed) imports.add(`${n.module}.name`, nameFunction(model));
   const title =
-    titleOf(pattern.title ? field(pattern.title) : undefined) ??
+    titleOf(block.field) ??
     // Without the parts the calendar shows by where the record sits: its start and end.
-    (composedName(model)
+    (block.composed
       ? `${nameFunction(model)}(row as Record<string, unknown>, ${JSON.stringify([starts.name, ...(pattern.ends ? [pattern.ends] : [])])})`
       : undefined) ??
-    (own !== "id" ? titleOf(field(own)) : undefined) ??
-    titleOf(model.fields.find((f) => f.required && f.type.kind === "relation" && !f.type.many)) ??
     `\`${templateText(n.label)} #\${row.id}\``;
 
   // Records that take someone's time (appointments.md §1): a day view with a column for each of them.

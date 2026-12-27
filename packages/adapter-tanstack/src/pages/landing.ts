@@ -83,6 +83,47 @@ const onlyValue = (where: Condition | undefined, field: string): string | undefi
   return typeof value === "string" && more === undefined ? value : undefined;
 };
 
+/** The presentation fields a records section's cards take from its model. */
+export function landingCardFields(
+  model: ModelIR,
+  where: Condition | undefined,
+  look: NonNullable<UxIR["pages"][string]["looks"]>[string] | undefined,
+  titled: boolean,
+) {
+  const firstChoice = model.fields.find((field) => field.type.kind === "choice");
+  // With a titled section and one possible choice, the badge would repeat the title.
+  const choice =
+    firstChoice && titled && onlyValue(where, firstChoice.name) ? undefined : firstChoice;
+  const ledger = look?.layout === "ledger";
+  const figure = ledger ? look.figure : undefined;
+  const money =
+    figure === false
+      ? undefined
+      : model.fields.find((field) => field.type.kind === "scalar" && field.type.name === "money");
+  const count =
+    !money && ledger && figure !== false
+      ? model.fields.find(
+          (field) =>
+            field.type.kind === "scalar" &&
+            (field.type.name === "int" || field.type.name === "decimal"),
+        )
+      : undefined;
+  const lineFields = cardLine(model, look?.line);
+  const text = model.fields.find(
+    (field) => field.type.kind === "scalar" && field.type.name === "text",
+  );
+  const summary = text && !lineFields?.includes(text) ? text : undefined;
+  return {
+    choice,
+    money,
+    count,
+    lineFields,
+    summary,
+    picture: model.fields.find(storesPictures),
+    figure,
+  };
+}
+
 /** A picture's files by width for the browser to choose from: its copies, and itself when its width is known. */
 const srcSetOf = (image: ContentImage) =>
   image.widths &&
@@ -593,13 +634,14 @@ ${values.join("\n")}
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
       // A hero's facts and its line from the contact section are props of their own (below);
-      // a records section's by and line shape its records, never the component's props.
+      // a records section's by, figure and line shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
           key !== "eyebrow" &&
           key !== "stage" &&
           key !== "by" &&
+          key !== "figure" &&
           key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
@@ -741,39 +783,22 @@ ${values.join("\n")}
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
         if (named) imports.add(`${n.module}.name`, nameFunction(model));
-        const firstChoice = model.fields.find((f) => f.type.kind === "choice");
-        // A badge tells the cards apart: none where the section's own condition fixes its value and
-        // its title says what they are ("Recently resolved"); without a title, only the badge does.
-        const choice =
-          firstChoice && own.title && onlyValue(section.where, firstChoice.name)
-            ? undefined
-            : firstChoice;
+        const { choice, money, count, lineFields, summary, picture, figure } = landingCardFields(
+          model,
+          section.where,
+          given,
+          Boolean(own.title),
+        );
         // Every record visitors read has this value: said of the others only, which roles may see.
         const usual = choice && onlyValue(auth.public.readWhere[model.name], choice.name);
-        // Its first amount of money, stored or computed: for a thing for sale, its price.
-        const money = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "money");
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
-        // The second line the ux file names (T1945).
-        const lineFields = cardLine(model, sectionLook?.line);
         const line = lineCode(model, lineFields, n, imports);
-        // The first text under it, unless the line already says it (T5841).
-        const text = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "text");
-        const summary = text && lineFields?.includes(text) ? undefined : text;
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
-        // A ledger without money figures its first number, by type (look-breadth §3); none, no figure.
-        const count =
-          !money && given.layout === "ledger"
-            ? model.fields.find(
-                (f) =>
-                  f.type.kind === "scalar" && (f.type.name === "int" || f.type.name === "decimal"),
-              )
-            : undefined;
         if (count) imports.add("#/kit/format", "numberText");
-        const picture = model.fields.find(storesPictures);
         // A card without a picture shows the icon of the model's own list page, when the model
         // has pictures at all.
         const icon = picture ? LUCIDE[listPage ? pageIcon(ux, listPage) : "list"] : undefined;
@@ -859,7 +884,7 @@ ${values.join("\n")}
             amount: row.${money.name} == null ? undefined : moneyText(row.${money.name}, app.currency),`
                 : count
                   ? `
-            amount: row.${count.name} == null ? undefined : numberText(row.${count.name}),`
+            amount: row.${count.name} == null ? undefined : numberText(row.${count.name})${figure ? ` + ${JSON.stringify(` ${figure}`)}` : ""},`
                   : ""
             }${
               dayField
