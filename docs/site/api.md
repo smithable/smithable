@@ -125,7 +125,7 @@ curl -s -X POST https://crm.example.com/api/v1/customers -H "Authorization: Bear
 # {"results":[{"id":41},{"error":"name: …"}],"undo":"/api/v1/customers/imports/7"}
 ```
 
-An item that was added, but where the app's own code after a new record failed, has its id and a `warning`: do not send it again. An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead. There is also an import on the project's side, which runs no code and sends nothing: see [which one to use](import.md#which-one-to-use).
+An item that was added, but where the app's own code after a new record failed, has its id and a `warning`: do not send it again. An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead. There is also an import on the project's side, which runs none of the app's code and sends nothing: see [which one to use](import.md#which-one-to-use).
 
 ### The trash
 
