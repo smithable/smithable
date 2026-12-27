@@ -18,8 +18,11 @@ import { mergedNumbers } from "./kit-size-merge.mjs";
 
 // A case waits for the programs it starts, so the file runs its cases in four processes at once (T6015): this one starts
 // them, each takes every fourth case, and what they print is shown. Asked for some cases by name, it runs them itself.
+// Which part a process is stands in its arguments, never in its environment: `node --test` hands a file no arguments, so
+// a lint run cannot take itself for a part and pass with a quarter of the cases.
 const PARTS = 4;
-const part = process.env.MERGE_GREEN_PART;
+const part = process.argv[2];
+assert.ok(part === undefined || /^[0-3]$/.test(part), `no such part: ${part}`);
 const byName = process.execArgv.some((arg) => /^--test-(name|skip)-pattern|^--test-only/.test(arg));
 const whole = part === undefined && !byName;
 let cases = 0;
@@ -38,8 +41,8 @@ if (whole)
         { length: PARTS },
         (_, n) =>
           new Promise((done) => {
-            const child = spawn(process.execPath, ["--test", "--test-reporter=spec", file], {
-              env: { ...env, MERGE_GREEN_PART: String(n) },
+            const child = spawn(process.execPath, ["--test-reporter=spec", file, String(n)], {
+              env,
             });
             let out = "";
             for (const stream of [child.stdout, child.stderr])
