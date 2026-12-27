@@ -63,6 +63,12 @@ test("sizes follow the browser's text, the waiting page holds still and Yes and 
   expect(TEMPLATES["src/kit/Live.tsx"]?.match(/min-h-6 min-w-8 underline/g)).toHaveLength(2);
 });
 
+test("a landing page's open page is underlined, over a field too, and its main takes the skip", () => {
+  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  expect(landing).toContain('className: onField ? "underline" : "text-primary-text underline",');
+  expect(landing).toContain("<main id={MAIN} tabIndex={-1}");
+});
+
 test("headings skip no level, names are not cut at one line and a tip can be closed", () => {
   const { "src/kit/Landing.tsx": landing = "", "src/kit/AppShell.tsx": shell = "" } = TEMPLATES;
   expect(landing.match(/const Under = title \? "h3" : "h2";/g)).toHaveLength(3);

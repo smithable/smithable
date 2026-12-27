@@ -102,7 +102,7 @@ test("a message with no writer says whose it is", () => {
 
 const spec = validateSpec({
   path: "smithable.yml",
-  text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Note: { fields: { title: string! } }\npages:\n  home:\n    route: /\n    landing:\n      hero:\n  notes: { crud: Note }\n  people: { crud: Note }\n",
+  text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Note: { fields: { title: string!, to: email! } }\noutgoing:\n  noteAdded: { when: Note created, to: mail, recipient: to }\npages:\n  home:\n    route: /\n    landing:\n      hero:\n  notes: { crud: Note }\n  people: { crud: Note }\n",
 }).ir as SpecIR;
 const auth = validateAuth(
   {
@@ -122,6 +122,7 @@ test.each([
   expect(root).toContain('import { SkipLink } from "#/kit/SkipLink";');
   expect(root.split("<SkipLink />")).toHaveLength(2);
   expect(root).toContain(link);
-  if (root.includes("<Live "))
-    expect(root.indexOf("<SkipLink />")).toBeLessThan(root.indexOf("<Live "));
+  // Mail about one record makes the app live: its notices follow the link.
+  expect(root).toContain("<Live ");
+  expect(root.indexOf("<SkipLink />")).toBeLessThan(root.indexOf("<Live "));
 });
