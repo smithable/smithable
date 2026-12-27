@@ -24,8 +24,10 @@ createRoot(document.getElementById("root")).render(
     <Checkbox aria-label="Done" />
     <button type="button" aria-pressed="true">Chosen day</button>
     <button type="button" aria-pressed="false">Other day</button>
-    <a href="#here" aria-current="page">Here</a>
-    <a href="#there">There</a>
+    <nav>
+      <a href="#here" aria-current="page">Here</a>
+      <a href="#there">There</a>
+    </nav>
     <label data-on>Chosen chip</label>
     <label>Other chip</label>
     <Combobox id="who" value="" required={false} invalid={false} onChange={() => {}}
@@ -102,7 +104,7 @@ test("the focus and what is chosen are seen in a contrast theme", {
     // What is chosen does not look like what is not.
     for (const [chosen, other] of [
       [page.getByText("Chosen day"), page.getByText("Other day")],
-      [page.getByRole("link", { name: "Here" }), page.getByRole("link", { name: "There" })],
+      [page.getByRole("link", { name: "Here", exact: true }), page.getByRole("link", { name: "There" })],
       [page.getByText("Chosen chip"), page.getByText("Other chip")],
     ])
       assert.notEqual(
