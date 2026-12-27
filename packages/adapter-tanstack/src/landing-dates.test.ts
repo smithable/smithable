@@ -140,11 +140,13 @@ test("dates that may not be the same stay apart, and an end that leads a section
 app: { name: Days }
 models:
   Day: { fields: { name: string!, on: { type: date, required: true, unique: true } } }
-  Trip: { fields: { name: string!, leaves: date!, back: date! } }
+  Trip: { fields: { name: string!, leaves: date!, back: { type: date, required: true, unique: true } } }
+  Shift: { fields: { name: string!, at: { type: datetime, required: true, unique: true } } }
 pages:
   home: { route: /, landing: { days: { records: Day }, trips: { records: Trip }, home: { records: Trip } } }
   days: { crud: Day }
   trips: { crud: Trip }
+  shifts: { calendar: { model: Shift } }
 `,
   }).ir as SpecIR;
   const { ux, diagnostics } = validateUx(
@@ -158,7 +160,15 @@ pages:
   expect(diagnostics).toEqual([]);
   const samples = {
     Day: ["2026-10-12", "2026-10-19", "2026-10-26"].map((on, i) => ({ name: `Day ${i}`, on })),
-    Trip: [{ name: "Out", leaves: "2026-10-18", back: "2026-10-19" }],
+    Trip: [
+      { name: "Out", leaves: "2026-10-12", back: "2026-10-14" },
+      { name: "Over", leaves: "2026-10-18", back: "2026-10-19" },
+      { name: "Again", leaves: "2026-10-20", back: "2026-10-21" },
+    ],
+    Shift: ["2026-10-12T08:00", "2026-10-19T08:00", "2026-10-26T08:00"].map((at, i) => ({
+      name: `Shift ${i}`,
+      at,
+    })),
   };
   const seed =
     generateApp(spec, { smithableVersion: "0.0.0", auth, ux, samples }).find(
@@ -167,9 +177,17 @@ pages:
   // Three Mondays are three Mondays still.
   for (const week of [1, 2, 3])
     expect(seed).toMatch(new RegExp(`on: aroundToday\\(.*, ${week}\\)`));
-  expect(seed).toContain(
-    'back: dayAfter(aroundToday(new Date("2026-10-18T00:00:00Z"), 1).slice(0, 10), 1)',
-  );
+  for (const [leaves, week, days] of [
+    ["2026-10-12", 1, 2],
+    ["2026-10-18", 1, 1],
+    ["2026-10-20", 2, 1],
+  ])
+    expect(seed).toContain(
+      `back: dayAfter(aroundToday(new Date("${leaves}T00:00:00Z"), ${week}).slice(0, 10), ${days})`,
+    );
+  // Beside a calendar too, from the week that is now.
+  for (const week of [0, 1, 2])
+    expect(seed).toMatch(new RegExp(`at: instantOf\\(aroundToday\\(.*, ${week}\\)`));
 });
 
 test("each date a section is led by moves, also beside a calendar of another one", () => {

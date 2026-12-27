@@ -846,16 +846,20 @@ export function seedModule(
     for (const d of dates)
       if (d.ends && d.ends !== inCalendar && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
     const seeded = seedRows(model, options);
+    // Where such a date may not be the same twice, the samples keep their distance: all of them
+    // move by the same number of weeks, counted here from the first one's.
+    const moved = [...starts, ...startOf.keys()];
+    const apart = moved.some(
+      (f) => f.unique || model.unique?.some((u) => u.fields.includes(f.name)),
+    );
+    const week = (value: unknown) =>
+      Math.floor((Date.parse(String(value).slice(0, 10)) / 86_400_000 + 3) / 7);
+    const first = Math.min(
+      ...seeded.flatMap((r) => moved.map((f) => week(r[f.name]))).filter(Number.isFinite),
+    );
     const rows = seeded.map((row, i) => {
-      const weekOf = (field: FieldIR) => {
-        if (field === inCalendar) return i % 2;
-        const alone = field.unique || [...startOf].some(([end, s]) => s === field && end.unique);
-        if (!alone) return (i % 2) + 1;
-        // Dates that may not be the same stay apart: one of each weekday in a week.
-        const day = (r: Record<string, unknown>) =>
-          new Date(String(r[field.name]).slice(0, 10)).getUTCDay();
-        return 1 + seeded.slice(0, i).filter((r) => day(r) === day(row)).length;
-      };
+      const weekOf = (field: FieldIR) =>
+        (apart ? week(row[field.name]) - first : i % 2) + (field === inCalendar ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
