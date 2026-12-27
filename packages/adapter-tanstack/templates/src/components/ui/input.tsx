@@ -54,6 +54,7 @@ export function Checkbox({ className, ...props }: React.ComponentProps<"input">)
   );
 }
 
+/** A block, so that a form's space under it counts, and no wider than its words: a press beside them is none on the field. */
 export function Label({
   className,
   htmlFor,
@@ -63,7 +64,7 @@ export function Label({
   return (
     <label
       htmlFor={htmlFor}
-      className={cn("text-sm font-semibold leading-5", className)}
+      className={cn("block w-fit text-sm font-semibold leading-5", className)}
       {...props}
     >
       {children}

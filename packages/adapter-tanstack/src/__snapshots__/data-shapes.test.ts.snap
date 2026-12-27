@@ -2453,6 +2453,7 @@ export const messageOurs: string[] = ["admin", "agent"];
 
 export const messageUi: RecordUi<MessageRow> = {
   model: "Message",
+  filesPath: "/files/message",
   label: "Message",
   pluralLabel: "Messages",
   titleField: "content",
@@ -3094,6 +3095,7 @@ export type SupportCaseRow = typeof schema.supportCases.$inferSelect;
 
 export const supportCaseUi: RecordUi<SupportCaseRow> = {
   model: "SupportCase",
+  filesPath: "/files/support-case",
   label: "Support case",
   pluralLabel: "Support cases",
   titleField: "subject",
@@ -6153,6 +6155,7 @@ export type InvoiceRow = typeof schema.invoices.$inferSelect & {
 
 export const invoiceUi: RecordUi<InvoiceRow> = {
   model: "Invoice",
+  filesPath: "/files/invoice",
   label: "Invoice",
   pluralLabel: "Invoices",
   titleField: "number",
@@ -10161,6 +10164,7 @@ export type ListingRow = typeof schema.listings.$inferSelect;
 
 export const listingUi: RecordUi<ListingRow> = {
   model: "Listing",
+  filesPath: "/files/listing",
   label: "Listing",
   pluralLabel: "Listings",
   titleField: "title",
@@ -10734,6 +10738,7 @@ export type TenantRow = typeof schema.tenants.$inferSelect;
 
 export const tenantUi: RecordUi<TenantRow> = {
   model: "Tenant",
+  filesPath: "/files/tenant",
   label: "Tenant",
   pluralLabel: "Tenants",
   titleField: "name",
