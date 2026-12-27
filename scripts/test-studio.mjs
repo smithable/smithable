@@ -5312,9 +5312,22 @@ try {
       g("update-ref", "refs/smithable/fix/demo", held);
       try {
         await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page
-          .getByText("You are on the fix demo (the branch fix/demo)")
-          .waitFor({ timeout: 30000 * P });
+        await firstWindow("nocode");
+        const repair = page.getByText(
+          "The fix is open. Make your repair in Code, then publish it.",
+          {
+            exact: true,
+          },
+        );
+        const details = page.getByText(
+          "You are on the fix demo (the branch fix/demo): repair src/custom/ until the app works, then publish.",
+          { exact: true },
+        );
+        await repair.waitFor({ timeout: 30000 * P });
+        await details.waitFor({ state: "hidden" });
+        await firstWindow("code");
+        await details.waitFor({ timeout: 30000 * P });
+        await firstWindow("nocode");
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error(
             `the project is on ${g("rev-parse", "--abbrev-ref", "HEAD")}, not fix/demo`,
@@ -5331,7 +5344,14 @@ try {
         g("checkout", start);
         g("update-ref", "-d", "refs/smithable/fix/demo");
         await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page.getByText("Its held version is no longer kept").waitFor({ timeout: 30000 * P });
+        await page
+          .getByText(
+            "The saved fix has been replaced. You can finish and publish the repair you opened.",
+            {
+              exact: true,
+            },
+          )
+          .waitFor({ timeout: 30000 * P });
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error("the owner's branch did not open after its ref was gone");
       } finally {
