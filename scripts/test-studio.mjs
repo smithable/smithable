@@ -1647,7 +1647,7 @@ try {
       await op("addAction", {
         action: "cancelOrder",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         when: { status: "placed" },
       });
       await last
@@ -1662,7 +1662,7 @@ try {
       for (let attempt = 1; ; attempt++) {
         await row.getByRole("button", { name: "Cancel order" }).click({ timeout: 60000 * P });
         try {
-          await row.getByText("Canceled").waitFor({ timeout: 10000 * P });
+          await row.getByText("Cancelled").waitFor({ timeout: 10000 * P });
           break;
         } catch (error) {
           if (attempt === 3) throw error;

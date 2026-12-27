@@ -85,7 +85,7 @@ pages:
       recent: { records: Incident, where: { status: resolved }, limit: 5 }
       planned: { records: Maintenance, limit: 3 }
       perMonth: { chart: { count: Incident, by: detectedAt } }
-      footer: {}
+      footer:
   history:
     articles: { model: Incident, title: title, body: summary, date: detectedAt }
   incidents:

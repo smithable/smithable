@@ -10,7 +10,7 @@
   phone: +46 8 555 012 34
   segment: enterprise
   creditLimit: 25000
-  notes: Runs the night ferries between Stockholm and Turku. Asked for a quote on express shipping in the spring. They canceled ORD-1004 because the delivery window clashed with a dry-dock week; ask about their maintenance calendar before quoting dates.
+  notes: Runs the night ferries between Stockholm and Turku. Asked for a quote on express shipping in the spring. They cancelled ORD-1004 because the delivery window clashed with a dry-dock week; ask about their maintenance calendar before quoting dates.
 - name: Skerry Software
   email: hello@skerry.example
   phone: +358 18 123 45
@@ -87,7 +87,7 @@
   phone: +358 18 341 56
   segment: smb
   creditLimit: 5000
-  notes: Repairs and winters about forty boats a year. Canceled ORD-1016 when a customer's refit was put off until spring; they expect to order again in March. The owner, Johan, answers the phone only before ten.
+  notes: Repairs and winters about forty boats a year. Cancelled ORD-1016 when a customer's refit was put off until spring; they expect to order again in March. The owner, Johan, answers the phone only before ten.
 - name: Umeå Regional Services
   email: upphandling@umearegion.example
   phone: +46 90 555 31 20
