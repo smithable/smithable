@@ -1457,15 +1457,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Fråga, assistenten i appen, är på för ${whom}, ${may === "change" ? "läser och ändrar det de får" : "läser bara"}. Dess modell är den som den som driver appen ställer in; det här kortet kan inte säga var den modellen körs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `Modellerna som hjälper till att bygga appen: ${
+      `För att bygga appen begär projektet ${
         policy === "local-only"
-          ? "bara modeller på skaparens egen dator"
+          ? "bara lokala modeller"
           : policy === "eu-only"
-            ? "bara modeller som körs inom EU"
+            ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "bara de leverantörer som kontextfilen tillåter"
-              : "den bästa inställda modellen, var den än körs"
-      }.`,
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
+              : "den bästa tillgängliga modellen, oavsett var den körs"
+      }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",
     builtTitle: "Vad som är genererat och vad som är eget",
     builtWith: (adapter?: string, database?: string) =>

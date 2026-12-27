@@ -8,7 +8,7 @@ import { usePendingEdit } from "./pending-edit";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
 import { Wizard, type WizardKind } from "./Wizard";
 
-type ModelNotice = Pick<Project, "ai" | "aiEu" | "aiPrivacy">;
+type ModelNotice = Pick<Project, "ai" | "aiUnread" | "aiEu" | "aiPrivacy">;
 
 interface Request {
   id: number;

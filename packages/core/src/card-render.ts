@@ -62,10 +62,11 @@ const SENSITIVE: Record<SensitiveKind, string> = {
 };
 
 const POLICY: Record<CardFacts["outside"]["aiPolicy"], string> = {
-  "local-only": "only models on the maker's own machine",
-  "eu-only": "only models hosted in the EU",
+  "local-only": "only local models",
+  "eu-only": "local and EU-hosted models",
   "best-available": "the best model configured, wherever it runs",
-  custom: "only the providers the context file allows",
+  custom:
+    "providers named in the context file, otherwise the host’s list or local models if neither has a list",
 };
 
 const ANALYTICS: Record<string, string> = {
@@ -268,7 +269,9 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
       `Ask, the assistant in the app, is on for ${whom}, ${access.ask.may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     );
   }
-  talks.push(`The models that help build the app: ${POLICY[outside.aiPolicy]}.`);
+  talks.push(
+    `The project requests ${POLICY[outside.aiPolicy]} for building the app. The host may be stricter.`,
+  );
   if (responsible.customCode)
     talks.push("Custom code and plugins may call services this card cannot see.");
   out.push({ h2: "What it talks to outside the app" }, { ul: talks });

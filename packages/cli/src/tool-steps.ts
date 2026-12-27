@@ -16,12 +16,12 @@ import {
   goneFirst,
   inSnapshot,
   inTurn,
-  quoteReferences,
   rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
+  wholeReferences,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
@@ -162,7 +162,7 @@ export async function createMigration(
       const fills = [...(migration.fill ?? [])];
       if (sql.some((s) => s.includes("`__new_")))
         fills.push(...looseColumnsHere(root, tags, from, statements));
-      return sql.map((s) => fillColumns(copyKeptColumns(quoteReferences(s), from), fills));
+      return sql.map((s) => fillColumns(copyKeptColumns(wholeReferences(s, to), from), fills));
     };
     const first = base;
     for (const m of inTurn(migration.models ?? [], undefined, (name) => inSnapshot(first, name))) {
