@@ -146,6 +146,8 @@ describe("YamlEditor changes only what it targets", () => {
     expect(set('a:\n  "f": &v\n  # why\n  g: 1\n', ["a", "f"])).toBe(
       'a:\n  "f": &v x\n  # why\n  g: 1\n',
     );
+    // A no-break space is a letter of the anchor's name.
+    expect(set("a:\n  f: &v\u00a0 # why\n", ["a", "f"])).toBe("a:\n  f: &v\u00a0 x # why\n");
     expect(set("a:\r\n  f:\r\n  g: 1\r\n", ["a", "f"])).toBe("a:\r\n  f: x\r\n  g: 1\r\n");
     expect(set("a: { f:, g: 1 }\n", ["a", "f"])).toBe("a: { f: x, g: 1 }\n");
     expect(set("a: { f: , g: 1 }\n", ["a", "f"])).toBe("a: { f: x , g: 1 }\n");
