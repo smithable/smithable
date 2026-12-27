@@ -1,6 +1,6 @@
 # A record that closes its lines (design)
 
-Status: 2026-12-25, the shape is chosen (A, §3); steps 1 and 2 are built (§9).
+Status: 2026-12-27, the shape is chosen (A, §3); all four steps are built (§9).
 
 A week's hours are approved, an invoice is sent, an order is packed. From then on the record's own
 fields can be read-only (`locked` with a condition, [record-rules.md](record-rules.md) §2), but
