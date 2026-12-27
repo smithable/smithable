@@ -219,7 +219,8 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
-        "Move the changes into smithable.yml or src/custom/, or run with --force to overwrite them.\n" +
+        "Move the changes into smithable.yml or src/custom/. To give an edit up, run this in the app's folder, then run this again: the files are written anew, and Git's history keeps your edit.\n" +
+        `  ${giveUp(edited)}\n` +
         edited
           .flatMap((path) => {
             // A page's list route: the edit can move into a custom page.
@@ -967,6 +968,16 @@ function hash(text: string | Buffer): string {
 
 export function hashFile(path: string): string {
   return hash(readFileSync(path, "utf8"));
+}
+
+/**
+ * The commands that give up hand edits, committed or not: the edit is committed first, so Git keeps
+ * it, then the files are removed. Only these paths go into the commits, whatever else is staged, and
+ * each is taken as it is written ("[id].tsx" is one file).
+ */
+function giveUp(paths: string[]): string {
+  const these = paths.map((p) => `':(literal)${p.replaceAll("'", "'\\''")}'`).join(" ");
+  return `git add -- ${these} && (git diff --cached --quiet -- ${these} || git commit -qm "Keep hand edits" -- ${these}) && git rm -q -- ${these} && git commit -qm "Give up hand edits" -- ${these}`;
 }
 
 /** The names of the files in a folder of src/custom/ that end so, without the end. */

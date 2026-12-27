@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
+import { runtimeDrift } from "./maintenance.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
@@ -68,7 +69,7 @@ async function placeOf(dir: string): Promise<{ args: string[]; env: NodeJS.Proce
 
 /** `smithable run [dir]`: regenerates if needed, starts the dev server and opens the app. */
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
-  const code = await prepareDevApp(dir, io);
+  const code = await prepareDevApp(dir, io, { asItIs: true });
   if (code !== 0) return code;
   const place = await placeOf(dir);
   const server = spawn("pnpm", ["dev", ...place.args], {
@@ -109,13 +110,22 @@ async function passOn(
   }
 }
 
-export function prepareDevApp(dir: string, io: Io): Promise<number> {
-  return projectCommand(dir, io, (root) =>
-    generateStandalone(root, io, {
-      tools: !existsSync(join(root, "node_modules")),
-      force: false,
-    }),
-  );
+export function prepareDevApp(
+  dir: string,
+  io: Io,
+  { asItIs = false }: { asItIs?: boolean } = {},
+): Promise<number> {
+  return projectCommand(dir, io, async (root) => {
+    const installed = existsSync(join(root, "node_modules"));
+    // Only to look at it, nobody has to take an update's files first.
+    if (asItIs && installed && runtimeDrift(root).differences.length) {
+      io.out(
+        'An update to this version of Smithable waits: the app starts as it was last generated. "smithable upgrade" brings it.\n',
+      );
+      return 0;
+    }
+    return generateStandalone(root, io, { tools: !installed, force: false });
+  });
 }
 
 async function waitThenOpen(

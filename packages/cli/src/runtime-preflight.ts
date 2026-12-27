@@ -6,7 +6,7 @@ import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack"
 import { YamlEditor } from "@smithable/core";
 import { copiesBehind } from "./copies.js";
 import { generate, readRecord } from "./generate.js";
-import { git, gitRead, indexRefusal, ownRepository, trailer } from "./git.js";
+import { git, gitRead, indexRefusal, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
 import {
@@ -37,6 +37,7 @@ import {
   treeText,
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
+import { customLines } from "./upgrade.js";
 import { loadSpec } from "./validate.js";
 
 const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
@@ -165,7 +166,7 @@ export async function runtimePreflight(
   }
   if (!clean(dir)) {
     io.err(
-      "A runtime update is needed. Commit or set aside the local changes and retry. The files and your pending edit are unchanged.\n",
+      `A runtime update is needed, and there are local changes. ${uncommittedRefusal(dir, "then retry") ?? ""}The files and your pending edit are unchanged.\n`,
     );
     return { ok: false };
   }
@@ -404,14 +405,21 @@ function check(
     });
     let output = "";
     function keep(chunk: Buffer) {
-      output = (output + chunk.toString()).slice(-8192);
+      // Long enough that a line of the app's own code is not cut off before it is picked out.
+      output = (output + chunk.toString()).slice(-(1 << 20));
     }
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
     child.on("error", (error) => reject(new Error(`${phase} failed (${error.message}).`)));
     child.on("close", (status) => {
       if (status === 0) resolve();
-      else reject(new Error(`${phase} failed.\n${output.trim()}\n`));
+      else {
+        const custom = customLines(output);
+        const said = custom.length
+          ? `Your code in src/custom/ no longer fits what Smithable generates:\n${custom.map((l) => `  ${l.trim()}`).join("\n")}`
+          : output.slice(-8192).trim();
+        reject(new Error(`${phase} failed.\n${said}\n`));
+      }
     });
   });
 }

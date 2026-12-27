@@ -34,6 +34,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
+import { runtimeDrift } from "./maintenance.js";
 import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from "./managed.js";
 import {
   type FilesPlan,
@@ -805,17 +806,29 @@ async function undoLocked(
   }
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
   if (restored) flags.onRestored?.();
+  const again = updateAgain(dir, target);
   if (flags.outcome)
     Object.assign(flags.outcome, {
-      summary: `Undid: ${target.subject}.`,
+      summary: `Undid: ${target.subject}.${again}`,
       ...(ended ? { signInsGone: ended } : {}),
     });
   const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
   io.out(
-    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}\n` +
+    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;
+}
+
+/** What follows the undo of an update to another Smithable: it can be taken back, not declined. */
+function updateAgain(dir: string, target: { sha: string; runtime?: boolean }): string {
+  const body = git(dir, ["log", "-1", "--format=%B", target.sha]).out;
+  if (!target.runtime && !trailer(body, "Smithable-Upgrade")) return "";
+  const { compatible, differences } = runtimeDrift(dir);
+  if (!differences.length) return "";
+  return compatible
+    ? " The next change brings the update back."
+    : ' The app cannot be changed again until "smithable upgrade" brings the update back.';
 }
 
 /** Whether a revert stopped at files that a later change edited too. */
