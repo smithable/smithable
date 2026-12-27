@@ -1,0 +1,8 @@
+id: dark-band-short-fade
+title: On a wide screen a dark band on a landing page could spend more height fading in and out than on its content.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/styles.css]
+migration: none
