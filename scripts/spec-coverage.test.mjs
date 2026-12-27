@@ -200,7 +200,13 @@ test("the report needs every linked check from one run and rejects stale or part
   one("other", ["colour"]);
   writeFileSync(
     join(dir, "app.json"),
-    JSON.stringify({ run: "run1", commit: result.commit, version: "old", app: "app", ids: ["days"] }),
+    JSON.stringify({
+      run: "run1",
+      commit: result.commit,
+      version: "old",
+      app: "app",
+      ids: ["days"],
+    }),
   );
   assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
 });
