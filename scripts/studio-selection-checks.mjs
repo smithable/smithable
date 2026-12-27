@@ -369,6 +369,83 @@ export async function checkStudioSelection(browser, base, shot) {
     // Closing the form leaves Select on: only Escape or Select again end it (T1684).
     assert.equal(await select.getAttribute("aria-pressed"), "true");
     await frame.locator("html[data-sm-selecting]").waitFor();
+    // The page moves between the press and the release, as when its scroll is put back after a load
+    // or a bar above the preview goes away (T6115): what was pressed is picked, not the section
+    // around it. On a page that stays, or with a pointer that itself moves off, it is not.
+    const pressed = async (target, move) => {
+      const box = await target.boundingBox();
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await move(at, box.height);
+      await page.mouse.up();
+    };
+    const scrolled = (by) =>
+      link.evaluate((node, by) => {
+        const view = node.ownerDocument.defaultView;
+        const from = view.scrollY;
+        view.scrollBy({ top: by, behavior: "instant" });
+        return Math.abs(view.scrollY - from);
+      }, by);
+    const shown = page.locator('iframe[title="App preview"]');
+    const shifted = (transform) =>
+      shown.evaluate((node, transform) => {
+        const from = node.getBoundingClientRect().top;
+        node.style.transform = transform;
+        return Math.abs(node.getBoundingClientRect().top - from);
+      }, transform);
+    for (const moved of [
+      (height) => scrolled(height * 2),
+      (height) => shifted(`translateY(-${height * 2}px)`),
+    ]) {
+      await pressed(link, async (_, height) =>
+        assert.ok((await moved(height)) > height, "the page did not move under the pointer"),
+      );
+      await form.waitFor();
+      await hero.locator("a[data-sm-selected]").waitFor();
+      await shifted("");
+      await form.getByRole("button", { name: "Close selection", exact: true }).click();
+      await form.waitFor({ state: "hidden" });
+    }
+    // A link that is pressed and moved further is dragged, with no click at all: so the button's
+    // edge, let go two pixels below it on a page that stays, and then the heading.
+    const heading = hero.getByRole("heading", { level: 1 });
+    for (const leave of [
+      async () => {
+        const { x, y, width, height } = await link.boundingBox();
+        await page.mouse.move(x + width / 2, y + height - 1);
+        await page.mouse.down();
+        await page.mouse.move(x + width / 2, y + height + 1);
+        await page.mouse.up();
+      },
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await scrolled(20);
+          await page.mouse.move(x, y + height);
+        }),
+      // Off and back again, onto the text that came under it.
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await page.mouse.move(x, y + height);
+          assert.ok((await scrolled(height)) > height / 2, "the page did not move");
+          await page.mouse.move(x, y);
+        }),
+    ]) {
+      await scrolled(-10000);
+      // Text the last one left marked would be dragged, too.
+      await heading.evaluate((node) => node.ownerDocument.getSelection().removeAllRanges());
+      await leave();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor();
+      assert.equal(await heading.evaluate((node) => node.isContentEditable), false);
+      await page
+        .getByRole("dialog")
+        .and(overlay)
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor({ state: "hidden" });
+    }
+    await scrolled(-10000);
+    assert.equal(await select.getAttribute("aria-pressed"), "true");
     await link.click();
     await form.waitFor();
     await page.waitForFunction(() => {

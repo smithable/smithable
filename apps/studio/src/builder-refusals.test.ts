@@ -560,6 +560,7 @@ const TAKEN: Record<string, OperationArgs[]> = {
 const NO_NAME = new Set([
   "setAppLook",
   "setSiteHeader",
+  "setBuiltWith",
   "setAiBadge",
   "setPictureStyle",
   "setAssistantVoice",

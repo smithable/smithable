@@ -1,0 +1,8 @@
+id: calendar-for-keyboard-and-reader
+title: The calendar faded days outside the month, told today and a block's value by colour alone, and had a tab stop for every empty hour.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:calendar]
+migration: none
