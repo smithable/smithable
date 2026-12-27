@@ -205,7 +205,7 @@ test("models.*.capacity", () => {
   const sessionId = db.insert(sessions).values({
     title: "Mending", startsAt: new Date("2099-01-15T10:00:00Z"), seats: 2,
   }).returning().get().id;
-  db.insert(bookings).values([{ sessionId }, { sessionId, status: "canceled" }]).run();
+  db.insert(bookings).values([{ sessionId }, { sessionId, status: "cancelled" }]).run();
   expect(bookingData.places(sessionId)).toMatchObject({ taken: 1, max: 2 });
 });
 
