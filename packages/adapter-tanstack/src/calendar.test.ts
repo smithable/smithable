@@ -357,7 +357,7 @@ test("the calendar says today, a block's colour and one tab stop for each day (a
 test("a calendar coloured by a choice gives each block the value in words", () => {
   const withStatus = spec.replace(
     "startsAt: datetime! }",
-    'startsAt: datetime!, status: planned | cancelled }',
+    "startsAt: datetime!, status: planned | cancelled }",
   );
   const route = generate(
     withStatus,
