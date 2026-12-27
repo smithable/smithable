@@ -1590,8 +1590,11 @@ async function visitorMailFlow(dir, base) {
       .map((f) => readFileSync(join(outbox, f), "utf8"));
     if (!sent.some((m) => /^To: dev-admin@/m.test(m)))
       throw new Error(`the admin was not mailed: ${sent.length} mails`);
-    if (sent.some((m) => /victim@example\.com/.test(m.split("\n\n")[0])))
+    if (sent.some((m) => /^(To|Cc|Bcc):.*victim@example\.com/im.test(m.split("\n\n")[0])))
       throw new Error("a visitor's message mailed the address typed into it");
+    // The starter's own notice: a reply to it answers the visitor.
+    if (!sent.some((m) => /^Reply-To: .*victim@example\.com/im.test(m.split("\n\n")[0])))
+      throw new Error("no notice whose reply answers the visitor");
     console.log(
       "  ✓ outgoing mail: a visitor's contact message mails the admin, never the address typed into it",
     );
@@ -3165,6 +3168,8 @@ async function mailThreadFlow(dir, base) {
   };
   const done = [];
   try {
+    // The starter's own notice of a message would take the name below and add a mail to each count.
+    ok(smithable(dir, "op", "removeOutgoing", "messageReceived"));
     for (const args of [
       ["addModel", "Reply", "message=Message!", "from=email", "body=text!"],
       ["addField", "Message", "handled", "bool"],
@@ -10561,8 +10566,9 @@ async function aiMarkCheck(dir, base) {
 }
 
 /**
- * A privacy page (legal: privacy): written from the app, open to visitors, naming the operator
- * from the content file, with its parts; linked from the site's footer and never from the menu.
+ * A privacy page (legal: privacy): written from the app, naming the operator from the content
+ * file, with its parts. A public one is linked from the site's footer and never from the menu; an
+ * internal tool's is behind sign-in, where no visitor reads it.
  */
 async function legalCheck(dir, base) {
   const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
@@ -10571,11 +10577,31 @@ async function legalCheck(dir, base) {
   if (!page) return;
   const [, id, route] = page;
   const problems = [];
-  const response = await fetch(`${base}${route}`);
-  const html = await response.text();
-  if (response.status !== 200) problems.push(`${route} answers ${response.status}`);
   const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
   const operator = new RegExp(`^  ${id}:[\\s\\S]*?      name: (.+)$`, "m").exec(content)?.[1];
+  const auth = validateAuth({
+    path: "smithable.auth.yml",
+    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
+  }).auth;
+  const visible = !auth || auth.signIn === "none" || auth.public.pages.includes(id);
+  const response = await fetch(`${base}${route}`);
+  let html = await response.text();
+  if (visible && response.status !== 200) problems.push(`${route} answers ${response.status}`);
+  if (!visible) {
+    // The operator's email: its name may be the app's, which the sign-in page shows.
+    const email = new RegExp(`^  ${id}:[\\s\\S]*?      email: (.+)$`, "m").exec(content)?.[1];
+    if (email && html.includes(email)) problems.push("a visitor reads the page");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await signInAs(page, base, "admin");
+      await open(page, `${base}${route}`);
+      await page.locator("h2").first().waitFor();
+      html = await page.content();
+    } finally {
+      await browser.close();
+    }
+  }
   if (operator && !html.includes(operator)) problems.push("the operator's name is not on the page");
   const parts = (html.match(/<h2[^>]*>/g) ?? []).length;
   if (parts < 5) problems.push(`only ${parts} parts`);
@@ -10585,11 +10611,14 @@ async function legalCheck(dir, base) {
   // signing in (T4665).
   if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
     problems.push("a contact form's mail is not told as the app has it");
-  const home = await (await fetch(`${base}/`)).text();
-  if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
+  if (visible) {
+    const home = await (await fetch(`${base}/`)).text();
+    if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
+  }
   const ok = problems.length === 0;
+  const where = visible ? "linked from the footer" : "read only after sign-in";
   console.log(
-    `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, linked from the footer${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
+    `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, ${where}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
   if (!ok) failures.push("privacy page");
 }

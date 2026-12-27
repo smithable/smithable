@@ -32328,6 +32328,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
@@ -32738,6 +32739,7 @@ export const messageData = {
         values = messageData.checkCreate(tx, viewer, values);
         const made = tx.insert(schema.messages).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Message", record: made.id });
+        outgoing(tx, viewer, "Message", "created", made);
         return made;
       });
     } catch (error) {
@@ -32795,6 +32797,7 @@ export const messageData = {
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
+        outgoing(tx, viewer, "Message", what, after, before);
         return after;
       });
     } catch (error) {
@@ -32833,6 +32836,7 @@ export const messageData = {
         const gone = tx.delete(schema.messages).where(eq(schema.messages.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Message", record: id, title: gone.name });
+          outgoing(tx, viewer, "Message", "deleted", gone);
         }
       });
     } catch (error) {
@@ -32868,6 +32872,7 @@ export const messageData = {
           const gone = tx.delete(schema.messages).where(eq(schema.messages.id, row.id)).returning().get();
           if (gone) {
             audit(tx, viewer, { action: "deleted", model: "Message", record: row.id, title: gone.name });
+            outgoing(tx, viewer, "Message", "deleted", gone);
           }
         } catch (error) {
           const refused = refusal(error);
@@ -33041,6 +33046,7 @@ import { blank, counts, fillText } from "#/kit/outgoing";
 import { sessionName } from "./session.name";
 import { bookingName } from "./booking.name";
 import { type Happening, linkTo, mailedNobody, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { oneAddress } from "#/kit/reply-to";
 import { dayWords, listText } from "#/kit/outgoing.server";
 
 type Tx = Pick<typeof db, "select" | "insert" | "query">;
@@ -33117,6 +33123,20 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
       link: \`/sessions/\${r.id}\`,
     };
   },
+  "Message": (_tx, r) => {
+    const title = String(String(r.name ?? r.id));
+    return {
+      subject: \`Message: \${title}\`,
+      title,
+      labels: [["name", "Name"], ["email", "Email"], ["message", "Message"]],
+      values: {
+        "name": formatValue({ name: "name", label: "Name", kind: "string", required: false }, r.name, app),
+        "email": formatValue({ name: "email", label: "Email", kind: "email", required: false }, r.email, app),
+        "message": formatValue({ name: "message", label: "Message", kind: "text", required: false }, r.message, app),
+      },
+      link: \`/messages/\${r.id}\`,
+    };
+  },
 };
 
 
@@ -33134,6 +33154,8 @@ const ENTRIES: {
   show?: string[] | "none";
   /** For a change: what the listed fields were before, too. */
   previous?: true;
+  /** Where a reply to the mail goes: the record's own address. */
+  replyTo?: (r: Row) => string | undefined;
   /** The texts use {before.<field>}: the record before the change is read too. */
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
@@ -33179,6 +33201,14 @@ const ENTRIES: {
     name: "todaysBookings",
     model: "Booking",
     when: "timer:morning",
+    to: (tx, _r) => people(tx, eq(schema.user.role, "admin")),
+    role: "admin",
+  },
+  {
+    name: "messageReceived",
+    model: "Message",
+    when: "created",
+    replyTo: (r) => oneAddress(r.email),
     to: (tx, _r) => people(tx, eq(schema.user.role, "admin")),
     role: "admin",
   },
@@ -33243,7 +33273,7 @@ export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: str
     // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
     const fill = (text: string, oneLine = false) =>
       fillText(text, (path) => path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number };
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number, ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {}) };
     queueMail(tx, viewer, happening, to, entry.when === "created");
   }
 }
@@ -37458,6 +37488,12 @@ export const CARDS: Record<string, CardFacts> = {
           fields: "list",
           text: "Every day at 06:30: the day's bookings (session, attendee) to the administrators by mail; nothing to send is skipped.",
         },
+        {
+          name: "messageReceived",
+          to: "mail",
+          fields: ["Name", "Email", "Message"],
+          text: "When a message is added: mails every admin.",
+        },
       ],
       push: [],
       sms: [],
@@ -39724,6 +39760,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 // Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
 import { createFileRoute } from "@tanstack/react-router";
 import { bookingData } from "#/generated/booking.server";
+import { messageData } from "#/generated/message.server";
 import { sessionData } from "#/generated/session.server";
 import { liveReaders, openStream } from "#/kit/live.server";
 import { auth } from "#/lib/auth";
@@ -39731,6 +39768,7 @@ import { auth } from "#/lib/auth";
 // Whether a person may read a record, by model: the read rule its page applies.
 liveReaders({
   "Booking": (viewer, id) => bookingData.canRead(viewer, id),
+  "Message": (viewer, id) => messageData.canRead(viewer, id),
   "Session": (viewer, id) => sessionData.canRead(viewer, id),
 });
 
@@ -41866,7 +41904,7 @@ const facts: LegalFacts = {
   ],
   forms: [{ label: messageUi.pluralLabel, fields: ["name", "email", "message"] }],
   uploads: true,
-  mailAbout: ["bookings", "sessions"],
+  mailAbout: ["bookings", "sessions", "messages"],
 };
 
 
@@ -43449,6 +43487,8 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/person-time.server.ts",
   "kit: src/kit/receipts.server.ts",
   "kit: src/kit/refusal.ts",
+  "kit: src/kit/reply-to.test.ts",
+  "kit: src/kit/reply-to.ts",
   "kit: src/kit/search.ts",
   "kit: src/kit/security.ts",
   "kit: src/kit/show-window.ts",
@@ -43621,10 +43661,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/message.import.server.ts": "8824fe78 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "cc488091 generated",
+  "src/generated/message.server.ts": "da70d0bc generated",
   "src/generated/message.ts": "d81d4b04 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "681bb423 generated",
+  "src/generated/outgoing.server.ts": "939fe818 generated",
   "src/generated/pages.ts": "eba2e1fa generated",
   "src/generated/post.import.server.ts": "7abd9066 generated",
   "src/generated/post.import.ts": "ecea506c generated",
@@ -43734,7 +43774,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -43742,6 +43782,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/reply-to.test.ts": "9a55dda8 kit",
+  "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -43763,7 +43805,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "83e01f2d generated",
+  "src/lib/app-card.server.ts": "e3cb4abc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "464e0939 generated",
@@ -43798,7 +43840,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/admin/sessions/index.tsx": "35b3fafb generated",
   "src/routes/admin/sessions/new.tsx": "88878e43 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/live.ts": "66c7a058 generated",
+  "src/routes/api/live.ts": "a867e03a generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
@@ -43829,7 +43871,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/posts/$id.tsx": "168d0bc4 generated",
   "src/routes/posts/index.tsx": "0dd5bcac generated",
   "src/routes/posts/new.tsx": "9c08883c generated",
-  "src/routes/privacy/index.tsx": "4c2e0c32 generated",
+  "src/routes/privacy/index.tsx": "c52f0466 generated",
   "src/routes/robots[.]txt.ts": "cdc68cb7 generated",
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
   "src/routes/sessions/$id.tsx": "a9c33740 generated",
@@ -53739,6 +53781,57 @@ export const uploads = sqliteTable(
   (t) => [index("uploads_receipt").on(t.receipt), index("uploads_at").on(t.at)],
 );
 
+export const outgoingMail = sqliteTable(
+  "outgoing_mail",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** The outgoing entry's name in the spec. */
+    entry: text().notNull(),
+    /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
+    model: text(),
+    recordId: integer(),
+    to: text().notNull(),
+    subject: text().notNull(),
+    text: text().notNull(),
+    /** A thread mail's headers (docs/design/mail-threads.md §4): its own id, what it answers, the thread. */
+    messageId: text(),
+    inReplyTo: text(),
+    references: text(),
+    replyTo: text(),
+    tries: integer().notNull().default(0),
+    nextAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    sentAt: integer({ mode: "timestamp_ms" }),
+    /** Given up after a day of tries; "Send again" in Activity clears it. */
+    failedAt: integer({ mode: "timestamp_ms" }),
+    error: text(),
+  },
+  (t) => [index("outgoing_mail_due").on(t.sentAt, t.failedAt, t.nextAt)],
+);
+
+export const outgoingCall = sqliteTable(
+  "outgoing_call",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    entry: text().notNull(),
+    /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
+    model: text(),
+    recordId: integer(),
+    /** The target's name; its address and secret are OUTGOING_<TARGET>_URL and _SECRET. */
+    target: text().notNull(),
+    body: text().notNull(),
+    tries: integer().notNull().default(0),
+    nextAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    sentAt: integer({ mode: "timestamp_ms" }),
+    failedAt: integer({ mode: "timestamp_ms" }),
+    /** The answer's status, or why there was none. */
+    status: integer(),
+    error: text(),
+  },
+  (t) => [index("outgoing_call_due").on(t.sentAt, t.failedAt, t.nextAt)],
+);
+
 export const employees = sqliteTable(
   "employees",
   {
@@ -54195,6 +54288,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { messageSettable } from "#/generated/message.schema";
 import { messageData } from "#/generated/message.server";
@@ -54267,6 +54361,7 @@ export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
       const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "answered", ["status"]);
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "answered", model: "Message", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "Message", "answered", changed, before);
       const inserted = [
 
       ] as const;
@@ -54327,6 +54422,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { messageSettable } from "#/generated/message.schema";
 import { messageData } from "#/generated/message.server";
@@ -54400,6 +54496,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const checked = { updatedAt: new Date(), ...messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Message", record: changed.id, fields: ["note"] });
+      outgoing(tx, viewer, "Message", "writeNote", changed, before);
       const inserted = [
 
       ] as const;
@@ -54560,6 +54657,13 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : removed && !named.has(removed)
             ? { user: removed }
             : undefined,
+      // A mail or call given up after a day of tries can be sent again.
+      resend:
+        r.action === "mail not sent" && typeof r.details?.mail === "number"
+          ? { mail: r.details.mail }
+          : r.action === "call not made" && typeof r.details?.call === "number"
+            ? { call: r.details.call }
+            : undefined,
     };
   });
   return { lines, people };
@@ -54580,6 +54684,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 // Each of these starts its own clock when it is loaded; src/routes/health.ts loads them all.
 import "#/generated/hooks";
 import "#/kit/audit.server";
+import "#/kit/outgoing.server";
 import "#/kit/receipts.server";
 "
 `;
@@ -55789,6 +55894,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { outgoing } from "#/generated/outgoing.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -55966,6 +56072,7 @@ export const messageData = {
         values = messageData.checkCreate(tx, viewer, values);
         const made = tx.insert(schema.messages).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Message", record: made.id });
+        outgoing(tx, viewer, "Message", "created", made);
         return made;
       });
     } catch (error) {
@@ -56023,6 +56130,7 @@ export const messageData = {
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
+        outgoing(tx, viewer, "Message", what, after, before);
         return after;
       });
     } catch (error) {
@@ -56061,6 +56169,7 @@ export const messageData = {
         const gone = tx.delete(schema.messages).where(eq(schema.messages.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Message", record: id, title: gone.name });
+          outgoing(tx, viewer, "Message", "deleted", gone);
         }
       });
     } catch (error) {
@@ -56096,6 +56205,7 @@ export const messageData = {
           const gone = tx.delete(schema.messages).where(eq(schema.messages.id, row.id)).returning().get();
           if (gone) {
             audit(tx, viewer, { action: "deleted", model: "Message", record: row.id, title: gone.name });
+            outgoing(tx, viewer, "Message", "deleted", gone);
           }
         } catch (error) {
           const refused = refusal(error);
@@ -56279,6 +56389,132 @@ export const saveMyTime = createServerFn({ method: "POST" })
       .where(eq(user.id, viewer.id))
       .run();
   });
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/generated/outgoing.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { eq, type SQL } from "drizzle-orm";
+import type { db } from "#/db";
+import * as schema from "#/db/schema";
+import { app } from "#/generated/app";
+import type { Viewer } from "#/kit/access";
+import { formatValue } from "#/kit/format";
+import { blank, counts, fillText } from "#/kit/outgoing";
+import { type Happening, linkTo, mailedNobody, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { oneAddress } from "#/kit/reply-to";
+
+type Tx = Pick<typeof db, "select" | "insert">;
+type Row = Record<string, unknown>;
+
+/** The targets the outgoing section calls: the only ones src/kit/tell.server.ts may call too. */
+export const TARGETS = [] as const;
+export type Target = (typeof TARGETS)[number];
+
+/** The users that fit, with their addresses. */
+function people(tx: Tx, where: SQL): Recipient[] {
+  return tx.select({ id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+}
+
+/** A record as a mail shows it: its subject and title, each field's label and value by its name, its page. */
+type Shown = Omit<Happening, "entry" | "model" | "record" | "fields"> & {
+  title: string;
+  labels: [string, string][];
+  values: Record<string, string>;
+};
+
+/** Each model's record as a mail shows it. */
+const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
+  "Message": (_tx, r) => {
+    const title = String(String(r.name ?? r.id));
+    return {
+      subject: \`Message: \${title}\`,
+      title,
+      labels: [
+  ["name", "Name"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["message", "Message"],
+  ["status", "Status"],
+  ["note", "Note"],
+],
+      values: {
+        "name": formatValue({ name: "name", label: "Name", kind: "string", required: false }, r.name, app),
+        "email": formatValue({ name: "email", label: "Email", kind: "email", required: false }, r.email, app),
+        "phone": formatValue({ name: "phone", label: "Phone", kind: "phone", required: false }, r.phone, app),
+        "message": formatValue({ name: "message", label: "Message", kind: "text", required: false }, r.message, app),
+        "status": formatValue({
+  name: "status",
+  label: "Status",
+  kind: "choice",
+  required: false,
+  choices: [{ value: "new", label: "New" }, { value: "answered", label: "Answered" }],
+}, r.status, app),
+        "note": formatValue({ name: "note", label: "Note", kind: "text", required: false }, r.note, app),
+      },
+      link: \`/messages/\${r.id}\`,
+    };
+  },
+};
+
+
+/** The entries of the spec's outgoing section, with their texts. */
+const ENTRIES: {
+  name: string;
+  model: string;
+  when: string;
+  fits?: (r: Row) => boolean;
+  /** For a change: only one of these fields changing counts. */
+  fields?: string[];
+  subject?: string;
+  text?: string;
+  /** The fields the mail lists and a call's record carries (outgoing-templates.md §2); none for the text alone. */
+  show?: string[] | "none";
+  /** For a change: what the listed fields were before, too. */
+  previous?: true;
+  /** Where a reply to the mail goes: the record's own address. */
+  replyTo?: (r: Row) => string | undefined;
+  /** The texts use {before.<field>}: the record before the change is read too. */
+  before?: true;
+  /** The texts' placeholders one reference away, read with the record. */
+  more?: (tx: Tx, r: Row) => Record<string, string>;
+  to?: (tx: Tx, r: Row) => Recipient[];
+  /** The role it is mailed to: said in Activity when nobody has it. */
+  role?: string;
+}[] = [
+  {
+    name: "messageReceived",
+    model: "Message",
+    when: "created",
+    replyTo: (r) => oneAddress(r.email),
+    to: (tx, _r) => people(tx, eq(schema.user.role, "admin")),
+    role: "admin",
+  },
+];
+
+/**
+ * Queues what a change asks for, in its transaction: \`what\` is created, changed, deleted or the
+ * action's name; \`record\` the record after (a deleted one as it was), \`before\` before a change.
+ */
+export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: string, record: Row, before?: Row): void {
+  for (const entry of ENTRIES) {
+    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;
+    const shown = SHOWN[model]?.(tx, record);
+    if (!shown || !entry.to) continue;
+    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
+    const to = entry.to(tx, record);
+    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);
+    if (!to.length) continue;
+    const { title, labels, values, ...rest } = shown;
+    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
+    const more = entry.more?.(tx, record);
+    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
+    const fill = (text: string, oneLine = false) =>
+      fillText(text, (path) => path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number, ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {}) };
+    queueMail(tx, viewer, happening, to, entry.when === "created");
+  }
+}
 "
 `;
 
@@ -57258,7 +57494,14 @@ export const CARDS: Record<string, CardFacts> = {
     },
     outside: {
       signInCodes: true,
-      mail: [],
+      mail: [
+        {
+          name: "messageReceived",
+          to: "mail",
+          fields: ["Name", "Email", "Phone", "Message", "Status", "Note"],
+          text: "When a message is added: mails every admin.",
+        },
+      ],
       push: [],
       sms: [],
       calls: [],
@@ -57710,6 +57953,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -57763,6 +58007,9 @@ const menus: MenuUi[] = [
 const landingRoutes = ["/"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
 const visitorRoutes = ["/services", "/about", "/people", "/privacy", "/sign-in"];
+
+/** The kind of record each page shows: its lists load again when a notice is about one. */
+const pageModels: Record<string, string> = { people: "Employee", messages: "Message" };
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
@@ -57859,6 +58106,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -57866,7 +58114,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : (
-          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
+          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<NoticeSound />}>
             {children}
           </AppShell>
         )}
@@ -57911,6 +58159,38 @@ function AboutPage() {
     </div>
   );
 }
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/routes/api/live.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
+import { createFileRoute } from "@tanstack/react-router";
+import { messageData } from "#/generated/message.server";
+import { liveReaders, openStream } from "#/kit/live.server";
+import { auth } from "#/lib/auth";
+
+// Whether a person may read a record, by model: the read rule its page applies.
+liveReaders({
+  "Message": (viewer, id) => messageData.canRead(viewer, id),
+});
+
+export const Route = createFileRoute("/api/live")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const headers = request.headers;
+        const session = await auth.api.getSession({ headers });
+        if (!session) return new Response("Sign in first.", { status: 401 });
+        const id = session.session.id;
+        // Read from the database each time, without lengthening the session: an open tab is not use.
+        const alive = async () =>
+          (await auth.api.getSession({ headers, query: { disableCookieCache: true, disableRefresh: true } }))?.session.id === id;
+        return openStream(session.user.id, alive, request.signal);
+      },
+    },
+  },
+});
 "
 `;
 
@@ -58684,6 +58964,8 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
 import { messageUi } from "#/generated/message";
+import { createServerFn } from "@tanstack/react-start";
+import { mailServer } from "#/kit/mail";
 
 /** What the page says, from the app's definition when it was generated. */
 const facts: LegalFacts = {
@@ -58701,14 +58983,20 @@ const facts: LegalFacts = {
     { label: messageUi.pluralLabel, fields: ["name", "email", "phone", "message"] },
   ],
   uploads: true,
-  mailAbout: [],
+  mailAbout: ["messages"],
 };
 
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  mail: mailServer(),
+}));
 
 export const Route = createFileRoute("/privacy/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
   head: () => pageHead("privacy"),
-  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} />,
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
 });
 "
 `;
@@ -58974,6 +59262,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
 import { undoEmployeesImport } from "#/generated/employee.import.server";
 import { undoMessagesImport } from "#/generated/message.import.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -59030,6 +59319,10 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
@@ -59078,6 +59371,10 @@ function ActivityPage() {
           const done = await undoImport({ data: line });
           await router.invalidate();
           return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
         }}
       />
     </>
@@ -59597,6 +59894,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "generated: src/generated/message.server.ts",
   "generated: src/generated/message.ts",
   "generated: src/generated/my-time.ts",
+  "generated: src/generated/outgoing.server.ts",
   "generated: src/generated/pages.ts",
   "generated: src/generated/roles.ts",
   "generated: src/generated/site.ts",
@@ -59624,6 +59922,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Landing.tsx",
   "kit: src/kit/LegalPage.tsx",
+  "kit: src/kit/Live.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
   "kit: src/kit/MoreOnScroll.tsx",
@@ -59642,6 +59941,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
   "kit: src/kit/bounded-body.ts",
+  "kit: src/kit/call.server.ts",
   "kit: src/kit/caller.server.ts",
   "kit: src/kit/chat.css",
   "kit: src/kit/condition.ts",
@@ -59660,6 +59960,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/import.server.ts",
   "kit: src/kit/import.ts",
   "kit: src/kit/limit.ts",
+  "kit: src/kit/live.server.ts",
   "kit: src/kit/log.server.ts",
   "kit: src/kit/mail.ts",
   "kit: src/kit/measure.ts",
@@ -59668,15 +59969,20 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/once.server.ts",
   "kit: src/kit/once.ts",
   "kit: src/kit/origin.ts",
+  "kit: src/kit/outgoing.server.ts",
+  "kit: src/kit/outgoing.ts",
   "kit: src/kit/page-guard.ts",
   "kit: src/kit/params.ts",
   "kit: src/kit/people-match.ts",
   "kit: src/kit/person-time.server.ts",
   "kit: src/kit/receipts.server.ts",
   "kit: src/kit/refusal.ts",
+  "kit: src/kit/reply-to.test.ts",
+  "kit: src/kit/reply-to.ts",
   "kit: src/kit/search.ts",
   "kit: src/kit/security.ts",
   "kit: src/kit/show-window.ts",
+  "kit: src/kit/tell.server.ts",
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
@@ -59702,6 +60008,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "generated: src/routes/__root.tsx",
   "generated: src/routes/about/index.tsx",
   "kit: src/routes/api/auth/$.ts",
+  "generated: src/routes/api/live.ts",
   "generated: src/routes/app-card.tsx",
   "generated: src/routes/apple-touch-icon[.]png.ts",
   "kit: src/routes/files/$model.$field.ts",
@@ -59764,16 +60071,16 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "0092fcc2 generated",
+  "src/db/schema.ts": "c6424542 generated",
   "src/db/seed.ts": "fc579d34 generated",
   "src/generated/access.test.ts": "60de5c33 generated",
-  "src/generated/actions/answered.server.ts": "aea6df8e generated",
+  "src/generated/actions/answered.server.ts": "24b7ef88 generated",
   "src/generated/actions/answered.ts": "df0b2ddc generated",
-  "src/generated/actions/write-note.server.ts": "70374341 generated",
+  "src/generated/actions/write-note.server.ts": "d329d4cf generated",
   "src/generated/actions/write-note.ts": "8c0e68b9 generated",
-  "src/generated/activity.server.ts": "96b0f64c generated",
+  "src/generated/activity.server.ts": "813c034b generated",
   "src/generated/app.ts": "c1c059ca generated",
-  "src/generated/clocks.server.ts": "10633648 generated",
+  "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "3d5b30ae generated",
   "src/generated/employee.import.server.ts": "a1c752ea generated",
@@ -59786,9 +60093,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/message.import.server.ts": "8824fe78 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "7cfa9968 generated",
-  "src/generated/message.server.ts": "c8c5300d generated",
+  "src/generated/message.server.ts": "4f197102 generated",
   "src/generated/message.ts": "f2bb059b generated",
   "src/generated/my-time.ts": "c315432b generated",
+  "src/generated/outgoing.server.ts": "0285c843 generated",
   "src/generated/pages.ts": "913c179a generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
@@ -59816,6 +60124,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
+  "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -59834,6 +60143,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
+  "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -59852,6 +60162,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
+  "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -59860,15 +60171,20 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
+  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/reply-to.test.ts": "9a55dda8 kit",
+  "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -59880,7 +60196,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "c893d5b5 generated",
+  "src/lib/app-card.server.ts": "6cf18fda generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "f0d086c5 generated",
@@ -59891,9 +60207,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "621080b1 generated",
+  "src/routes/__root.tsx": "220580ca generated",
   "src/routes/about/index.tsx": "2c7bf54d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
+  "src/routes/api/live.ts": "936a653e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -59909,12 +60226,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/people/$id.tsx": "664b3aae generated",
   "src/routes/people/index.tsx": "04537732 generated",
   "src/routes/people/new.tsx": "59a7a0c5 generated",
-  "src/routes/privacy/index.tsx": "fa1868e9 generated",
+  "src/routes/privacy/index.tsx": "e35ace0c generated",
   "src/routes/robots[.]txt.ts": "a8709303 generated",
   "src/routes/services/index.tsx": "5d3e5c5c generated",
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
-  "src/routes/team/activity.tsx": "1a58ed94 generated",
+  "src/routes/team/activity.tsx": "35c2ed5b generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
@@ -63640,6 +63957,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:followUps", kind: "open", page: "followUps", route: "/follow-ups" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
     { id: "open:start", kind: "open", page: "start", route: "/" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Customer",
       kind: "add",
@@ -63771,6 +64089,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:orders", kind: "open", page: "orders", route: "/orders" },
     { id: "open:followUps", kind: "open", page: "followUps", route: "/follow-ups" },
     { id: "open:start", kind: "open", page: "start", route: "/" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Customer",
       kind: "add",
@@ -63922,6 +64241,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:followUps": async (viewer, move) => (allows(pageAccess["followUps"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
   "open:start": async (viewer, move) => (allows(pageAccess["start"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Customer": async (_viewer, move) => ready({ ...move,
     }),
   "change:Customer": async (viewer, move) => ready({ ...move,
@@ -64003,6 +64323,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:start": async (viewer) => {
     if (!allows(pageAccess["start"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:Customer": async (viewer, move, body) => customerData.create(viewer, customerSchema.parse(stored(move.slots ?? [], body.values, {
   name: "name",
@@ -66717,6 +67041,7 @@ export const pageAccess = {
   followUps: { public: false, roles: ["admin", "sales"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
   start: { public: false, roles: ["admin", "sales"], owner: false },
+  privacy: { public: false, roles: ["admin", "sales"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -66732,6 +67057,7 @@ export const pageUi = {
   followUps: { title: "Follow ups" },
   team: { title: "Team" },
   start: { title: "Start", description: "Lightweight CRM for a small B2B sales team." },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -68158,6 +68484,7 @@ export const CARDS: Record<string, CardFacts> = {
         },
         { id: "team", title: "Team", kind: "users", route: "/team" },
         { id: "start", title: "Start", kind: "dashboard", route: "/" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [
         {
@@ -68223,7 +68550,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["customers", "orders", "followUps", "team", "start"],
+          pages: ["customers", "orders", "followUps", "team", "start", "privacy"],
           actions: [
             { action: "mergeCustomers", all: true, own: false },
             { action: "scheduleFollowUps", all: true, own: false },
@@ -68256,7 +68583,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["customers", "orders", "followUps", "start"],
+          pages: ["customers", "orders", "followUps", "start", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -68321,7 +68648,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: true,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: true,
     },
   },
@@ -68876,6 +69203,7 @@ const menus: MenuUi[] = [
 const pageRoutes: [string, string][] = [
   ["/follow-ups", "followUps"],
   ["/customers", "customers"],
+  ["/privacy", "privacy"],
   ["/orders", "orders"],
   ["/team", "team"],
   ["/", "start"],
@@ -68985,8 +69313,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <AppShell appName={app.name} home={{ to: "/", access: pageAccess["start"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
           {children}
         </AppShell>
-        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
-        <Consent />
+        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} privacy="/privacy" ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -70400,6 +70728,60 @@ function OrderTrashPage() {
 "
 `;
 
+exports[`../../../examples/crm/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { customerUi } from "#/generated/customer";
+import { createServerFn } from "@tanstack/react-start";
+import { aiFacts } from "#/kit/assistant.server";
+import { mailServer } from "#/kit/mail";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "Lightweight CRM for a small B2B sales team.",
+  signIn: { email: true, google: false, invitedOnly: true },
+  assistant: { for: "members", changes: false },
+  records: [
+    {
+      label: customerUi.pluralLabel,
+      fields: [
+        "name",
+        "email",
+        "phone",
+        "segment",
+        "credit limit",
+        "notes",
+        "account manager",
+      ],
+      readers: "members",
+    },
+  ],
+  custom: { actions: ["scheduleFollowUps"] },
+  uploads: false,
+  mailAbout: ["follow ups"],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  ai: aiFacts(),
+  mail: mailServer(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/crm/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
@@ -71128,7 +71510,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm("admin", ["/customers", "/orders", "/follow-ups", "/team", "/"]);
+  await warm("admin", ["/customers", "/orders", "/follow-ups", "/team", "/", "/privacy"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
@@ -71152,6 +71534,10 @@ test("Start needs sign-in", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/sign-in/);
 });
+test("Privacy needs sign-in", async ({ page }) => {
+  await page.goto("/privacy");
+  await expect(page).toHaveURL(/sign-in/);
+});
 
 test.describe("signed in as admin", () => {
   test.beforeEach(async ({ page }) => {
@@ -71173,6 +71559,9 @@ test.describe("signed in as admin", () => {
   test("Start opens", async ({ page }) => {
     await visit(page, "/");
   });
+  test("Privacy opens", async ({ page }) => {
+    await visit(page, "/privacy");
+  });
 });
 
 test.describe("signed in as sales", () => {
@@ -71191,6 +71580,9 @@ test.describe("signed in as sales", () => {
   });
   test("Start opens", async ({ page }) => {
     await visit(page, "/");
+  });
+  test("Privacy opens", async ({ page }) => {
+    await visit(page, "/privacy");
   });
 });
 
@@ -71337,6 +71729,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Inspector.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/MergeDialog.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
@@ -71452,6 +71845,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "generated: src/routes/orders/index.tsx",
   "generated: src/routes/orders/new.tsx",
   "generated: src/routes/orders/trash.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/team/activity.tsx",
@@ -71517,7 +71911,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
   "src/generated/customer.server.ts": "d30661ca generated",
   "src/generated/customer.ts": "44483d3e generated",
-  "src/generated/dev-door.server.ts": "4fab7acd generated",
+  "src/generated/dev-door.server.ts": "83276a54 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "f66ba8f8 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
@@ -71535,7 +71929,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.server.ts": "1835710c generated",
   "src/generated/order.ts": "d675dabc generated",
   "src/generated/outgoing.server.ts": "81d6235f generated",
-  "src/generated/pages.ts": "93284445 generated",
+  "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/timers.server.ts": "961da72d generated",
@@ -71568,6 +71962,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/MergeDialog.tsx": "b776451b kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
@@ -71649,7 +72044,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "d501619d generated",
+  "src/lib/app-card.server.ts": "bef04d94 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "74b960ee generated",
@@ -71662,7 +72057,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a437564a generated",
+  "src/routes/__root.tsx": "793a6b03 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -71683,6 +72078,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/orders/index.tsx": "343d6209 generated",
   "src/routes/orders/new.tsx": "9248ba2c generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
+  "src/routes/privacy/index.tsx": "626454a9 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "3e35c1d4 generated",
   "src/routes/team/activity.tsx": "93e8d99b generated",
@@ -71691,7 +72087,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "01561509 generated",
+  "tests/smoke.spec.ts": "f283db4e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -85783,6 +86179,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
 import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
@@ -85855,6 +86252,7 @@ export async function runBookedMany(viewer: Viewer | null, ids: number[]) {
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "booked", ["status"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "booked", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "CateringEnquiry", "booked", changed, before);
       const inserted = [
 
       ] as const;
@@ -85915,6 +86313,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
 import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
@@ -85987,6 +86386,7 @@ export async function runClosedMany(viewer: Viewer | null, ids: number[]) {
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "closed", ["status"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "closed", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "CateringEnquiry", "closed", changed, before);
       const inserted = [
 
       ] as const;
@@ -86181,6 +86581,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { cateringEnquirySettable } from "#/generated/catering-enquiry.schema";
@@ -86255,6 +86656,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
       const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "contacted", ["status","followUpOn"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "CateringEnquiry", record: changed.id, fields: ["status","followUpOn"] });
+      outgoing(tx, viewer, "CateringEnquiry", "contacted", changed, before);
       const inserted = [
 
       ] as const;
@@ -87053,6 +87455,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { outgoing } from "#/generated/outgoing.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -87241,6 +87644,7 @@ export const cateringEnquiryData = {
         values = cateringEnquiryData.checkCreate(tx, viewer, values);
         const made = tx.insert(schema.cateringEnquiries).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "CateringEnquiry", record: made.id });
+        outgoing(tx, viewer, "CateringEnquiry", "created", made);
         return made;
       });
     } catch (error) {
@@ -87298,6 +87702,7 @@ export const cateringEnquiryData = {
         const checked = cateringEnquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.cateringEnquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.cateringEnquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "CateringEnquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
+        outgoing(tx, viewer, "CateringEnquiry", what, after, before);
         return after;
       });
     } catch (error) {
@@ -87336,6 +87741,7 @@ export const cateringEnquiryData = {
         const gone = tx.delete(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "CateringEnquiry", record: id, title: gone.name });
+          outgoing(tx, viewer, "CateringEnquiry", "deleted", gone);
         }
       });
     } catch (error) {
@@ -87371,6 +87777,7 @@ export const cateringEnquiryData = {
           const gone = tx.delete(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, row.id)).returning().get();
           if (gone) {
             audit(tx, viewer, { action: "deleted", model: "CateringEnquiry", record: row.id, title: gone.name });
+            outgoing(tx, viewer, "CateringEnquiry", "deleted", gone);
           }
         } catch (error) {
           const refused = refusal(error);
@@ -87622,6 +88029,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:catering", kind: "open", page: "catering", route: "/catering" },
     { id: "open:enquiries", kind: "open", page: "enquiries", route: "/enquiries" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Dish",
       kind: "add",
@@ -87861,6 +88269,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:where", kind: "open", page: "where", route: "/where" },
     { id: "open:catering", kind: "open", page: "catering", route: "/catering" },
     { id: "open:enquiries", kind: "open", page: "enquiries", route: "/enquiries" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Dish",
       kind: "add",
@@ -88097,6 +88506,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:stops", kind: "open", page: "stops", route: "/stops" },
     { id: "open:where", kind: "open", page: "where", route: "/where" },
     { id: "open:catering", kind: "open", page: "catering", route: "/catering" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Order",
       kind: "add",
@@ -88168,6 +88578,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:catering": async (viewer, move) => (allows(pageAccess["catering"], viewer) ? move : undefined),
   "open:enquiries": async (viewer, move) => (allows(pageAccess["enquiries"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Dish": async (_viewer, move) => ready({ ...move,
     }),
   "change:Dish": async (viewer, move) => ready({ ...move,
@@ -88294,6 +88705,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:team": async (viewer) => {
     if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/team" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:Dish": async (viewer, move, body) => dishData.create(viewer, dishSchema.parse(stored(move.slots ?? [], body.values, {
   name: "name",
@@ -90561,6 +90976,7 @@ import type { Viewer } from "#/kit/access";
 import { formatValue } from "#/kit/format";
 import { blank, changedBefore, counts, fillText, picked } from "#/kit/outgoing";
 import { type Happening, linkTo, mailedNobody, queueCall, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { oneAddress } from "#/kit/reply-to";
 import { pushReaders, queuePush } from "#/kit/push.server";
 
 type Tx = Pick<typeof db, "select" | "insert">;
@@ -90624,6 +91040,43 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
       link: \`/orders/\${r.id}\`,
     };
   },
+  "CateringEnquiry": (_tx, r) => {
+    const title = String(String(r.name ?? r.id));
+    return {
+      subject: \`Catering enquiry: \${title}\`,
+      title,
+      labels: [
+  ["name", "Name"],
+  ["email", "Email"],
+  ["eventDate", "Event date"],
+  ["guests", "Guests"],
+  ["message", "Message"],
+  ["status", "Status"],
+  ["followUpOn", "Follow up on"],
+],
+      values: {
+        "name": formatValue({ name: "name", label: "Name", kind: "string", required: false }, r.name, app),
+        "email": formatValue({ name: "email", label: "Email", kind: "email", required: false }, r.email, app),
+        "eventDate": formatValue({ name: "eventDate", label: "Event date", kind: "date", required: false }, r.eventDate, app),
+        "guests": formatValue({ name: "guests", label: "Guests", kind: "int", required: false }, r.guests, app),
+        "message": formatValue({ name: "message", label: "Message", kind: "text", required: false }, r.message, app),
+        "status": formatValue({
+  name: "status",
+  label: "Status",
+  kind: "choice",
+  required: false,
+  choices: [
+    { value: "new", label: "New" },
+    { value: "contacted", label: "Contacted" },
+    { value: "booked", label: "Booked" },
+    { value: "closed", label: "Closed" },
+  ],
+}, r.status, app),
+        "followUpOn": formatValue({ name: "followUpOn", label: "Follow up on", kind: "date", required: false }, r.followUpOn, app),
+      },
+      link: \`/enquiries/\${r.id}\`,
+    };
+  },
 };
 
 /** Each model's record as a call sends it: as the API gives it. */
@@ -90658,6 +91111,8 @@ const ENTRIES: {
   show?: string[] | "none";
   /** For a change: what the listed fields were before, too. */
   previous?: true;
+  /** Where a reply to the mail goes: the record's own address. */
+  replyTo?: (r: Row) => string | undefined;
   /** The texts use {before.<field>}: the record before the change is read too. */
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
@@ -90701,6 +91156,14 @@ const ENTRIES: {
     target: "kitchen",
     mark: "a462c05297467367435d087ce23c3d1a",
   },
+  {
+    name: "cateringReceived",
+    model: "CateringEnquiry",
+    when: "created",
+    replyTo: (r) => oneAddress(r.email),
+    to: (tx, _r) => people(tx, eq(schema.user.role, "staff")),
+    role: "staff",
+  },
 ];
 
 /**
@@ -90734,7 +91197,7 @@ export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: str
     // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
     const fill = (text: string, oneLine = false) =>
       fillText(text, (path) => path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number };
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number, ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {}) };
     if (entry.push) queuePush(tx, viewer, happening, to);
     if (entry.mail !== false) queueMail(tx, viewer, happening, to, entry.when === "created");
   }
@@ -90762,6 +91225,7 @@ export const pageAccess = {
   catering: { public: true, roles: ["admin", "staff"], owner: false },
   enquiries: { public: false, roles: ["admin", "staff"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: true, roles: ["admin", "staff"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -90780,6 +91244,7 @@ export const pageUi = {
   catering: { title: "Catering" },
   enquiries: { title: "Enquiries" },
   team: { title: "Team" },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -90872,6 +91337,7 @@ export const site: LandingSite = {
     { to: "/", label: pageUi["menu"].title, page: "menu" },
     { to: "/stops", label: pageUi["stops"].title, page: "stops" },
   ],
+  legal: [{ to: "/privacy", label: pageUi["privacy"].title }],
 };
 "
 `;
@@ -92744,6 +93210,7 @@ export const CARDS: Record<string, CardFacts> = {
           model: "Catering enquiries",
         },
         { id: "team", title: "Team", kind: "users", route: "/team" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [
         {
@@ -92882,7 +93349,17 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["menu", "orders", "dishes", "stops", "where", "catering", "enquiries", "team"],
+          pages: [
+            "menu",
+            "orders",
+            "dishes",
+            "stops",
+            "where",
+            "catering",
+            "enquiries",
+            "team",
+            "privacy",
+          ],
           actions: [
             { action: "soldOut", all: true, own: false, while: "available is true" },
             { action: "backOn", all: true, own: false, while: "available is false" },
@@ -92941,7 +93418,16 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["menu", "orders", "dishes", "stops", "where", "catering", "enquiries"],
+          pages: [
+            "menu",
+            "orders",
+            "dishes",
+            "stops",
+            "where",
+            "catering",
+            "enquiries",
+            "privacy",
+          ],
           actions: [
             { action: "soldOut", all: true, own: false, while: "available is true" },
             { action: "backOn", all: true, own: false, while: "available is false" },
@@ -92998,7 +93484,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["menu", "stops", "where", "catering"],
+          pages: ["menu", "stops", "where", "catering", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -93024,6 +93510,12 @@ export const CARDS: Record<string, CardFacts> = {
           to: "mail",
           fields: ["Number", "Name", "Phone", "Email", "Wanted", "Note", "Status", "Reason"],
           text: "When “Ready” runs on an order: mails email.",
+        },
+        {
+          name: "cateringReceived",
+          to: "mail",
+          fields: ["Name", "Email", "Event date", "Guests", "Message", "Status", "Follow up on"],
+          text: "When a catering enquiry is added: mails every staff.",
         },
       ],
       push: [
@@ -93072,7 +93564,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: ["kitchen"],
       assistantModel: false,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: true,
     },
   },
@@ -93572,7 +94064,7 @@ const menus: MenuUi[] = [
 
 const landingRoutes = ["/where", "/catering"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
-const visitorRoutes = ["/", "/stops", "/sign-in"];
+const visitorRoutes = ["/", "/stops", "/privacy", "/sign-in"];
 
 /** The kind of record each page shows: its lists load again when a notice is about one. */
 const pageModels: Record<string, string> = { orders: "Order", dishes: "Dish", stops: "Stop", enquiries: "CateringEnquiry" };
@@ -93584,6 +94076,7 @@ const PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof se
 const pageRoutes: [string, string][] = [
   ["/enquiries", "enquiries"],
   ["/catering", "catering"],
+  ["/privacy", "privacy"],
   ["/dishes", "dishes"],
   ["/orders", "orders"],
   ["/stops", "stops"],
@@ -93690,7 +94183,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {children}
           </AppShell>
         )}
-        <Consent />
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -93703,12 +94196,14 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
 import { createFileRoute } from "@tanstack/react-router";
+import { cateringEnquiryData } from "#/generated/catering-enquiry.server";
 import { orderData } from "#/generated/order.server";
 import { liveReaders, openStream } from "#/kit/live.server";
 import { auth } from "#/lib/auth";
 
 // Whether a person may read a record, by model: the read rule its page applies.
 liveReaders({
+  "CateringEnquiry": (viewer, id) => cateringEnquiryData.canRead(viewer, id),
   "Order": (viewer, id) => orderData.canRead(viewer, id),
 });
 
@@ -95139,12 +95634,72 @@ function NewOrderPage() {
 "
 `;
 
+exports[`../../../examples/kiosk/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { orderUi } from "#/generated/order";
+import { cateringEnquiryUi } from "#/generated/catering-enquiry";
+import { createServerFn } from "@tanstack/react-start";
+import { mailServer } from "#/kit/mail";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "Food truck pickup.",
+  signIn: { email: true, google: false, invitedOnly: true },
+  records: [
+    {
+      label: orderUi.pluralLabel,
+      fields: ["number", "name", "phone", "email", "wanted", "note", "status", "reason"],
+      readers: "members",
+    },
+    {
+      label: cateringEnquiryUi.pluralLabel,
+      fields: ["name", "email", "event date", "guests", "message", "status", "follow up on"],
+      readers: "members",
+    },
+  ],
+  forms: [
+    {
+      label: orderUi.pluralLabel,
+      fields: ["name", "phone", "email", "wanted", "note"],
+    },
+    {
+      label: cateringEnquiryUi.pluralLabel,
+      fields: ["name", "email", "event date", "guests", "message"],
+    },
+  ],
+  services: [{ name: "kitchen", about: "orders" }],
+  uploads: true,
+  mailAbout: ["orders", "catering enquiries"],
+  pushAbout: ["orders"],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  mail: mailServer(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/kiosk/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /stops\\nAllow: /where\\nAllow: /catering\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /stops\\nAllow: /where\\nAllow: /catering\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -95301,7 +95856,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const PAGES = ["/","/stops","/where","/catering"];
+const PAGES = ["/","/stops","/where","/catering","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -96196,7 +96751,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/", "/stops", "/where", "/catering"]);
+  await warm(undefined, ["/", "/stops", "/where", "/catering", "/privacy"]);
   await warm("admin", ["/orders", "/dishes", "/enquiries", "/team"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
@@ -96212,6 +96767,9 @@ test("Where opens for a visitor", async ({ page }) => {
 });
 test("Catering opens for a visitor", async ({ page }) => {
   await visit(page, "/catering");
+});
+test("Privacy opens for a visitor", async ({ page }) => {
+  await visit(page, "/privacy");
 });
 test("Orders needs sign-in", async ({ page }) => {
   await page.goto("/orders");
@@ -96425,6 +96983,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/ImportDialog.tsx",
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/Live.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
@@ -96487,6 +97046,8 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/push.server.ts",
   "kit: src/kit/receipts.server.ts",
   "kit: src/kit/refusal.ts",
+  "kit: src/kit/reply-to.test.ts",
+  "kit: src/kit/reply-to.ts",
   "kit: src/kit/search.ts",
   "kit: src/kit/security.ts",
   "kit: src/kit/sequence.server.ts",
@@ -96536,6 +97097,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "generated: src/routes/orders/$id.tsx",
   "generated: src/routes/orders/index.tsx",
   "generated: src/routes/orders/new.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
@@ -96594,13 +97156,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/actions/accept.ts": "9481ce3f generated",
   "src/generated/actions/back-on.server.ts": "6fdd65bf generated",
   "src/generated/actions/back-on.ts": "9e73f9bf generated",
-  "src/generated/actions/booked.server.ts": "824e003d generated",
+  "src/generated/actions/booked.server.ts": "3bcebe1f generated",
   "src/generated/actions/booked.ts": "ec13d3cb generated",
-  "src/generated/actions/closed.server.ts": "47d491dd generated",
+  "src/generated/actions/closed.server.ts": "2091395f generated",
   "src/generated/actions/closed.ts": "4f679c64 generated",
   "src/generated/actions/collected.server.ts": "13068ab9 generated",
   "src/generated/actions/collected.ts": "e94a73c0 generated",
-  "src/generated/actions/contacted.server.ts": "60fa5f0a generated",
+  "src/generated/actions/contacted.server.ts": "d93bd00f generated",
   "src/generated/actions/contacted.ts": "bf772050 generated",
   "src/generated/actions/decline.server.ts": "ad3b57de generated",
   "src/generated/actions/decline.ts": "d81c0b2f generated",
@@ -96614,11 +97176,11 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.import.server.ts": "a610ddc6 generated",
   "src/generated/catering-enquiry.import.ts": "3d02cd81 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
-  "src/generated/catering-enquiry.server.ts": "234a2601 generated",
+  "src/generated/catering-enquiry.server.ts": "81989db4 generated",
   "src/generated/catering-enquiry.ts": "a6e76506 generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "070e05e4 generated",
+  "src/generated/dev-door.server.ts": "9aaf1fb9 generated",
   "src/generated/dish.import.server.ts": "086327e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "5cbaf4ab generated",
@@ -96637,11 +97199,11 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.schema.ts": "32599381 generated",
   "src/generated/order.server.ts": "9ccad123 generated",
   "src/generated/order.ts": "1b0d75f7 generated",
-  "src/generated/outgoing.server.ts": "d8a03e3e generated",
-  "src/generated/pages.ts": "77feee0c generated",
+  "src/generated/outgoing.server.ts": "299fc3a3 generated",
+  "src/generated/pages.ts": "bd0b4cd1 generated",
   "src/generated/push.ts": "22b841d2 generated",
   "src/generated/roles.ts": "6b44c69a generated",
-  "src/generated/site.ts": "d79f67e3 generated",
+  "src/generated/site.ts": "6c822195 generated",
   "src/generated/stop.import.server.ts": "6417ec06 generated",
   "src/generated/stop.import.ts": "4062b642 generated",
   "src/generated/stop.schema.ts": "fe782c63 generated",
@@ -96673,6 +97235,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
@@ -96723,7 +97286,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -96735,6 +97298,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push.server.ts": "272a9ea1 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/reply-to.test.ts": "9a55dda8 kit",
+  "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "3e74183c kit",
@@ -96751,7 +97316,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "160eee7a generated",
+  "src/lib/app-card.server.ts": "d8d9e058 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "1b45e282 generated",
@@ -96762,9 +97327,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "6bd5776a generated",
+  "src/routes/__root.tsx": "285026dc generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/live.ts": "50b79166 generated",
+  "src/routes/api/live.ts": "4a16e18d generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/catering/index.tsx": "126bebbe generated",
@@ -96784,9 +97349,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/orders/$id.tsx": "1f85fc9c generated",
   "src/routes/orders/index.tsx": "4d5d823a generated",
   "src/routes/orders/new.tsx": "1fcf1aaf generated",
-  "src/routes/robots[.]txt.ts": "404154a4 generated",
+  "src/routes/privacy/index.tsx": "1158b724 generated",
+  "src/routes/robots[.]txt.ts": "eec1e7c0 generated",
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
-  "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
+  "src/routes/sitemap[.]xml.ts": "dffce935 generated",
   "src/routes/stops/$id.tsx": "68c60616 generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
@@ -96796,7 +97362,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "d89ed0dd generated",
+  "tests/smoke.spec.ts": "766aeadd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -98281,6 +98847,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:myItems", kind: "open", page: "myItems", route: "/my-items" },
     { id: "open:saved", kind: "open", page: "saved", route: "/saved" },
     { id: "open:review", kind: "open", page: "review", route: "/review" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "change:Item",
       kind: "change",
@@ -98312,6 +98879,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:catalog", kind: "open", page: "catalog", route: "/" },
     { id: "open:myItems", kind: "open", page: "myItems", route: "/my-items" },
     { id: "open:saved", kind: "open", page: "saved", route: "/saved" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "change:Item",
       kind: "change",
@@ -98341,6 +98909,7 @@ const MOVES: Record<string, DoorMove[]> = {
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/welcome" },
     { id: "open:catalog", kind: "open", page: "catalog", route: "/" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
   ],
 };
 
@@ -98365,6 +98934,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:myItems": async (viewer, move) => (allows(pageAccess["myItems"], viewer) ? move : undefined),
   "open:saved": async (viewer, move) => (allows(pageAccess["saved"], viewer) ? move : undefined),
   "open:review": async (viewer, move) => (allows(pageAccess["review"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "change:Item": async (viewer, move) => ready({ ...move,
       records: await itemData.candidateIds(viewer, (row) => allows(itemAccess.write, viewer, row.ownerId as string | null)),
     }),
@@ -98416,6 +98986,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:review": async (viewer) => {
     if (!allows(pageAccess["review"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/review" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "change:Item": async (viewer, move, body) => itemData.update(viewer, record(body), itemSettable.partial().parse(stored(move.slots ?? [], body.values, {
   title: "title",
@@ -99636,6 +100210,7 @@ export const pageAccess = {
   myItems: { public: false, roles: ["admin", "member"], owner: false },
   saved: { public: false, roles: ["admin", "member"], owner: false },
   review: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: true, roles: ["admin", "member"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -99654,6 +100229,7 @@ export const pageUi = {
   myItems: { title: "My items" },
   saved: { title: "Saved" },
   review: { title: "Review" },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -99910,6 +100486,7 @@ import type { LandingSite } from "#/kit/Landing";
 export const site: LandingSite = {
   home: "/welcome",
   menu: [{ to: "/", label: pageUi["catalog"].title, page: "catalog" }],
+  legal: [{ to: "/privacy", label: pageUi["privacy"].title }],
 };
 "
 `;
@@ -100169,6 +100746,7 @@ export const CARDS: Record<string, CardFacts> = {
         },
         { id: "saved", title: "Saved", kind: "crud", route: "/saved", model: "Items" },
         { id: "review", title: "Review", kind: "review", route: "/review" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [],
       timers: [],
@@ -100192,7 +100770,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["home", "catalog", "myItems", "saved", "review"],
+          pages: ["home", "catalog", "myItems", "saved", "review", "privacy"],
           actions: [],
           reviews: ["Item"],
         },
@@ -100208,7 +100786,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["home", "catalog", "myItems", "saved"],
+          pages: ["home", "catalog", "myItems", "saved", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -100222,7 +100800,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["home", "catalog"],
+          pages: ["home", "catalog", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -100252,7 +100830,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: true,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: false,
     },
   },
@@ -100888,11 +101466,12 @@ const menus: MenuUi[] = [
 
 const landingRoutes = ["/welcome"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
-const visitorRoutes = ["/", "/sign-in"];
+const visitorRoutes = ["/", "/privacy", "/sign-in"];
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
   ["/my-items", "myItems"],
+  ["/privacy", "privacy"],
   ["/welcome", "home"],
   ["/review", "review"],
   ["/saved", "saved"],
@@ -101012,8 +101591,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {children}
           </AppShell>
         )}
-        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
-        <Consent />
+        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} privacy="/privacy" ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -101546,6 +102125,45 @@ function NewItemPage() {
 "
 `;
 
+exports[`../../../examples/marketplace/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { createServerFn } from "@tanstack/react-start";
+import { aiFacts } from "#/kit/assistant.server";
+import { mailServer } from "#/kit/mail";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "Buy and sell second-hand things in your neighborhood.",
+  signIn: { email: true, google: false, invitedOnly: false },
+  assistant: { for: "members", changes: false },
+  records: [],
+  uploads: true,
+  mailContact: [{ about: "items" }],
+  mailAbout: [],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  ai: aiFacts(),
+  mail: mailServer(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/marketplace/smithable.yml > file list and generated code > src/routes/review/file.$id.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
@@ -101618,7 +102236,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /welcome\\nAllow: /$\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /welcome\\nAllow: /$\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -102040,7 +102658,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const PAGES = ["/welcome","/"];
+const PAGES = ["/welcome","/","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -102413,7 +103031,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/welcome", "/"]);
+  await warm(undefined, ["/welcome", "/", "/privacy"]);
   await warm("admin", ["/my-items", "/saved", "/review"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
@@ -102423,6 +103041,9 @@ test("Home opens for a visitor", async ({ page }) => {
 });
 test("Catalog opens for a visitor", async ({ page }) => {
   await visit(page, "/");
+});
+test("Privacy opens for a visitor", async ({ page }) => {
+  await visit(page, "/privacy");
 });
 test("My items needs sign-in", async ({ page }) => {
   await page.goto("/my-items");
@@ -102584,6 +103205,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Inspector.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
   "kit: src/kit/MoreOnScroll.tsx",
@@ -102691,6 +103313,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "generated: src/routes/my-items/index.tsx",
   "generated: src/routes/my-items/new.tsx",
   "generated: src/routes/new.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/review/file.$id.ts",
   "generated: src/routes/review/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
@@ -102748,7 +103371,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/ask.server.ts": "73315eef generated",
   "src/generated/clocks.server.ts": "10633648 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "bf1566a8 generated",
+  "src/generated/dev-door.server.ts": "24587f7f generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "251ec009 generated",
   "src/generated/item.import.server.ts": "69283824 generated",
@@ -102757,11 +103380,11 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/item.server.ts": "59b91d50 generated",
   "src/generated/item.ts": "0e3165e0 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/pages.ts": "85e88911 generated",
+  "src/generated/pages.ts": "02eef028 generated",
   "src/generated/review.server.ts": "16d06b83 generated",
   "src/generated/review.ts": "c0f62730 generated",
   "src/generated/roles.ts": "d284ad2a generated",
-  "src/generated/site.ts": "40202615 generated",
+  "src/generated/site.ts": "773abd6f generated",
   "src/generated/uploads.ts": "a822cb01 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "80bf1187 generated",
@@ -102786,6 +103409,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -102865,7 +103489,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "f87d436f generated",
+  "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "80a98035 generated",
@@ -102878,7 +103502,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "b188006f generated",
+  "src/routes/__root.tsx": "a98c5cf7 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -102893,19 +103517,20 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/my-items/index.tsx": "765ec785 generated",
   "src/routes/my-items/new.tsx": "88a27c42 generated",
   "src/routes/new.tsx": "27761d23 generated",
+  "src/routes/privacy/index.tsx": "9509b399 generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
-  "src/routes/robots[.]txt.ts": "47a830cb generated",
+  "src/routes/robots[.]txt.ts": "140885e9 generated",
   "src/routes/saved/$id.tsx": "61074426 generated",
   "src/routes/saved/index.tsx": "d67e3b31 generated",
   "src/routes/saved/new.tsx": "2e1b765a generated",
   "src/routes/sign-in.tsx": "f3f9c72a generated",
-  "src/routes/sitemap[.]xml.ts": "abb491ed generated",
+  "src/routes/sitemap[.]xml.ts": "78bdfb64 generated",
   "src/routes/welcome/index.tsx": "cce792f0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "3c810b32 generated",
+  "tests/smoke.spec.ts": "436f7a2c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -114107,6 +114732,7 @@ const MOVES: Record<string, DoorMove[]> = {
   admin: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
     { id: "open:items", kind: "open", page: "items", route: "/items" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Item",
       kind: "add",
@@ -114146,10 +114772,12 @@ const MOVES: Record<string, DoorMove[]> = {
   member: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
     { id: "open:items", kind: "open", page: "items", route: "/items" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
   ],
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
     { id: "open:items", kind: "open", page: "items", route: "/items" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
   ],
 };
 
@@ -114171,6 +114799,7 @@ function ready(move: OpenMove): OpenMove | undefined {
 const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<OpenMove | undefined>> = {
   "open:home": async (viewer, move) => (allows(pageAccess["home"], viewer) ? move : undefined),
   "open:items": async (viewer, move) => (allows(pageAccess["items"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Item": async (_viewer, move) => ready({ ...move,
     }),
   "change:Item": async (viewer, move) => ready({ ...move,
@@ -114212,6 +114841,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:items": async (viewer) => {
     if (!allows(pageAccess["items"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/items" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:Item": async (viewer, move, body) => itemData.create(viewer, itemSchema.parse(stored(move.slots ?? [], body.values, {
   name: "name",
@@ -115319,6 +115952,7 @@ import { app } from "#/generated/app";
 export const pageAccess = {
   home: { public: true, roles: ["admin", "member"], owner: false },
   items: { public: true, roles: ["admin", "member"], owner: false },
+  privacy: { public: true, roles: ["admin", "member"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -115334,6 +115968,7 @@ export const pageUi = {
     description: "A place to keep and show a collection of items.",
   },
   items: { title: "Items" },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -115364,6 +115999,7 @@ import type { LandingSite } from "#/kit/Landing";
 export const site: LandingSite = {
   home: "/",
   menu: [{ to: "/items", label: pageUi["items"].title, page: "items" }],
+  legal: [{ to: "/privacy", label: pageUi["privacy"].title }],
 };
 "
 `;
@@ -115592,6 +116228,7 @@ export const CARDS: Record<string, CardFacts> = {
       pages: [
         { id: "home", title: "Home", kind: "landing", route: "/" },
         { id: "items", title: "Items", kind: "crud", route: "/items", model: "Items" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [],
       timers: [],
@@ -115615,7 +116252,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["home", "items"],
+          pages: ["home", "items", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -115631,7 +116268,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["home", "items"],
+          pages: ["home", "items", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -115645,7 +116282,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["home", "items"],
+          pages: ["home", "items", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -115675,7 +116312,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: true,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: false,
     },
   },
@@ -116122,10 +116759,10 @@ const menus: MenuUi[] = [
 
 const landingRoutes = ["/"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
-const visitorRoutes = ["/items", "/sign-in"];
+const visitorRoutes = ["/items", "/privacy", "/sign-in"];
 
 /** Each page's route and name, longest route first. */
-const pageRoutes: [string, string][] = [["/items", "items"], ["/", "home"]];
+const pageRoutes: [string, string][] = [["/privacy", "privacy"], ["/items", "items"], ["/", "home"]];
 
 /** The page a path is on, e.g. "customers" for /customers/12 (see data-page, src/custom/styles.css). */
 function pageOf(path: string): string | undefined {
@@ -116239,8 +116876,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {children}
           </AppShell>
         )}
-        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
-        <Consent />
+        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} privacy="/privacy" ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -116666,12 +117303,48 @@ function NewItemPage() {
 "
 `;
 
+exports[`../../../examples/records/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { createServerFn } from "@tanstack/react-start";
+import { aiFacts } from "#/kit/assistant.server";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "A place to keep and show a collection of items.",
+  signIn: { email: true, google: false, invitedOnly: false },
+  assistant: { for: "members", changes: false },
+  records: [],
+  uploads: true,
+  mailAbout: [],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  ai: aiFacts(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/records/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /items\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /items\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -116807,7 +117480,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const PAGES = ["/","/items"];
+const PAGES = ["/","/items","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -117082,7 +117755,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/", "/items"]);
+  await warm(undefined, ["/", "/items", "/privacy"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
@@ -117091,6 +117764,9 @@ test("Home opens for a visitor", async ({ page }) => {
 });
 test("Items opens for a visitor", async ({ page }) => {
   await visit(page, "/items");
+});
+test("Privacy opens for a visitor", async ({ page }) => {
+  await visit(page, "/privacy");
 });
 
 test.describe("signed in as admin", () => {
@@ -117223,6 +117899,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Inspector.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
   "kit: src/kit/MoreOnScroll.tsx",
@@ -117324,6 +118001,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "generated: src/routes/items/$id.tsx",
   "generated: src/routes/items/index.tsx",
   "generated: src/routes/items/new.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
@@ -117375,7 +118053,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/ask.server.ts": "b5e7cde4 generated",
   "src/generated/clocks.server.ts": "10633648 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "c127dc91 generated",
+  "src/generated/dev-door.server.ts": "a5beef00 generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "48220b58 generated",
   "src/generated/item.formulas.ts": "8ef8c196 generated",
@@ -117385,9 +118063,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/item.server.ts": "2cf940a1 generated",
   "src/generated/item.ts": "67081346 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/pages.ts": "e4262913 generated",
+  "src/generated/pages.ts": "8ea7e950 generated",
   "src/generated/roles.ts": "d284ad2a generated",
-  "src/generated/site.ts": "fd46fd2b generated",
+  "src/generated/site.ts": "075463cd generated",
   "src/generated/uploads.ts": "daa7f2f1 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "194959f7 generated",
@@ -117411,6 +118089,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -117486,7 +118165,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "851ce62b generated",
+  "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "4557719b generated",
@@ -117498,7 +118177,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "b9691fe7 generated",
+  "src/routes/__root.tsx": "b910266d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -117512,13 +118191,14 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/items/$id.tsx": "bae61c14 generated",
   "src/routes/items/index.tsx": "91e1b4fa generated",
   "src/routes/items/new.tsx": "8db7507c generated",
-  "src/routes/robots[.]txt.ts": "01580117 generated",
+  "src/routes/privacy/index.tsx": "9938e289 generated",
+  "src/routes/robots[.]txt.ts": "96eff24d generated",
   "src/routes/sign-in.tsx": "f3f9c72a generated",
-  "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
+  "src/routes/sitemap[.]xml.ts": "710418a6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "4a462b74 generated",
+  "tests/smoke.spec.ts": "9e5cb76c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -118810,6 +119490,7 @@ const MOVES: Record<string, DoorMove[]> = {
     },
     { id: "open:venue", kind: "open", page: "venue", route: "/venue" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Menu",
       kind: "add",
@@ -118975,6 +119656,7 @@ const MOVES: Record<string, DoorMove[]> = {
       route: "/service-hours",
     },
     { id: "open:venue", kind: "open", page: "venue", route: "/venue" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Menu",
       kind: "add",
@@ -119131,6 +119813,7 @@ const MOVES: Record<string, DoorMove[]> = {
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
     { id: "open:menu", kind: "open", page: "menu", route: "/menu" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
   ],
 };
 
@@ -119171,6 +119854,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:service-hours": async (viewer, move) => (allows(pageAccess["service-hours"], viewer) ? move : undefined),
   "open:venue": async (viewer, move) => (allows(pageAccess["venue"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Menu": async (_viewer, move) => ready({ ...move,
     }),
   "change:Menu": async (viewer, move) => ready({ ...move,
@@ -119258,6 +119942,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:team": async (viewer) => {
     if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/team" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:Menu": async (viewer, move, body) => menuData.create(viewer, menuSchema.parse(stored(move.slots ?? [], body.values, {
   name: "name",
@@ -120854,6 +121542,7 @@ export const pageAccess = {
   "service-hours": { public: false, roles: ["admin", "staff"], owner: false },
   venue: { public: false, roles: ["admin", "staff"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: true, roles: ["admin", "staff"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -120874,6 +121563,7 @@ export const pageUi = {
   "service-hours": { title: "Service hours" },
   venue: { title: "Venue" },
   team: { title: "Team" },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -121499,6 +122189,7 @@ import type { LandingSite } from "#/kit/Landing";
 export const site: LandingSite = {
   home: "/",
   menu: [{ to: "/menu", label: pageUi["menu"].title, page: "menu" }],
+  legal: [{ to: "/privacy", label: pageUi["privacy"].title }],
 };
 "
 `;
@@ -122998,6 +123689,7 @@ export const CARDS: Record<string, CardFacts> = {
           model: "Venues",
         },
         { id: "team", title: "Team", kind: "users", route: "/team" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [],
       timers: [],
@@ -123042,7 +123734,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["home", "menu", "menus", "dishes", "service-hours", "venue", "team"],
+          pages: ["home", "menu", "menus", "dishes", "service-hours", "venue", "team", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -123078,7 +123770,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["home", "menu", "menus", "dishes", "service-hours", "venue"],
+          pages: ["home", "menu", "menus", "dishes", "service-hours", "venue", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -123113,7 +123805,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["home", "menu"],
+          pages: ["home", "menu", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -123147,7 +123839,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: false,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: true,
     },
   },
@@ -123651,11 +124343,12 @@ const menus: MenuUi[] = [
 
 const landingRoutes = ["/"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
-const visitorRoutes = ["/menu", "/sign-in"];
+const visitorRoutes = ["/menu", "/privacy", "/sign-in"];
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
   ["/service-hours", "service-hours"],
+  ["/privacy", "privacy"],
   ["/dishes", "dishes"],
   ["/menus", "menus"],
   ["/venue", "venue"],
@@ -123759,7 +124452,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {children}
           </AppShell>
         )}
-        <Consent />
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -124511,12 +125204,46 @@ function NewMenuPage() {
 "
 `;
 
+exports[`../../../examples/restaurant/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { venueUi } from "#/generated/venue";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "A restaurant with a public menu, service hours and table reservations.",
+  signIn: { email: true, google: false, invitedOnly: true },
+  records: [
+    {
+      label: venueUi.pluralLabel,
+      fields: ["name", "address", "booking url", "directions url", "phone"],
+      readers: "visitors",
+    },
+  ],
+  uploads: false,
+  mailAbout: [],
+};
+
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} />,
+});
+"
+`;
+
 exports[`../../../examples/restaurant/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /menu\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /menu\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -124957,7 +125684,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const PAGES = ["/","/menu"];
+const PAGES = ["/","/menu","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -125546,7 +126273,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/", "/menu"]);
+  await warm(undefined, ["/", "/menu", "/privacy"]);
   await warm("admin", ["/menus", "/dishes", "/service-hours", "/venue", "/team"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
@@ -125556,6 +126283,9 @@ test("Home opens for a visitor", async ({ page }) => {
 });
 test("Menu opens for a visitor", async ({ page }) => {
   await visit(page, "/menu");
+});
+test("Privacy opens for a visitor", async ({ page }) => {
+  await visit(page, "/privacy");
 });
 test("Menus needs sign-in", async ({ page }) => {
   await page.goto("/menus");
@@ -125750,6 +126480,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "kit: src/kit/ImportDialog.tsx",
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
   "kit: src/kit/MoreOnScroll.tsx",
@@ -125837,6 +126568,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "generated: src/routes/menus/$id.tsx",
   "generated: src/routes/menus/index.tsx",
   "generated: src/routes/menus/new.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/service-hours/$id.tsx",
   "generated: src/routes/service-hours/index.tsx",
@@ -125896,7 +126628,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/app.ts": "460919da generated",
   "src/generated/clocks.server.ts": "2a6338dd generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "0c8d62da generated",
+  "src/generated/dev-door.server.ts": "24cac2ef generated",
   "src/generated/dish.import.server.ts": "933b2cef generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
@@ -125910,7 +126642,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/menu.server.ts": "9afe9ec9 generated",
   "src/generated/menu.ts": "542a219b generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/pages.ts": "b1c929dd generated",
+  "src/generated/pages.ts": "e4afb146 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/service-hour.import.server.ts": "4c019d03 generated",
   "src/generated/service-hour.import.ts": "80216648 generated",
@@ -125918,7 +126650,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.schema.ts": "e504a4c4 generated",
   "src/generated/service-hour.server.ts": "2a127b54 generated",
   "src/generated/service-hour.ts": "aa5b2a00 generated",
-  "src/generated/site.ts": "997347ac generated",
+  "src/generated/site.ts": "89643670 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/dish.server.ts": "ac6286ca generated",
   "src/generated/use/menu.server.ts": "dd0f5354 generated",
@@ -125945,6 +126677,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -126006,7 +126739,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "617e4fd1 generated",
+  "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "46441832 generated",
@@ -126017,7 +126750,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "33c04ae9 generated",
+  "src/routes/__root.tsx": "59094b2d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -126032,19 +126765,20 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/menus/$id.tsx": "ee59d6ee generated",
   "src/routes/menus/index.tsx": "4d2d2ada generated",
   "src/routes/menus/new.tsx": "8036d97a generated",
-  "src/routes/robots[.]txt.ts": "5ad30ce2 generated",
+  "src/routes/privacy/index.tsx": "8748dfeb generated",
+  "src/routes/robots[.]txt.ts": "475384d2 generated",
   "src/routes/service-hours/$id.tsx": "cfce8d2d generated",
   "src/routes/service-hours/index.tsx": "91097e50 generated",
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
-  "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
+  "src/routes/sitemap[.]xml.ts": "4029a925 generated",
   "src/routes/team/activity.tsx": "9d5d748d generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "bf5e8c01 generated",
+  "tests/smoke.spec.ts": "ba082fcd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -132057,6 +132791,7 @@ const MOVES: Record<string, DoorMove[]> = {
     },
     { id: "open:overview", kind: "open", page: "overview", route: "/overview" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Component",
       kind: "add",
@@ -132220,6 +132955,7 @@ const MOVES: Record<string, DoorMove[]> = {
       route: "/maintenance",
     },
     { id: "open:overview", kind: "open", page: "overview", route: "/overview" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Component",
       kind: "add",
@@ -132374,6 +133110,7 @@ const MOVES: Record<string, DoorMove[]> = {
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
     { id: "open:history", kind: "open", page: "history", route: "/history" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
   ],
 };
 
@@ -132415,6 +133152,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:maintenance": async (viewer, move) => (allows(pageAccess["maintenance"], viewer) ? move : undefined),
   "open:overview": async (viewer, move) => (allows(pageAccess["overview"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Component": async (_viewer, move) => ready({ ...move,
     }),
   "change:Component": async (viewer, move) => ready({ ...move,
@@ -132519,6 +133257,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:team": async (viewer) => {
     if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/team" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:Component": async (viewer, move, body) => componentData.create(viewer, componentSchema.parse(stored(move.slots ?? [], body.values, {
   name: "name",
@@ -136699,6 +137441,7 @@ export const pageAccess = {
   maintenance: { public: false, roles: ["admin", "staff"], owner: false },
   overview: { public: false, roles: ["admin", "staff"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: true, roles: ["admin", "staff"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -136720,6 +137463,7 @@ export const pageUi = {
   maintenance: { title: "Maintenance" },
   overview: { title: "Overview" },
   team: { title: "Team" },
+  privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
@@ -136750,6 +137494,7 @@ import type { LandingSite } from "#/kit/Landing";
 export const site: LandingSite = {
   home: "/",
   menu: [{ to: "/history", label: pageUi["history"].title, page: "history" }],
+  legal: [{ to: "/privacy", label: pageUi["privacy"].title }],
 };
 "
 `;
@@ -138214,6 +138959,7 @@ export const CARDS: Record<string, CardFacts> = {
         },
         { id: "overview", title: "Overview", kind: "dashboard", route: "/overview" },
         { id: "team", title: "Team", kind: "users", route: "/team" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [
         {
@@ -138301,6 +139047,7 @@ export const CARDS: Record<string, CardFacts> = {
             "maintenance",
             "overview",
             "team",
+            "privacy",
           ],
           actions: [
             {
@@ -138357,7 +139104,15 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["home", "history", "incidents", "updates", "maintenance", "overview"],
+          pages: [
+            "home",
+            "history",
+            "incidents",
+            "updates",
+            "maintenance",
+            "overview",
+            "privacy",
+          ],
           actions: [
             {
               action: "identified",
@@ -138415,7 +139170,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: false },
             },
           ],
-          pages: ["home", "history"],
+          pages: ["home", "history", "privacy"],
           actions: [],
           reviews: [],
         },
@@ -138465,7 +139220,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: true,
       apiKeys: true,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: true,
     },
   },
@@ -139020,7 +139775,7 @@ const landingRoutes = ["/"];
 /** Public articles: their list and each article have the site's frame. */
 const siteRoutes = ["/history"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
-const visitorRoutes = ["/sign-in"];
+const visitorRoutes = ["/privacy", "/sign-in"];
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
@@ -139029,6 +139784,7 @@ const pageRoutes: [string, string][] = [
   ["/incidents", "incidents"],
   ["/overview", "overview"],
   ["/history", "history"],
+  ["/privacy", "privacy"],
   ["/updates", "updates"],
   ["/team", "team"],
   ["/", "home"],
@@ -139146,8 +139902,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {children}
           </AppShell>
         )}
-        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
-        <Consent />
+        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} privacy="/privacy" ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -141133,12 +141889,51 @@ function OverviewPage() {
 "
 `;
 
+exports[`../../../examples/status/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { createServerFn } from "@tanstack/react-start";
+import { aiFacts } from "#/kit/assistant.server";
+import { mailServer } from "#/kit/mail";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "Is it working? The state of our services, live.",
+  signIn: { email: true, google: false, invitedOnly: true },
+  assistant: { for: "members", changes: false },
+  records: [],
+  calls: [{ name: "chatCommand", into: "incidents" }],
+  uploads: false,
+  mailAbout: ["incidents"],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  ai: aiFacts(),
+  mail: mailServer(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/status/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 
-const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /history\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
+const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /history\\nAllow: /privacy\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";
 
 export const Route = createFileRoute("/robots.txt")({
   server: {
@@ -141296,7 +142091,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";
 import { incidentData } from "#/generated/incident.server";
 
-const PAGES = ["/","/history"];
+const PAGES = ["/","/history","/privacy"];
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -142116,7 +142911,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm(undefined, ["/", "/history"]);
+  await warm(undefined, ["/", "/history", "/privacy"]);
   await warm("admin", ["/incidents", "/updates", "/components", "/maintenance", "/overview", "/team"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
@@ -142126,6 +142921,9 @@ test("Home opens for a visitor", async ({ page }) => {
 });
 test("History opens for a visitor", async ({ page }) => {
   await visit(page, "/history");
+});
+test("Privacy opens for a visitor", async ({ page }) => {
+  await visit(page, "/privacy");
 });
 test("Incidents needs sign-in", async ({ page }) => {
   await page.goto("/incidents");
@@ -142346,6 +143144,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/Inspector.tsx",
   "kit: src/kit/Keys.tsx",
   "kit: src/kit/Landing.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/Markdown.tsx",
   "kit: src/kit/MarkdownFormatted.tsx",
   "kit: src/kit/ModelForm.tsx",
@@ -142473,6 +143272,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "generated: src/routes/maintenance/new.tsx",
   "generated: src/routes/mcp.ts",
   "generated: src/routes/overview/index.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
@@ -142542,7 +143342,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.server.ts": "a4a242f5 generated",
   "src/generated/component.ts": "55dc8973 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "02f9ba4a generated",
+  "src/generated/dev-door.server.ts": "3c038947 generated",
   "src/generated/hooks.ts": "eb1876db generated",
   "src/generated/icons.png.ts": "40bc9a24 generated",
   "src/generated/incident-update.import.server.ts": "a4ceb743 generated",
@@ -142565,9 +143365,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/mcp.server.ts": "c5cedea9 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "aa95d61d generated",
-  "src/generated/pages.ts": "bf2f0857 generated",
+  "src/generated/pages.ts": "b83eaa54 generated",
   "src/generated/roles.ts": "6b44c69a generated",
-  "src/generated/site.ts": "39b04dfb generated",
+  "src/generated/site.ts": "d5e668fd generated",
   "src/generated/timers.server.ts": "0adcff3d generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -142599,6 +143399,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "021e7481 kit",
   "src/kit/Landing.tsx": "2ce14918 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
@@ -142682,7 +143483,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "e0249b77 generated",
+  "src/lib/app-card.server.ts": "3aa86862 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "f328ce58 generated",
@@ -142694,7 +143495,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "2e9b194f generated",
+  "src/routes/__root.tsx": "a7921c01 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -142726,9 +143527,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/maintenance/new.tsx": "ee26648d generated",
   "src/routes/mcp.ts": "0d8813db generated",
   "src/routes/overview/index.tsx": "b7fcafb7 generated",
-  "src/routes/robots[.]txt.ts": "65fb164b generated",
+  "src/routes/privacy/index.tsx": "c692c5ae generated",
+  "src/routes/robots[.]txt.ts": "d8aaee69 generated",
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
-  "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
+  "src/routes/sitemap[.]xml.ts": "b7bd55db generated",
   "src/routes/team/activity.tsx": "7e6ef95f generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
   "src/routes/updates/$id.tsx": "b0c9361f generated",
@@ -142737,7 +143539,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "59e275c0 generated",
+  "tests/smoke.spec.ts": "06ad8b0c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -145538,6 +146340,7 @@ const MOVES: Record<string, DoorMove[]> = {
   admin: [
     { id: "open:cases", kind: "open", page: "cases", route: "/cases" },
     { id: "open:team", kind: "open", page: "team", route: "/team" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:SupportCase",
       kind: "add",
@@ -145641,6 +146444,7 @@ const MOVES: Record<string, DoorMove[]> = {
   ],
   agent: [
     { id: "open:cases", kind: "open", page: "cases", route: "/cases" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:SupportCase",
       kind: "add",
@@ -145775,6 +146579,7 @@ function ready(move: OpenMove): OpenMove | undefined {
 const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<OpenMove | undefined>> = {
   "open:cases": async (viewer, move) => (allows(pageAccess["cases"], viewer) ? move : undefined),
   "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
+  "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:SupportCase": async (_viewer, move) => ready({ ...move,
     }),
   "change:SupportCase": async (viewer, move) => ready({ ...move,
@@ -145835,6 +146640,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:team": async (viewer) => {
     if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/team" };
+  },
+  "open:privacy": async (viewer) => {
+    if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/privacy" };
   },
   "add:SupportCase": async (viewer, move, body) => supportCaseData.create(viewer, supportCaseSchema.parse(stored(move.slots ?? [], body.values, {
   subject: "subject",
@@ -147101,6 +147910,7 @@ import { app } from "#/generated/app";
 export const pageAccess = {
   cases: { public: false, roles: ["admin", "agent"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: false, roles: ["admin", "agent"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -147110,7 +147920,11 @@ interface PageUi {
 }
 
 /** Each page's words: the menus, its header and its tab read them here. */
-export const pageUi = { cases: { title: "Cases" }, team: { title: "Team" } } satisfies Record<string, PageUi>;
+export const pageUi = {
+  cases: { title: "Cases" },
+  team: { title: "Team" },
+  privacy: { title: "Privacy" },
+} satisfies Record<string, PageUi>;
 
 /** A route's head: the tab's title ("<page> · <app>", the page at / the app's name alone), and the description search engines show. */
 export function pageHead(page: keyof typeof pageUi, lead?: string) {
@@ -149020,6 +149834,7 @@ export const CARDS: Record<string, CardFacts> = {
           model: "Support cases",
         },
         { id: "team", title: "Team", kind: "users", route: "/team" },
+        { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [
         {
@@ -149104,7 +149919,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["cases", "team"],
+          pages: ["cases", "team", "privacy"],
           actions: [
             { action: "assignToMe", all: true, own: false, while: "assignee is not you" },
             { action: "assignTo", all: true, own: false },
@@ -149143,7 +149958,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["cases"],
+          pages: ["cases", "privacy"],
           actions: [
             { action: "assignToMe", all: true, own: false, while: "assignee is not you" },
             { action: "assignTo", all: true, own: false },
@@ -149231,7 +150046,7 @@ export const CARDS: Record<string, CardFacts> = {
       callTargets: [],
       assistantModel: true,
       apiKeys: false,
-      privacy: { page: false, personal: true },
+      privacy: { page: true, personal: true },
       customCode: false,
     },
   },
@@ -149754,7 +150569,7 @@ const menus: MenuUi[] = [
 const pageModels: Record<string, string> = { cases: "SupportCase" };
 
 /** Each page's route and name, longest route first. */
-const pageRoutes: [string, string][] = [["/cases", "cases"], ["/team", "team"]];
+const pageRoutes: [string, string][] = [["/privacy", "privacy"], ["/cases", "cases"], ["/team", "team"]];
 
 /** The page a path is on, e.g. "customers" for /customers/12 (see data-page, src/custom/styles.css). */
 function pageOf(path: string): string | undefined {
@@ -149861,8 +150676,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <AppShell appName={app.name} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<NoticeSound />}>
           {children}
         </AppShell>
-        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
-        <Consent />
+        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai} privacy="/privacy" ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })} />}
+        <Consent privacy="/privacy" />
         <Scripts />
       </body>
     </html>
@@ -150831,6 +151646,66 @@ function HomePage() {
 "
 `;
 
+exports[`../../../examples/support/smithable.yml > file list and generated code > src/routes/privacy/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute } from "@tanstack/react-router";
+import { app } from "#/generated/app";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { guardPage } from "#/kit/page-guard";
+import { LegalPage, type LegalFacts } from "#/kit/LegalPage";
+import { supportCaseUi } from "#/generated/support-case";
+import { messageUi } from "#/generated/message";
+import { createServerFn } from "@tanstack/react-start";
+import { aiFacts } from "#/kit/assistant.server";
+import { mailServer } from "#/kit/mail";
+
+/** What the page says, from the app's definition when it was generated. */
+const facts: LegalFacts = {
+  app: app.name,
+  purpose: "Mail from customers, answered by the team.",
+  signIn: { email: true, google: false, invitedOnly: true },
+  assistant: { for: "members", changes: false },
+  records: [
+    {
+      label: supportCaseUi.pluralLabel,
+      fields: [
+        "subject",
+        "customer email",
+        "status",
+        "priority",
+        "assignee",
+        "body",
+        "attachments",
+      ],
+      readers: "members",
+    },
+    {
+      label: messageUi.pluralLabel,
+      fields: ["content", "sender", "agent", "from email", "attachments", "support case"],
+      readers: "members",
+    },
+  ],
+  mailInto: [{ into: "support cases", sender: true }],
+  uploads: true,
+  mailAbout: ["support cases", "messages"],
+};
+
+
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({
+  ai: aiFacts(),
+  mail: mailServer(),
+}));
+
+export const Route = createFileRoute("/privacy/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["privacy"], context.viewer, location.href),
+  head: () => pageHead("privacy"),
+  loader: () => runningFacts(),
+  component: () => <LegalPage title={pageUi["privacy"].title} facts={facts} running={Route.useLoaderData()} />,
+});
+"
+`;
+
 exports[`../../../examples/support/smithable.yml > file list and generated code > src/routes/robots[.]txt.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute } from "@tanstack/react-router";
@@ -151483,7 +152358,7 @@ test.beforeAll(async ({ browser }) => {
     for (const route of routes) await open(route);
     await context.close();
   };
-  await warm("admin", ["/cases", "/team"]);
+  await warm("admin", ["/cases", "/team", "/privacy"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
@@ -151493,6 +152368,10 @@ test("Cases needs sign-in", async ({ page }) => {
 });
 test("Team needs sign-in", async ({ page }) => {
   await page.goto("/team");
+  await expect(page).toHaveURL(/sign-in/);
+});
+test("Privacy needs sign-in", async ({ page }) => {
+  await page.goto("/privacy");
   await expect(page).toHaveURL(/sign-in/);
 });
 
@@ -151507,6 +152386,9 @@ test.describe("signed in as admin", () => {
   test("Team opens", async ({ page }) => {
     await visit(page, "/team");
   });
+  test("Privacy opens", async ({ page }) => {
+    await visit(page, "/privacy");
+  });
 });
 
 test.describe("signed in as agent", () => {
@@ -151516,6 +152398,9 @@ test.describe("signed in as agent", () => {
 
   test("Cases opens", async ({ page }) => {
     await visit(page, "/cases");
+  });
+  test("Privacy opens", async ({ page }) => {
+    await visit(page, "/privacy");
   });
 });
 
@@ -151651,6 +152536,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/ImportDialog.tsx",
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Inspector.tsx",
+  "kit: src/kit/LegalPage.tsx",
   "kit: src/kit/Live.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
@@ -151761,6 +152647,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "generated: src/routes/icon-512[.]png.ts",
   "generated: src/routes/incoming/support.ts",
   "generated: src/routes/index.tsx",
+  "generated: src/routes/privacy/index.tsx",
   "generated: src/routes/robots[.]txt.ts",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/team/activity.tsx",
@@ -151823,7 +152710,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/ask.server.ts": "28f9bf6a generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "924d56f8 generated",
+  "src/generated/dev-door.server.ts": "dec35d79 generated",
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "edc4175b generated",
@@ -151831,7 +152718,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "32393c0e generated",
-  "src/generated/pages.ts": "f7a896bd generated",
+  "src/generated/pages.ts": "19881f66 generated",
   "src/generated/roles.ts": "19b94e12 generated",
   "src/generated/support-case.formulas.ts": "69dbad97 generated",
   "src/generated/support-case.import.server.ts": "09bfe8f3 generated",
@@ -151865,6 +152752,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
+  "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
   "src/kit/ModelTable.tsx": "455779b6 kit",
@@ -151947,7 +152835,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "a7e25420 generated",
+  "src/lib/app-card.server.ts": "e75e955b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "22576a1b generated",
@@ -151959,7 +152847,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "9e4a2080 generated",
+  "src/routes/__root.tsx": "de1993d7 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -151975,6 +152863,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/incoming/support.ts": "1c43aae6 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
+  "src/routes/privacy/index.tsx": "db5268d4 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "333e34a0 generated",
   "src/routes/team/activity.tsx": "39cef141 generated",
@@ -151982,7 +152871,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
-  "tests/smoke.spec.ts": "3b0b601f generated",
+  "tests/smoke.spec.ts": "206025b0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -155634,6 +156523,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { messageSettable } from "#/generated/message.schema";
 import { messageData } from "#/generated/message.server";
@@ -155706,6 +156596,7 @@ export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
       const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "answered", ["status"]);
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "answered", model: "Message", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "Message", "answered", changed, before);
       const inserted = [
 
       ] as const;
@@ -156728,6 +157619,13 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           ? { model: r.model, record: r.recordId as number }
           : removed && !named.has(removed)
             ? { user: removed }
+            : undefined,
+      // A mail or call given up after a day of tries can be sent again.
+      resend:
+        r.action === "mail not sent" && typeof r.details?.mail === "number"
+          ? { mail: r.details.mail }
+          : r.action === "call not made" && typeof r.details?.call === "number"
+            ? { call: r.details.call }
             : undefined,
     };
   });
@@ -172461,6 +173359,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
@@ -172874,6 +173773,7 @@ export const messageData = {
         values = messageData.checkCreate(tx, viewer, values);
         const made = tx.insert(schema.messages).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Message", record: made.id });
+        outgoing(tx, viewer, "Message", "created", made);
         return made;
       });
     } catch (error) {
@@ -172931,6 +173831,7 @@ export const messageData = {
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
+        outgoing(tx, viewer, "Message", what, after, before);
         return after;
       });
     } catch (error) {
@@ -172969,6 +173870,7 @@ export const messageData = {
         const gone = tx.delete(schema.messages).where(eq(schema.messages.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Message", record: id, title: gone.name });
+          outgoing(tx, viewer, "Message", "deleted", gone);
         }
       });
     } catch (error) {
@@ -173004,6 +173906,7 @@ export const messageData = {
           const gone = tx.delete(schema.messages).where(eq(schema.messages.id, row.id)).returning().get();
           if (gone) {
             audit(tx, viewer, { action: "deleted", model: "Message", record: row.id, title: gone.name });
+            outgoing(tx, viewer, "Message", "deleted", gone);
           }
         } catch (error) {
           const refused = refusal(error);
@@ -173193,7 +174096,8 @@ import { formatValue } from "#/kit/format";
 import { blank, counts, fillText } from "#/kit/outgoing";
 import { sessionName } from "./session.name";
 import { bookingName } from "./booking.name";
-import { type Happening, linkTo, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { type Happening, linkTo, mailedNobody, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { oneAddress } from "#/kit/reply-to";
 
 type Tx = Pick<typeof db, "select" | "insert" | "query">;
 type Row = Record<string, unknown>;
@@ -173252,6 +174156,34 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
       link: \`/bookings/\${r.id}\`,
     };
   },
+  "Message": (_tx, r) => {
+    const title = String(String(r.name ?? r.id));
+    return {
+      subject: \`Message: \${title}\`,
+      title,
+      labels: [
+  ["name", "Name"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["message", "Message"],
+  ["status", "Status"],
+],
+      values: {
+        "name": formatValue({ name: "name", label: "Name", kind: "string", required: false }, r.name, app),
+        "email": formatValue({ name: "email", label: "Email", kind: "email", required: false }, r.email, app),
+        "phone": formatValue({ name: "phone", label: "Phone", kind: "phone", required: false }, r.phone, app),
+        "message": formatValue({ name: "message", label: "Message", kind: "text", required: false }, r.message, app),
+        "status": formatValue({
+  name: "status",
+  label: "Status",
+  kind: "choice",
+  required: false,
+  choices: [{ value: "new", label: "New" }, { value: "answered", label: "Answered" }],
+}, r.status, app),
+      },
+      link: \`/messages/\${r.id}\`,
+    };
+  },
 };
 
 
@@ -173269,11 +174201,15 @@ const ENTRIES: {
   show?: string[] | "none";
   /** For a change: what the listed fields were before, too. */
   previous?: true;
+  /** Where a reply to the mail goes: the record's own address. */
+  replyTo?: (r: Row) => string | undefined;
   /** The texts use {before.<field>}: the record before the change is read too. */
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
   more?: (tx: Tx, r: Row) => Record<string, string>;
   to?: (tx: Tx, r: Row) => Recipient[];
+  /** The role it is mailed to: said in Activity when nobody has it. */
+  role?: string;
 }[] = [
   {
     name: "bookingReminder",
@@ -173281,6 +174217,14 @@ const ENTRIES: {
     when: "timer:remindBeforeClass",
     show: ["session"],
     to: (tx, r) => r.ownerId == null ? [] : people(tx, eq(schema.user.id, String(r.ownerId))),
+  },
+  {
+    name: "messageReceived",
+    model: "Message",
+    when: "created",
+    replyTo: (r) => oneAddress(r.email),
+    to: (tx, _r) => people(tx, eq(schema.user.role, "admin")),
+    role: "admin",
   },
 ];
 
@@ -173295,6 +174239,7 @@ export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: str
     if (!shown || !entry.to) continue;
     // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
     const to = entry.to(tx, record);
+    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);
     if (!to.length) continue;
     const { title, labels, values, ...rest } = shown;
     const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
@@ -173302,7 +174247,7 @@ export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: str
     // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
     const fill = (text: string, oneLine = false) =>
       fillText(text, (path) => path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number };
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number, ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {}) };
     queueMail(tx, viewer, happening, to, entry.when === "created");
   }
 }
@@ -181788,6 +182733,12 @@ export const CARDS: Record<string, CardFacts> = {
           fields: ["Session"],
           text: "When the timer “Remind before class” comes for a booking: mails its owner with its session.",
         },
+        {
+          name: "messageReceived",
+          to: "mail",
+          fields: ["Name", "Email", "Phone", "Message", "Status"],
+          text: "When a message is added: mails every admin.",
+        },
       ],
       push: [],
       sms: [],
@@ -182706,12 +183657,14 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 // Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
 import { createFileRoute } from "@tanstack/react-router";
 import { bookingData } from "#/generated/booking.server";
+import { messageData } from "#/generated/message.server";
 import { liveReaders, openStream } from "#/kit/live.server";
 import { auth } from "#/lib/auth";
 
 // Whether a person may read a record, by model: the read rule its page applies.
 liveReaders({
   "Booking": (viewer, id) => bookingData.canRead(viewer, id),
+  "Message": (viewer, id) => messageData.canRead(viewer, id),
 });
 
 export const Route = createFileRoute("/api/live")({
@@ -186951,7 +187904,7 @@ const facts: LegalFacts = {
   ],
   calls: [{ name: "partnerEnquiry", into: "messages" }],
   uploads: true,
-  mailAbout: ["bookings"],
+  mailAbout: ["bookings", "messages"],
   payAbout: ["repairs"],
 };
 
@@ -188787,6 +189740,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
 import { undoEmployeesImport } from "#/generated/employee.import.server";
 import { undoMessagesImport } from "#/generated/message.import.server";
 import { undoSessionsImport } from "#/generated/session.import.server";
@@ -188851,6 +189805,10 @@ const getActivity = createServerFn()
 const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -188918,6 +189876,10 @@ function ActivityPage() {
           const done = await undoImport({ data: line });
           await router.invalidate();
           return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
         }}
       />
     </>
@@ -189310,6 +190272,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
 import { undoEmployeesImport } from "#/generated/employee.import.server";
 import { undoMessagesImport } from "#/generated/message.import.server";
 import { undoSessionsImport } from "#/generated/session.import.server";
@@ -189374,6 +190337,10 @@ const getActivity = createServerFn()
 const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -189441,6 +190408,10 @@ function ActivityPage() {
           const done = await undoImport({ data: line });
           await router.invalidate();
           return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
         }}
       />
     </>
@@ -193323,6 +194294,8 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/person-time.server.ts",
   "kit: src/kit/receipts.server.ts",
   "kit: src/kit/refusal.ts",
+  "kit: src/kit/reply-to.test.ts",
+  "kit: src/kit/reply-to.ts",
   "kit: src/kit/review-mail.server.ts",
   "kit: src/kit/search.ts",
   "kit: src/kit/security.ts",
@@ -193530,7 +194503,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/schema.ts": "0808811b generated",
   "src/db/seed.ts": "9dcfa27b generated",
   "src/generated/access.test.ts": "795feecd generated",
-  "src/generated/actions/answered.server.ts": "aea6df8e generated",
+  "src/generated/actions/answered.server.ts": "24b7ef88 generated",
   "src/generated/actions/answered.ts": "d17b394a generated",
   "src/generated/actions/begin-repair.server.ts": "7fc0a1b4 generated",
   "src/generated/actions/begin-repair.ts": "699469c4 generated",
@@ -193542,7 +194515,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/pack-order.ts": "40f1fa59 generated",
   "src/generated/actions/record-collection.server.ts": "08d93b60 generated",
   "src/generated/actions/record-collection.ts": "aed81f5a generated",
-  "src/generated/activity.server.ts": "275ff9a3 generated",
+  "src/generated/activity.server.ts": "fae987f4 generated",
   "src/generated/api.server.ts": "c923bcec generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "2db51984 generated",
@@ -193606,10 +194579,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/message.import.server.ts": "8824fe78 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "05ba8590 generated",
+  "src/generated/message.server.ts": "ab006721 generated",
   "src/generated/message.ts": "7592e377 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "d045a7b5 generated",
+  "src/generated/outgoing.server.ts": "a0b777ae generated",
   "src/generated/pages.ts": "73637ae5 generated",
   "src/generated/payments.server.ts": "44994539 generated",
   "src/generated/payments.text.server.ts": "c65ced2b generated",
@@ -193763,7 +194736,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -193773,6 +194746,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/reply-to.test.ts": "9a55dda8 kit",
+  "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -193797,7 +194772,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "cd30433c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "cca83dfb generated",
+  "src/lib/app-card.server.ts": "66bca93a generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "250a6bac generated",
@@ -193812,7 +194787,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/__root.tsx": "c4b9ab1d generated",
   "src/routes/about/index.tsx": "81a3abdb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/live.ts": "3ed45cce generated",
+  "src/routes/api/live.ts": "f82fb210 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/api/v1/sessions/$id.$field.ts": "755db246 generated",
   "src/routes/api/v1/sessions/$id.ts": "a0a533b3 generated",
@@ -193867,7 +194842,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/people/$id.tsx": "47d46507 generated",
   "src/routes/people/index.tsx": "04537732 generated",
   "src/routes/people/new.tsx": "59a7a0c5 generated",
-  "src/routes/privacy/index.tsx": "69eeae7f generated",
+  "src/routes/privacy/index.tsx": "3b37f43b generated",
   "src/routes/profile/index.tsx": "c6bf5d72 generated",
   "src/routes/repair-desk/index.tsx": "fdff62aa generated",
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
@@ -193886,13 +194861,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "74b0a45e generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "0ec9c9f9 generated",
-  "src/routes/team/activity.tsx": "96e6f30d generated",
+  "src/routes/team/activity.tsx": "d77dc57e generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "6498ecc8 generated",
   "src/routes/upload-review/file.$id.ts": "399f4942 generated",
   "src/routes/upload-review/index.tsx": "eea0f69d generated",
   "src/routes/welcome/index.tsx": "03cd23e7 generated",
-  "src/routes/workshop-data/activity.tsx": "a5f9242d generated",
+  "src/routes/workshop-data/activity.tsx": "676f31aa generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "32e34b8a generated",
   "src/routes/workshop-data/appointments/new.tsx": "dd5f9027 generated",
