@@ -336,7 +336,7 @@ export function Wizard({
                   onChange={(event) => setChosen(event.target.value)}
                   className="block rounded border border-line px-2 py-1"
                 >
-                  <option value="">Choose the item for this reference</option>
+                  <option value="">Choose what this links to</option>
                   {creations.map((name) => (
                     <option key={name} value={name}>
                       {name}

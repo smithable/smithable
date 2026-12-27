@@ -620,7 +620,9 @@ try {
       await pageName.press("Enter");
       await address.fill("https://example.invalid/");
       await address.press("Enter");
-      await page.getByText("Enter a local page or record address.", { exact: true }).waitFor();
+      await page
+        .getByText("Write an address in this app, such as /orders.", { exact: true })
+        .waitFor();
       if ((await pageName.getAttribute("data-preview-current")) !== "/customers/new")
         throw new Error("the invalid address replaced the draft's page");
       await address.press("Escape");
@@ -1647,7 +1649,7 @@ try {
       await op("addAction", {
         action: "cancelOrder",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         when: { status: "placed" },
       });
       await last
@@ -1662,7 +1664,7 @@ try {
       for (let attempt = 1; ; attempt++) {
         await row.getByRole("button", { name: "Cancel order" }).click({ timeout: 60000 * P });
         try {
-          await row.getByText("Canceled").waitFor({ timeout: 10000 * P });
+          await row.getByText("Cancelled").waitFor({ timeout: 10000 * P });
           break;
         } catch (error) {
           if (attempt === 3) throw error;

@@ -233,6 +233,9 @@ public:
     expect(md).toContain("commit 0123456789ab of 2026-11-07, with changes not yet committed");
     expect(md).toContain("src/custom/actions/reconcile.ts, 812 bytes");
     expect(md).toContain("3 database migrations");
+    expect(md).toContain(
+      "The project requests local and EU-hosted models for building the app. The host may be stricter.",
+    );
     expect(renderCard(facts, "md")).not.toContain("From the project");
   });
 });

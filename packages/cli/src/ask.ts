@@ -13,7 +13,6 @@ import {
   type Paused,
   type Proposal,
   type Provider,
-  parsePolicy,
   partOf,
   proposeByRule,
   proposeChange,
@@ -32,9 +31,11 @@ import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
+import type { GoBack } from "./op-flags.js";
 import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
+import { projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
@@ -49,14 +50,17 @@ const LOCAL_URL = "http://localhost:11434/v1";
  * up in the project. A local model (Ollama by default) and the Smithable model, an open model
  * on an EU-hosted OpenAI-compatible endpoint.
  */
-/** The models the AI policy (SMITHABLE_AI_POLICY) allows, cheapest first: every caller's. */
-export function providersFor(env: NodeJS.ProcessEnv = process.env): Provider[] {
-  return route(aiProviders(env), parsePolicy(env.SMITHABLE_AI_POLICY));
+/** The models the project and host allow, cheapest first: every caller's. */
+export function providersFor(env: NodeJS.ProcessEnv = process.env, dir: string): Provider[] {
+  return route(aiProviders(env), projectPolicy(dir, env));
 }
 
 /** What to set for the models the policy keeps out only because nothing says where they run. */
-export function unsaidLocations(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const policy = parsePolicy(env.SMITHABLE_AI_POLICY);
+export function unsaidLocations(
+  env: NodeJS.ProcessEnv = process.env,
+  dir: string,
+): string | undefined {
+  const policy = projectPolicy(dir, env);
   const needed = aiProviders(env)
     .filter((p) => p.location === "unknown" && !allowedBy(policy, p))
     .filter((p) => typeof policy === "string" || policy.allow.includes(p.name))
@@ -211,7 +215,7 @@ function offline(provider: Provider, store: FolderStore, looseLog?: string): Pro
  * provider and its region; none when no model is configured, so Smith answers by rule and nothing
  * leaves Studio.
  */
-export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
+export function aiDestinations(env: NodeJS.ProcessEnv = process.env, dir: string): string[] {
   const bedrock = env.SMITHABLE_BEDROCK_REGION || env.AWS_REGION || "eu-north-1";
   const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   const where: Record<string, string> = {
@@ -242,7 +246,7 @@ export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
           ? "in the EU"
           : `in ${bedrock}`)(/^([a-z]+)\./.exec(env.SMITHABLE_FRONTIER_MODEL ?? "")?.[1])}`,
   };
-  return [...new Set(providersFor(env).map((p) => where[p.name] ?? p.name))];
+  return [...new Set(providersFor(env, dir).map((p) => where[p.name] ?? p.name))];
 }
 
 /**
@@ -250,8 +254,8 @@ export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
  * when the service says so (ASSISTANT_EU=1, for its EU levels) and its model is the only one the
  * policy allows; the engine never decides it from a region's name.
  */
-export function aiInEu(env: NodeJS.ProcessEnv = process.env): boolean {
-  const providers = providersFor(env);
+export function aiInEu(env: NodeJS.ProcessEnv = process.env, dir: string): boolean {
+  const providers = providersFor(env, dir);
   return (
     env.ASSISTANT_EU?.trim() === "1" &&
     providers.length > 0 &&
@@ -267,8 +271,9 @@ export function aiInEu(env: NodeJS.ProcessEnv = process.env): boolean {
  */
 export function speechProviders(
   env: NodeJS.ProcessEnv = process.env,
+  dir: string,
 ): { name: "browser" | "service"; onDeviceOnly?: true }[] {
-  const policy = parsePolicy(env.SMITHABLE_AI_POLICY);
+  const policy = projectPolicy(dir, env);
   if (policy === "local-only" || typeof policy !== "string") return [];
   return [
     { name: "browser", ...(policy === "eu-only" ? { onDeviceOnly: true as const } : {}) },
@@ -366,10 +371,10 @@ export async function proposeFor(
   // The app's own summary, the parts the request names (T755): what a question is answered from.
   const lines = specLines(files.spec, request);
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
-  const providers = providersFor();
+  const providers = providersFor(process.env, dir);
   const configured = aiProviders();
-  const unsaid = unsaidLocations();
-  const held = heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY));
+  const unsaid = unsaidLocations(process.env, dir);
+  const held = heldBack(configured, projectPolicy(dir));
   const { rulesOnly, ...rest } = around;
   const options: Parameters<typeof proposeChange>[0] = {
     request,
@@ -381,7 +386,7 @@ export async function proposeFor(
     heldBack: held && unsaid ? `${held} ${unsaid}` : held,
     kit: kitSummary(),
     app,
-    builds: canBuild(),
+    builds: canBuild(undefined, dir),
     ...rest,
     // What only the project's data can tell: a new required field on a table with rows.
     check: (before, after, effects) => {
@@ -583,23 +588,28 @@ export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promi
 }
 
 /**
- * An interrupted change goes back before a model or a coder writes for the next one: asked after,
- * a yes would be paid for twice, and the draft made from files half changed. True to go on,
- * otherwise the exit code; Studio puts the question itself (`cutOffApart`).
+ * An interrupted change goes back before what is no operation writes or commits, a model's or a
+ * coder's work too: asked after, a yes would be paid for twice, and committed over, the change would
+ * never go back and leave the database ahead of the files. True to go on, otherwise the exit code;
+ * Studio puts the question itself (`cutOffApart`), an agent answers with its plan.
  */
-export async function goBackFirst(
-  dir: string,
-  io: Io,
-  { yes = false, cutOffApart, outcome }: Partial<Pick<OpFlags, "yes" | "cutOffApart" | "outcome">>,
-): Promise<true | number> {
-  if (!cutOffApart) {
-    const agreed = await confirmGoingBack(dir, io, yes);
+export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Promise<true | number> {
+  const terminal = !flags.cutOffApart && !flags.mcp;
+  const shown = terminal && !flags.yes ? cutOffQuestion(dir)?.digest : undefined;
+  if (terminal) {
+    const agreed = await confirmGoingBack(dir, io, flags.yes === true);
     if (agreed !== true) return agreed;
   }
-  const flags = { yes: !cutOffApart, cutOffApart, outcome };
-  const code = await projectCommand(dir, io, async (root) =>
-    recoverOrAsk(root, io, flags) === "stop" || stillCutOff(root) ? 1 : 0,
-  );
+  const code = await projectCommand(dir, io, async (root) => {
+    // The yes was to the records counted then; more may have been entered while it was thought over.
+    const now = terminal && !flags.yes ? cutOffQuestion(root)?.digest : undefined;
+    if (now && now !== shown) {
+      io.err("More was entered in the app meanwhile. Nothing was changed: run it again.\n");
+      return 1;
+    }
+    const went = recoverOrAsk(root, io, terminal ? { ...flags, yes: true } : flags);
+    return went === "stop" || stillCutOff(root) ? 1 : 0;
+  });
   return code === 0 || code;
 }
 
@@ -713,7 +723,7 @@ async function takePlan(
   if (flags.build && !rest) {
     if (!took) proposalOutcome(dir, id, "declined");
     io.err(
-      `${coderRefusal(coderFromEnv()) ?? "I don't know a way to build the rest in this app."}\n`,
+      `${coderRefusal(coderFromEnv(), dir) ?? "I don't know a way to build the rest in this app."}\n`,
     );
     return 1;
   }

@@ -39,7 +39,7 @@ export interface OrderWhere {
   id?: Is<number>;
   number?: Is<string>;
   customer?: Is<number>;
-  status?: Is<"draft" | "placed" | "shipped" | "canceled">;
+  status?: Is<"draft" | "placed" | "shipped" | "cancelled">;
   total?: Within<number>;
   shippingMethod?: Is<"standard" | "express">;
   placedAt?: Within<Date> | null;

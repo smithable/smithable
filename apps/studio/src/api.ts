@@ -550,7 +550,11 @@ async function sendChange<R extends Result = Result>(
     | "/api/ask/build"
     | "/api/apply-version"
     | "/api/lab/texts"
-    | "/api/translate",
+    | "/api/translate"
+    | "/api/customize"
+    | "/api/proposal/picture"
+    | "/api/proposal/samples"
+    | "/api/style",
   body: object,
 ): Promise<R> {
   let result = await call<R>(path, body);
@@ -798,7 +802,7 @@ export const api = {
         keepNewerLook,
       }),
     ),
-  customize: (page: string) => changing(call<Result>("/api/customize", { page })),
+  customize: (page: string) => changing(sendChange("/api/customize", { page })),
   /** What the proposal placed: each library picture and why, the models with sample records (T2344). */
   proposal: () =>
     call<{
@@ -808,9 +812,9 @@ export const api = {
       misses: string[];
     }>("/api/proposal"),
   /** A slot's next picture from the library, as one change undo takes back. */
-  reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
+  reloadPicture: (file: string) => changing(sendChange("/api/proposal/picture", { file })),
   /** New sample records for one model, written by the configured model. */
-  reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
+  reloadSamples: (model: string) => changing(sendChange("/api/proposal/samples", { model })),
   /** The content lab (T2471): what the content command proposes, for an administrator. */
   lab: () =>
     call<{
@@ -921,7 +925,7 @@ export const api = {
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
     changing(
-      call<Result>("/api/style", {
+      sendChange("/api/style", {
         id: style.id,
         hash: style.hash,
         revision: style.revision,
@@ -930,7 +934,7 @@ export const api = {
     ),
   /** The applied style rules, in order (smithable style). */
   styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
-  styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),
+  styleRemove: (id: string) => changing(sendChange("/api/style", { remove: id })),
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
   /** Search phrases for a question (T755): none when no model is set up. */
   docsPhrases: (text: string) =>
