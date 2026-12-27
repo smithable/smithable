@@ -53,3 +53,17 @@ test("a paper hero fades both the picture and film below lg", () => {
     expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{across\}/);
   }
 });
+
+// T5925: a hero only as high as its content draws its picture in a band below lg; so its film.
+test("a washed hero's picture and film take their box from one rule", () => {
+  const landing = kit("src/kit/Landing.tsx");
+  const media = /\n  media:\s*"([^"]+)"/.exec(landing)?.[1]?.split(" ") ?? [];
+  expect(media).toHaveLength(3);
+  for (const rule of media) expect(rule).toContain("[&>:is(img,video)]:");
+  for (const layout of ["cover", "photo"]) {
+    const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0];
+    expect(hero?.split("<img")[0]).toContain("roomy && WASH_ROOM.media");
+    // Nothing sizes the picture alone.
+    expect(hero?.match(/<img[\s\S]*?\/>/)?.[0]).not.toContain("WASH_ROOM");
+  }
+});

@@ -9482,6 +9482,39 @@ async function filmFlow(dir, base) {
       writeFileSync(content, before);
       build();
     }
+
+    // A hero only as high as its content keeps picture and film in one band below lg (T5925).
+    change("setSectionLook", "home", "hero", "height", "auto");
+    for (const overlay of ["brand", "paper"]) {
+      change("setSectionLook", "home", "hero", "overlay", overlay);
+      for (const [width, height] of [
+        [390, 256],
+        [768, 336],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () =>
+            (await hero.getAttribute("data-height")) === "auto" &&
+            (await hero.locator(`[data-wash="${overlay}"]`).count()) === 1 &&
+            (await plays()),
+          `the ${overlay} hero's film does not play at ${width}`,
+        );
+        const [picture, frame] = await hero.evaluate((section) =>
+          [":scope > img", ":scope > video"].map((part) => {
+            const box = section.querySelector(part).getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height].map(Math.round);
+          }),
+        );
+        if (picture.join() !== frame.join() || picture[3] !== height)
+          throw new Error(
+            `the ${overlay} hero at ${width}: picture ${picture}, film ${frame}, not ${height} high`,
+          );
+      }
+    }
+    console.log(
+      "  ✓ browser: under the brand's and the paper wash a film keeps to its picture's box on a phone and a tablet",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
