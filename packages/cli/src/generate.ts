@@ -213,7 +213,8 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
-        "Move the changes into smithable.yml or src/custom/, or run with --force to overwrite them.\n" +
+        "Move the changes into smithable.yml or src/custom/. To give an edit up, remove the file, commit that and run this again: it is written anew, and Git keeps what you had:\n" +
+        `  git rm ${edited.map((p) => `'${p}'`).join(" ")} && git commit -m "Give up hand edits"\n` +
         edited
           .flatMap((path) => {
             // A page's list route: the edit can move into a custom page.

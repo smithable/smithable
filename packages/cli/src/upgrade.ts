@@ -89,8 +89,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     });
     if (run.status !== 0) {
       const output = `${run.stdout}${run.stderr}`;
-      // The app's own code is where a changed contract breaks: show it first.
-      const custom = output.split("\n").filter((l) => l.includes("src/custom/"));
+      const custom = customLines(output);
       io.err(
         `The ${what} fails after upgrading from ${from} to ${STACK_PROFILE.id}, so the upgrade could not be kept.\n` +
           (custom.length
@@ -135,6 +134,10 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   );
   return 0;
 }
+
+/** The app's own code is where a changed contract breaks: its lines of a check's output. */
+export const customLines = (output: string): string[] =>
+  output.split("\n").filter((l) => l.includes("src/custom/"));
 
 /**
  * The lists this upgrade starts to close: `locked` on a list was valid and did nothing before
