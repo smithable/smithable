@@ -1,4 +1,9 @@
-import { calendarBlockName, landingCardFields, scalarField } from "@smithable/adapter-tanstack";
+import {
+  calendarBlockName,
+  landingCardFields,
+  onlyChoiceValue,
+  scalarField,
+} from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type ContentIR,
@@ -171,10 +176,8 @@ export function explainPageDefaults(
       titled,
     );
     // The landing renderer omits this choice badge on cards with the one value visitors may see.
-    const filter = choice && auth.public.readWhere[record.name]?.[choice.name];
-    const [value, another] = Array.isArray(filter) ? filter : [filter];
-    const hidden = typeof value === "string" && value.length > 0 && another === undefined;
-    const badge = `${choice?.name ?? "none"}${hidden ? ` (hidden for ${value}, the only value allowed by the public filter)` : ""}`;
+    const value = choice && onlyChoiceValue(auth.public.readWhere[record.name], choice.name);
+    const badge = `${choice?.name ?? "none"}${value ? ` (hidden for ${value}, the only value allowed by the public filter)` : ""}`;
     const amount = figure === false ? "hidden (figure: false)" : ((money ?? count)?.name ?? "none");
     sayChoices(
       say,
