@@ -484,6 +484,7 @@ import { db } from "#/db";
 import { ${invitations ? "invitation, user" : "user"} } from "#/db/schema";
 import { oneOf, optional, type Search, shaped${invitations ? ", text" : ""} } from "#/kit/params";
 import { app } from "#/generated/app";${invitations ? '\nimport { ROLE_LABELS } from "#/generated/roles";' : ""}
+import { signInRefusal } from "#/kit/refusal";
 import { SignIn } from "#/kit/SignIn";
 import { w } from "#/kit/words";
 import { auth, ${email ? "codesReachPeople, " : ""}configuredProviders, demoSignIn, ${email ? "mailKept, " : ""}PROVIDERS } from "#/lib/auth";
@@ -632,7 +633,7 @@ function SignInPage() {
       demo={demo}
       onProvider={async (provider) => {
         const { error } = await authClient.signIn.social({ provider, callbackURL: redirect });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(signInRefusal(error, w.couldNotSignIn));
       }}${
         email
           ? `
@@ -640,11 +641,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
+        if (error) throw new Error(signInRefusal(error, w.couldNotSendCode));
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
+        if (error) throw new Error(signInRefusal(error, w.couldNotSignIn));
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}`
