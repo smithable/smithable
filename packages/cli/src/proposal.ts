@@ -4,6 +4,7 @@ import { draftSamples, type Provider } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
 import {
   applyProposal,
+  goBackFirst,
   pausedText,
   proposeFor,
   providersFor,
@@ -15,6 +16,7 @@ import { generate } from "./generate.js";
 import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
+import type { Outcome } from "./op-flags.js";
 import { recoverRuntime } from "./op-recovery.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
@@ -591,8 +593,11 @@ export async function reloadTexts(
   io: Io,
   page: string,
   section: string | undefined,
-  deps: { propose?: typeof proposeFor; apply?: typeof applyProposal } = {},
+  deps: { propose?: typeof proposeFor; apply?: typeof applyProposal; outcome?: Outcome } = {},
 ): Promise<number> {
+  const asked = { outcome: deps.outcome, cutOffApart: true };
+  const back = await goBackFirst(dir, io, asked);
+  if (back !== true) return back;
   const place = labOf(dir).texts.find((t) => t.page === page && t.section === section);
   if (!place) {
     io.err(`${section ? `${page}, ${section}` : page} has no texts to draft again.\n`);
@@ -625,7 +630,7 @@ export async function reloadTexts(
     io.err("The model did not write those texts again. Nothing was changed.\n");
     return 1;
   }
-  const code = await (deps.apply ?? applyProposal)(dir, io, request, proposal);
+  const code = await (deps.apply ?? applyProposal)(dir, io, request, proposal, undefined, asked);
   if (code === 0) io.out("Texts drafted again. Undo puts the last ones back.\n");
   return code;
 }

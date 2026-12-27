@@ -6,11 +6,42 @@ import {
   LANGUAGES,
   sectionItemTexts,
 } from "../content.js";
+import type { YamlEditor, YamlValue } from "../edit.js";
 import { humanize, plural } from "../naming.js";
 import { type Editors, type Note, type Operation, OperationError, refTo } from "../operation.js";
 import { pageModel } from "../patterns.js";
 import { noSection, noSuch } from "../plain.js";
 import { contentIn, put } from "./content-edit.js";
+
+/** A list's value with its texts empty: the places of a translation still to be made. */
+function emptied(value: unknown): YamlValue {
+  if (typeof value === "string") return "";
+  if (Array.isArray(value)) return value.map(emptied);
+  if (!value || typeof value !== "object") return value as YamlValue;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, inner]) =>
+      notText(key, inner) || typeof inner === "number" || typeof inner === "boolean"
+        ? []
+        : [[key, emptied(inner)]],
+    ),
+  );
+}
+
+/**
+ * A language matches a list's items by their place (languages.md §2): the list a text is in gets
+ * the places of the app's own first, its texts left empty, where the language has none yet.
+ */
+function placesFor(editors: Editors, content: YamlEditor, path: string[]) {
+  if (content === editors.content) return;
+  for (let end = 1; end < path.length; end++) {
+    const at = path.slice(0, end);
+    const own = editors.content.get(at);
+    if (!Array.isArray(own)) continue;
+    const said = content.get(at) ?? [];
+    if (!Array.isArray(said) || said.length >= own.length) continue;
+    content.put(at, [...said, ...own.slice(said.length).map(emptied)] as YamlValue);
+  }
+}
 
 /**
  * Sets one visible text in smithable.content.yml, e.g. a page's subtitle or a field's label,
@@ -52,6 +83,7 @@ export const setText: Operation<{ path: string[]; text: string; language?: strin
   destructive: () => false,
   apply(editors, { path, text, language }) {
     const content = contentIn(editors, language);
+    if (text) placesFor(editors, content, path);
     const parent = path.slice(0, -1);
     const before = content.get(path);
     // A stored file is not text, and a picture holding one changes only by choosing another file,
@@ -120,7 +152,11 @@ export const setTexts: Operation<{ texts: Record<string, string>; language?: str
         const section = ir.pages
           .find((page) => page.id === parts[1])
           ?.sections.find((entry) => entry.name === parts[2]);
-        if (section && sectionItemTexts(section.kind) && !content.has(item))
+        if (
+          section &&
+          sectionItemTexts(section.kind) &&
+          !(content.has(item) || editors.content.has(item))
+        )
           throw new OperationError(
             `There is no ${item.join(".")}. Use setItems to set the section's list first.`,
           );

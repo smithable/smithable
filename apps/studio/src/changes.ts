@@ -128,10 +128,13 @@ export function useChanges({
   const applyVersion = inTurn(queue, async (commit: string, revision: string, plan: string) => {
     setBusy(true);
     try {
-      const result = await api.applyVersion(commit, revision, plan).catch((error: Error) => ({
-        ok: false as const,
-        output: error.message,
-      }));
+      const result = hear(
+        await api.applyVersion(commit, revision, plan).catch((error: Error) => ({
+          ok: false as const,
+          output: error.message,
+          recovered: undefined,
+        })),
+      );
       if (!result.ok) {
         setVersionApply({ commit, revision, result });
         if (!("plan" in result)) await catchUp();

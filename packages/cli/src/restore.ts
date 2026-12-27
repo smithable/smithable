@@ -32,8 +32,15 @@ import {
 } from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
-import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } from "./op.js";
+import {
+  type FilesPlan,
+  type LockedOperation,
+  type Outcome,
+  runFilesChange,
+  withOperationMutation,
+} from "./op.js";
 import { requiredElsewhere } from "./op-data.js";
+import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -347,6 +354,8 @@ export async function restore(
     /** Studio cannot agree to a loss or apply without the digest it showed. */
     studio?: (review: StudioRestoreReview) => void;
     outcome?: Outcome;
+    /** Studio puts the question about an interrupted change itself: `yes` never answers it. */
+    cutOffApart?: boolean;
   } = {},
   run?: LockedOperation,
 ): Promise<number> {
@@ -391,6 +400,15 @@ export async function restore(
     );
     return 0;
   }
+  // An agent's plan may be the answer about an interrupted change: spent there, it is none to what
+  // the version asks.
+  if (flags.mcp && !run)
+    return withOperationMutation(dir, io, async (root, locked) => {
+      const went = recoverOrAsk(root, io, flags);
+      if (went === "stop" || stillCutOff(root)) return 1;
+      const { yes: _yes, plan: _plan, ...unanswered } = flags;
+      return restore(root, io, change, went === "answered" ? unanswered : flags, locked);
+    });
   // Through MCP an agent answers for the user, so its yes counts only with the plan the user saw.
   const agreed = flags.yes === true && (!flags.mcp || flags.plan !== undefined);
   return runFilesChange(
@@ -461,6 +479,7 @@ export async function restore(
       ...(flags.trailer ? { trailer: flags.trailer } : {}),
       ...(flags.mcp ? { mcp: true } : {}),
       ...(flags.outcome ? { outcome: flags.outcome } : {}),
+      ...(flags.cutOffApart ? { cutOffApart: true } : {}),
     },
     run,
   );
