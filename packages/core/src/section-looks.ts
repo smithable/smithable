@@ -22,14 +22,17 @@ const CARDS = CARDS_LOOKS;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
- * name), "models" for a list of the spec's models (a hero's facts), or "fields" for one or two of the
- * section's model's fields (a card's line). The first value of a layout
+ * name), "unit" for text or false (a ledger's figure), "models" for a list of the spec's models
+ * (a hero's facts), or "fields" for one or two of the section's model's fields (a card's line). The first value of a layout
  * is the kind's own look, used when none is given.
  */
 export const SECTION_LOOKS: Partial<
   Record<
     string,
-    Record<string, readonly (string | number | boolean)[] | "text" | "models" | "page" | "fields">
+    Record<
+      string,
+      readonly (string | number | boolean)[] | "text" | "unit" | "models" | "page" | "fields"
+    >
   >
 > = {
   mediaText: {
@@ -68,6 +71,7 @@ export const SECTION_LOOKS: Partial<
     band: BANDS,
     heading: HEADING,
     by: "text",
+    figure: "unit",
     line: "fields",
     cards: CARDS,
   },
