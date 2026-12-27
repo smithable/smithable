@@ -576,7 +576,7 @@ pages:
 incoming:
   ordered:
     create: Order
-    set: { title: "{name}", from: "{customer.email}", main: "{customer.email}" }
+    set: { title: "{name}", from: "{customer.email}", main: "{shop.email}" }
     id: "{id}"
 payments:
   orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { reply: (from) } } }
@@ -590,6 +590,6 @@ payments:
   });
   const all = made.map((f) => f.content).join("\n");
   expect(all).toContain('from: fill("{customer.email}", body) || null,');
-  expect(all).toContain('main: fill("{customer.email}", body),');
+  expect(all).toContain('main: fill("{shop.email}", body),');
   expect(all).toContain("reply: F.t(before.from) || null");
 });

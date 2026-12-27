@@ -713,11 +713,12 @@ models:
 actions:
   useSecond:
     on: Card
-    set: { reply: (second), main: (second), site: 'IF(name = "x", "https://x.example", "")', tel: (tel), note: (note) }
+    set: { reply: (second), site: 'IF(name = "x", "https://x.example", "")', tel: (tel), note: (note) }
     add: { Note: { to: (second), text: (note) } }
+  toSecond: { on: Card, set: { main: (second) } }
   again: { on: Card, copy: { reply: (second) } }
 pages:
-  cards: { crud: Card, actions: [useSecond, again] }
+  cards: { crud: Card, actions: [useSecond, toSecond, again] }
 `);
   const change = files("src/generated/actions/use-second.server.ts");
   expect(change).toContain("reply: F.t(row.second) || null,");
@@ -726,7 +727,7 @@ pages:
   expect(change).toContain("tel: F.t(row.tel) || null,");
   expect(change).toContain("to: F.t(row.second) || null,");
   // Required, or no address: as it was.
-  expect(change).toContain("main: F.t(row.second),");
+  expect(files("src/generated/actions/to-second.server.ts")).toContain("main: F.t(row.second),");
   expect(change).toContain("note: F.t(row.note),");
   expect(files("src/generated/actions/again.server.ts")).toContain(
     "reply: F.t(row.second) || null,",
