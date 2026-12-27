@@ -1,0 +1,8 @@
+id: document-settings-fallback
+title: A document can use shared settings when its owner has no settings record.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:settings]
+migration: none
