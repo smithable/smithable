@@ -1,20 +1,25 @@
 // What a model's rules ask of a write: its locks, its computed conditions, and the values only
 // the app itself sets.
 
-import type { FieldIR, ModelIR } from "@smithable/core";
+import { closedLists, type FieldIR, type ModelIR, type SpecIR } from "@smithable/core";
 
 /** Whether a field of the model is locked, so its change checks take what changes it (A 153). */
-export function hasLocks(model: ModelIR): boolean {
-  // The reference a record belongs through is locked too (support-portal-path.md §2).
-  return model.fields.some((f) => f.locked) || model.ownerKind === "through";
+export function hasLocks(model: ModelIR, ir: SpecIR): boolean {
+  return (
+    model.fields.some((f) => lockOf(model, f)) ||
+    // Another record's list closes the whole record (closed-lines.md).
+    closedLists(ir).some((c) => c.child.name === model.name)
+  );
 }
 
 /**
  * A field's lock (record-rules.md §2): always, while the record fits a condition, or none. The
  * reference a record belongs through is locked once the record exists: a message is never moved
- * to another case (support-portal-path.md §2).
+ * to another case (support-portal-path.md §2). A list's own lock is not one of its record's
+ * fields: it closes the records in the list (data/closed.ts).
  */
 export function lockOf(model: ModelIR, f: FieldIR): FieldIR["locked"] {
+  if (f.type.kind === "relation" && f.type.many) return undefined;
   return f.locked ?? (model.ownerKind === "through" && f.name === model.ownedBy ? true : undefined);
 }
 
@@ -25,8 +30,8 @@ export function lockOf(model: ModelIR, f: FieldIR): FieldIR["locked"] {
 export function checksLoaded(model: ModelIR): boolean {
   const formulaNames = new Set(model.fields.filter((f) => f.formula).map((f) => f.name));
   return model.fields.some((f) =>
-    [f.locked === true ? undefined : f.locked, f.requiredWhen].some(
-      (c) => c && Object.keys(c).some((k) => formulaNames.has(k)),
+    [lockOf(model, f), f.requiredWhen].some(
+      (c) => c && c !== true && Object.keys(c).some((k) => formulaNames.has(k)),
     ),
   );
 }

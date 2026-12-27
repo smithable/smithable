@@ -101,7 +101,7 @@ const fieldSchema: JsonSchema = {
         locked: {
           type: ["boolean", "object"],
           description:
-            "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it.",
+            "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it. On a list, a condition only: while the record fits it, no record is added to the list, changed, moved or deleted.",
           additionalProperties: conditionValueSchema,
         },
         unique: {

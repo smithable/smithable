@@ -14,7 +14,7 @@ import {
   titleField,
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
-import { checksLoaded, chosenPeople, hasLocks, ownerRuled } from "../data.js";
+import { checksLoaded, chosenPeople, hasLocks, isOrderLine, opening, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
 import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
@@ -395,11 +395,11 @@ export function standardActionServer(
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${sets ? "" : "{ updatedAt: new Date(), ..."}${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before${whose})` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""})${sets ? "" : " }"};
+      const checked = ${sets ? "" : "{ updatedAt: new Date(), ..."}${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before${whose})` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model, ir) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""})${sets ? "" : " }"};
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}${ownerChecks(p)}
       const inserted = [
-${adds.map(({ add, target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${withOwner(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${numbered(target, tn.table, `${p}.added${i}`, from(p), add.values)} }).returning().get(),`).join("\n")}
+${adds.map(({ add, target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${withOwner(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${opening(ir, target, dataKeyOf(adds[i]?.add.reference ?? ""), isOrderLine(ir, target))})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${numbered(target, tn.table, `${p}.added${i}`, from(p), add.values)} }).returning().get(),`).join("\n")}
       ] as const;
 ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", model: ${JSON.stringify(target.name)}, record: inserted[${i}].id, details: { by: ${JSON.stringify(action.name)} } });${tell(target.name, '"created"', `inserted[${i}]`)}`).join("\n")}
       return { changed, inserted };
@@ -755,7 +755,7 @@ ${ownerLine ? `    ${ownerLine}\n` : ""}    const created = tx.insert(${n.table}
 ${lists
   .map(
     (l) => `    const ${l.name}Copies = ${l.name}.map((item) => {
-      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...${withOwner(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}, ${l.back.name}Id: created.id })${ownerInsert(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
+      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...${withOwner(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}, ${l.back.name}Id: created.id }${opening(ir, l.listed, `${l.back.name}Id`, isOrderLine(ir, l.listed))})${ownerInsert(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
       audit(tx, viewer, { action: "created", model: ${JSON.stringify(l.listed.name)}, record: copy.id, details: { by: ${JSON.stringify(action.name)} } });${toldAbout(ir, l.listed.name) ? `\n      outgoing(tx, viewer, ${JSON.stringify(l.listed.name)}, "created", copy);` : ""}
       return copy;
     });`,
