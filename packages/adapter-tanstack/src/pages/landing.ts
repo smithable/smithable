@@ -77,11 +77,11 @@ const filmTag = (film: ContentFilm) => {
 };
 
 /** The one value a condition leaves a choice field, when it leaves only one. */
-const onlyValue = (where: Condition | undefined, field: string): string | undefined => {
+export function onlyChoiceValue(where: Condition | undefined, field: string): string | undefined {
   const wanted = where?.[field];
   const [value, more] = Array.isArray(wanted) ? wanted : [wanted];
   return typeof value === "string" && more === undefined ? value : undefined;
-};
+}
 
 /** The presentation fields a records section's cards take from its model. */
 export function landingCardFields(
@@ -93,7 +93,7 @@ export function landingCardFields(
   const firstChoice = model.fields.find((field) => field.type.kind === "choice");
   // With a titled section and one possible choice, the badge would repeat the title.
   const choice =
-    firstChoice && titled && onlyValue(where, firstChoice.name) ? undefined : firstChoice;
+    firstChoice && titled && onlyChoiceValue(where, firstChoice.name) ? undefined : firstChoice;
   const ledger = look?.layout === "ledger";
   const figure = ledger ? look.figure : undefined;
   const money =
@@ -790,7 +790,7 @@ ${values.join("\n")}
           Boolean(own.title),
         );
         // Every record visitors read has this value: said of the others only, which roles may see.
-        const usual = choice && onlyValue(auth.public.readWhere[model.name], choice.name);
+        const usual = choice && onlyChoiceValue(auth.public.readWhere[model.name], choice.name);
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
