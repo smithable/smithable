@@ -13,6 +13,13 @@ models:
       placedAt: { label: Placed on }
 
 pages:
+  privacy:
+    operator:
+      name: Acme CRM
+      address: Nygatan 7, 22100 Mariehamn
+      email: hello@acme.example
+      country: Åland, Finland
+      hosting: in the EU
   start:
     title: Overview
     subtitle: What needs you today.

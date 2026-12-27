@@ -312,10 +312,6 @@ export function checkDefaultFilter(
   return out;
 }
 
-/** A model's fields a list could be filtered by, in the model's order. */
-export const filterableFields = (model: ModelIR): string[] =>
-  model.fields.filter(filterable).map((f) => f.name);
-
 function checkListFields(
   ctx: ParseContext,
   key: "filters" | "sortable",

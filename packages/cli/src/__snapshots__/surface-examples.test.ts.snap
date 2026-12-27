@@ -97,6 +97,7 @@ export const pageAccess = {
   followUps: { public: false, roles: ["admin", "sales"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
   start: { public: false, roles: ["admin", "sales"], owner: false },
+  privacy: { public: false, roles: ["admin", "sales"], owner: false },
 } satisfies Record<string, Rule>;
 
 // #/generated/app

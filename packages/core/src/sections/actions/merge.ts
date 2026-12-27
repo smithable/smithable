@@ -2,7 +2,7 @@
 
 import { type Entry, mapEntries, type ParseContext, readString } from "../../context.js";
 import type { MergeInto, MergeRule, ModelIR, SemanticText, StandardActionIR } from "../../ir.js";
-import { article } from "../../naming.js";
+import { article, listed } from "../../naming.js";
 import { missingIn, missingName } from "../../plain.js";
 
 const MERGE_INTO: MergeInto[] = ["chosen", "new"];
@@ -57,11 +57,7 @@ function readMergeFields(
     const rule = readString(ctx, value, `"${key}" of ${label}`);
     if (rule === undefined) continue;
     if (!(MERGE_RULES as string[]).includes(rule)) {
-      ctx.error(
-        value,
-        "invalid-action",
-        `${label}: ${key} is ${MERGE_RULES.slice(0, -1).join(", ")} or ${MERGE_RULES[MERGE_RULES.length - 1]}.`,
-      );
+      ctx.error(value, "invalid-action", `${label}: ${key} is ${listed(MERGE_RULES, "or")}.`);
       continue;
     }
     const scalar = field.type.kind === "scalar" ? field.type.name : undefined;
@@ -120,11 +116,7 @@ export function readMergeAction(
     const text = readString(ctx, one.value, `"${key}" of ${where}`);
     if (text === undefined) return fallback;
     if ((options as readonly string[]).includes(text)) return text as T;
-    ctx.error(
-      one.value,
-      "invalid-action",
-      `"${key}" of ${where} is ${options.slice(0, -1).join(", ")} or ${options[options.length - 1]}.`,
-    );
+    ctx.error(one.value, "invalid-action", `"${key}" of ${where} is ${listed(options, "or")}.`);
     return fallback;
   };
   return {

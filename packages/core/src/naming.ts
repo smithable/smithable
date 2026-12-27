@@ -55,6 +55,44 @@ export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** The other way, for a name: "ClassType" → "classType". A label takes `lowerLabel`. */
+export function uncapitalize(s: string): string {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+/** Common abbreviations stay in capitals when a label is lowercased: "a VAT number". */
+const ACRONYMS = new Set([
+  "vat",
+  "iban",
+  "bic",
+  "id",
+  "url",
+  "sku",
+  "ean",
+  "pin",
+  "api",
+  "faq",
+  "pdf",
+  "gps",
+]);
+
+/** A label inside a sentence: lowercase, except abbreviations. */
+export function lowerLabel(label: string): string {
+  return label
+    .split(" ")
+    .map((w) =>
+      ACRONYMS.has(w.toLowerCase()) || /^[A-Z0-9]{2,}$/.test(w) ? w.toUpperCase() : w.toLowerCase(),
+    )
+    .join(" ");
+}
+
+/** "a", "a and b", "a, b and c"; with "or", "a, b or c". */
+export function listed(items: readonly string[], joiner: "and" | "or" = "and"): string {
+  return items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} ${joiner} ${items.at(-1)}`;
+}
+
 export function kebab(name: string): string {
   return words(name).join("-");
 }
@@ -70,7 +108,8 @@ export function plural(name: string): string {
   return `${name}s`;
 }
 
-/** A word with its article: "an enquiry", "a user" (a "u" that sounds like "you" takes "a"). */
+/** A word with its article: "an enquiry", "an hour" (a silent "h"), "a user" (a "u" that sounds like "you"). */
 export function article(word: string): string {
-  return `${/^[aeiou]/i.test(word) && !/^u(ni|s[eu])/i.test(word) ? "an" : "a"} ${word}`;
+  const vowel = /^([aeiou]|hour|honest|honou?r|heir)/i.test(word) && !/^u(ni|s(?!h))/i.test(word);
+  return `${vowel ? "an" : "a"} ${word}`;
 }

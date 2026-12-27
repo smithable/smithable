@@ -1,7 +1,7 @@
 import { PROVIDERS } from "../auth.js";
 import { conditionArgs, conditionText } from "../condition.js";
 import type { YamlValue } from "../edit.js";
-import { humanize, plural } from "../naming.js";
+import { humanize, listed, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { noAuthFile, noSuch, plainMissing } from "../plain.js";
 import { didYouMean } from "../suggest.js";
@@ -308,10 +308,8 @@ const setPublic: Operation<{ pages?: string[]; read?: string[]; create?: string[
     // a request for something else meant (a model asked that "only our team posts incidents"
     // once took the public listing away too).
     const closed: string[] = [];
-    const several = (names: string[]) =>
-      names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     const kinds = (models: string[]) =>
-      several(models.map((m) => humanize(plural(m)).toLowerCase()));
+      listed(models.map((m) => humanize(plural(m)).toLowerCase()));
     for (const key of ["pages", "read", "create"] as const) {
       const given = args[key];
       if (given === undefined) continue;
@@ -326,7 +324,7 @@ const setPublic: Operation<{ pages?: string[]; read?: string[]; create?: string[
       if (gone.length)
         closed.push(
           key === "pages"
-            ? `open the ${several(gone)} ${gone.length > 1 ? "pages" : "page"}`
+            ? `open the ${listed(gone)} ${gone.length > 1 ? "pages" : "page"}`
             : `${key === "read" ? "read" : "add"} ${kinds(gone)}`,
         );
       const list = given.map(
@@ -444,11 +442,11 @@ const setApi: Operation<{
     if (!models.length) return "Turn the API off";
     const what = models.includes("all")
       ? "every model, also ones added later,"
-      : list(models.map((m) => humanize(plural(m)).toLowerCase()));
+      : listed(models.map((m) => humanize(plural(m)).toLowerCase()));
     const run = actions.includes("all")
       ? ", and let them run every standard action"
       : actions.length
-        ? `, and let them run ${list(actions.map((a) => humanize(a).toLowerCase()))}`
+        ? `, and let them run ${listed(actions.map((a) => humanize(a).toLowerCase()))}`
         : "";
     const tools =
       assistants === true
@@ -499,13 +497,6 @@ const setApi: Operation<{
   },
 };
 
-/** "a", "a and b", "a, b and c". */
-function list(items: string[]): string {
-  return items.length < 2
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-}
-
 const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
   name: "setAssistant",
   sets: [
@@ -540,7 +531,7 @@ const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
       ? "Anyone, visitors too,"
       : who.includes("signed-in")
         ? "Everyone who signs in"
-        : list(who.map((r) => humanize(r)));
+        : listed(who.map((r) => humanize(r)));
     return `${whom} can ask the app questions; ${may === "change" ? "it may also add and change records and run actions, each confirmed by the person" : "it changes nothing"}`;
   },
   destructive: () => false,

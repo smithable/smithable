@@ -20,6 +20,7 @@ import {
   pascal,
   plural,
   type SpecIR,
+  storesPictures,
   titleField,
   USER_MODEL,
 } from "@smithable/core";
@@ -96,8 +97,7 @@ const planned = (m: ModelIR) => {
   const date = theDate(m);
   return date?.defaultFormula ? undefined : date;
 };
-const hasPicture = (m: ModelIR) =>
-  m.fields.some((f) => isScalar(f, "picture", "pictures") && filled(f));
+const hasPicture = (m: ModelIR) => m.fields.some((f) => storesPictures(f) && filled(f));
 /** The references to `model` from other kinds of record, or from its own. */
 const pointing = (app: App, model: ModelIR) =>
   app.models.flatMap((from) =>

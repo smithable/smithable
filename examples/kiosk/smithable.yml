@@ -97,6 +97,9 @@ pages:
     actions: [contacted, booked, closed]
   team:
     users: manage
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation: [orders, dishes, stops, enquiries, team]
 
@@ -150,3 +153,8 @@ outgoing:
   orderAccepted: { when: accept, to: mail, recipient: email }
   orderReady:    { when: ready, to: mail, recipient: email }
   toKitchen:     { when: Order created, to: kitchen }   # OUTGOING_KITCHEN_URL and _SECRET
+  cateringReceived:
+    when: CateringEnquiry created
+    to: mail
+    recipient: staff
+    replyTo: email                      # Reply answers the visitor

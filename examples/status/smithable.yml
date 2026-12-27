@@ -101,6 +101,9 @@ pages:
       perMonth: { count: Incident, by: detectedAt }
       latest: { list: Incident, limit: 5 }
   team: { users: manage }
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation:
   main: [overview, incidents, updates, maintenance, components, team]

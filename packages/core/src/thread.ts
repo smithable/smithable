@@ -1,4 +1,4 @@
-import { type FieldIR, type ModelIR, USER_MODEL } from "./ir.js";
+import { type FieldIR, isUpload, type ModelIR, USER_MODEL } from "./ir.js";
 
 /** What a thread shows of a message model (docs/design/conversation.md §2), resolved. */
 export interface ThreadBindings {
@@ -54,9 +54,7 @@ export function threadBindings(model: ModelIR): ThreadBindings {
     sideField?.type.kind === "choice"
       ? { field: sideField, ours: given.side?.ours ?? (sideField.type.values[0] as string) }
       : undefined;
-  const files = model.fields.filter((f) =>
-    ["file", "files", "picture", "pictures", "sound"].includes(kind(f)),
-  );
+  const files = model.fields.filter(isUpload);
   const badges = model.fields.filter((f) => f.type.kind === "choice" && f !== sideField);
   return { body, author, side, files, badges, ambiguous };
 }

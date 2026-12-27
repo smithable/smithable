@@ -3,8 +3,8 @@ import {
   type FieldIR,
   findOperation,
   humanize,
+  listed,
   type ModelIR,
-  namesOf,
   parseFieldShorthand,
   plural,
   type SpecIR,
@@ -116,14 +116,14 @@ export function describeChange(
         const names = (args[key] as unknown[]).map(String);
         if (key === "pages")
           return names.length
-            ? `open the ${namesOf(names.map((n) => humanize(n).toLowerCase()))} ${names.length > 1 ? "pages" : "page"}`
+            ? `open the ${listed(names.map((n) => humanize(n).toLowerCase()))} ${names.length > 1 ? "pages" : "page"}`
             : "open no page";
         const verb = key === "read" ? "read" : "add";
         const kinds = names.map((n) => {
           const m = ir.models.find((x) => x.name === n);
           return (m ? w.pluralLabel(m) : humanize(plural(n))).toLowerCase();
         });
-        return kinds.length ? `${verb} ${namesOf(kinds)}` : `${verb} no records`;
+        return kinds.length ? `${verb} ${listed(kinds)}` : `${verb} no records`;
       });
       return said.length ? `${v("Visitors may", "Let visitors")} ${said.join(", ")}` : undefined;
     }

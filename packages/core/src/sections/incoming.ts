@@ -3,8 +3,14 @@ import { isMap, isScalar } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
-import type { FieldIR, IncomingIR, IncomingValueIR, ModelIR } from "../ir.js";
-import { humanize } from "../naming.js";
+import {
+  type FieldIR,
+  type IncomingIR,
+  type IncomingValueIR,
+  isUpload,
+  type ModelIR,
+} from "../ir.js";
+import { article, humanize } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -23,11 +29,7 @@ function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation")
     return field.type.many ? "it is a list" : "a call cannot pick a record to refer to yet";
-  if (
-    field.type.kind === "scalar" &&
-    ["picture", "pictures", "file", "files", "sound"].includes(field.type.name)
-  )
-    return "it holds a file";
+  if (isUpload(field)) return "it holds a file";
   return undefined;
 }
 
@@ -635,8 +637,8 @@ const addIncoming: Operation<{
     custom
       ? `Add incoming call ${name} (handled by code)`
       : mail
-        ? `Add incoming mail ${name} (each mail becomes ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()})`
-        : `Add incoming call ${name} (adds ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()} per call)`,
+        ? `Add incoming mail ${name} (each mail becomes ${article(humanize(create ?? "").toLowerCase())})`
+        : `Add incoming call ${name} (adds ${article(humanize(create ?? "").toLowerCase())} per call)`,
   destructive: () => false,
   apply(
     { spec },
@@ -768,7 +770,7 @@ const setIncomingReply: Operation<{
   describe: ({ name, create, none }) =>
     none
       ? `Make every mail to ${name} a new record`
-      : `Add a reply to ${name}'s records as ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()}`,
+      : `Add a reply to ${name}'s records as ${article(humanize(create ?? "").toLowerCase())}`,
   destructive: () => false,
   apply({ spec }, { name, create, fields, set, then, none }, ir) {
     const entry = ir.incoming.find((i) => i.name === name);
@@ -818,8 +820,8 @@ export function incomingText(incoming: IncomingIR, one: (model: string) => strin
   const what = incoming.custom
     ? "its code decides what happens"
     : incoming.mail
-      ? `a mail becomes ${/^[aeiou]/i.test(thing) ? "an" : "a"} ${thing}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${/^[aeiou]/i.test(one(incoming.reply.create)) ? "an" : "a"} ${one(incoming.reply.create)}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
-      : `adds ${/^[aeiou]/i.test(thing) ? "an" : "a"} ${thing}`;
+      ? `a mail becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
+      : `adds ${article(thing)}`;
   return `When ${humanize(incoming.name).toLowerCase()} is called: ${what}, as ${incoming.as}${incoming.signed ? `; the call is signed${incoming.signed.timestamp ? " with its time" : ""}` : ""}.`;
 }
 
