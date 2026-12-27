@@ -133,6 +133,45 @@ test("the samples of a dated section are in the weeks to come, each end as long 
   expect(seed("list")).toContain('on: "2026-10-12"');
 });
 
+test("dates that may not be the same stay apart, and an end that leads a section stays after its start", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Days }
+models:
+  Day: { fields: { name: string!, on: { type: date, required: true, unique: true } } }
+  Trip: { fields: { name: string!, leaves: date!, back: date! } }
+pages:
+  home: { route: /, landing: { days: { records: Day }, trips: { records: Trip }, home: { records: Trip } } }
+  days: { crud: Day }
+  trips: { crud: Trip }
+`,
+  }).ir as SpecIR;
+  const { ux, diagnostics } = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages: { home: { sections: { days: { layout: dates }, trips: { layout: dates, line: [leaves, back] }, home: { layout: dates, by: back } } } }\n",
+    },
+    spec,
+    [],
+  );
+  expect(diagnostics).toEqual([]);
+  const samples = {
+    Day: ["2026-10-12", "2026-10-19", "2026-10-26"].map((on, i) => ({ name: `Day ${i}`, on })),
+    Trip: [{ name: "Out", leaves: "2026-10-18", back: "2026-10-19" }],
+  };
+  const seed =
+    generateApp(spec, { smithableVersion: "0.0.0", auth, ux, samples }).find(
+      (f) => f.path === "src/db/seed.ts",
+    )?.content ?? "";
+  // Three Mondays are three Mondays still.
+  for (const week of [1, 2, 3])
+    expect(seed).toMatch(new RegExp(`on: aroundToday\\(.*, ${week}\\)`));
+  expect(seed).toContain(
+    'back: dayAfter(aroundToday(new Date("2026-10-18T00:00:00Z"), 1).slice(0, 10), 1)',
+  );
+});
+
 test("each date a section is led by moves, also beside a calendar of another one", () => {
   const { ux } = validateUx(
     {

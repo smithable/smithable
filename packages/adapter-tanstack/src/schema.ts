@@ -841,13 +841,21 @@ export function seedModule(
           : [],
       );
     const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
-    // An end and the start it moves with.
-    const startOf = new Map(
-      dates.flatMap((d) => (d.ends && !starts.has(d.ends) ? [[d.ends, d.starts] as const] : [])),
-    );
+    // An end and the start it moves with, also where another section is led by that end.
+    const startOf = new Map<FieldIR, FieldIR>();
+    for (const d of dates)
+      if (d.ends && d.ends !== inCalendar && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
     const seeded = seedRows(model, options);
     const rows = seeded.map((row, i) => {
-      const weekOf = (field: FieldIR) => (i % 2) + (field === inCalendar ? 0 : 1);
+      const weekOf = (field: FieldIR) => {
+        if (field === inCalendar) return i % 2;
+        const alone = field.unique || [...startOf].some(([end, s]) => s === field && end.unique);
+        if (!alone) return (i % 2) + 1;
+        // Dates that may not be the same stay apart: one of each weekday in a week.
+        const day = (r: Record<string, unknown>) =>
+          new Date(String(r[field.name]).slice(0, 10)).getUTCDay();
+        return 1 + seeded.slice(0, i).filter((r) => day(r) === day(row)).length;
+      };
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
