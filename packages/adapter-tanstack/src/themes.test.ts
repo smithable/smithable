@@ -679,3 +679,23 @@ test("a button under the pointer, a hovered row and the glint keep text readable
   expect(flipped).toBeGreaterThan(20);
   expect(low).toEqual([]);
 });
+
+test("the muted text's rule reaches every kind of element that is hovered as a row", () => {
+  const css = TEMPLATES["src/styles.css"] as string;
+  const [, list = ""] =
+    /:is\(([^)]*)\)\.hover\\:bg-hover:hover \{\s*--muted-foreground/.exec(css) ?? [];
+  const reached = list.split(", ");
+  // A table's row, a list's item, and the Card as its component marks itself.
+  const [, slot] =
+    /data-slot="(card)"/.exec(TEMPLATES["src/components/ui/card.tsx"] as string) ?? [];
+  expect(reached).toEqual(["tr", "li", `[data-slot="${slot}"]`]);
+  // Every kit element that shows the veil and holds text of its own is one of them.
+  const hosts = Object.entries(TEMPLATES)
+    .filter(([path]) => /src\/kit\/(ModelTable|Articles|Landing)\.tsx$/.test(path))
+    .flatMap(([, code]) =>
+      [...(code as string).matchAll(/<(\w+)\b[^<]*?hover:bg-hover/g)].map((m) => m[1]),
+    );
+  expect(hosts).toContain("Card");
+  // A link is a chip with no quieter text.
+  expect(hosts.filter((tag) => !["Card", "li", "AppLink"].includes(tag as string))).toEqual([]);
+});
