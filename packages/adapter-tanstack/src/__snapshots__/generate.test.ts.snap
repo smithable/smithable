@@ -90,6 +90,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -15218,7 +15219,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ec83c00c generated",
+  "README.md": "69d91c49 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -15531,6 +15532,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -25353,7 +25355,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ab651561 generated",
+  "README.md": "fa95056a generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -25654,6 +25656,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -43774,7 +43777,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "4420d965 generated",
+  "README.md": "07c0d156 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -44149,6 +44152,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -53363,7 +53367,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a6eeb7b7 generated",
+  "README.md": "bef5e144 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -53660,6 +53664,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -60273,7 +60278,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "8b0a453d generated",
+  "README.md": "ddfd6f3e generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -60555,6 +60560,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -72267,7 +72273,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "e02f478e generated",
+  "README.md": "6965e377 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -72575,6 +72581,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -84524,7 +84531,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "f0a0b4ab generated",
+  "README.md": "5c2b5a20 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -84846,6 +84853,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -97807,7 +97815,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "457dc9dc generated",
+  "README.md": "44261d39 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -98133,6 +98141,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -104037,7 +104046,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a4d2dc42 generated",
+  "README.md": "db90f393 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -104320,6 +104329,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -112423,7 +112433,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "667d490f generated",
+  "README.md": "bf114e2c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -112698,6 +112708,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -113913,7 +113924,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c72abdde generated",
+  "README.md": "7cbc13a7 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "088790f5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -114120,6 +114131,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -118752,7 +118764,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "92baba44 generated",
+  "README.md": "0469eff1 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -119021,6 +119033,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -127349,7 +127362,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "cd0acb7f generated",
+  "README.md": "8af0f97c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -127625,6 +127638,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -144078,7 +144092,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3ff65651 generated",
+  "README.md": "e24928ba generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -144413,6 +144427,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -153477,7 +153492,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3e873eb7 generated",
+  "README.md": "379f9644 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -153775,6 +153790,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -195402,7 +195418,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "02cf0d04 generated",
+  "README.md": "46d9b7b1 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
