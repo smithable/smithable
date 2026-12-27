@@ -57,7 +57,7 @@ test("a paper hero fades both the picture and film below lg", () => {
 // T5925: a hero only as high as its content draws its picture in a band below lg; so its film.
 test("a washed hero's picture and film take their box from one rule", () => {
   const landing = kit("src/kit/Landing.tsx");
-  const media = /\n  media:\s*"([^"]+)"/.exec(landing)?.[1]?.split(" ") ?? [];
+  const media = /\n {2}media:\s*"([^"]+)"/.exec(landing)?.[1]?.split(" ") ?? [];
   expect(media).toHaveLength(3);
   for (const rule of media) expect(rule).toContain("[&>:is(img,video)]:");
   for (const layout of ["cover", "photo"]) {

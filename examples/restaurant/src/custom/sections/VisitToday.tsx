@@ -112,7 +112,7 @@ export function VisitToday({ name, texts, title, text }: CustomSectionProps) {
                   {visit.directions && (
                     <AppLink
                       href={visit.directions}
-                      className="inline-flex min-h-11 items-center rounded-md border border-border px-4 font-semibold hover:bg-muted"
+                      className="inline-flex min-h-11 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
                     >
                       Get directions
                     </AppLink>

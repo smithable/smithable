@@ -605,6 +605,30 @@ test("motion none: no picture grows under the pointer, and a film does not fade 
   expect(TEMPLATES["src/kit/Film.tsx"]).toContain("transition-opacity duration-(--motion-slow)");
 });
 
+// A filter chip and a free time are only found by their edge, so it is a field's (H778): 3 to 1
+// against the page and a card.
+test("the edge of a filter chip and a free time is clear in every built-in theme", () => {
+  for (const [file, classes] of [
+    ["src/kit/Filters.tsx", "rounded-full border border-input px-3 py-1"],
+    ["src/kit/Landing.tsx", "rounded-full border border-input px-4"],
+    ["src/kit/Slots.tsx", "shrink-0 rounded-md border border-input px-3"],
+    ["src/kit/Slots.tsx", "min-w-20 rounded-md border border-input px-3"],
+  ] as const)
+    expect(TEMPLATES[file], file).toContain(classes);
+  for (const preset of themeNames()) {
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset } });
+    for (const selector of [":root", ':root[data-appearance="dark"]']) {
+      const scope = css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
+      const token = (key: string) => hexOf(new RegExp(`--${key}: ([^;]+);`).exec(scope)?.[1] ?? "");
+      for (const ground of ["background", "card"])
+        expect(
+          contrast(token("input"), token(ground)),
+          `${preset} ${selector} on ${ground}`,
+        ).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 /** The variables of each mode's block for the app's own theme, light then dark. */
 function modes(css: string): ((name: string) => string)[] {
   const blocks = [...css.matchAll(/^:root(?:\[data-appearance="dark"\])? \{\n([^}]*)\}/gm)].slice(
