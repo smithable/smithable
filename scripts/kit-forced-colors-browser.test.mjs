@@ -165,6 +165,10 @@ test("the focus and what is chosen are seen in a contrast theme", {
       );
     });
     assert.ok(room >= 0, `the outline is cut by ${-room}px`);
+    assert.ok(
+      (await picture.evaluate((e) => Number.parseFloat(getComputedStyle(e).outlineOffset))) >= 0,
+      "the outline is drawn over the photo",
+    );
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();
