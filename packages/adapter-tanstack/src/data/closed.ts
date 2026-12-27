@@ -1,0 +1,176 @@
+// The app's closed.server.ts: a list closed by its record (`lines: { type: "InvoiceLine[]",
+// locked: { status: sent } }`), asked wherever a record of the list is written (docs/design/closed-lines.md).
+
+import {
+  type ClosedList,
+  closedLists,
+  humanize,
+  kebab,
+  type ModelIR,
+  type SpecIR,
+} from "@smithable/core";
+import { liveListWith, windowedLists } from "../data.js";
+import { aggregatedLists, formulasModule, formulasName } from "../formulas.js";
+import { dataKey, HEADER, literal, names, SCHEMA_IMPORT, type Texts, tableRef } from "../shared.js";
+
+/** The lists of other records that close this model's records. */
+export const closedBy = (ir: SpecIR, model: ModelIR): ClosedList[] =>
+  closedLists(ir).filter((c) => c.child.name === model.name);
+
+/** Whether deleting a record of the model asks closed.server.ts: it is in such a list, or has one. */
+export const closesOnDelete = (ir: SpecIR, model: ModelIR): boolean =>
+  closedLists(ir).some((c) => c.child.name === model.name || c.parent.name === model.name);
+
+/**
+ * What a call of checkCreate adds where the spec itself puts the record in the list (an action's
+ * `add`, a copy's lines, an order's): the reference that is free of its record's lock.
+ */
+export function opening(ir: SpecIR, model: ModelIR, key: string, orderLine: boolean): string {
+  if (!closedBy(ir, model).length) return "";
+  return `${orderLine ? ", undefined" : ""}${model.heldByPayment ? ", undefined" : ""}, [${JSON.stringify(key)}]`;
+}
+
+/** closed.server.ts, for an app with a list that its record closes. */
+export function closedModule(ir: SpecIR, t: Texts): string {
+  const closed = closedLists(ir);
+  const worked = new Set<ModelIR>();
+  let windowed = false;
+  const entries = closed.map(({ parent, list, child, back, when }) => {
+    const [np, tc] = [names(parent, t), tableRef(child)];
+    const key = dataKey(back);
+    // A condition naming a computed field reads the record as its page has it.
+    const computed = parent.fields.filter((f) => f.formula && f.name in when);
+    const lists = computed.length ? aggregatedLists(parent) : [];
+    if (computed.length) worked.add(parent);
+    if (lists.length && windowedLists(parent, ir)) windowed = true;
+    const withLists = lists.length
+      ? `, with: { ${lists.map((l) => liveListWith(parent, l, ir)).join(", ")} }`
+      : "";
+    const row = computed.length
+      ? `{ ...r, ${computed.map((f) => `${f.name}: ${formulasName(parent)}.${f.name}(r)`).join(", ")} }`
+      : "r";
+    return `  {
+    parent: ${JSON.stringify(parent.name)},
+    child: ${JSON.stringify(child.name)},
+    key: ${JSON.stringify(key)},
+    said: () => w.listClosed(${JSON.stringify(t.field(parent, list).label ?? humanize(list.name))}, ${np.ui}.label),
+    closed: (tx, ids) =>
+      tx.query.${np.tableKey}.findMany({ where: (t, { inArray }) => inArray(t.id, ids)${withLists} }).sync()
+        .filter((r) => fits(${literal(when)}, ${row}))
+        .map((r) => r.id),
+    rows: (tx, ids) => tx.select().from(${tc}).where(inArray(${tc}.id, ids)).all(),
+    holding: (tx, ids) =>
+      tx.select({ id: ${tc}.${key} }).from(${tc}).where(${child.trash ? `and(inArray(${tc}.${key}, ids), isNull(${tc}.deletedAt))` : `inArray(${tc}.${key}, ids)`}).all().map((r) => r.id as number),
+  },`;
+  });
+  const parents = [...new Set(closed.map((c) => c.parent))];
+  const orm = closed.some((c) => c.child.trash) ? "and, inArray, isNull" : "inArray";
+  return `${HEADER}// A list that its record closes (docs/design/closed-lines.md): while the record is so, nothing is
+// added to the list, changed, moved or deleted, by anyone. Asked in the change's own transaction.
+import { ${orm} } from "drizzle-orm";
+import type { db } from "#/db";
+${SCHEMA_IMPORT}
+import { Conflict } from "#/kit/access";
+import { fits } from "#/kit/model";
+import { BadInput } from "#/kit/refusal";
+${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}import { w } from "#/kit/words";
+${parents.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
+/** The database or a transaction in it. */
+type Tx = Pick<typeof db, "select" | "query">;
+type Row = Record<string, unknown>;
+
+/** One such list: the record that closes it, and the reference its own records have to that one. */
+interface Closing {
+  parent: string;
+  child: string;
+  key: string;
+  /** The refusal, which says nothing else of the record. */
+  said(): string;
+  /** Which of these records are closed now. */
+  closed(tx: Tx, ids: number[]): number[];
+  /** The list's records by their ids. */
+  rows(tx: Tx, ids: number[]): Row[];
+  /** Which of these records have any in the list, by id (more than once when they have more). */
+  holding(tx: Tx, ids: number[]): number[];
+}
+
+const CLOSINGS: Closing[] = [
+${entries.join("\n")}
+];
+
+/** A read of many ids in parts, within SQLite's limit on a statement's values. */
+function inParts<T>(ids: number[], read: (part: number[]) => T[]): T[] {
+  const all = [...new Set(ids)];
+  return Array.from({ length: Math.ceil(all.length / 1000) }, (_, i) => read(all.slice(i * 1000, (i + 1) * 1000))).flat();
+}
+
+/** The first list of a closed record that one of these rows is in, or would be; \`freed\` are references the spec itself fills. */
+function closedList(tx: Tx, model: string, rows: Row[], freed: readonly string[] = []): Closing | undefined {
+  return CLOSINGS.find((c) => {
+    if (c.child !== model || freed.includes(c.key)) return false;
+    const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
+    return inParts(ids, (part) => c.closed(tx, part)).length > 0;
+  });
+}
+
+const rowsOf = (tx: Tx, model: string, ids: number[]): Row[] => {
+  const its = CLOSINGS.find((c) => c.child === model);
+  return its ? inParts(ids, (part) => its.rows(tx, part)) : [];
+};
+
+/** Refuses a new record in a closed list. */
+export function keepOpen(tx: Tx, model: string, row: object, freed?: readonly string[]): void {
+  const closed = closedList(tx, model, [row as Row], freed);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses a change to a record in a closed list, or one that moves it into one; what an action itself sets is \`freed\`. */
+export function keepUnchanged(tx: Tx, model: string, before: object, given: object, freed: readonly string[]): void {
+  const was = before as Row;
+  const changed = Object.entries(given).filter(
+    ([key, value]) => value !== undefined && !freed.includes(key) && JSON.stringify(value ?? null) !== JSON.stringify(was[key] ?? null),
+  );
+  if (!changed.length) return;
+  const closed = closedList(tx, model, [was, { ...was, ...Object.fromEntries(changed) }]);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses to take records of a closed list away, or back out of the trash into it. */
+export function keepListed(tx: Tx, model: string, ids: number[]): void {
+  const closed = closedList(tx, model, rowsOf(tx, model, ids));
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses the records' delete, or their way to the trash, while they are in a closed list or have one with records in it. */
+export function keepWhole(tx: Tx, model: string, ids: number[]): void {
+  keepListed(tx, model, ids);
+  const closed = CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses a merge, a split or their undo that takes a record out of a closed list, puts one into it, or changes one there. */
+export function keepMoves(
+  tx: Tx,
+  plan: { moved?: { model: string; key: string; id: number }[]; changed?: { model: string; id: number }[] },
+  to: number,
+): void {
+  for (const model of new Set(CLOSINGS.map((c) => c.child))) {
+    const moved = (plan.moved ?? []).filter((m) => m.model === model);
+    const rows = rowsOf(tx, model, [...moved, ...(plan.changed ?? []).filter((c) => c.model === model)].map((m) => m.id));
+    const after = moved.map((m) => ({ [m.key]: to }));
+    const closed = closedList(tx, model, [...rows, ...after]);
+    if (closed) throw new Conflict(closed.said());
+  }
+}
+
+/** Of these records, those that are in a closed list now: what they name is not deleted from under them (needed.server.ts). */
+export function inClosedList(tx: Tx, model: string, ids: number[]): number[] {
+  const rows = rowsOf(tx, model, ids).filter((row) => !row.deletedAt);
+  return CLOSINGS.filter((c) => c.child === model).flatMap((c) => {
+    const closed = new Set(inParts(rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number"), (part) => c.closed(tx, part)));
+    return rows.filter((row) => closed.has(row[c.key] as number)).map((row) => row.id as number);
+  });
+}
+`;
+}

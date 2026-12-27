@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
@@ -178,6 +179,7 @@ const fakeEnv = (dir) => ({
   SESSION: "test",
   // Never the machine's own recorder.
   RECORD_MERGE: join(dir, "none"),
+  MERGE_TURN: join(dir, "none"),
   READ_BASE: readBase(dir),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
@@ -1434,6 +1436,41 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
   }
+});
+
+test("a change without the turn on the shared files is refused, and with it all else is asked as before (T5984)", async () => {
+  const go = async (body, env = {}) => {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(join(dir, "turn"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/turns"\n${body}\n`);
+    chmodSync(join(dir, "turn"), 0o755);
+    const run = spawn("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      timeout: HANG,
+      env: { ...fakeEnv(dir), MERGE_TURN: join(dir, "turn"), ...env },
+    });
+    let said = "";
+    run.stdout.on("data", (text) => {
+      said += text;
+    });
+    const [status] = await once(run, "close");
+    assert.match(readFileSync(join(dir, "turns"), "utf8"), /^turn may o\/r 587\n/);
+    return { status, said, calls: readFileSync(join(dir, "calls"), "utf8") };
+  };
+  const main = { own: ["src/a.ts"], changed: ["src/a.ts"] };
+  const [waits, silent, free, moved] = await Promise.all([
+    go('echo "it does not have the turn: #5 has it"; exit 75'),
+    go("exit 1"),
+    go("exit 0"),
+    go("exit 0", { MAIN: JSON.stringify(main) }),
+  ]);
+  assert.equal(waits.status, 1);
+  assert.match(waits.said, /^Not merging #587: it does not have the turn: #5 has it\.$/m);
+  assert.doesNotMatch(waits.calls, /--match-head-commit/);
+  assert.equal(silent.status, 1);
+  assert.match(silent.said, /^Not merging #587: whether it has the turn .* could not be asked\.$/m);
+  assert.equal(free.status, 0, free.said);
+  // The turn opens nothing that main's own state closes.
+  assert.equal(moved.status, 1);
+  assert.match(moved.said, /^Not merging #587: both sides changed src\/a\.ts/m);
 });
 
 test("a head main already holds is merged, whatever GitHub calls it: no round more, no push (T4864)", () => {

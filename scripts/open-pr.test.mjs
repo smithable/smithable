@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { openPr } from "./open-pr.mjs";
+import { askTurn, openPr } from "./open-pr.mjs";
 
 const URL_ = "https://github.com/o/r/pull/7";
 
@@ -22,7 +25,8 @@ function fake(answers) {
   const wait = async (seconds) => {
     waited += seconds;
   };
-  return { calls, deps: { gh, wait, say: () => {} }, waited: () => waited };
+  const turn = () => ({ ok: true, text: "" });
+  return { calls, deps: { gh, wait, say: () => {}, turn }, waited: () => waited };
 }
 
 test("the label is not given to gh pr create, and is added once the first run is under way", async () => {
@@ -73,6 +77,45 @@ test("no run at all (plain documents), or one that never starts, is said and no 
     await assert.rejects(openPr(["--label", "full-ci"], hub.deps), said);
     assert.equal(hub.waited(), seconds);
     assert.ok(!hub.calls.some((call) => call.startsWith("pr edit")));
+  }
+});
+
+test("told to wait for its turn it adds no label that orders a full run, and says which are left", async () => {
+  const hub = fake([[[1, "in_progress"]], [[2, "in_progress"]]]);
+  const asked = [];
+  const turn = (url) => {
+    asked.push(url);
+    return { ok: false, text: "#7 waits: #5 has the turn." };
+  };
+  await assert.rejects(
+    openPr(["--label", "no-fix-file,full-ci,all-apps"], { ...hub.deps, turn }),
+    /pull\/7 is open, without full-ci, all-apps: #7 waits: #5 has the turn\./,
+  );
+  assert.deepEqual(asked, [URL_]);
+  assert.deepEqual(
+    hub.calls.filter((call) => call.startsWith("pr edit")),
+    [`pr edit ${URL_} --add-label no-fix-file`],
+  );
+  // One that orders no full run asks for none.
+  await openPr(["--label", "no-fix-file"], { ...fake([[[1, "in_progress"]]]).deps, turn });
+  assert.equal(asked.length, 1);
+});
+
+test("the turn is the script's word: 0 goes on, anything else waits, and without it nothing is asked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "open-pr-"));
+  try {
+    const script = join(dir, "turn");
+    assert.deepEqual(askTurn(URL_, script), { ok: true, text: "" });
+    const says = (body) => {
+      writeFileSync(script, `#!/usr/bin/env bash\n${body}\n`);
+      chmodSync(script, 0o755);
+      return askTurn(URL_, script);
+    };
+    assert.deepEqual(says('echo "$*"'), { ok: true, text: `turn ${URL_}` });
+    assert.deepEqual(says('echo "#7 waits"; exit 75'), { ok: false, text: "#7 waits" });
+    assert.deepEqual(says("exit 1"), { ok: false, text: "its turn could not be asked" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

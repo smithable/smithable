@@ -990,12 +990,12 @@ function ReferenceVariant({
         ]
       : period
         ? [
-            ["short", "One field for every model"],
-            ["detailed", "A field per model"],
+            ["short", "One field for every kind of record"],
+            ["detailed", "A field per kind of record"],
           ]
         : [
-            ["short", "Model only"],
-            ["detailed", "Choose model and fields"],
+            ["short", "Kind of record only"],
+            ["detailed", "Choose a kind of record and fields"],
           ];
   return (
     <fieldset className="space-y-2">

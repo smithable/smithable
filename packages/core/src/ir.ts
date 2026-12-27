@@ -369,6 +369,8 @@ export interface FieldIR extends SemanticText {
   /**
    * `locked`: read-only while the record fits the condition (as it is before the change), and
    * after it is made for `true`; an action's `set` may still change it (record-rules.md §2).
+   * On a list, always a condition: while the record fits it, no record is added to the list,
+   * changed, moved or deleted (closed-lines.md; `closedLists`).
    */
   locked?: true | Condition;
   /** `required: <condition>`: must have a value while the record fits it (record-rules.md §3). */

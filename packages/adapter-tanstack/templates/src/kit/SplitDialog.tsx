@@ -59,7 +59,7 @@ export function SplitButton({
       }
       await onDone(id);
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong, { changes: true }));
+      setFailure(refusalText(error, w.tryAgain, { changes: true }));
     }
     setBusy(false);
   };
@@ -184,7 +184,7 @@ export function SplitNotice({
               setFrom(undefined);
               setStayed(result.stayed || undefined);
             } catch (error) {
-              setFailure(refusalText(error, w.somethingWentWrong));
+              setFailure(refusalText(error, w.tryAgain));
             }
           }}
         >
