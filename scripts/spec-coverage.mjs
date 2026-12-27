@@ -61,6 +61,41 @@ function inventory() {
 // A reviewed link from an entry to an observable check in scripts/test-apps.mjs.
 // The third column is the ID passed to specFailed in the running flow.
 const checks = [
+  ["product", "productAccessFlow", "no-sign-in", ["smithable.auth.yml.signIn=none"]],
+  [
+    "crm",
+    "browserFlow",
+    "email-option",
+    [
+      "smithable.auth.yml.signIn",
+      "smithable.auth.yml.signIn.providers",
+      "smithable.auth.yml.signIn.providers[]=email",
+    ],
+  ],
+  ["crm", "browserFlow", "invite-only", ["smithable.auth.yml.signIn.selfSignUp"]],
+  ["crm", "browserFlow", "invited-domain", ["smithable.auth.yml.signIn.allowedDomains"]],
+  ["crm", "browserFlow", "sales-description", ["smithable.auth.yml.roles.*.description"]],
+  [
+    "records",
+    "newAddressFlow",
+    "member-ask",
+    [
+      "smithable.auth.yml.assistant",
+      "smithable.auth.yml.assistant.for",
+      "smithable.auth.yml.assistant.for=signed-in",
+    ],
+  ],
+  ["api", "apiTrashFlow", "member-add", ["smithable.auth.yml.roles.*.create=all"]],
+  ["api", "apiTrashFlow", "member-edit", ["smithable.auth.yml.roles.*.write=all"]],
+  [
+    "api",
+    "apiTrashFlow",
+    "member-delete",
+    ["smithable.auth.yml.roles.*.delete", "smithable.auth.yml.roles.*.delete=all"],
+  ],
+  ["marketplace", "reviewFlow", "seller-pages", ["smithable.auth.yml.roles.*.pages=all"]],
+  ["ultra", "workshopAccessFlow", "staff-draft", ["smithable.auth.yml.roles.*.read=all"]],
+  ["ultra", "workshopAccessFlow", "staff-reviews", ["smithable.auth.yml.roles.*.review"]],
   [
     "booking",
     "calendarFlow",
