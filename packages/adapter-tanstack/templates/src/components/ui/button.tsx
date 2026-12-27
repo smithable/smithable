@@ -25,30 +25,70 @@ const buttonVariants = cva(
 
 const never = () => () => {};
 
-/** Tells the form's fields what was typed or ticked in them before the page was ready. */
-function takeOver(form: HTMLFormElement) {
-  const ticks = (field: HTMLInputElement) => /^(checkbox|radio)$/.test(field.type);
-  // All read first: the first one told draws the others anew, empty.
-  const filled = [...form.elements]
-    .filter((e) => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement)
-    .filter((field) => field.type !== "file")
-    .filter((field) =>
-      field instanceof HTMLInputElement && ticks(field)
-        ? // Of a group's radio buttons the one chosen says it all.
-          field.checked !== field.defaultChecked && (field.type !== "radio" || field.checked)
-        : field.value !== field.defaultValue,
-    )
-    .map((field) => ({ field, typed: field.value }));
-  for (const { field, typed } of filled) {
-    if (field instanceof HTMLInputElement && ticks(field)) {
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+const ticks = (field: Field): field is HTMLInputElement => /^(checkbox|radio)$/.test(field.type);
+
+/** The forms whose early values a submit button has taken. */
+const taken = new WeakSet<HTMLFormElement>();
+
+/** What was entered in the form's fields before the page was ready, and what each held at first. */
+function enteredEarly(form: HTMLFormElement) {
+  return (
+    [...form.elements]
+      .filter(
+        (e): e is Field =>
+          e instanceof HTMLInputElement ||
+          e instanceof HTMLTextAreaElement ||
+          e instanceof HTMLSelectElement,
+      )
+      // A file is chosen through a button, which works only once the page is ready. A list of several
+      // choices has more than its one value, so it is left as it is.
+      .filter((field) => field.type !== "file" && field.type !== "select-multiple")
+      .map((field) => ({
+        field,
+        entered: field.value,
+        // Where somebody is in the text; a number or a date has no such place.
+        place:
+          field === document.activeElement && !(field instanceof HTMLSelectElement)
+            ? ([field.selectionStart, field.selectionEnd] as const)
+            : undefined,
+        first:
+          field instanceof HTMLSelectElement
+            ? (
+                [...field.options].find((o) => o.defaultSelected) ??
+                [...field.options].find((o) => !o.disabled)
+              )?.value
+            : field.defaultValue,
+      }))
+      .filter(({ field, entered, first }) =>
+        ticks(field)
+          ? // Of a group's radio buttons the one chosen says it all.
+            field.checked !== field.defaultChecked && (field.type !== "radio" || field.checked)
+          : entered !== first,
+      )
+  );
+}
+
+/** Tells the form's fields what was entered in them before the page was ready. */
+function handOver(early: ReturnType<typeof enteredEarly>) {
+  for (const { field, entered, first, place } of early) {
+    if (ticks(field)) {
       field.checked = field.defaultChecked;
       field.click();
       continue;
     }
+    // Changed since, when React was there to hear of it.
+    if (field.value !== entered && field.value !== first) continue;
     // React hears of a value only when it differs from the last one set through the field itself.
-    field.value = field.defaultValue;
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, typed);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.value = first ?? "";
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(
+      field,
+      entered,
+    );
+    const event = field instanceof HTMLSelectElement ? "change" : "input";
+    field.dispatchEvent(new Event(event, { bubbles: true }));
+    if (place && place[0] !== null && !(field instanceof HTMLSelectElement))
+      field.setSelectionRange(...place);
   }
 }
 
@@ -71,11 +111,40 @@ export function Button({
   // Only a form that came with the page can have been filled in before it was ready.
   const [early] = React.useState(!here && props.type === "submit");
   const [ready, setReady] = React.useState(!early);
+  // Read before anything draws the form again: the fields would be empty then.
+  const entered = React.useRef<ReturnType<typeof enteredEarly>>([]);
+  React.useLayoutEffect(() => {
+    const form = own.current?.form;
+    // Of a form's submit buttons the first one does it.
+    if (!early || !form) return;
+    if (!taken.has(form)) entered.current = enteredEarly(form);
+    taken.add(form);
+    // Somebody types on in a field emptied by a redraw: its text is back before the next letter.
+    const before = ({ isTrusted, target }: Event) => {
+      if (isTrusted)
+        handOver(entered.current.filter((e) => e.field === target && e.field.value !== e.entered));
+    };
+    // What the person changes from here on React hears of itself, and it counts.
+    const since = ({ isTrusted, target }: Event) => {
+      if (isTrusted)
+        entered.current = entered.current.filter(
+          ({ field }) =>
+            field !== target &&
+            !(field.type === "radio" && field.name === (target as HTMLInputElement).name),
+        );
+    };
+    form.addEventListener("beforeinput", before);
+    form.addEventListener("input", since);
+    return () => {
+      form.removeEventListener("beforeinput", before);
+      form.removeEventListener("input", since);
+    };
+  }, [early]);
   React.useEffect(() => {
     if (!early) return;
     const soon = setTimeout(() => {
       try {
-        if (own.current?.form) takeOver(own.current.form);
+        handOver(entered.current);
       } finally {
         setReady(true);
       }

@@ -1,5 +1,5 @@
 smithable: 0.1
-app: { name: Order Desk }
+app: { name: Order Desk, currency: EUR }
 models:
   Customer:
     # One was a sound, the other is one still: what is stored of either is the same (T5064).
@@ -110,3 +110,10 @@ pages:
   stays: { crud: Stay }
   people: { users: manage }
 ledger: { on: Order }
+payments:
+  orderPayment:
+    on: Order
+    amount: total
+    when: { status: open }
+    paid: { set: { paid: true } }
+    description: "Order {number}"

@@ -25,7 +25,7 @@ import { samplePeople } from "./dev-door.js";
 import { INCOMING_SEEN_TABLE, MAIL_THREADS_TABLE } from "./incoming.js";
 import { hasKeys, KEY_TABLE } from "./keys.js";
 import { hasOutbox, linkEntries, pushEntries, smsEntries } from "./outgoing.js";
-import { calendarStart } from "./pages/calendar.js";
+import { calendarStarts } from "./pages/calendar.js";
 import { sampleRows } from "./sample-data.js";
 import {
   addressOwned,
@@ -828,7 +828,7 @@ export function seedModule(
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
-    const start = calendarStart(model, ir);
+    const [start] = calendarStarts(model, ir);
     const rows = seedRows(model, options).map((row, i) => {
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.

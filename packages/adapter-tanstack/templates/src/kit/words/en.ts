@@ -486,7 +486,15 @@ export const w = {
     twice: (name: string, records: string) =>
       `${name} cannot take over the ${records}: a value that must be unique would be there twice. Choose someone else, or change it first.`,
   },
-  confirmAddressFirst: "Confirm your address first: sign in with a code sent to it.",
+  confirmAddressFirst:
+    "Confirm your address first. Sign in with a code sent to it or with a provider that has confirmed it.",
+  nameOwner: (label: string) => `Fill in “${label}” to say who owns the record.`,
+  ownerForKey: (label: string) =>
+    `An API key cannot own a record. Fill in “${label}” to name the owner.`,
+  ownerForTimer: (label: string) =>
+    `A timer cannot own a record. Fill in “${label}” to name the owner.`,
+  relatedLimit: (limit: number) => `Choose at most ${limit} related records.`,
+  twoLetters: "Enter at least two letters of the name.",
   endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",

@@ -64,6 +64,18 @@ export const isRefusal = (error: unknown): boolean =>
       error.message === w.notAllowed ||
       error.message === w.signInFirst));
 
+/** Only known messages belong on the error page, even when a server error has a refusal's name. */
+export function routeError(error: unknown) {
+  if (!isRefusal(error)) return { title: w.errorTitle, hint: w.routeErrorNextStep };
+  const message = error instanceof Error ? error.message : "";
+  return {
+    kind: "denied" as const,
+    title: w.notAllowedTitle,
+    message:
+      message === w.signInFirst || message === w.confirmAddressFirst ? message : w.notAllowed,
+  };
+}
+
 /** For a page that leaves out what its viewer may not read: a refusal is nothing, any other error stands. */
 export const unlessRefused = (error: unknown): undefined => {
   if (!isRefusal(error)) throw error;

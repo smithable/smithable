@@ -9,6 +9,7 @@ import {
   identifier,
   isUpload,
   PEOPLE_MAX,
+  plural,
   type SpecIR,
   THEME_PRESETS,
   USER_MODEL,
@@ -37,7 +38,7 @@ import { MODEL_RULES } from "./phrases/models.js";
 import { FEATURE_RULES } from "./phrases/page-features.js";
 import { PAGE_RULES } from "./phrases/pages.js";
 import type { PhraseOperation, Rule } from "./phrases/rule.js";
-import { normalize, plural, sentence, words } from "./phrases/words.js";
+import { normalize, sentence, words } from "./phrases/words.js";
 
 export interface PhraseMatch {
   operations: PhraseOperation[];

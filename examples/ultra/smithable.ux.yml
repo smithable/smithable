@@ -20,6 +20,7 @@ pages:
     width: wide
     sections:
       hero: { layout: photo }
+      nextClasses: { layout: ledger, figure: min }
       features: { columns: 3, band: muted }
       gallery: { columns: 2 }
   about:

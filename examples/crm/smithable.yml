@@ -118,5 +118,8 @@ pages:
     sections:
       briefing:
         text:
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation: [start, customers, orders, followUps, team]

@@ -1,4 +1,5 @@
 import { isScalar, isSeq } from "yaml";
+import { listed } from "../naming.js";
 import { plainly } from "../plain.js";
 import "../access.js";
 import "../auth.js";
@@ -61,7 +62,7 @@ import {
   whenSchema,
   whereSchema,
 } from "./outgoing/schemas.js";
-import { andList, capital } from "./outgoing/shared.js";
+import { capital } from "./outgoing/shared.js";
 import { readCustom, readWhen } from "./outgoing/when.js";
 
 /**
@@ -382,7 +383,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           ctx.error(
             keyNode,
             "missing-key",
-            `${capital(where)} ${t.channels.length === 1 ? "mails" : `goes by ${andList([...t.channels])}`}, so it needs "recipient": owner, a role, or a field with an address.`,
+            `${capital(where)} ${t.channels.length === 1 ? "mails" : `goes by ${listed([...t.channels])}`}, so it needs "recipient": owner, a role, or a field with an address.`,
           );
           continue;
         }

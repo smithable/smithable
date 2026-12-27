@@ -35,6 +35,7 @@ import {
   readProject,
   recordPicture,
   recordSummary,
+  requiredPaths,
   resolveLook,
   SAMPLE_OWNER,
   type SamplesIR,
@@ -54,8 +55,15 @@ import {
   windowWords,
   withBusiness,
   writeExplicit,
+  YamlEditor,
 } from "@smithable/core";
 import { customDiagnostics } from "./custom-code.js";
+import {
+  type DefaultSources,
+  explainPageDefaults,
+  explainSignUp,
+  explainThemes,
+} from "./defaults-explained.js";
 import { readFilm, sizeProblems } from "./film-check.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
@@ -280,23 +288,52 @@ export function validate(
   io.out(
     `${path} is valid: ${count(ir.models.length, "model")}, ${count(ir.pages.length, "page")}.\n`,
   );
-  // --write: what the rules settled, written into the spec, so it says it all and no later
-  // change of its shape moves anything (docs/design/inference.md §4); then --explain reads the spec as written..
-  let shown = { ir, auth, ux, themes };
+  // --write records the supported defaults. The explanation uses the resulting spec either way.
+  let shown = { ir, auth, ux, themes, content };
+  let specText = write || explain ? readText(path) : "";
   if (write) {
-    const specPath = isDirectory(target) ? join(target, "smithable.yml") : target;
-    const result = writeExplicit(readText(specPath), ir, auth, ux);
+    const result = writeExplicit(specText, ir, auth, ux);
     if (result.written.length) {
-      writeFileSync(specPath, result.text);
-      io.out(`\nWritten into ${specPath}:\n${result.written.map((w) => `  ${w}\n`).join("")}`);
+      writeFileSync(path, result.text);
+      specText = result.text;
+      io.out(`\nWritten into ${path}:\n${result.written.map((w) => `  ${w}\n`).join("")}`);
       const again = loadSpec(target, { ...io, err: () => {} }, extraPlugins);
-      if (again.ir) shown = { ir: again.ir, auth: again.auth, ux: again.ux, themes: again.themes };
-    } else io.out("\nNothing was left to the rules; the spec says it all.\n");
+      if (again.ir)
+        shown = {
+          ir: again.ir,
+          auth: again.auth,
+          ux: again.ux,
+          themes: again.themes,
+          content: again.content,
+        };
+    } else io.out("\nNo more defaults to write into smithable.yml.\n");
+  }
+  const dir = dirname(path);
+  const uxPath = join(dir, "smithable.ux.yml");
+  const explanation =
+    (write || explain) && shown.auth
+      ? specExplanation(
+          shown.ir,
+          shown.auth,
+          shown.ux,
+          shown.content?.language,
+          shown.content?.initials,
+          {
+            spec: new YamlEditor(specText),
+            auth: new YamlEditor(readText(join(dir, "smithable.auth.yml"))),
+            uxText: existsSync(uxPath) ? readText(uxPath) : "",
+            content: shown.content,
+            themes: shown.themes,
+          },
+        )
+      : undefined;
+  if (write && explanation?.rules.length) {
+    io.out(
+      `\nStill left to the rules:\n${explanation.rules.map((line) => `  ${line}\n`).join("")}`,
+    );
   }
   if (explain && shown.auth) {
-    io.out(
-      `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
-    );
+    if (explanation) io.out(`\n${explanation.lines.join("\n")}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of marksExplained(shown.ir)) io.out(`${line}\n`);
@@ -454,6 +491,22 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
   });
 }
 
+/**
+ * In an app in another language than English, each model without a `pluralLabel`: what the app
+ * calls several of them, made by the English rule (the warning plural-in-english asks for the word).
+ */
+function pluralsExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content || content.language === "en") return [];
+  return ir.models.flatMap(({ name }) => {
+    const { label, pluralLabel } = content.models[name] ?? {};
+    if (pluralLabel) return [];
+    const made = label ? plural(label) : humanize(plural(name));
+    return [
+      `${name}: several are called "${made}" (by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)`,
+    ];
+  });
+}
+
 /** Where each detail of the firm that a page shows comes from: the part's own text, or `business`. */
 function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
   if (!content?.business) return [];
@@ -496,7 +549,48 @@ export function explainSpec(
   language?: string,
   initials?: string,
 ): string {
+  return `${specExplanation(ir, auth, ux, language, initials).lines.join("\n")}\n`;
+}
+
+function specExplanation(
+  ir: SpecIR,
+  auth: AuthIR,
+  ux?: UxIR,
+  language?: string,
+  initials?: string,
+  source: DefaultSources = {},
+) {
   const lines: string[] = [];
+  const rules: string[] = [];
+  const say = (text: string, inferred: boolean | string) => {
+    lines.push(text);
+    if (inferred) rules.push((typeof inferred === "string" ? inferred : text).trimStart());
+  };
+  const paths = requiredPaths(ir, auth);
+  if (paths.length) {
+    lines.push(
+      "Required fields on new records through list pages and their standard actions (excludes existing records, custom code and edits to generated files):",
+    );
+    for (const path of paths) {
+      const result = path.verdict === "unknown" ? "cannot tell" : path.verdict;
+      lines.push(`  ${path.model}.${path.field} — ${result}. ${path.reason}`);
+    }
+  }
+  const fields = ir.models.flatMap((model) => model.fields);
+  if (fields.some((f) => f.locked || f.requiredWhen))
+    lines.push(
+      "Locks use the previous record. Only an explicit set overrides a lock. Requirements use proposed stored values and previously loaded computed values on edit.",
+    );
+  if (fields.some((f) => f.sequence))
+    lines.push("Actions leave sequence numbers to the app. A new record gets the next number.");
+  if (fields.some((f) => f.byApp && !f.sequence))
+    lines.push(
+      "Fields marked by: app stay off the form. Defaults, actions, incoming entries, code and mapped imports can supply them.",
+    );
+  if (ir.actions.some((a) => !a.custom && a.merge))
+    lines.push(
+      "A merge that would clear a required reference on the record that stays is refused in full.",
+    );
   for (const fact of ux?.inherited?.used ?? [])
     lines.push(`${fact.path.join(".")}: ${fact.value} (theme ${fact.theme} default)`);
   for (const fact of ux?.inherited?.masked ?? [])
@@ -509,19 +603,24 @@ export function explainSpec(
     );
   // How the app writes times, dates, weeks and numbers (docs/design/formats.md §3).
   for (const [key, chosen] of Object.entries(formatsOf(ir.app, language)))
-    lines.push(`${key}: ${chosen.value} (${chosen.reason || key})`);
+    say(`${key}: ${chosen.value} (${chosen.reason || key})`, Boolean(chosen.reason));
+  explainSignUp(auth, source.auth, say);
+  explainThemes(ux, source, say);
   // The letters on the app's tile, its favicon (app-logo.md §0).
-  lines.push(
+  say(
     initials
       ? `initials: ${initials} (initials in smithable.content.yml)`
       : `initials: ${initialsOf(ir.app.name) || "none"} (by rule: the first letters of the name's first two words; initials in smithable.content.yml says otherwise)`,
+    !initials,
   );
+  for (const page of ir.pages) explainPageDefaults(page, ir, auth, ux, source, say);
   const scope = (s: UniqueScope | undefined) => (s === "owner" ? "per owner" : "in the whole app");
   for (const model of ir.models) {
-    lines.push(
+    say(
       model.nameParts?.length
         ? `${model.name}: named by ${model.nameParts.map((p) => (p.through ? `${p.through}.${p.field}` : p.field)).join(" · ")} (namedBy)`
         : `${model.name}: named by ${titleField(model)} (by rule: the first short text, else the first long text, else the number)`,
+      !model.nameParts?.length,
     );
     if (model.window)
       lines.push(
@@ -547,10 +646,11 @@ export function explainSpec(
     // A booking with a deadline: what it closes for its owner (appointments.md §10).
     const until = model.occupies?.cancelUntil;
     if (until && auth.signIn !== "none")
-      lines.push(
+      say(
         model.occupies?.closesChanges
           ? `  closed to its owner from ${until} before its start: cancel, move and delete (closesChanges)`
           : `  its owner cancels until ${until} before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)`,
+        !model.occupies?.closesChanges,
       );
     // Places with a deadline: whether it closes a move too (booking.md §7). A locked reference moves nowhere.
     const places = model.capacity;
@@ -562,8 +662,9 @@ export function explainSpec(
           `  closed to its owner from ${deadline}: delete, and a move to another ${places.per} (closesChanges)`,
         );
       else if (per?.locked !== true)
-        lines.push(
+        say(
           `  its owner deletes it until ${deadline}, and can still move it to another ${places.per} after that (by rule: closesChanges: true in capacity closes that too)`,
+          true,
         );
     }
     // Pay to create: who may make one unheld, by the access rules (payments.md §3.2).
@@ -590,8 +691,9 @@ export function explainSpec(
     );
     if (shownAsThread) {
       const b = threadBindings(model);
-      lines.push(
+      say(
         `  as a conversation: the message is ${b.body?.name ?? "?"}${b.author ? `, written by ${b.author.name}` : ", nobody named"}${b.side ? `, ${b.side.field.name} says the side (${b.side.ours} is ours)` : ""}${b.ambiguous.length ? ` (by rule for ${b.ambiguous.join(", ")}: say it with thread)` : model.thread ? " (as thread says)" : " (by rule)"}`,
+        !model.thread || b.ambiguous.length > 0,
       );
     }
   }
@@ -602,12 +704,13 @@ export function explainSpec(
     const own = a.among?.filter((r) => !a.roles.includes(r));
     const owner = own ? `the record's owner (${own.join(", ")})` : "the record's owner";
     const who = [...a.roles, ...(a.owner && own?.length !== 0 ? [owner] : [])];
-    lines.push(
+    say(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
+      !action.custom && auth.signIn !== "none",
     );
   }
   // What each mail and call carries (outgoing-templates.md §2).
-  lines.push(...carriesExplained(ir));
+  for (const line of carriesExplained(ir)) say(line, line.includes("(by rule:"));
   // A contact block's kept copy: its reference to the record, filled by the server (marketplace.md §2.4).
   for (const page of ir.pages) {
     const c = page.contact;
@@ -653,8 +756,9 @@ export function explainSpec(
       : form
         ? `leads to the form in ${form.name} (by rule: visitors may not open ${start}, and the page has a form they can send; say another page with button)`
         : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
-    lines.push(
+    say(
       `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button ${to(hero.secondButton, hero.secondButtonSection)}` : "no second button (secondButton)"}`,
+      !hero.hideButton && !hero.button,
     );
   }
   // A landing's records sections (T1945): in their list page's order, and the card's second line.
@@ -668,8 +772,9 @@ export function explainSpec(
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const line = [look?.line ?? []].flat().join(" to ");
-      lines.push(
+      say(
         `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+        look?.layout !== "week" && !sort,
       );
     }
   }
@@ -688,7 +793,7 @@ export function explainSpec(
   for (const page of ir.pages) {
     const kind = page.pattern.kind;
     const set = ux?.pages[page.id]?.frame;
-    lines.push(
+    say(
       kind === "onboarding"
         ? `${page.id} frame: its own (an onboarding page's)`
         : kind === "landing" || (kind === "articles" && auth.public.pages.includes(page.id))
@@ -696,6 +801,10 @@ export function explainSpec(
           : set
             ? `${page.id} frame: ${set} (frame in smithable.ux.yml)`
             : `${page.id} frame: app, a workspace page with the app's menu (by rule: landing pages and public articles are public pages, the rest workspace pages; say it with frame)`,
+      kind !== "onboarding" &&
+        (kind === "landing" ||
+          (kind === "articles" && auth.public.pages.includes(page.id)) ||
+          !set),
     );
   }
   // Which pictures the release review asks about (picture-kinds.md §6): the hero's always, a
@@ -723,28 +832,32 @@ export function explainSpec(
           : offer.roles.length
             ? offer.roles.join(", ")
             : "nobody";
-      lines.push(
+      say(
         `${page.id} import: offered to ${who} (${"needs" in offer && offer.needs ? `every ${humanize(model.name).toLowerCase()} needs ${offer.needs.map((f) => f.name).join(" and ")}, which no file can give` : offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+        Boolean(offer.byRule),
       );
     }
     // The cards' cover: the ux file's, else the model's first picture field.
     const look = ux?.pages[page.id];
     const cover = look?.view === "cards" && model ? cardCover(model, look) : undefined;
     if (cover)
-      lines.push(
+      say(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+        cover.byRule,
       );
     // The text under a card's title, for a model with a long text to say: a phone's cards too.
     if (model && page.pattern.kind === "crud" && cardTexts(model).length) {
       const text = cardText(model, look);
-      lines.push(
+      say(
         `${page.id} cards: ${text.field ? `text ${text.field.name}` : "no text"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
+        text.byRule,
       );
     }
     const sorter = model && orderOnly(model, look);
     if (sorter)
-      lines.push(
+      say(
         `${page.id} cards: ${sorter.name} left out (by rule: an optional whole number the list is sorted by, with no bounds or default; name it in columns to show it)`,
+        true,
       );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);
@@ -759,8 +872,9 @@ export function explainSpec(
         continue;
       }
       const said = ux?.pages[page.id]?.filterPick?.[name];
-      lines.push(
+      say(
         `${page.id} filter ${name}: pick ${said ?? "by count (search from 200 readable records)"}${said ? " (filters.pick)" : ""}`,
+        !said,
       );
     }
   }
@@ -771,8 +885,9 @@ export function explainSpec(
         if (item.when) {
           const within = item.within ?? DUE_WITHIN;
           const span = `${within.amount} ${within.unit}${within.amount === 1 ? "" : "s"}`;
-          lines.push(
+          say(
             `${page.id} tile ${item.name}: due by ${item.when}, within ${span}${item.within ? " (within)" : " (unsaid)"}`,
+            !item.within,
           );
         }
   // A stage hero's list page (look-breadth §3): the one named, else the navigation's first.
@@ -780,8 +895,9 @@ export function explainSpec(
     for (const [name, look] of Object.entries(ux?.pages[page.id]?.looks ?? {}))
       if (look.layout === "stage") {
         const shown = stagePage(ir, look.stage);
-        lines.push(
+        say(
           `${page.id} ${name} stage: ${shown?.id ?? "no list page"}${look.stage ? " (stage)" : " (the first list page in the navigation)"}`,
+          !look.stage,
         );
       }
   // A record's pictures large on its view (A 215): which field, by type.
@@ -789,8 +905,9 @@ export function explainSpec(
     const look = ux?.pages[page.id]?.recordPictures;
     const model = ir.models.find((m) => m.name === pageModel(page));
     if (!look || !model) continue;
-    lines.push(
+    say(
       `${page.id} pictures (${look}): ${recordPicture(model)?.name ?? "none"} (the first picture field), on the read-only view`,
+      true,
     );
   }
   // The reading views (reading-view.md §3): every key, said or by default.
@@ -829,16 +946,18 @@ export function explainSpec(
       const model = ir.models.find((m) => m.name === section.model);
       if (section.kind !== "records" || look?.layout !== "week" || !model) continue;
       const by = weekBy(model, look.by);
-      lines.push(
+      say(
         `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}`,
+        !look.by,
       );
     }
   // A calendar's view and its time of day (A 215), with the kit's boundaries.
   for (const page of ir.pages) {
     if (page.pattern.kind !== "calendar") continue;
     const calendar = ux?.pages[page.id]?.calendar;
-    lines.push(
+    say(
       `${page.id} calendar view: ${calendar?.view ?? "week"}${calendar?.view ? " (view)" : " (unsaid)"}`,
+      !calendar?.view,
     );
     if (calendar?.filters?.includes("timeOfDay"))
       lines.push(
@@ -855,8 +974,10 @@ export function explainSpec(
     const where = [look.recordHeader && "header", look.formAside && "aside"]
       .filter(Boolean)
       .join(" and ");
-    lines.push(
+    say(
       `${page.id} summary (${where}): status ${status?.name ?? "none"}, amount ${amount?.name ?? "none"}, dates ${dates.map((d) => d.name).join(", ") || "none"} (${look.summaryFields ? "named slots; omitted slots use automatic selection" : "the first choice with tones, money, dates"})`,
+      !look.summaryFields ||
+        ["status", "amount", "dates"].some((key) => !Object.hasOwn(look.summaryFields ?? {}, key)),
     );
     if (look.recordHeader && look.formAside)
       lines.push(
@@ -864,15 +985,21 @@ export function explainSpec(
       );
   }
   // Where the menu sits and its surface (look-gap §4): the ux file's word, else the default.
-  lines.push(ux?.navigation ? `menu: ${ux.navigation} (navigation)` : "menu: sidebar (unsaid)");
-  lines.push(
+  say(
+    ux?.navigation ? `menu: ${ux.navigation} (navigation)` : "menu: sidebar (unsaid)",
+    !ux?.navigation,
+  );
+  say(
     ux?.chrome ? `menu surface: ${ux.chrome} (chrome)` : "menu surface: the theme's (unsaid)",
+    !ux?.chrome,
   );
   // The public site's menu (page-sections.md §4): its groups, or every page side by side.
   const site = siteMenus(ir, auth, ux);
   if (site.length)
-    lines.push(
+    say(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
+      !ir.siteNavigation,
     );
-  return `${lines.join("\n")}\n`;
+  for (const line of pluralsExplained(ir, source.content)) say(line, true);
+  return { lines, rules };
 }

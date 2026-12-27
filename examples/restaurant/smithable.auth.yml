@@ -17,7 +17,7 @@ defaultAccess: shared
 admins: [owner@alderquay.example]
 
 public:
-  pages: [home, menu]
+  pages: [home, menu, privacy]
   # The menu page publishes just the current menu; generic reads of menus and dishes stay private.
   read:
     - ServiceHour
