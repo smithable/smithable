@@ -48,6 +48,8 @@
 # whole change back.
 # While main is broken only its mend merges, plain documents too, and a pull request whose files main has changed since
 # its green run was built brings main in first (T5511, scripts/main-state.mjs).
+# With the files that nearly every wide change rewrites, one change at a time is on its way (T5984): who has the turn is
+# kept by a script outside the repository, and a change without it is refused.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 # or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
 # merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
@@ -233,10 +235,19 @@ refuse() {
   echo "Not merging #$pr: $1"
   exit 1
 }
+# Whether it has the turn on the files that one change at a time may be on its way with (T5984). As with the record of
+# merges, the script is the maintainers' own: without it nothing is asked. One that gives no answer refuses.
+my_turn() {
+  local script=${MERGE_TURN:-$HOME/repos/.session-scripts/merge-queue.sh} why
+  [ -x "$script" ] || return 0
+  why=$(timeout -k 5 180 "$script" turn may "$nwo" "$pr" 2>&1) && return 0
+  refuse "${why:-whether it has the turn on the shared files could not be asked}."
+}
 # Whether main may take it now (T5511): not while main is broken, unless it is the mend, and not when main has changed a
 # file of it since its green run was built. scripts/main-state.mjs judges and says why. Asked last, since main moves.
 main_ready() {
   local why
+  my_turn
   why=$(node "$(dirname "$0")/main-state.mjs" "$nwo" "$pr" "$@" 2>&1) && return 0
   why=${why:-the state of main could not be judged}
   # Kept, so that what this costs can be counted. A line that cannot be written stops nothing: the merge is refused either way.
