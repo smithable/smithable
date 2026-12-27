@@ -24,7 +24,9 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
       status.isConnected = true;
     }),
   };
+  let framedElsewhere = false;
   const doc = {
+    hasFocus: () => !framedElsewhere,
     body,
     activeElement: body as object,
     addEventListener: vi.fn(),
@@ -48,5 +50,12 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   show("/orders");
   expect(heading.focus).toHaveBeenCalledTimes(1);
   expect(status.textContent).toBe("Orders");
+  // A framed app the person is not in (Studio's preview): say where it went, take no keyboard.
+  doc.activeElement = body;
+  framedElsewhere = true;
+  heading.textContent = "Invoices";
+  show("/invoices");
+  expect(heading.focus).toHaveBeenCalledTimes(1);
+  expect(status.textContent).toBe("Invoices");
   expect(body.append).toHaveBeenCalledTimes(1);
 });
