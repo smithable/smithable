@@ -1,5 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { TEMPLATES } from "./templates.gen.js";
+
+// The shade is worked out without React, which the engine does not depend on.
+vi.mock("react", () => ({}));
+vi.mock("react/jsx-dev-runtime", () => ({}));
 
 const kit = (path: string) => {
   const text = TEMPLATES[path];
@@ -29,17 +33,68 @@ test("a hero's wash is an eased gradient in the stylesheet, from the color and s
   expect(shares.at(-1)).toBe(0);
 });
 
-test("the hero names its wash (dark or brand) and the stylesheet gives each its color and strengths", () => {
+test("the hero names its wash (brand or paper) and the stylesheet gives each its color and strengths", () => {
   const landing = kit("src/kit/Landing.tsx");
   // No Tailwind gradient (and no stretch of flat color) is left on the wash.
   expect(landing).not.toContain("--wash-mid");
   expect(landing).not.toContain("bg-linear-to-t via-[calc(100%_-_var(--text-top))]");
   expect(landing.match(/data-wash=\{wash\}/g)).toHaveLength(2);
   const css = kit("src/styles.css");
-  expect(css).toMatch(/\[data-wash="dark"\] \{[^}]*--wash-color: black;/);
+  expect(css).not.toContain('[data-wash="dark"]');
   expect(css).toMatch(
     /\[data-wash="brand"\] \{[^}]*--wash-color: var\(--primary\);[^}]*--wash-from: 1;/,
   );
+});
+
+// T6066: no dark film over a picture. White words have a shade of their own, only as dark as needed.
+test("a hero with white words lays nothing over its picture but the shade under them", () => {
+  const landing = kit("src/kit/Landing.tsx");
+  for (const layout of ["cover", "photo", "tiles", "centered"]) {
+    const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0] ?? "";
+    expect(hero).toContain("{text}");
+    // The tiles beside the large picture are cards with a label at their foot.
+    const large = hero.split('data-part="tile"')[0] ?? "";
+    expect(large, layout).not.toMatch(/inset-(0|x-0)[^"]*(bg-black|from-black)/);
+    expect(large, layout).toContain("data-clear={clear}");
+    expect(large, layout).toContain("{heroMark}");
+  }
+  // The brand and paper washes alone are laid, each on its words.
+  expect(landing.match(/\{roomy && \(?\s*<div\s+aria-hidden\s+data-wash=/g)).toHaveLength(2);
+  expect(landing).toContain("{onPicture && <WordShade film={!!film} />}");
+  // The primary button's label has the button's own ground.
+  expect(landing).toContain('data-filled=""');
+});
+
+test("the shade is what white words need over the lightest of the picture behind them, and none over a dark one", async () => {
+  const { shadeFor } = (await import(`${"../templates/src/kit"}/WordShade.tsx`)) as {
+    shadeFor(pixels: number[]): number;
+  };
+  const light = (rgb: number[]) => {
+    const [r = 0, g = 0, b = 0] = rgb.map((v) =>
+      v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (rgb: number[], shade: number) =>
+    1.05 / (light(rgb.map((v) => v * (1 - shade))) + 0.05);
+  expect(shadeFor([0, 0, 0, 255])).toBe(0);
+  expect(shadeFor([90, 90, 90, 255])).toBe(0);
+  let last = 0;
+  for (const v of [110, 130, 160, 200, 230, 255]) {
+    const shade = shadeFor([10, 10, 10, 255, v, v, v, 255, 60, 60, 60, 255]);
+    // Enough also where its soft edge begins, and not much more than enough.
+    expect(ratio([v, v, v], shade * 0.97)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio([v, v, v], shade)).toBeLessThan(5.6);
+    expect(shade).toBeGreaterThanOrEqual(last);
+    last = shade;
+  }
+  for (const color of [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 240, 90],
+  ])
+    expect(ratio(color, shadeFor([...color, 255]) * 0.97)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("a paper hero fades both the picture and film below lg", () => {

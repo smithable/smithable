@@ -1,7 +1,7 @@
 // Whether a hero's words read on any picture: its picture made one flat colour, white and then
-// black, and each line of text measured against the darkest and lightest pixel behind it. On a
-// narrow window the words of a header standing over the picture are among those lines. A hero whose
-// wash hides the picture is said too.
+// black, and each line of text measured against the darkest and lightest pixel behind it, the words
+// of a header standing over the picture too. A hero whose wash hides the picture is said, and so is
+// a dark shade where the picture itself is dark enough for white words.
 const PICTURE = (color) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
 
@@ -23,7 +23,9 @@ export async function heroUnreadable(page) {
       img.src = src;
       await img.decode();
     }, PICTURE(color));
-    const lines = await hero.evaluate((el) => {
+    // The shade under white words is measured again on the new picture (the kit's WordShade).
+    await page.waitForTimeout(300);
+    const lines = await hero.evaluate(() => {
       const canvas = document.createElement("canvas").getContext("2d", {
         willReadFrequently: true,
       });
@@ -33,7 +35,7 @@ export async function heroUnreadable(page) {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data];
       };
-      const name = window.innerWidth < 1024 ? "[data-part='header'][data-over] a, " : "";
+      const name = "[data-part='header'][data-over] a, ";
       const found = [];
       for (const node of document.querySelectorAll(
         `${name}${["h1", "p", "dt", "dd", "[data-part='second-button'] span"].map((e) => `[data-hero] [data-part='hero-text'] ${e}`).join(", ")}`,
@@ -99,6 +101,12 @@ export async function heroUnreadable(page) {
       },
       { shot, lines },
     );
+    // White words need nothing under them on a black picture.
+    const shade = await hero.evaluate((el) => {
+      const under = el.querySelector("[data-part='word-shade']");
+      return under && !el.querySelector("[data-part='film']") ? getComputedStyle(under).opacity : 0;
+    });
+    if (color === "black" && Number(shade) > 0) low.push(`a shade of ${shade} on a black picture`);
     lines.forEach((line, i) => {
       if (worst[i] < (line.large ? 3 : 4.5))
         low.push(`"${line.text}" ${worst[i].toFixed(1)} on ${color}`);

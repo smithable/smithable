@@ -1,0 +1,108 @@
+// Smithable app kit: the soft dark ground under white words that stand on a picture. It lies under
+// the words alone, and only as dark as the picture behind them asks for: on a dark picture there is
+// none.
+import { useEffect, useRef, useState } from "react";
+
+/** How light the picture may be behind white words: 4.5 to 1 (WCAG AA), with a little to spare. */
+const LIGHTEST = 0.17;
+/** The shade that is enough on a white picture: before the picture is read, and over a film. */
+const FULL = 0.58;
+
+/** A color's light, 0 to 1 (WCAG's relative luminance), each channel 0 to 255. */
+const CHANNEL = Array.from({ length: 256 }, (_, v) =>
+  v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+);
+const light = (r: number, g: number, b: number) =>
+  0.2126 * (CHANNEL[r] ?? 1) + 0.7152 * (CHANNEL[g] ?? 1) + 0.0722 * (CHANNEL[b] ?? 1);
+
+/** How dark the shade must be for white words over these pixels (red, green, blue, alpha), 0 for none. */
+export function shadeFor(pixels: ArrayLike<number>): number {
+  let most = 0;
+  let color = [0, 0, 0];
+  for (let i = 0; i < pixels.length; i += 4) {
+    const [r = 0, g = 0, b = 0] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+    const its = light(r, g, b);
+    if (its > most) [most, color] = [its, [r, g, b]];
+  }
+  for (let shade = 0; shade < FULL; shade += 0.02) {
+    const [r = 0, g = 0, b = 0] = color.map((v) => Math.ceil(v * (1 - shade)));
+    if (light(r, g, b) <= LIGHTEST) return shade;
+  }
+  return FULL;
+}
+
+/** How dark the shade must be for the words of an element, as the picture is cropped to its place. */
+function needed(words: Element, picture: HTMLImageElement): number {
+  const place = picture.offsetParent?.getBoundingClientRect();
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!place || !context) return FULL;
+  // The picture's place without the motion it may be in; it covers it (object-fit).
+  const [width, height] = [picture.offsetWidth, picture.offsetHeight];
+  const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
+  const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
+  const [x = 0.5, y = 0.5] = getComputedStyle(picture)
+    .objectPosition.split(" ")
+    .map((part) => Number.parseFloat(part) / 100);
+  const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
+  const top = place.top + picture.offsetTop + (height - drawnHeight) * y;
+  let shade = 0;
+  const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    // A filled button has a ground of its own.
+    if (texts.currentNode.parentElement?.closest("[data-filled]")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    for (const line of range.getClientRects()) {
+      if (line.width <= 1) continue;
+      // Two pixels more on each side, for the letters' own reach.
+      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4];
+      Object.assign(context.canvas, { width: w, height: h });
+      context.drawImage(picture, left - line.left + 2, top - line.top + 2, drawnWidth, drawnHeight);
+      shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
+    }
+  }
+  return shade;
+}
+
+/**
+ * The shade under the words of the element it stands in, a hero's over its picture: soft at its
+ * edge, and measured again when the words or the picture change. Over a film, whose pictures
+ * change under the words, it stays as dark as a white one needs.
+ */
+export function WordShade({ film }: { film?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shade, setShade] = useState(FULL);
+  useEffect(() => {
+    const words = ref.current?.parentElement;
+    const picture = words
+      ?.closest("[data-hero]")
+      ?.querySelector<HTMLImageElement>("img.object-cover");
+    if (film || !words || !picture) return setShade(FULL);
+    const measure = () => {
+      if (!picture.complete || !picture.naturalWidth) return;
+      try {
+        setShade(needed(words, picture));
+      } catch {
+        // A picture of another site's is not read: enough for any.
+        setShade(FULL);
+      }
+    };
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(words);
+    sizes.observe(picture);
+    picture.addEventListener("load", measure);
+    return () => {
+      sizes.disconnect();
+      picture.removeEventListener("load", measure);
+    };
+  }, [film]);
+  return (
+    <div
+      ref={ref}
+      aria-hidden
+      data-part="word-shade"
+      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] transition-opacity duration-(--motion-slow)"
+      style={{ opacity: shade }}
+    />
+  );
+}

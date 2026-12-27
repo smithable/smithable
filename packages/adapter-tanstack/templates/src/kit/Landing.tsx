@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { WordShade } from "./WordShade";
 import { tx, w } from "./words";
 
 export interface LandingLink {
@@ -758,17 +759,18 @@ function LandingLayoutView({
           )}
         >
           {over && over !== "field" && (
-            // The hero's wash under the bar, faded out as the bar takes its own surface. Below lg the
-            // hero's own clears above its text, so the bar's is whole behind its words.
+            // The hero's wash under the bar, faded out as the bar takes its own surface. The dark one
+            // is whole behind the bar's words at every width, since the hero's own is under the
+            // hero's words alone; the others clear above the hero's text below lg.
             <div
               aria-hidden
               className={cn(
-                "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
+                "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
                 over === "dark"
-                  ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
+                  ? "-bottom-8 from-black/65 via-black/65 via-[3.5rem] to-transparent"
                   : over === "paper"
                     ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
-                    : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
+                    : "max-lg:-bottom-8 max-lg:via-[3.5rem] from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
                 clear ? "opacity-100" : "opacity-0",
               )}
             />
@@ -1102,14 +1104,14 @@ type Banded = {
 };
 
 /**
- * A cover or photo hero's wash follows its text: over the text it is strong enough to read on any
- * picture, white or black, and past it the picture clears. Up to the lg width, where the text may
+ * A cover or photo hero's brand or paper wash (dark has a shade under the words alone, WordShade)
+ * follows its text: over the text it is strong enough to read on any picture, white or black, and past it the picture clears. Up to the lg width, where the text may
  * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
  * text's distance from the wash's top; from there on it runs from the start side to the end of the
  * text's measure (--text-end) and then clears along a smooth curve (styles.css, [data-wash]: its
  * color, --wash-from under the text and --wash-to at the far end), so that no crease shows on a
  * pale picture. Its strength under the text is what the text's color needs over a white or a black
- * picture (4.5:1): the dark wash is 72% black; the brand's is the primary moved away from the
+ * picture (4.5:1): the brand's is the primary moved away from the
  * text's color, as strong as the theme's text needs (--wash-strength in its css, core's
  * brandWashStrength); paper is the page's background, as strong as the page's text needs
  * (--paper-strength, core's paperWashStrength).
@@ -1133,8 +1135,10 @@ const WASH_ROOM = {
 /** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
 const PAPER_FOOT =
   "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
+/** The arrow down over a picture: on a small dark disc of its own, like a film's pause button. */
+const CUE = "[&_a]:bg-black/60 [&_a]:text-white [&_a:hover]:bg-black/70 [&_a:hover]:text-white";
 const WASH_TEXT = {
-  dark: "text-white [&_p]:text-white/90",
+  dark: "text-white [&_p]:text-current",
   // The page's own text, buttons and links; the quiet lines take its full color.
   paper: "text-foreground [&_p]:text-current",
   brand:
@@ -1411,13 +1415,14 @@ function HeroView({
   /**
    * split: text beside the picture; centered: text over it; plain: no picture; cover: the
    * picture across the width with the theme's primary washing over it under the text; photo:
-   * the picture across the width, a dark scrim from the start side, white text at the start;
-   * tiles: the picture large with the text on its scrim, the shortcuts as picture tiles.
+   * the picture across the width, white text at the start; tiles: the picture large with white
+   * text at its foot, the shortcuts as picture tiles. White text has a soft shade under its words
+   * where the picture is too light for them (WordShade).
    */
   layout?: "split" | "centered" | "plain" | "cover" | "photo" | "inset" | "stage" | "tiles";
   /**
-   * A cover or photo hero's wash: brand (the primary, the cover's own), dark (a scrim, the
-   * photo's own) or paper (the page's background); each layout keeps its size and takes the wash
+   * A cover or photo hero's wash: brand (the primary, the cover's own), dark (white text on the
+   * picture itself, the photo's own) or paper (the page's background); each layout keeps its size and takes the wash
    * it is given (look-gap §4).
    */
   overlay?: "brand" | "dark" | "paper";
@@ -1464,8 +1469,8 @@ function HeroView({
   // A field that fills the hero with the primary and sets the text on it (hero-shapes.css); the
   // registry's names for them (look-plugins.ts) all start so. Only a plain hero has a field.
   const washed = onField && !!field?.startsWith("shapes-");
-  // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
-  // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
+  // Over a picture across the width: the brand's wash (the cover's own) or white text on the
+  // picture itself (the photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
   // Up to lg the brand's and paper clear above the text only, and need room there.
   const roomy = wash !== "dark";
@@ -1520,9 +1525,9 @@ function HeroView({
   // The mark is the wrapper's last child (AiMark.tsx).
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
-  // Where the picture is shown clear, for its mark: past a dark wash something of it is seen at
-  // every width; the others are whole, so above the text up to lg and beside it from there.
-  const clear = roomy && layout !== "tiles" ? "top" : "always";
+  // Where the picture is shown clear, for its mark: with white text on it, at every width; the
+  // others are whole, so above the text up to lg and beside it from there.
+  const clear = roomy && layout !== "tiles" && layout !== "centered" ? "top" : "always";
   // Over the wash; it gives way to the film's own while the film plays.
   const heroMark = image && (
     <HeroMark
@@ -1534,7 +1539,12 @@ function HeroView({
   );
   // On a field or the brand's wash the small text needs all of its colour to read.
   const onBrand = ((shown === "cover" || shown === "photo") && wash === "brand") || washed;
-  const quiet = !onField && !onBrand && !((shown === "cover" || shown === "photo") && roomy);
+  // White words on the picture itself, with a shade under them where it is too light.
+  const onPicture =
+    shown === "centered" ||
+    shown === "tiles" ||
+    ((shown === "photo" || shown === "cover") && wash === "dark");
+  const quiet = !onField && !onBrand && !onPicture && !(shown === "cover" || shown === "photo");
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
     <Link
@@ -1544,10 +1554,7 @@ function HeroView({
       className={cn(
         buttonVariants({ variant: "outline" }),
         "h-12 px-6 text-base",
-        (shown === "centered" ||
-          shown === "tiles" ||
-          ((shown === "photo" || shown === "cover") && wash === "dark")) &&
-          "border-white/70 bg-transparent text-white hover:bg-white/10",
+        onPicture && "border-white/70 bg-transparent text-white hover:bg-white/10",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
           "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",
@@ -1557,7 +1564,8 @@ function HeroView({
     </Link>
   );
   const text = (
-    <div data-part="hero-text">
+    <div data-part="hero-text" className={onPicture ? "relative w-fit" : undefined}>
+      {onPicture && <WordShade film={!!film} />}
       {/* In the hero's own text color, so it reads on a picture and on the cover's wash too. */}
       {eyebrow && (
         <p
@@ -1600,6 +1608,7 @@ function HeroView({
             <Link
               to={link.to}
               hash={link.hash}
+              data-filled=""
               className={cn(buttonVariants(), "h-12 px-6 text-base")}
             >
               <span {...mark(texts, "button")}>{link.label}</span>
@@ -1694,15 +1703,13 @@ function HeroView({
           {heroMark}
           <div className="max-lg:relative">
             {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
-            <div
-              aria-hidden
-              data-wash={wash}
-              className={cn(
-                "max-lg:-bottom-[100svh]",
-                roomy ? WASH_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
-                HERO_WASH,
-              )}
-            />
+            {roomy && (
+              <div
+                aria-hidden
+                data-wash={wash}
+                className={cn("max-lg:-bottom-[100svh]", WASH_ROOM.wash, HERO_WASH)}
+              />
+            )}
             <div
               className={cn(
                 "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
@@ -1732,7 +1739,7 @@ function HeroView({
     ) : (
       hero
     );
-  // The large picture with the text on its dark scrim, and the shortcuts as picture tiles: two
+  // The large picture with the text at its foot, and the shortcuts as picture tiles: two
   // stacked beside it, a third across under both; a tile without a picture is its page's title on
   // the primary, so the hero works before there are pictures.
   if (layout === "tiles") {
@@ -1750,7 +1757,7 @@ function HeroView({
       >
         <div className="grid gap-4 lg:grid-cols-3 lg:grid-rows-2">
           <div className="relative isolate flex min-h-[28rem] items-end overflow-hidden rounded-[var(--radius-xl)] lg:col-span-2 lg:row-span-2 lg:min-h-[36rem]">
-            {/* Marked below: over its wash (HeroMark). */}
+            {/* Marked below: over its film (HeroMark). */}
             <img
               src={image.src}
               alt={image.alt}
@@ -1764,11 +1771,7 @@ function HeroView({
             {across}
             {heroMark}
             <div className="relative w-full">
-              <div
-                aria-hidden
-                className="absolute inset-x-0 -top-16 bottom-0 -z-10 bg-linear-to-t from-black/90 via-black/65 via-[calc(100%_-_5.5rem)] to-transparent"
-              />
-              <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
+              <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-current">
                 {text}
               </div>
             </div>
@@ -1834,9 +1837,8 @@ function HeroView({
       </section>
     );
   }
-  // Across the width at a large size: a dark scrim from the start side (from the foot on a
-  // phone, where the text sits low) keeps the text white and readable on any picture, in light
-  // and dark mode alike; the text and buttons stand at the start.
+  // Across the width at a large size: the text is white, in light and dark mode alike, and it and
+  // the buttons stand at the start (at the foot on a phone).
   if (layout === "photo")
     return framed(
       <section
@@ -1870,14 +1872,7 @@ function HeroView({
         {across}
         {heroMark}
         <div className="w-full max-lg:relative">
-          <div
-            aria-hidden
-            data-wash={wash}
-            className={cn(
-              roomy ? WASH_ROOM.wash : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
-              HERO_WASH,
-            )}
-          />
+          {roomy && <div aria-hidden data-wash={wash} className={cn(WASH_ROOM.wash, HERO_WASH)} />}
           <div
             className={cn(
               "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
@@ -1889,10 +1884,7 @@ function HeroView({
             {text}
             {!shortcutList && cue && (
               <div
-                className={cn(
-                  "mt-8 sm:mt-12",
-                  wash === "paper" ? "[&_a]:text-foreground" : "text-white/80",
-                )}
+                className={cn("mt-8 sm:mt-12", wash === "paper" ? "[&_a]:text-foreground" : CUE)}
               >
                 {cue}
               </div>
@@ -1902,7 +1894,7 @@ function HeroView({
         </div>
       </section>,
     );
-  // Over the picture: a dark veil keeps the text readable on any picture.
+  // Over the picture, in its middle.
   if (layout === "centered")
     return framed(
       <section
@@ -1911,10 +1903,11 @@ function HeroView({
         id={id}
         data-height={height}
         data-layout="centered"
+        data-clear={clear}
         data-shortcuts={shortcutList ? "" : undefined}
         className="relative isolate overflow-hidden"
       >
-        {/* Not marked: the hero under an even veil (AiMark.tsx). */}
+        {/* Marked below: over its film (HeroMark). */}
         <img
           src={image.src}
           alt={image.alt}
@@ -1926,15 +1919,15 @@ function HeroView({
           className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
-        <div aria-hidden className="absolute inset-0 -z-10 bg-black/65" />
+        {heroMark}
         <div
           className={cn(
-            "mx-auto flex max-w-4xl flex-col items-center px-5 py-16 text-center text-white sm:py-36 [&_h1]:mx-auto [&_p]:mx-auto [&_p]:text-white/90",
+            "mx-auto flex max-w-4xl flex-col items-center px-5 py-16 text-center text-white sm:py-36 [&_h1]:mx-auto [&_p]:mx-auto [&_p]:text-current",
             shortcutList && "pb-28 sm:pb-40",
           )}
         >
           {text}
-          {!shortcutList && cue && <div className="mt-8 text-white/80 sm:mt-12">{cue}</div>}
+          {!shortcutList && cue && <div className={cn("mt-8 sm:mt-12", CUE)}>{cue}</div>}
           {!shortcutList && end}
         </div>
       </section>,
