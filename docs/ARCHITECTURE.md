@@ -637,7 +637,7 @@ The index maps each semantic concept to its code: `concept ↔ files/symbols ↔
 - Its generated part is a **list written by hand** beside the generator, not a by-product of generation: the adapter's `implementationIndex` names the files, symbols, routes, tables and tests of the app, each model and field, each custom action and each page. Custom files are covered by light static analysis: exported symbols, imports of generated symbols ("uses"), `// implements rule` markers and test names. The same analysis gives each rule its status (§2.3).
 - It lives in the engine package `@smithable/index` (browser-compatible; the host passes in the files).
 - It is disposable and **computed on demand**: building it for the example apps takes milliseconds, so it is never stale. It will be stored (JSON, later SQLite) when size or query needs justify it.
-- Query API (used by AI tools, Studio and the CLI): `inspect(concept)`, `findImplementation(concept)`, `findTests(concept)`, `conceptsAt(file)`; an element picked in the preview names its concept itself (§10.3). `smithable inspect <concept> [--json]` prints a concept.
+- The CLI's verification command uses the exported `findTests(index, concept)` query to choose tests for changed concepts. The `inspect`, `findImplementation` and `conceptsAt` helpers are internal to the index package. `smithable inspect <concept> [--json]` looks up and prints a concept from the index. An element picked in the preview names its concept itself (§10.3).
 
 ## 8. Change pipeline and safety
 
