@@ -396,7 +396,7 @@ pages:
   expect(text).toContain("Note: named by body (by rule");
   expect(text).toContain("  as a conversation: the message is body, nobody named (by rule)");
   expect(text).toContain("close (on Ticket): run by admin, customer, the record's owner");
-  // --write: what the rules settled goes into the spec, which then says it all.
+  // --write records the supported defaults and reports the rules still in use.
   out.length = 0;
   expect(await run(["validate", dir, "--write"], io)).toBe(0);
   const written = out.join("");
@@ -404,6 +404,7 @@ pages:
   expect(written).toContain("Note: namedBy body");
   expect(written).toContain("Ticket.code: unique owner");
   expect(written).toContain("Note: thread body body");
+  expect(written).toContain("Still left to the rules:");
   const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
   expect(spec).toContain("    namedBy: title\n");
   expect(spec).toContain("    namedBy: body\n");
@@ -411,10 +412,19 @@ pages:
   expect(spec).toContain("      code:\n        type: string\n        unique: owner\n");
   out.length = 0;
   expect(await run(["validate", dir, "--write"], io)).toBe(0);
-  expect(out.join("")).toContain("Nothing was left to the rules");
+  const remaining = out.join("");
+  expect(remaining).toContain("No more defaults to write into smithable.yml.");
+  expect(remaining).toContain("Still left to the rules:");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(spec);
   out.length = 0;
   expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(out.join("")).toContain("Ticket: named by title (namedBy)");
+  const rules = out
+    .join("")
+    .split("\n")
+    .filter((line) => line.includes("(by rule"));
+  expect(rules.length).toBeGreaterThan(0);
+  for (const line of rules) expect(remaining).toContain(line.trimStart());
 });
 
 test("content mode is explicit and only accepted with local new from a website", async () => {
