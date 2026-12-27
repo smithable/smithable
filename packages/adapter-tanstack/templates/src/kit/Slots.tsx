@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { announce } from "./announce";
 import type { FieldControlProps } from "./model";
 import { addDays } from "./slots";
 import { clockText, dateText, shownZone, whenOf } from "./time-text";
@@ -93,6 +94,8 @@ function Slots({
   // The times that could not be read are said so, never as none; each look again counts one.
   const [failed, setFailed] = useState(false);
   const [look, setLook] = useState(0);
+  // What the first look finds is part of the page as it opens; a later one is told.
+  const looked = useRef(false);
   // A new choice of what to book keeps the day of the time chosen; with none it looks again from
   // today, for the first day with a free time.
   const [lengthSeen, setLengthSeen] = useState(length);
@@ -117,6 +120,9 @@ function Slots({
       (found) => {
         if (!current) return;
         setTimes(found);
+        if (looked.current)
+          announce(found.times.length ? w.timesFound(found.times.length) : w.noFreeTimes);
+        looked.current = true;
         if (day === undefined) setDay(found.date);
       },
       () => {

@@ -316,6 +316,7 @@ export const w = {
   day: "Day",
   findingTimes: "Looking for free times…",
   lookAgain: "Look again",
+  timesFound: (count: number) => `${count} free ${count === 1 ? "time" : "times"}.`,
   noFreeTimes: "No free times this day.",
   timesNotRead: "The free times could not be read.",
   notFree: (times: string) =>

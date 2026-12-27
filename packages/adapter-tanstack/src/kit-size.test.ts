@@ -8,7 +8,7 @@ import { TEMPLATES } from "./templates.gen.js";
  * with what the app can say.
  */
 const LINES: Record<string, number> = {
-  "announce.ts": 27,
+  "announce.ts": 29,
   "ActionButton.tsx": 214,
   "ActivityLog.tsx": 282,
   "AiMark.tsx": 204,
@@ -30,7 +30,7 @@ const LINES: Record<string, number> = {
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
   "FieldInput.tsx": 345,
-  "FileInput.tsx": 371,
+  "FileInput.tsx": 386,
   "Film.tsx": 150,
   "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
   "ImportDialog.tsx": 285,
@@ -44,29 +44,29 @@ const LINES: Record<string, number> = {
   "Markdown.tsx": 68,
   "MarkdownFormatted.tsx": 40,
   "MergeDialog.tsx": 433,
-  "ModelForm.tsx": 1265,
-  "ModelTable.tsx": 1144,
+  "ModelForm.tsx": 1267, // Tells a field's error that shows as it is left.
+  "ModelTable.tsx": 1162, // Tells which rows the new page holds.
   "MoreOnScroll.tsx": 63, // Says how many are shown once more have come.
-  "Onboarding.tsx": 48,
-  "OrderPage.tsx": 305,
+  "Onboarding.tsx": 55,
+  "OrderPage.tsx": 308,
   "Overflow.tsx": 59,
   "PayLink.tsx": 56,
   "PaymentBack.tsx": 96,
   "PaymentsPage.tsx": 115,
   "PictureDialog.tsx": 111,
-  "PictureInput.tsx": 560,
+  "PictureInput.tsx": 575,
   "PushChoices.tsx": 132,
   "Reading.tsx": 924,
   "RecordPayments.tsx": 125,
   "RecordSummary.tsx": 96,
-  "Reserve.tsx": 241,
-  "Review.tsx": 193,
+  "Reserve.tsx": 252, // Tells that the place is booked, or how many are left.
+  "Review.tsx": 211,
   "SearchBox.tsx": 78,
-  "SelectionBar.tsx": 184,
+  "SelectionBar.tsx": 192,
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
   "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
-  "Slots.tsx": 352,
+  "Slots.tsx": 358, // Tells the times a later look finds.
   "SkipLink.tsx": 18,
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
@@ -74,7 +74,7 @@ const LINES: Record<string, number> = {
   "SplitDialog.tsx": 196,
   "Thread.tsx": 168, // Says whose a message is, and that one was sent.
   "Together.tsx": 90,
-  "Trash.tsx": 347,
+  "Trash.tsx": 363,
   "Users.tsx": 465,
   "access.ts": 150,
   "address.server.ts": 86,
@@ -103,6 +103,7 @@ const LINES: Record<string, number> = {
   "drawn-path.ts": 21,
   "file-address.ts": 27,
   "filter.ts": 69,
+  "focus.ts": 52, // Focus after step changes and disappearing buttons.
   "format.ts": 369,
   "formats.ts": 32,
   "formula.ts": 194,

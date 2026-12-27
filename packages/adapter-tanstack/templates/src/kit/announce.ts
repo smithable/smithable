@@ -7,6 +7,8 @@
 export const ANNOUNCER = "announcer";
 
 export function announce(text: string) {
+  // Nothing to tell on the server.
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
   const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
   let region = dialog ? dialog.querySelector(":scope > [data-part=announce]") : null;
   if (dialog && !region) {

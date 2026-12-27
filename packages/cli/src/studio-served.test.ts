@@ -1,6 +1,6 @@
 // What Studio's server costs the browser and the machine: the built files are kept, and a read of
 // the project starts few git processes.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -16,11 +16,15 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
-// Off the gates' port ranges (smithable/CLAUDE.md), and new each run.
-const port = 39000 + Math.floor(Math.random() * 500) * 2;
+const port = await studioPort();
 const fakeVite = `#!/usr/bin/env node
 const { createServer } = require("node:http");
 const { existsSync, writeFileSync } = require("node:fs");
@@ -79,8 +83,7 @@ beforeAll(async () => {
     `#!/bin/sh\necho "$*" >> '${join(work, "git.log")}'\nexec '${real}' "$@"\n`,
   );
   chmodSync(join(work, "bin/git"), 0o755);
-  studio = spawn(
-    process.execPath,
+  studio = startStudioFixture(
     [
       join(root, "packages/cli/dist/bin.js"),
       "studio",
@@ -90,8 +93,6 @@ beforeAll(async () => {
       "--replaceable",
     ],
     {
-      stdio: "ignore",
-      detached: true,
       env: {
         ...process.env,
         PATH: `${join(work, "bin")}${delimiter}${process.env.PATH}`,
@@ -99,16 +100,12 @@ beforeAll(async () => {
       },
     },
   );
-  const end = Date.now() + 60_000;
-  while (
-    !(await get("/favicon.svg").then(
+  await studioReady(studio, () =>
+    get("/favicon.svg").then(
       (r) => r.ok,
       () => false,
-    ))
-  ) {
-    if (Date.now() > end) throw new Error("Studio did not start");
-    await new Promise((done) => setTimeout(done, 100));
-  }
+    ),
+  );
 }, 90_000);
 
 afterAll(async () => {

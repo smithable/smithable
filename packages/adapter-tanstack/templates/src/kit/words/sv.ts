@@ -323,6 +323,7 @@ export const w = {
   day: "Dag",
   findingTimes: "Letar efter lediga tider…",
   lookAgain: "Sök igen",
+  timesFound: (count: number) => `${count} ${count === 1 ? "ledig tid" : "lediga tider"}.`,
   noFreeTimes: "Inga lediga tider den här dagen.",
   timesNotRead: "De lediga tiderna kunde inte läsas.",
   notFree: (times: string) =>
