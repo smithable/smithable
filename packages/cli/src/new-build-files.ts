@@ -17,9 +17,10 @@ export const BUILDING = ".smithable-build";
 /** Left in BUILDING while its files move in, so a crash there is found by the next build. */
 export const MOVING = ".moving";
 
-/** Why a build will not start when BUILDING is already there: it never reuses or follows one. */
+/** Why a build will not start with the folder it found: never follow it through a link. */
 export function foundAside(at: string): string {
-  const crashed = lstatSync(at).isDirectory() && existsSync(join(at, MOVING));
+  const crashed =
+    lstatSync(at, { throwIfNoEntry: false })?.isDirectory() && existsSync(join(at, MOVING));
   return crashed
     ? `An earlier build stopped while moving its files in, and ${at} holds the rest of them. To finish it, move what is in that folder into the project (replacing what is there) and remove it; to discard it, remove it and build again. Nothing was changed.\n`
     : `${at} is already there and was not made by this build. Remove or rename it, then build again. Nothing was changed.\n`;

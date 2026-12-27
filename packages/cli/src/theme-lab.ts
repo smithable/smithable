@@ -28,6 +28,7 @@ import { runOperation } from "./op.js";
 import { previewConfig } from "./preview-editor.js";
 import { projectLook } from "./project-look.js";
 import { treeText } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { OFFERED_STARTERS } from "./starters.gen.js";
 import { loadSpec, projectThemeFiles } from "./validate.js";
 
@@ -49,7 +50,7 @@ const quiet = (io: Io): Io => ({ ...io, out: () => {} });
 
 /** The lab's app: a starter's, and for booking a field for each control it has none for. */
 async function labApp(io: Io, starter: string): Promise<string | undefined> {
-  const dir = join(scratchDir("smithable-theme-lab-", true), "app");
+  const dir = join(scratchDir(scratchPrefix("smithable-theme-lab-"), true), "app");
   io.out(
     starter === "booking"
       ? "Making the lab's app (a booking app with every control)…\n"

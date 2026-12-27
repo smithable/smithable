@@ -88,6 +88,7 @@ import {
   studioToken,
 } from "./secrets.js";
 import { specOf } from "./spec-of.js";
+import { sweepScratch } from "./stale-work.js";
 import type { StudioContext } from "./studio-context.js";
 import {
   closeStudioServer,
@@ -257,6 +258,7 @@ export async function studio(
     );
     return 1;
   }
+  sweepScratch();
   const { ir, path } = loadSpec(dir, io);
   if (!ir) {
     if (!existsSync(path))

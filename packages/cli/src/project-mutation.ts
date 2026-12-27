@@ -166,6 +166,17 @@ function lockFile(path: string): Lock {
   }
 }
 
+/** Serialize setup and recovery before a new project has a repository. */
+export function withBuildSetup<T>(dir: string, work: () => T): T {
+  const name = createHash("sha256").update(realpathSync(dir)).digest("hex");
+  const item = lockFile(join(privateFolder(), `build-${name}.db`));
+  try {
+    return work();
+  } finally {
+    free([item]);
+  }
+}
+
 /**
  * Takes the project's turn, or refuses at once. Every way the lock cannot be taken is a refusal of
  * this one change, said with its reason (an error the callers answer with), never an error that
