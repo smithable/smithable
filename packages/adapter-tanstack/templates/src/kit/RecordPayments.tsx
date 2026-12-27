@@ -6,7 +6,7 @@ import { CreditCard, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
-import { instantText, moneyText } from "./format";
+import { instantText, moneyText, paymentNote } from "./format";
 import { refusalText } from "./refusal";
 import { useTextZone } from "./text-zone";
 import { w } from "./words";
@@ -61,7 +61,7 @@ export function RecordPayments({
   return (
     <Card data-kit="record-payments" className="mb-6 space-y-3 p-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{w.payments}</h2>
+        <h2 className="text-lg">{w.payments}</h2>
         {/* Those who see the provider's reference may open every payment (the Payments page). */}
         {lines.some((p) => "reference" in p) && (
           <a href="/payments" className="text-sm underline">
@@ -94,7 +94,7 @@ export function RecordPayments({
               <span>{w.paymentStatus(p.status)}</span>
               <span className="text-sm text-muted-foreground">{instantText(p.at, zone)}</span>
               {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
-              {p.note && <span className="text-sm text-destructive">{p.note}</span>}
+              {p.note && <span className="text-sm text-destructive">{paymentNote(p.note)}</span>}
               {p.refundable && (
                 <Button
                   variant="outline"

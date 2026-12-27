@@ -21,7 +21,7 @@ export function Calculator({
   ui: ModelUi;
   app: AppUi;
   resultsTitle?: string;
-  /** Where the results go on a wide screen (smithable.ux.yml); a phone shows them below. */
+  /** Where the results go on a wide screen (the look file); a phone shows them below. */
   layout?: "beside" | "below";
 }) {
   const inputs = ui.fields.filter((f) => !f.computed);
@@ -76,7 +76,7 @@ export function Calculator({
         })}
       </Card>
       <Card data-part="results" className="space-y-4 p-card lg:self-start" aria-live="polite">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <h2 className="flex items-center gap-2 text-lg">
           <CalculatorIcon aria-hidden className="size-5 text-muted-foreground" />
           {resultsTitle}
         </h2>

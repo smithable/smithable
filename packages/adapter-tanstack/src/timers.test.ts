@@ -1,3 +1,5 @@
+// biome-ignore lint/correctness/noNodejsModules: the test runs on Node and strips the types of generated code
+import { stripTypeScriptTypes } from "node:module";
 import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
@@ -91,11 +93,15 @@ outgoing:
   expect(timers).toContain(
     'const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));',
   );
-  expect(timers).toContain('const given = tries >= TRIES || row?.outcome === "acting";');
+  expect(timers).toContain(
+    'const given = tries >= TRIES || row?.outcome === "acting" || error instanceof TooLong;',
+  );
   expect(timers).toMatch(
     /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
   );
-  expect(timers).toContain("const outcome = await work(owned, once);");
+  expect(timers).toContain(
+    "const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));",
+  );
   // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
   expect(timers).toMatch(
     /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,
@@ -333,6 +339,118 @@ outgoing:
   }
 });
 
+test("a timer whose time falls while its record waits for the payment runs once it is paid", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Fund, currency: EUR }
+models:
+  Gift:
+    fields: { amount: money!, thankAt: datetime, thanked: bool }
+  Note:
+    fields: { gift: Gift!, text: string! }
+actions:
+  thank: { on: Gift, set: { thanked: true } }
+timers:
+  thanks: { on: Gift, at: thankAt, run: thank }
+  noted: { on: Note, at: gift.thankAt }
+  morning: { every: day, at: "06:30" }
+payments:
+  gift: { on: Gift, amount: amount, when: created, description: "Gift" }
+outgoing:
+  note: { when: noted, to: mail, recipient: admin }
+  today:
+    when: morning
+    to: mail
+    recipient: admin
+    list: { model: Note, when: gift.thankAt, within: today, columns: [text] }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  // The written timer itself, run on rows, with stand-ins for the claim and the action.
+  const code = /^const thanksTimer: RecordTimer = ([\s\S]*?^\});/m.exec(timers)?.[1];
+  type Row = Record<string, unknown>;
+  type Test = (row: Row) => boolean;
+  const due = new Date("2026-12-26T10:00:00Z").getTime();
+  const gift: Row = { id: 1, thankAt: new Date(due), payHeldAt: new Date(due - 60_000) };
+  const db = {
+    select: (columns: Record<string, string>) => ({
+      from: () => ({
+        where: (test: Test) => ({
+          all: () =>
+            [gift]
+              .filter(test)
+              .map((row) =>
+                Object.fromEntries(Object.entries(columns).map(([k, name]) => [k, row[name]])),
+              ),
+        }),
+      }),
+    }),
+  };
+  const compared =
+    (fits: (a: number, b: number) => boolean) =>
+    (name: string, value: number | Date): Test =>
+    (row) =>
+      fits(Number(row[name]), Number(value));
+  const claims: string[] = [];
+  const acted: number[] = [];
+  const timer = new Function(
+    "db",
+    "schema",
+    "and",
+    "eq",
+    "gt",
+    "lte",
+    "isNull",
+    "attempt",
+    "thanksRecord",
+    `return (${stripTypeScriptTypes(`const timer = ${code}`).replace("const timer = ", "")});`,
+  )(
+    db,
+    { gifts: new Proxy({}, { get: (_, name) => name }) },
+    (...all: (Test | undefined)[]): Test =>
+      (row) =>
+        all.every((test) => !test || test(row)),
+    compared((a, b) => a === b),
+    compared((a, b) => a > b),
+    compared((a, b) => a <= b),
+    (name: string): Test =>
+      (row) =>
+        row[name] == null,
+    // A run is taken once, whatever came of it.
+    async (run: { due: string }, _model: string, work: (owned: () => void) => Promise<string>) => {
+      if (claims.includes(run.due)) return;
+      claims.push(run.due);
+      await work(() => {});
+    },
+    async (id: number) => {
+      acted.push(id);
+      return "done";
+    },
+  ) as (now: Date, from: number, late: number) => Promise<number>;
+  const tick = (minutes: number) => {
+    const now = due + minutes * 60_000;
+    return timer(new Date(now), now - 86_400_000, now - 86_400_000);
+  };
+  await tick(1);
+  expect([claims, acted]).toEqual([[], []]);
+  gift.payHeldAt = null;
+  await tick(20);
+  await tick(21);
+  expect([claims, acted]).toEqual([["2026-12-26T10:00:00.000Z"], [1]]);
+  // What refers to one that waits, by its date, waits with it: a timer's record, and a list mail's.
+  expect(timers).toMatch(/from\(schema\.notes\)\.innerJoin\(.*isNull\(schema\.gifts\.payHeldAt\)/);
+  expect(timers).toMatch(/_at = new Map\(.*, isNull\(schema\.gifts\.payHeldAt\)\)\)\.all\(\)/);
+});
+
 // A timer has nobody to ask, so its action is told so instead of being given the timer's claim as the values.
 test("a timer runs actions that ask for something", () => {
   const ir = validateSpec({
@@ -405,4 +523,40 @@ timers:
   const later = file("src/generated/actions/remind-later.server.ts");
   expect(later).toContain('dueOn: asked["dueOn"],');
   expect(later).not.toContain("remindLater_asks> | null");
+});
+
+test("every clock starts with the server: one module loads them, and it asks for its own health (T5591)", () => {
+  const clocks = (more: string, sections = "") => {
+    const ir = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Clocks }\nmodels:\n  Bill:\n    fields: { title: string!${more} }\n${sections}`,
+    }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+    const at = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+    expect(at("src/routes/health.ts")).toContain('import("#/generated/clocks.server")');
+    expect(at("server.mjs")).toContain('app.fetch(new Request("http://localhost/health"))');
+    // What a file of the app starts by itself is among them, whichever file it is in.
+    const starts = files
+      .filter((f) => /^if \(import\.meta\.env\.SSR\b/m.test(f.content))
+      .map((f) => `#/${f.path.slice("src/".length).replace(/\.ts$/, "")}`);
+    const loaded = [...at("src/generated/clocks.server.ts").matchAll(/^import "(.*)";$/gm)].map(
+      ([, module]) => module,
+    );
+    expect(loaded.toSorted()).toEqual(starts.toSorted());
+    return loaded;
+  };
+  expect(clocks("")).not.toContain("#/generated/timers.server");
+  const all = clocks(
+    ", dueOn: date",
+    "timers:\n  due: { on: Bill, at: dueOn }\noutgoing:\n  told: { when: due, to: feed }\n",
+  );
+  expect(all).toContain("#/generated/timers.server");
+  expect(all).toContain("#/kit/outgoing.server");
 });

@@ -33,7 +33,7 @@ export function SentDocuments({
       className="mx-auto max-w-3xl space-y-3 p-8 pt-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="sent-documents" className="text-lg font-semibold">
+        <h2 id="sent-documents" className="text-lg">
           {w.document.sent}
         </h2>
         {withdraw && open && (

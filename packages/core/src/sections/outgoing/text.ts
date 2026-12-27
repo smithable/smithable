@@ -2,11 +2,10 @@
 import { conditionText } from "../../condition.js";
 import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "../../ir.js";
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
-import { article, capitalize, humanize, plural } from "../../naming.js";
+import { article, capitalize, humanize, listed, plural } from "../../naming.js";
 import { clockText } from "../timers.js";
 import { withinText } from "./list.js";
 import { readTo, toArg } from "./recipients.js";
-import { andList } from "./shared.js";
 
 const EVENT_WORDS = { created: "added", changed: "changed", deleted: "deleted" } as const;
 
@@ -19,7 +18,7 @@ export function outgoingText(
   label?: (model: string) => string,
   timers: TimerIR[] = [],
 ): string {
-  const to = toText(o, label);
+  const to = tellsText(o, label);
   if ("custom" in o.when) return `When “${humanize(o.when.custom)}” runs: ${to}.`;
   const name = (label ?? ((m: string) => humanize(m).toLowerCase()))(o.when.model);
   if (o.list && "timer" in o.when) return listText(o, o.list, o.when.timer, name, timers);
@@ -96,24 +95,30 @@ const VERBS: Record<Channel, string> = { mail: "mails", push: "pushes to", sms: 
  * Whom an entry tells and how, in words: "mails its owner", "mails and pushes to every staff",
  * "texts phone", "tells statusfeed".
  */
-function toText(o: OutgoingIR, label?: (model: string) => string): string {
+export function tellsText(o: OutgoingIR, label?: (model: string) => string): string {
   const channels = channelsOf(o);
-  if (!channels) return `tells ${humanize(o.to).toLowerCase()}`;
-  const verb = andList(channels.map((c) => VERBS[c]));
+  const verb = channels ? listed(channels.map((c) => VERBS[c])) : "tells";
+  const whom = whomText(o, "its owner", label);
+  return whom ? `${verb} ${whom}` : verb;
+}
+
+/** Whom an entry tells: "every staff", "customer's email", the target of a call; `owner` as given. */
+export function whomText(o: OutgoingIR, owner: string, label?: (model: string) => string): string {
+  if (!channelsOf(o)) return humanize(o.to).toLowerCase();
   const r = o.recipient;
   return !r
-    ? verb
+    ? ""
     : r.kind === "owner"
-      ? `${verb} its owner`
+      ? owner
       : r.kind === "role"
-        ? `${verb} every ${r.role}`
+        ? `every ${r.role}`
         : r.kind === "list"
-          ? `${verb} every ${(label ?? ((m: string) => humanize(m).toLowerCase()))(r.model)}'s ${r.each.kind === "owner" ? "owner" : humanize(r.each.field).toLowerCase()}`
-          : `${verb} ${r.path.map((p) => humanize(p).toLowerCase()).join("'s ")}`;
+          ? `every ${(label ?? ((m: string) => humanize(m).toLowerCase()))(r.model)}'s ${r.each.kind === "owner" ? "owner" : humanize(r.each.field).toLowerCase()}`
+          : r.path.map((p) => humanize(p).toLowerCase()).join("'s ");
 }
 
 /** An operation's `--to` and `--recipient` in words: "mail and push staff", "tell kitchen". */
 export function howText(to: string, recipient: string | undefined): string {
   const t = readTo(toArg(to));
-  return "channels" in t ? `${andList([...t.channels])} ${recipient ?? "someone"}` : `tell ${to}`;
+  return "channels" in t ? `${listed([...t.channels])} ${recipient ?? "someone"}` : `tell ${to}`;
 }

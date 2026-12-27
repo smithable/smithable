@@ -1,4 +1,6 @@
 import { isScalar, isSeq } from "yaml";
+import { listed } from "../naming.js";
+import { plainly } from "../plain.js";
 import "../access.js";
 import "../auth.js";
 import { followRenamed, lostValues, readCondition } from "../condition.js";
@@ -24,6 +26,13 @@ import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import "./timers.js";
 
 export { notSendable, workedOutFrom, workedOutRefused } from "./outgoing/body.js";
+export {
+  carriedBeside,
+  carriedBy,
+  carriesChanged,
+  carriesExplained,
+  sendable,
+} from "./outgoing/carries.js";
 export { outgoingText } from "./outgoing/text.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
@@ -53,7 +62,7 @@ import {
   whenSchema,
   whereSchema,
 } from "./outgoing/schemas.js";
-import { andList, capital } from "./outgoing/shared.js";
+import { capital } from "./outgoing/shared.js";
 import { readCustom, readWhen } from "./outgoing/when.js";
 
 /**
@@ -203,6 +212,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           "invalid-outgoing",
           `${capital(where)}: ${read.problem}`,
           read.hint,
+          read.plain ? plainly(read.plain) : undefined,
         );
         continue;
       }
@@ -302,7 +312,13 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         }
         const b = readBody({ show }, read.when, model, "channels" in t, models);
         if ("problem" in b) {
-          ctx.error(showEntry.value, "invalid-outgoing", `${capital(where)}: ${b.problem}`);
+          ctx.error(
+            showEntry.value,
+            "invalid-outgoing",
+            `${capital(where)}: ${b.problem}`,
+            undefined,
+            b.plain ? plainly(b.plain) : undefined,
+          );
           continue;
         }
         entry.show = b.show;
@@ -367,7 +383,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           ctx.error(
             keyNode,
             "missing-key",
-            `${capital(where)} ${t.channels.length === 1 ? "mails" : `goes by ${andList([...t.channels])}`}, so it needs "recipient": owner, a role, or a field with an address.`,
+            `${capital(where)} ${t.channels.length === 1 ? "mails" : `goes by ${listed([...t.channels])}`}, so it needs "recipient": owner, a role, or a field with an address.`,
           );
           continue;
         }

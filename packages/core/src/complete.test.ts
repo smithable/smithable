@@ -105,7 +105,15 @@ test("a value's fixed choices, and the app's own names where they fit", () => {
       "smithable.auth.yml",
     )?.suggestions.map((s) => s.label);
   };
-  expect(grant("pages: [‸")).toEqual(["all", "customers", "orders", "followUps", "team", "start"]);
+  expect(grant("pages: [‸")).toEqual([
+    "all",
+    "customers",
+    "orders",
+    "followUps",
+    "team",
+    "start",
+    "privacy",
+  ]);
   expect(grant("write: [Cu‸")).toEqual(["Customer"]);
   expect(grant("actions: [‸")).toEqual(["all", "mergeCustomers", "scheduleFollowUps"]);
   expect(at(withLine("  customers:", "    mine: ‸")).labels).toEqual(["true", "false"]);
@@ -201,6 +209,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "followUps",
     "team",
     "start",
+    "privacy",
   ]);
   expect(auth("smithableAuth: 0.1\npublic:\n  read: [‸")).toEqual([
     "Customer",
@@ -221,6 +230,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "followUps",
     "team",
     "start",
+    "privacy",
   ]);
   expect(ux("smithableUx: 0.1\npages:\n  orders:\n    table:\n      columns: [‸")).toEqual(
     expect.arrayContaining(["number", "customer", "status", "total"]),
@@ -228,13 +238,20 @@ test("a companion file is helped from its own schema, with the spec's names", ()
   // A card's cover offers only the page model's picture fields.
   const pictured =
     "smithable: 0.1\nmodels:\n  Project:\n    fields:\n      name: string!\n      before: picture\n      plan: file\n  Shot: { fields: { title: string, photos: pictures } }\npages:\n  projects: { crud: Project }\n  shots: { crud: Shot }\n";
-  const cover = (page: string) => {
-    const text = `smithableUx: 0.1\npages:\n  ${page}:\n    table:\n      cover: `;
-    const found = completeSpec(text, text.length, { spec: pictured }, "smithable.ux.yml");
+  const cards = (page: string, key: string, spec: string) => {
+    const text = `smithableUx: 0.1\npages:\n  ${page}:\n    table:\n      ${key}: `;
+    const found = completeSpec(text, text.length, { spec }, "smithable.ux.yml");
     return found?.suggestions.map((s) => s.label) ?? [];
   };
+  const cover = (page: string) => cards(page, "cover", pictured);
   expect(cover("projects")).toEqual(["before"]);
   expect(cover("shots")).toEqual(["photos"]);
+  // Its text offers the long ones, and false for none.
+  const worded = pictured
+    .replace("plan: file", "plan: { type: markdown! }")
+    .replace("photos: pictures", "about: text");
+  expect(cards("projects", "text", worded)).toEqual(["plan", "false"]);
+  expect(cards("shots", "text", worded)).toEqual(["about", "false"]);
   expect(ux("smithableUx: 0.1\ntheme:\n  density: ‸")).toEqual([
     "comfortable",
     "standard",
@@ -296,6 +313,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "classes",
     "estimate",
     "gallery",
+    "testimonials",
     "faq",
     "callToAction",
     "news",

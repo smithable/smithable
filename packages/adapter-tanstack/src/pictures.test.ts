@@ -37,7 +37,7 @@ test("a picture field: a JSON column, the form's own control, and the files rout
     'input: bindPicture("instructor", "portrait")',
   );
   expect(file("src/generated/instructor.schema.ts")).toContain(
-    'portrait: z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish()',
+    'portrait: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish()',
   );
   expect(file("src/generated/uploads.ts")).toContain(
     '"instructor": {\n    "portrait": { kind: "picture", data: instructorData, access: instructorAccess, key: "portrait" },',
@@ -63,6 +63,23 @@ test("a picture field: a JSON column, the form's own control, and the files rout
   expect(file("src/db/seed.ts")).toContain(
     'portrait: samplePicture("instructor", 0, "A picture of',
   );
+});
+
+test("a stored picture's folder may be the model's name from before it was renamed", () => {
+  const schema = file("src/generated/instructor.schema.ts");
+  const [, pattern] =
+    /portrait: z\.object\(\{ file: z\.string\(\)\.regex\(\/(.+?)\/\)/.exec(schema) ?? [];
+  const stored = new RegExp(pattern ?? "(?!)");
+  const name = "0123456789abcdef01234567.webp";
+  expect(stored.test(`instructor/${name}`)).toBe(true);
+  expect(stored.test(`teacher/${name}`)).toBe(true);
+  for (const elsewhere of [`../${name}`, `a/../b/${name}`, `/${name}`, name, `teacher/${name}/x`])
+    expect(stored.test(elsewhere)).toBe(false);
+  // Whose picture it is, the upload's receipt says, for a new record and for a change.
+  const data = file("src/generated/instructor.server.ts");
+  expect(data).toContain('acceptFiles(viewer, "instructor", "portrait"');
+  expect(data).toContain("values = checkFiles(viewer, values);");
+  expect(data).toMatch(/const updated = checkFiles\(viewer, .*, before\);/);
 });
 
 test("without a picture field none of it is generated", () => {

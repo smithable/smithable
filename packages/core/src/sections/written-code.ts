@@ -1,7 +1,10 @@
 // The code a person or a model wrote for an action or a query, as its operations see it: by path
 // only, since what is in the files is the host's (docs/spec/v0.1.md, `actions` and `queries`).
+
 import { kebab } from "../naming.js";
 import { type Editors, OperationError } from "../operation.js";
+import { plainMissing, taken } from "../plain.js";
+import { didYouMean } from "../suggest.js";
 import { type NameKind, nameProblem } from "./names.js";
 
 const FOLDERS = { action: "src/custom/actions", query: "src/custom/queries" } as const;
@@ -33,11 +36,15 @@ export function checkNewName(
   from: string,
   to: string,
 ): void {
-  if (!names.includes(from)) throw new OperationError(`There is no ${kind} named "${from}".`);
+  if (!names.includes(from))
+    throw new OperationError(`There is no ${kind} named "${from}".`, {
+      hint: didYouMean(from, names),
+      plain: plainMissing(kind, from, names),
+    });
   if (to === from) throw new OperationError(`The ${kind} is already called ${from}.`);
   const problem = nameProblem(kind, to);
   if (problem) throw new OperationError(problem);
-  if (names.includes(to)) throw new OperationError(`There is a ${kind} named "${to}" already.`);
+  if (names.includes(to)) throw taken(kind, to, `There is a ${kind} named "${to}" already.`);
   // Two names of one file ("mergeABC", "mergeAbc"): its code could not be told from the old one's.
   if (kebab(to) === kebab(from))
     throw new OperationError(

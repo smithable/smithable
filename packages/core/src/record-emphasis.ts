@@ -3,6 +3,7 @@
 import type { At, ParseContext } from "./context.js";
 import { checkKeys, mapEntries, readNameList } from "./context.js";
 import type { FieldIR, ModelIR } from "./ir.js";
+import { missingIn } from "./plain.js";
 export const SUMMARY_PARTS = ["status", "amount", "dates"] as const;
 export type SummaryPart = (typeof SUMMARY_PARTS)[number];
 /** Omitted slot uses auto; [] explicitly shows none. Names never confer access. */
@@ -71,7 +72,13 @@ export function readSummaryFields(
     const selected: string[] = [];
     for (const { name, at } of names) {
       const field = model.fields.find((field) => field.name === name);
-      if (!field) ctx.error(at, "unknown-field", `${model.name} has no field named "${name}".`);
+      if (!field)
+        ctx.error(
+          at,
+          "unknown-field",
+          `${model.name} has no field named "${name}".`,
+          ...missingIn(model.name, "field", name, []),
+        );
       else if (!summaryEligible(field, part))
         ctx.error(
           at,

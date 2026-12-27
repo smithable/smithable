@@ -9,7 +9,7 @@ import { validateContent } from "./content.js";
 import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { YamlEditor } from "./edit.js";
-import type { Condition, SpecIR } from "./ir.js";
+import { type Condition, type SpecIR, storesPictures } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
 import { fieldEffect, namedAfter } from "./patterns/shared.js";
@@ -82,9 +82,7 @@ function followValueKeys(
  */
 function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
   const isPicture = (f: SpecIR["models"][number]["fields"][number]) =>
-    !f.formula &&
-    f.type.kind === "scalar" &&
-    (f.type.name === "picture" || f.type.name === "pictures");
+    !f.formula && storesPictures(f);
   const fields = ir.models.find((x) => x.name === m)?.fields ?? [];
   const was = fields.find((f) => f.name === gone);
   if (!was || !isPicture(was)) return;
@@ -95,6 +93,14 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
     const opens = ["pages", page.id, "table", "open"];
     if (!left && editor.has(opens) && editor.get(opens) === "picture")
       editor.removeAndPrune(opens, 0);
+  }
+}
+
+/** A field that is no longer a long text (removed, or its type changed): a card's text naming it goes. */
+function loseCardText(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
+  for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
+    const text = ["pages", page.id, "table", "text"];
+    if (editor.has(text) && editor.get(text) === gone) editor.removeAndPrune(text, 0);
   }
 }
 
@@ -342,13 +348,17 @@ const ux: Companion = {
       const tones = ["tones", `${effect.model}.${effect.field}`];
       if (editor.has(tones)) followValueKeys(editor, tones, effect, ir);
       if (!effect.picture) losePicture(editor, ir, effect.model, effect.field);
+      if (!effect.longText) loseCardText(editor, ir, effect.model, effect.field);
       return undefined;
     }
     if (effect.kind !== "rename-field" && effect.kind !== "remove-field") return undefined;
     const m = effect.model;
     const from = effect.kind === "rename-field" ? effect.from : effect.field;
     const to = effect.kind === "rename-field" ? effect.to : undefined;
-    if (!to) losePicture(editor, ir, m, from);
+    if (!to) {
+      losePicture(editor, ir, m, from);
+      loseCardText(editor, ir, m, from);
+    }
     // A week's `by` names its date field (A 215), a card's `line` its second line (T1945):
     // renamed with it, gone with it.
     for (const page of ir.pages)
@@ -563,6 +573,16 @@ const ux: Companion = {
         if (next.length) editor.set(path, next);
         else editor.removeAndPrune(path, 0);
       }
+      // An empty phone field list still means the title alone.
+      const phone = ["pages", page.id, "table", "phone", "fields"];
+      const phoneFields = editor.get(phone) as string[] | undefined;
+      if (phoneFields?.includes(from))
+        editor.set(
+          phone,
+          to
+            ? phoneFields.map((f) => (f === from ? to : f))
+            : phoneFields.filter((f) => f !== from),
+        );
       // How a filter on it is picked follows it too, and goes with it.
       const pick = ["pages", page.id, "filters", "pick", from];
       if (editor.has(pick)) {
@@ -572,6 +592,8 @@ const ux: Companion = {
       // The cards' cover follows a rename; removed, the rule picks the next picture field.
       const cover = ["pages", page.id, "table", "cover"];
       if (to && editor.has(cover) && editor.get(cover) === from) editor.set(cover, to);
+      const cardText = ["pages", page.id, "table", "text"];
+      if (to && editor.has(cardText) && editor.get(cardText) === from) editor.set(cardText, to);
       // The list's order, a field's control, and the form's sections follow the field too.
       const sort = ["pages", page.id, "table", "sort"];
       const sorted = editor.has(sort) ? (editor.get(sort) as string) : undefined;

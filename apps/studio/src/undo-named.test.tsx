@@ -62,6 +62,22 @@ beforeEach(() => {
 });
 afterEach(() => void vi.restoreAllMocks());
 
+test("Undo displays a setup warning alongside the completed change", async () => {
+  const s = studio(project(B, A));
+  const warning = "Some parts the app needs could not be set up. Reopen the preview.";
+  vi.mocked(api.undo).mockResolvedValueOnce({ ...done, undoWarning: warning });
+  await s.changes.undo();
+  expect(s.messages.at(-1)).toMatchObject({ ok: true, text: `Undid: Added invoices. ${warning}` });
+  vi.mocked(api.undoChange)
+    .mockResolvedValueOnce({ ...done, undoWarning: warning })
+    .mockResolvedValueOnce(done);
+  await s.changes.undoChanges(["b", "a"]);
+  expect(s.messages.at(-1)).toMatchObject({
+    ok: true,
+    text: `Undid: Added invoices; Added customers. ${warning}`,
+  });
+});
+
 test("Undo sends the change shown, and says what was undone by its own words", async () => {
   const s = studio(project(entry("c", "Undid: more", { isUndo: true }), B, A));
   vi.mocked(api.undo).mockResolvedValue({ ...done, summary: "Undid: add Invoice." });

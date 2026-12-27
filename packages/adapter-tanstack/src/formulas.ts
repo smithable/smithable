@@ -1,5 +1,5 @@
 import type { FieldIR, ModelIR, SpecIR } from "@smithable/core";
-import { camel, isMoney, kebab } from "@smithable/core";
+import { camel, isMoney, isUpload, kebab } from "@smithable/core";
 
 // The formula tree comes from @smithable/core's parser; only its shape is needed here.
 type Expr = NonNullable<FieldIR["formula"]>;
@@ -316,12 +316,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     if (field.type.kind !== "scalar") return "";
     if (["int", "decimal", "money"].includes(field.type.name)) return " ?? 0";
     if (field.type.name === "bool") return " ?? false";
-    if (
-      ["date", "datetime", "picture", "pictures", "file", "files", "sound"].includes(
-        field.type.name,
-      )
-    )
-      return "";
+    if (["date", "datetime"].includes(field.type.name) || isUpload(field)) return "";
     return ' ?? ""';
   };
 

@@ -208,7 +208,7 @@ export function MergeDialog({
     >
       <Card className="space-y-4 rounded-xl p-card text-left">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{tx(label)}</h2>
+          <h2 className="text-lg">{tx(label)}</h2>
           {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
         </div>
         {into === "chosen" && (
@@ -383,7 +383,7 @@ export function MergeButton({
           className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg font-semibold">{w.mergeIntoWhich(dialog.ui.label)}</h2>
+            <h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>
             <select
               aria-label={w.mergeIntoWhich(dialog.ui.label)}
               className="h-9 w-full rounded-md border bg-background px-2"

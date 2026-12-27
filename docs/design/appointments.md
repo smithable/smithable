@@ -110,7 +110,7 @@ models:
   capacity's `places()` does.
 - **The slot picker** (`src/kit/Slots.tsx`, copied only into apps with `occupies`):
   service, then resource (or anyone), then a day strip and the times, phone-first, from the
-  server function; the earliest day preselected.
+  server function; the earliest day preselected. The strip shows two weeks at a time (§9).
 - **The data function's check** on create and on a change of `resource`, `starts`, `duration`'s
   inputs or `while`'s fields: inside the hours, outside breaks and `away`, no overlap with
   another occupying record of the same resource widened by the gap, else
@@ -191,6 +191,14 @@ time, the visit becomes an `occupies` record of the carpenter's schedule.
   the length it was stored with.
 - **A move leaves its own time free:** the picker names the booking being changed, and the server
   takes it out of the way only for a viewer who may read it, so a number tells nobody its hour.
+- **The picker shows two weeks of days**, counted from today, with Previous and Next: Next shows day
+  15 to 28, and so on, with no last day. Each goes to the same weekday two weeks away and shows its
+  times; Previous goes back to today's two weeks, or to those of a past booking being changed. A new
+  booking opens on the first day with a free time (within 60 days). One with a time already, being
+  changed or started from a day in the calendar, opens on the two weeks that hold that time, on its
+  day, and stays there when the length is chosen or changed.
+- **After a refused save the picker asks for the times again**, so a time somebody else has just taken
+  is no longer among them. The rest of the form stays as it was entered.
 - **A start that has passed** is refused (`time-passed`) when it is new or changed, but not to who
   has `write` on everyone's: the desk notes a visit afterwards.
 - **Time away over bookings** is asked about, not refused: a sick day comes after the bookings. The

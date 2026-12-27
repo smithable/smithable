@@ -118,6 +118,11 @@ outgoing:
     to: mail
     recipient: admin                 # the owner sees who comes today
     list: { model: Booking, when: session.startsAt, within: today, columns: [session, attendee] }
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
 
 pages:
   home:
@@ -137,6 +142,7 @@ pages:
             - input: { classesPerMonth: 8, dropIn: 16, pass: 99 }
               expected: { withoutPass: 128, saved: 29 }
       gallery:
+      testimonials:
       faq:
       callToAction: { button: schedule }
       news: { records: Post }

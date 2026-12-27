@@ -286,7 +286,7 @@ gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does
 Let CI run the full check instead: run scripts/verify.sh here (lint and the build among its steps; no
 lock needed; refused beside a heavy job or Studio's walk: run it when that ends), commit, push, and
 open the pull request with the label full-ci
-(gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci); a change to generated
+(node scripts/open-pr.mjs --label full-ci …, or gh pr edit <pr> --add-label full-ci once it is open); a change to generated
 apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
 scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
 Studio walk fails the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh (with

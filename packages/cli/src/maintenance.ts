@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { kitSources, STACK_PINS_HASH, STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { git } from "./git.js";
+import { hasOlderRules } from "./older-rules.js";
 import { VERSION } from "./version.js";
 export const templateKitRevision = createHash("sha256")
   .update(
@@ -37,7 +38,10 @@ export const engineRecord = {
   generatorRevision,
 };
 
-/** An absent value in an old lock is unknown, not a difference by itself. */
+/**
+ * An absent value in an old lock is unknown, not a difference by itself; titles or rights the app
+ * would lose by today's rules are one.
+ */
 export function runtimeDrift(dir: string): { compatible: boolean; differences: string[] } {
   const lock = readGenerationLock(dir);
   const differences = [
@@ -50,6 +54,7 @@ export function runtimeDrift(dir: string): { compatible: boolean; differences: s
       ? [name]
       : [],
   );
+  if (hasOlderRules(dir)) differences.push("rules version");
   return { compatible: lock?.stackProfile === STACK_PROFILE.id, differences };
 }
 

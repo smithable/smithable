@@ -169,6 +169,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     ]),
   );
   const [failure, setFailure] = useState<string>();
+  // The refusal itself, for a field's control that asks the server again (the free times).
+  const [refused, setRefused] = useState<unknown>();
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const [busy, setBusy] = useState(false);
@@ -356,6 +358,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       await action();
       return true;
     } catch (error) {
+      setRefused(error);
       const facts = inUseFacts(error);
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
@@ -414,6 +417,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         set={(name, value) => setInputs((current) => ({ ...current, [name]: value }))}
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
+        refused={refused}
         onChange={(value) => change(field, value)}
       />
     );
@@ -793,7 +797,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               aria-labelledby={`${formId}tell`}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
-              <h2 id={`${formId}tell`} className="text-lg font-semibold">
+              <h2 id={`${formId}tell`} className="text-lg">
                 {initial ? w.saveTheChange : w.saveAnyway}
               </h2>
               <ul className="mt-2 space-y-1">
@@ -889,7 +893,7 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
       }}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
     >
-      <h2 id={title} className="text-lg font-semibold">
+      <h2 id={title} className="text-lg">
         {w.leaveWithoutSaving}
       </h2>
       <p className="mt-2 text-muted-foreground">{w.editsWillBeLost}</p>

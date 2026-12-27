@@ -1,6 +1,8 @@
 // When an outgoing entry tells (../outgoing.ts): a model's event, an action, a timer or a
 // payment, and what an entry on a custom action may say.
+
 import type { ActionIR, ModelIR, OutgoingIR, PaymentIR, TimerIR } from "../../ir.js";
+import { called, plainMissing } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
 
 const EVENTS = ["created", "changed", "deleted"] as const;
@@ -20,7 +22,7 @@ export function readWhen(
   actions: ActionIR[],
   timers: TimerIR[] = [],
   payments: PaymentIR[] = [],
-): { when: When } | { clock: string } | { problem: string; hint?: string } {
+): { when: When } | { clock: string } | { problem: string; hint?: string; plain?: string } {
   const event = WHEN.exec(text.trim());
   if (event) {
     const [, model = "", kind = ""] = event;
@@ -28,6 +30,11 @@ export function readWhen(
       return {
         problem: `There is no model named "${model}".`,
         hint: didYouMean(
+          model,
+          models.map((m) => m.name),
+        ),
+        plain: plainMissing(
+          "model",
           model,
           models.map((m) => m.name),
         ),
@@ -64,6 +71,7 @@ export function readWhen(
       ...timers.map((t) => t.name),
       ...payments.map((p) => p.name),
     ]),
+    plain: `The message is sent when ${called(text.trim())} happens, but there is no action, timer or payment called that. Choose when it is sent.`,
   };
 }
 

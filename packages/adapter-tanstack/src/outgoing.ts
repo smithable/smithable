@@ -10,12 +10,12 @@ import {
   humanize,
   kebab,
   type ModelIR,
-  notSendable,
   type OutgoingIR,
   pageModel,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
+  sendable,
   sha256Hex,
   titleField,
   USER_MODEL,
@@ -29,6 +29,7 @@ import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
 import { documentReaderName } from "./pages/document.js";
 import {
+  allOf,
   composedName,
   HEADER,
   inert,
@@ -42,6 +43,7 @@ import {
   shownTitle,
   sorted,
   type Texts,
+  there,
 } from "./shared.js";
 
 /**
@@ -68,10 +70,6 @@ export function keepsContact(ir: SpecIR): boolean {
     return contact?.to !== undefined && contact.keep !== undefined;
   });
 }
-
-/** The fields a mail may list and a call may carry: what core lets leave the app, not worked out. */
-export const sendable = (model: ModelIR): FieldIR[] =>
-  model.fields.filter((f) => !f.formula && !notSendable(f));
 
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };
@@ -305,8 +303,8 @@ export function outgoingModule(
     if (recipient.kind === "role")
       return people(`eq(schema.user.role, ${JSON.stringify(recipient.role)})`);
     if (recipient.kind === "list") {
-      // Every record of the list (the records referring back to this one, none in the trash):
-      // each one's owner, or an address on it; a person is told once.
+      // Every record of the list (the records referring back to this one, none in the trash or
+      // waiting for its payment): each one's owner, or an address on it; a person is told once.
       const target = modelNamed(ir, recipient.model);
       const back = target.fields.find(
         (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
@@ -320,9 +318,10 @@ export function outgoingModule(
           : each.via === "user"
             ? `${each.field}Id`
             : each.field;
-      const where = target.trash
-        ? `and(eq(${n.table}.${back.name}Id, r.id as number), isNull(${n.table}.deletedAt))`
-        : `eq(${n.table}.${back.name}Id, r.id as number)`;
+      const where = allOf([
+        `eq(${n.table}.${back.name}Id, r.id as number)`,
+        ...there(target, n.table),
+      ]);
       const rows = `tx.select({ v: ${n.table}.${column} }).from(${n.table}).where(${where}).all()`;
       if (each.kind === "field" && each.via === "email")
         return `${rows}.map((x) => ({ email: x.v as string | null }))`;
@@ -601,13 +600,14 @@ ${each.join("\n")}
   const roles = mails.some(forRole);
   const ones = body.includes("one(tx,");
   const trashOne = body.includes(".deletedAt)");
+  const live = trashOne || /isNull\(schema\.\w+\.payHeldAt\)/.test(body);
   const imports = threading ? 'import { AsyncLocalStorage } from "node:async_hooks";\n' : "";
   const drizzle = [
-    ...(trashOne || threaded ? ["and"] : []),
+    ...(live || threaded ? ["and"] : []),
     ...(threaded ? ["asc"] : []),
     ...(ones || users || threaded || body.includes("eq(") ? ["eq"] : []),
     ...(body.includes("inArray(") ? ["inArray"] : []),
-    ...(trashOne ? ["isNull"] : []),
+    ...(live ? ["isNull"] : []),
     ...(users ? ["type SQL"] : []),
   ];
   return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";

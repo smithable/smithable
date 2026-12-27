@@ -17,11 +17,11 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "../ir.js";
-import { article, capitalize, kebab } from "../naming.js";
+import { article, capitalize, kebab, listed } from "../naming.js";
 import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
+import { called, missingIn, plainly, plainMissingIn } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { checkDocuments, documentSchema, type PendingFrom, readDocument } from "./document.js";
 import {
   checkDefaultFilter,
@@ -118,7 +118,7 @@ export const pagesSection: SpecSection<"pages"> = {
   },
   schema: {
     type: "object",
-    description: `The application's pages. Each page has one kind (${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}), sections beside it, or sections alone.`,
+    description: `The application's pages. Each page has one kind (${listed(KINDS, "or")}), sections beside it, or sections alone.`,
     propertyNames: { pattern: NAME_PATTERN.source },
     additionalProperties: {
       type: "object",
@@ -395,6 +395,7 @@ function readPage(
       sortable = readNameList(ctx, value, `the sortable fields of ${where}`);
     } else if (key === "import") {
       offersImport = readBoolean(ctx, value, `"import" in ${where}`);
+      if (value) ctx.mark(`import:${id}`, value);
     } else if (key === "mine") {
       const v = readBoolean(ctx, value, `"mine" in ${where}`);
       if (v) mine = true;
@@ -473,7 +474,7 @@ function readPage(
       ctx.error(
         keyNode,
         "missing-pattern",
-        `${capitalize(where)} needs a kind: ${examples.slice(0, -1).join(", ")} or ${examples.at(-1)}; or "sections" alone.`,
+        `${capitalize(where)} needs a kind: ${listed(examples, "or")}; or "sections" alone.`,
       );
     }
     return undefined;
@@ -672,7 +673,9 @@ function checkSearch(
         at,
         "unknown-field",
         `${model} has no field named "${name}" to search ${where} by.`,
-        didYouMean(
+        ...missingIn(
+          model,
+          "field",
           name,
           target.fields.map((f) => f.name),
         ),
@@ -735,6 +738,17 @@ function checkContact(
         field
           ? `"${contact.to}" is not a user field of ${model}: a contact block mails the owner, or the user a field like "seller: User" names.`
           : `${model} has no field "${contact.to}": a contact block mails the owner, or the user a field like "seller: User" names.`,
+        undefined,
+        plainly(
+          field
+            ? `${called(field.name)} names no person to write to. Choose the owner, or a field that links to a user.`
+            : plainMissingIn(
+                model,
+                "field",
+                contact.to,
+                target.fields.map((f) => f.name),
+              ),
+        ),
       );
       return {};
     }
