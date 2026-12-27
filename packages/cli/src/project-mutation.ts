@@ -53,7 +53,14 @@ function headOf(root: string): string | undefined {
   }
 }
 /** Whether a writer of this process has the project: what it commits, it has not told of yet. */
-export const holdsProject = (dir: string): boolean => holdings.has(realpathSync(dir));
+export function holdsProject(dir: string): boolean {
+  try {
+    return holdings.has(realpathSync(dir));
+  } catch {
+    // Moved away just now: nobody holds it, and Studio's timer must not throw on it.
+    return false;
+  }
+}
 /** The change stands whatever comes of telling it. */
 function tell(root: string, before: string | undefined, now: string | undefined): void {
   if (!now || now === before) return;

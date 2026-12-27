@@ -404,6 +404,7 @@ test("a project is held from before a writer's commit until it is let go", async
   const root = tempDir("holds-");
   ensureRepository(root);
   expect(holdsProject(root)).toBe(false);
+  expect(holdsProject(`${root}-moved`)).toBe(false);
   await withProjectMutation(root, async () => {
     await Promise.resolve();
     expect(holdsProject(root)).toBe(true);
