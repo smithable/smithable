@@ -62,7 +62,7 @@ import {
   writePreviewConfig as writeConfig,
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
-import { ProjectBusyError } from "./project-mutation.js";
+import { holdsProject, ProjectBusyError } from "./project-mutation.js";
 import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
@@ -1496,7 +1496,10 @@ export async function studio(
   const revisionTimer = setInterval(() => {
     if (!clients.size || replacing || pendingPreviewRefreshes) return;
     const revision = head();
-    if (!revision || revision === observedHead) return;
+    // Not while a change of this process holds the project: between its commit and its own event,
+    // this look would tell the pages of it a second time (T6096). A route tells of its change as
+    // soon as the project is let go, before a timer can run.
+    if (!revision || revision === observedHead || holdsProject(dir)) return;
     const before = observedHead;
     void changed({}, undefined, revision).catch((error) => {
       if (observedHead === revision) observedHead = before;
