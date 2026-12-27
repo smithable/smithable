@@ -50,7 +50,9 @@ function generate(locked: string) {
   ).auth;
   if (!auth) throw new Error("Invalid fixture");
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
-  return (path: string) => files.find((f) => f.path === `src/generated/${path}`)?.content ?? "";
+  return (path: string) =>
+    files.find((f) => f.path === (path.startsWith("src/") ? path : `src/generated/${path}`))
+      ?.content ?? "";
 }
 
 /** A function's body in a data module, from its name to the next member. */
@@ -127,6 +129,28 @@ describe("a list closed by its record", () => {
     expect(file("invoice.import.server.ts")).not.toContain("inClosedList");
   });
 
+  // What a person sees (closed-lines.md §5); the sentence itself is made in closed.server.ts.
+  test("the record's page offers no change in a closed list, and says why instead", () => {
+    const invoice = file("invoice.ts");
+    expect(invoice).toContain('const shut = listsClosed("Invoice", id);');
+    expect(invoice).toMatch(/canAdd: \{ lines: allows\(.*\) && !shut\.lines \}/);
+    expect(invoice).toContain("&& !(shut.lines && row.lines.length)");
+    expect(invoice).toMatch(/listsClosed: \{ lines: allows\(.*\) \? shut\.lines : undefined \}/);
+    expect(file("src/routes/invoices/$id.tsx")).toContain("{listsClosed.lines && <p");
+    // A model with no such list says nothing of it.
+    expect(file("product.ts")).not.toMatch(/closed/i);
+  });
+
+  test("a line's page can only be read, and a new line is offered open records only", () => {
+    const own = file("invoice-line.ts");
+    expect(own).toMatch(/canWrite: allows\(.*\) && !closedIn,/);
+    expect(own).toMatch(/canDelete: allows\(.*\) && !closedIn,/);
+    expect(file("src/routes/lines/$id.tsx")).toContain("{closedIn && <p");
+    for (const path of ["src/routes/lines/new.tsx", "src/routes/lines/$id.tsx"])
+      expect(file(path)).toContain('await invoiceOptions({ data: "InvoiceLine.invoiceId" })');
+    expect(file("invoice.ts")).toContain("return list ? openOnly(list, all) : all;");
+  });
+
   test("a condition on a computed field reads the record as its page has it", () => {
     const closed = generate(", locked: { large: true }")("closed.server.ts");
     expect(closed).toMatch(/with: \{ lines: /);
@@ -139,5 +163,7 @@ describe("a list closed by its record", () => {
     expect(open("needed.server.ts")).toBe("");
     for (const path of ["invoice", "invoice-line", "invoice-line.import", "product"])
       expect(open(`${path}.server.ts`)).not.toMatch(/closed\.server|keep(Open|Whole|Listed|Moves)/);
+    for (const path of ["invoice.ts", "invoice-line.ts", "src/routes/invoices/$id.tsx"])
+      expect(open(path)).not.toMatch(/listsClosed|closedIn|openOnly/);
   });
 });

@@ -17,6 +17,10 @@ import { dataKey, HEADER, literal, names, SCHEMA_IMPORT, type Texts, tableRef } 
 export const closedBy = (ir: SpecIR, model: ModelIR): ClosedList[] =>
   closedLists(ir).filter((c) => c.child.name === model.name);
 
+/** The lists of a model's own that its record closes. */
+export const closingLists = (ir: SpecIR, model: ModelIR): ClosedList[] =>
+  closedLists(ir).filter((c) => c.parent.name === model.name);
+
 /** Whether deleting a record of the model asks closed.server.ts: it is in such a list, or has one. */
 export const closesOnDelete = (ir: SpecIR, model: ModelIR): boolean =>
   closedLists(ir).some((c) => c.child.name === model.name || c.parent.name === model.name);
@@ -52,8 +56,10 @@ export function closedModule(ir: SpecIR, t: Texts): string {
     return `  {
     parent: ${JSON.stringify(parent.name)},
     child: ${JSON.stringify(child.name)},
+    list: ${JSON.stringify(list.name)},
     key: ${JSON.stringify(key)},
     said: () => w.listClosed(${JSON.stringify(t.field(parent, list).label ?? humanize(list.name))}, ${np.ui}.label),
+    why: () => why(${np.ui}, ${literal(when)}),
     closed: (tx, ids) =>
       tx.query.${np.tableKey}.findMany({ where: (t, { inArray }) => inArray(t.id, ids)${withLists} }).sync()
         .filter((r) => fits(${literal(when)}, ${row}))
@@ -68,12 +74,14 @@ export function closedModule(ir: SpecIR, t: Texts): string {
   return `${HEADER}// A list that its record closes (docs/design/closed-lines.md): while the record is so, nothing is
 // added to the list, changed, moved or deleted, by anyone. Asked in the change's own transaction.
 import { ${orm} } from "drizzle-orm";
-import type { db } from "#/db";
+import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { Conflict } from "#/kit/access";
-import { fits } from "#/kit/model";
+import { formatValue } from "#/kit/format";
+import { type Condition, fits, type ModelUi } from "#/kit/model";
 import { BadInput } from "#/kit/refusal";
 ${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}import { w } from "#/kit/words";
+import { app } from "./app";
 ${parents.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
 ${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
 /** The database or a transaction in it. */
@@ -84,15 +92,31 @@ type Row = Record<string, unknown>;
 interface Closing {
   parent: string;
   child: string;
+  list: string;
   key: string;
   /** The refusal, which says nothing else of the record. */
   said(): string;
+  /** What a page says where the list would have its button. */
+  why(): string;
   /** Which of these records are closed now. */
   closed(tx: Tx, ids: number[]): number[];
   /** The list's records by their ids. */
   rows(tx: Tx, ids: number[]): Row[];
   /** Which of these records have any in the list, by id (more than once when they have more). */
   holding(tx: Tx, ids: number[]): number[];
+}
+
+/** A condition as a page says it: "Closed while Status is Sent or Paid." */
+function why(ui: ModelUi, when: Condition): string {
+  return w.closedWhile(
+    Object.entries(when).map(([name, wanted]) => {
+      const field = ui.fields.find((f) => f.name === name);
+      return w.fieldIs(
+        field?.label ?? name,
+        w.orList([wanted].flat().map((value) => (field ? formatValue(field, value, app) : String(value)))),
+      );
+    }),
+  );
 }
 
 const CLOSINGS: Closing[] = [
@@ -162,6 +186,25 @@ export function keepMoves(
     const closed = closedList(tx, model, [...rows, ...after]);
     if (closed) throw new Conflict(closed.said());
   }
+}
+
+/** A record's lists that are closed now, each by its name with what its page says instead of offering a change. */
+export function listsClosed(model: string, id: number): Record<string, string | undefined> {
+  return Object.fromEntries(
+    CLOSINGS.filter((c) => c.parent === model && c.closed(db, [id]).length > 0).map((c) => [c.list, c.why()]),
+  );
+}
+
+/** What a record's own page says when the list it is in is closed now, and it can only be read. */
+export function closedIn(model: string, id: number): string | undefined {
+  return closedList(db, model, rowsOf(db, model, [id]))?.why();
+}
+
+/** The choices for a list's reference ("InvoiceLine.invoiceId") without the records that are closed now. */
+export function openOnly<T extends { value: number }>(list: string, choices: T[]): T[] {
+  const its = CLOSINGS.filter((c) => \`\${c.child}.\${c.key}\` === list);
+  const shut = new Set(its.flatMap((c) => inParts(choices.map((o) => o.value), (part) => c.closed(db, part))));
+  return choices.filter((o) => !shut.has(o.value));
 }
 
 /** Of these records, those that are in a closed list now: what they name is not deleted from under them (needed.server.ts). */

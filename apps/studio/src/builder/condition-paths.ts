@@ -10,6 +10,8 @@ export interface ConditionContext {
   person: boolean;
   mode?: "required" | "locked" | "created";
   fixed?: "calculated" | "required" | "choice";
+  /** A record's list, which its record closes: only ever by a condition (closed-lines.md §4). */
+  list?: true;
 }
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -31,6 +33,7 @@ export function conditionContext(
   let person = false;
   let mode: ConditionContext["mode"];
   let fixed: ConditionContext["fixed"];
+  let list = false;
   if (area === "models") {
     if (
       path.length === 4 &&
@@ -45,6 +48,7 @@ export function conditionContext(
         .find((item) => item.name === name)
         ?.fields.find((f) => f.name === part);
       const written = object(referenceAt(document, path.slice(0, 4)));
+      list = leaf === "locked" && field?.type.kind === "relation" && field.type.many;
       if (field?.formula) fixed = "calculated";
       else if (leaf === "required") {
         if (field?.type.kind === "choice") {
@@ -89,6 +93,7 @@ export function conditionContext(
     person,
     ...(mode ? { mode } : {}),
     ...(fixed ? { fixed } : {}),
+    ...(list ? { list } : {}),
   };
 }
 
@@ -99,7 +104,7 @@ export function conditionReady(value: unknown, context: ConditionContext): boole
   if ((context.mode === "required" || context.mode === "locked") && typeof value === "boolean")
     return (
       context.fixed === "choice" ||
-      !context.fixed ||
+      (!context.fixed && !(context.list && value)) ||
       (context.fixed === "required" && value === true)
     );
   if (

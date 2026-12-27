@@ -20,7 +20,15 @@ import {
 } from "@smithable/core";
 import { actionNames, askedFields, askOptions } from "../actions.js";
 import { hasSignIn } from "../auth.js";
-import { cancelNames, isMessageModel, reserveElement, savedToggle, trashNames } from "../data.js";
+import {
+  cancelNames,
+  closedBy,
+  closingLists,
+  isMessageModel,
+  reserveElement,
+  savedToggle,
+  trashNames,
+} from "../data.js";
 import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
 import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
@@ -51,6 +59,7 @@ import {
   mergeActions,
   modelNamed,
   names,
+  openArgs,
   opensAt,
   optionsFor,
   ownerArg,
@@ -434,6 +443,8 @@ export function detailRoute(
   let sided = false;
   let inlines = false;
   let totals = false;
+  const closers = closingLists(ir, model).filter((c) => adds.some((a) => a.list === c.list));
+  const inClosed = closedBy(ir, model).length > 0;
   // Each inline list's choices for its rows' references, loaded with the record.
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
@@ -456,6 +467,10 @@ export function detailRoute(
           .join("")
       : "";
     const label = t.field(model, field).label ?? humanize(field.name);
+    // Closed by its record (closed-lines.md §5): one line where its button would be.
+    const closedNote = closers.some((c) => c.list === field)
+      ? `{listsClosed.${field.name} && <p data-part="list-closed" className="text-sm text-muted-foreground">{listsClosed.${field.name}}</p>}`
+      : "";
     // "Add line" on an invoice, for whoever may create one: the new form with this record filled
     // in. Without it, the list says only that there are none.
     const add = adds.find((a) => a.list === field);
@@ -526,7 +541,7 @@ export function detailRoute(
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
-          ${add?.route && !thread.replies ? `{${button}}` : ""}
+          ${add?.route && !thread.replies ? `{${button}}` : ""}${closedNote}
         </div>
         <Thread
           ui={${tn.ui}}
@@ -563,7 +578,7 @@ export function detailRoute(
               }
               const o = names(modelNamed(ir, to), t);
               imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
-              return `${dataKey(f)}: await ${o.options}()`;
+              return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
             })
             .join(", ")} }`,
         );
@@ -583,7 +598,14 @@ export function detailRoute(
                 }
               : undefined`;
       return `      <section className="mt-10">
-        <h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>
+        ${
+          closedNote
+            ? `<div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          ${closedNote}
+        </div>`
+            : `<h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>`
+        }
         <InlineRows
           ui={${tn.ui}}
           app={app}
@@ -606,7 +628,7 @@ export function detailRoute(
     return `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
-          ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}
+          ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}${closedNote}
         </div>
         <ModelTable
           ui={${tn.ui}}
@@ -810,7 +832,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -934,7 +956,12 @@ function ${component}() {
       )}`
           : ""
       }
-${sections
+${
+  inClosed
+    ? `      {closedIn && <p role="status" data-part="record-closed" className="mb-6 text-sm text-muted-foreground">{closedIn}</p>}
+`
+    : ""
+}${sections
   .filter((_, i) => leading.has(i))
   .map((s) => `${s}\n`)
   .join("")}      ${

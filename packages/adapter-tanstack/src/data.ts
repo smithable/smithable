@@ -128,13 +128,13 @@ import {
   userFields,
 } from "./shared.js";
 
-export { closedBy, closedModule, closesOnDelete, opening } from "./data/closed.js";
+export { closedBy, closedModule, closesOnDelete, closingLists, opening } from "./data/closed.js";
 export { fieldUi, isMarkdown, refinement, textBounds } from "./data/fields.js";
 export { checksLoaded, hasLocks, lockOf, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
 export { trashModule } from "./data/trash-module.js";
 
-import { closedBy, closesOnDelete, opening } from "./data/closed.js";
+import { closedBy, closesOnDelete, closingLists, opening } from "./data/closed.js";
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import {
@@ -362,12 +362,31 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
       : {}),
   });
   const referenced = needsRecordOptions(ir, model);
+  // A list that this record closes, and one that this record is in and another closes (closed-lines.md §5).
+  const shuts = closingLists(ir, model);
+  const inList = closedBy(ir, model).length > 0;
+  const offersOpen = referenced && shuts.length > 0;
+  const open = inList ? " && !closedIn" : "";
+  // A closed record with records in the list is not deleted either: they would go with it.
+  const stays = `${open}${shuts.map((c) => ` && !(shut.${c.list.name} && row.${c.list.name}.length)`).join("")}`;
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
-export const ${n.options} = createServerFn().handler(async () =>
+export const ${n.options} = createServerFn()${
+        offersOpen
+          ? `
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.string().optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await ${n.data}.options(await currentViewer());
+      return list ? openOnly(list, all) : all;
+    }),
+  );`
+          : `.handler(async () =>
   asPerson(async () => ${n.data}.options(await currentViewer())),
-);
+);`
+      }
 `
     : "";
   // Whose record it is (ownedBy): the people to choose from, only for a role that may change
@@ -414,6 +433,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
+  // The closed lists its page says so of: those it would have a button for.
+  const noted = adds.filter((a) => shuts.some((c) => c.list === a.list));
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
@@ -479,7 +500,11 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .join("")}${[...new Set(adds.map((a) => a.target))]
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
-  .join("")}import { writeAllowed } from "#/kit/limit";
+  .join("")}${
+  shuts.length || inList
+    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(shuts.length ? ["listsClosed"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
+    : ""
+}import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
@@ -585,11 +610,19 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
     if (!row) return null;${
+      shuts.length
+        ? `\n    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.\n    const shut = listsClosed(${JSON.stringify(model.name)}, id);`
+        : ""
+    }${
+      inList
+        ? `\n    // In a list its record has closed: its page can only be read, and says why.\n    const closedIn = whyClosed(${JSON.stringify(model.name)}, id);`
+        : ""
+    }${
       model.fields.some((f) => threadLists(model, ir, ux).includes(f.name)) && hasSignIn(auth)
         ? `\n    // Opening its page reads its conversation (conversation.md §2).\n    ${n.data}.markRead(viewer, id);`
         : ""
@@ -600,8 +633,8 @@ export const ${n.get} = createServerFn()
     const late = ${n.data}.closedSince(id);
     const closed = Boolean(late?.holds) && !${byRole(`${n.access}.write`)}${closes ? ` || ${closes.stops(`${n.access}.write`, "row")}` : ""};
     const deletes = allows(${n.access}.delete, viewer, ${ownerOf(model, n)});
-    const canDelete = deletes && !(late && !${byRole(`${n.access}.delete`)})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""};
-    const canWrite = allows(${n.access}.write, viewer, ${ownerOf(model, n)});`
+    const canDelete = deletes && !(late && !${byRole(`${n.access}.delete`)})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""}${stays};
+    const canWrite = allows(${n.access}.write, viewer, ${ownerOf(model, n)})${open};`
         : ""
     }
     return {
@@ -618,8 +651,16 @@ export const ${n.get} = createServerFn()
       closed,
       // Since when, for the page to say it to whoever may not give the place up themselves.
       closedAt: late && !canDelete && (deletes || (closed && canWrite)) ? late.at.toISOString() : null,`
-          : `canWrite: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}),
-      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""},`
+          : `canWrite: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${open},
+      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""}${stays},`
+      }${
+        noted.length
+          ? `\n      // Said to whoever could add there were it open.\n      listsClosed: { ${noted.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer) ? shut.${a.list.name} : undefined`).join(", ")} },`
+          : ""
+      }${
+        inList
+          ? `\n      // Said to whoever could change it were it open.\n      closedIn: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}) ? closedIn : undefined,`
+          : ""
       }${
         closes && !keeps
           ? `\n      // Too late for its owner to move it (appointments.md §10): the form shows its time, unchanged.\n      closed: ${closes.stops(`${n.access}.write`, "row")},`
@@ -630,7 +671,7 @@ export const ${n.get} = createServerFn()
           : ""
       }${
         adds.length
-          ? `\n      // Who may add to its related lists from here ("Add line" on an invoice).\n      canAdd: { ${adds.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer)`).join(", ")} },`
+          ? `\n      // Who may add to its related lists from here ("Add line" on an invoice).\n      canAdd: { ${adds.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer)${shuts.some((c) => c.list === a.list) ? ` && !shut.${a.list.name}` : ""}`).join(", ")} },`
           : ""
       }
     };

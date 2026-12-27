@@ -936,6 +936,7 @@ export const w = {
   importUndoClosed: (closed: number, all: number, records: string) =>
     `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
   listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
@@ -962,7 +963,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,

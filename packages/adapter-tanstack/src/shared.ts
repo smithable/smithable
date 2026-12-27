@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  closedLists,
   type FieldContent,
   type FieldIR,
   humanize,
@@ -769,6 +770,15 @@ export function hasChoices(model: ModelIR): boolean {
   return references(model).length + userFields(model).length > 0;
 }
 
+/**
+ * What a form's loader gives the options of a reference that a closed list goes by, so a new line
+ * is offered open records only; empty for any other reference.
+ */
+export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
+};
+
 /** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
 export function optionsFor(
   model: ModelIR,
@@ -785,7 +795,8 @@ export function optionsFor(
     modules.set(target.module, list);
   }
   const entries = refs.map(
-    (ref) => `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}()`,
+    (ref) =>
+      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
   );
   // The people a User field can hold, only for a role that may change everyone's (null leaves
   // the field out of anyone else's form; whose record it is is chosen the same way, below).
