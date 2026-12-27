@@ -12,8 +12,52 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, test } from "node:test";
+import { afterEach, test as nodeTest } from "node:test";
+import { fileURLToPath } from "node:url";
 import { mergedNumbers } from "./kit-size-merge.mjs";
+
+// A case waits for the programs it starts, so the file runs its cases in four processes at once (T6015): this one starts
+// them, each takes every fourth case, and what they print is shown. Asked for some cases by name, it runs them itself.
+const PARTS = 4;
+const part = process.env.MERGE_GREEN_PART;
+const byName = process.execArgv.some((arg) => /^--test-(name|skip)-pattern|^--test-only/.test(arg));
+const whole = part === undefined && !byName;
+let cases = 0;
+const test = (...args) => {
+  const mine = part === undefined || cases % PARTS === Number(part);
+  cases++;
+  if (!whole && mine) nodeTest(...args);
+};
+if (whole)
+  nodeTest("merge-green's cases, in four processes", { concurrency: PARTS }, async (t) => {
+    // Told of the runner above it, a part would report to that one; with colours its count could not be read.
+    const { NODE_TEST_CONTEXT: _, FORCE_COLOR: __, ...env } = process.env;
+    const file = fileURLToPath(import.meta.url);
+    const ran = await Promise.all(
+      Array.from(
+        { length: PARTS },
+        (_, n) =>
+          new Promise((done) => {
+            const child = spawn(process.execPath, ["--test", "--test-reporter=spec", file], {
+              env: { ...env, MERGE_GREEN_PART: String(n) },
+            });
+            let out = "";
+            for (const stream of [child.stdout, child.stderr])
+              stream.setEncoding("utf8").on("data", (text) => (out += text));
+            child.on("close", (code) => done({ n, code, out }));
+          }),
+      ),
+    );
+    for (const { out } of ran) t.diagnostic(`\n${out}`);
+    for (const { n, code } of ran)
+      assert.equal(code, 0, `part ${n + 1} of ${PARTS} failed: its cases are above`);
+    // Every case ran, once: a part that found none, or fewer than its share, is no pass.
+    const passed = ran.map(({ out }) => Number(/^ℹ pass (\d+)$/m.exec(out)?.[1] ?? 0));
+    assert.equal(
+      passed.reduce((sum, n) => sum + n, 0),
+      cases,
+    );
+  });
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
 const made = [];
