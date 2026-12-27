@@ -26,7 +26,7 @@ createRoot(document.getElementById("root")).render(
     <button type="button" aria-pressed="false">Other day</button>
     <a href="#here" aria-current="page">Here</a>
     <a href="#there">There</a>
-    <label data-chosen>Chosen chip</label>
+    <label data-on>Chosen chip</label>
     <label>Other chip</label>
     <Combobox id="who" value="" required={false} invalid={false} onChange={() => {}}
       options={[{ value: 1, label: "Ada" }, { value: 2, label: "Bo" }]} />

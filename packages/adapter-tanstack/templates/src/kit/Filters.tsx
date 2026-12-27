@@ -600,7 +600,7 @@ function OneOf({
       {options.map((o) => (
         <label
           key={o.value}
-          data-chosen={o.value === value || undefined}
+          data-on={o.value === value || undefined}
           className={cn(
             CHIP,
             "relative has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background",

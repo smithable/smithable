@@ -31,7 +31,7 @@ const LINES: Record<string, number> = {
   "FieldInput.tsx": 345,
   "FileInput.tsx": 371,
   "Film.tsx": 150,
-  "Filters.tsx": 942,
+  "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
   "ImportDialog.tsx": 285,
   "InlineRows.tsx": 354,
   "Inspector.tsx": 389,
