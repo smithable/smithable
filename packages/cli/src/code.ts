@@ -8,6 +8,7 @@ import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
 import { logBuild } from "./build-estimate.js";
+import { ownedChild } from "./child-shutdown.js";
 import { runClaude } from "./claude-code.js";
 import {
   CUSTOM_CODE,
@@ -71,11 +72,14 @@ function run(
   env?: Record<string, string>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: dir,
-      stdio: ["pipe", "pipe", "pipe"],
-      ...childOptions({ ...process.env, ...env }),
-    });
+    const { child } = ownedChild((detached) =>
+      spawn(command, args, {
+        cwd: dir,
+        stdio: ["pipe", "pipe", "pipe"],
+        ...childOptions({ ...process.env, ...env }),
+        detached,
+      }),
+    );
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));

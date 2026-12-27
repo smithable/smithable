@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { ownedChild } from "./child-shutdown.js";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
@@ -72,23 +73,29 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
   const code = await prepareDevApp(dir, io, { asItIs: true });
   if (code !== 0) return code;
   const place = await placeOf(dir);
-  const server = spawn("pnpm", ["dev", ...place.args], {
-    cwd: dir,
-    ...childOptions({
-      ...devServerEnv(process.env),
-      ...place.env,
-      // Its lines pass through here, in the colours they would have had on the terminal itself.
-      ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+  const { child: server } = ownedChild((detached) =>
+    spawn("pnpm", ["dev", ...place.args], {
+      cwd: dir,
+      ...childOptions({
+        ...devServerEnv(process.env),
+        ...place.env,
+        // Its lines pass through here, in the colours they would have had on the terminal itself.
+        ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+      }),
+      detached,
+      // The keyboard stays the server's own, for its shortcuts.
+      stdio: ["inherit", "pipe", "inherit"],
     }),
-    // The keyboard stays the server's own, for its shortcuts.
-    stdio: ["inherit", "pipe", "inherit"],
-  });
+  );
   const running = () => server.exitCode === null && server.signalCode === null;
   void passOn(server.stdout.setEncoding("utf8"), io, (port, address) => {
     if (open) void waitThenOpen(io, port, address, running);
   });
   // No status: a signal ended the server, so it did not end well.
-  return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 1)));
+  return new Promise((resolve, reject) => {
+    server.once("exit", (status) => resolve(status ?? 1));
+    server.once("error", reject);
+  });
 }
 
 /**
