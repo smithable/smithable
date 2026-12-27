@@ -1210,9 +1210,15 @@ async function bookingsListFlow(dir, base) {
       await browser.newContext({ viewport: { width: 1440, height: 1000 } })
     ).newPage();
     await signInAs(member, base, "member");
-    await open(member, `${base}/bookings`);
-    if (await member.locator('[data-kit="filters"]').count())
-      throw new Error("a member opens the staff's bookings");
+    await open(member, `${base}/my-bookings`);
+    const note = member.getByText("Can't come after all?");
+    await note.waitFor({ timeout: 10000 * P });
+    const mine = new URL(member.url()).pathname === "/my-bookings" && (await note.isVisible());
+    if (await member.locator("main tbody tr").count())
+      throw new Error("a member sees a booking that belongs to someone else");
+    const denied = await member.goto(`${base}/bookings`);
+    if (!mine || denied?.status() !== 403 || (await member.locator('[data-kit="filters"]').count()))
+      throw new Error("a member must see My bookings and be refused the staff list");
     await member.context().close();
     // The staff role (reports.md §3): the day's work, not the owner's.
     const staff = await (
@@ -1226,6 +1232,10 @@ async function bookingsListFlow(dir, base) {
       .catch(() => {
         throw new Error("the staff do not open the bookings");
       });
+    const staffRows = staff.locator("main tbody tr");
+    await staffRows.first().waitFor({ timeout: 10000 * P });
+    if ((await staffRows.count()) !== 1)
+      throw new Error("staff must see today's booking even though they did not make it");
     // A signed-in person can leave from the front page too, and it says what the app is.
     await open(staff, `${base}/`);
     await staff
@@ -8634,7 +8644,11 @@ async function articlesFlow(dir, base) {
     );
     await open(page, `${base}/blog`);
     await page.getByRole("link", { name: "Morning practice" }).waitFor({ timeout: 10000 * P });
-    if (await page.getByText("Secret plans").count()) throw new Error("a draft is listed");
+    if (
+      !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) ||
+      (await page.getByText("Secret plans").count())
+    )
+      throw new Error("the public blog must show the published post and hide the draft");
     // The article opens through the router: the same document, no white page between (a mark
     // on the window survives only that).
     await page.evaluate(() => {
@@ -9190,9 +9204,10 @@ async function landingFlow(dir, base) {
       .waitFor({ timeout: 10000 * P });
     await signInAs(page, base, "admin");
     await open(page, `${base}/messages`);
-    await page
-      .getByRole("rowheader", { name: "Aino Visitor", exact: true })
-      .waitFor({ timeout: 10000 * P });
+    const message = page.getByRole("rowheader", { name: "Aino Visitor", exact: true });
+    await message.waitFor({ timeout: 10000 * P });
+    if ((await message.count()) !== 1)
+      throw new Error("the visitor's contact message did not reach the admin");
     console.log(
       "  ✓ browser: a visitor sends the contact form without an account; an admin reads it",
     );

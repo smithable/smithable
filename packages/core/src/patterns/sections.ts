@@ -749,6 +749,13 @@ export function readSections(
         );
     }
     if (view && section.model) section.view = view.value as PageSection["view"];
+    if (section.view === "calendar" && section.limit !== undefined)
+      ctx.warning(
+        options.find((option) => option.key === "limit")?.keyNode,
+        "calendar-limit-ignored",
+        `"limit" in ${sectionWhere} is ignored because a calendar shows the whole period.`,
+        'Leave out "limit" on this calendar section.',
+      );
     // Beside a page's own section the generator leaves records out for now (pageRoutes): said, never
     // refused.
     if (own?.kind && section.model)
