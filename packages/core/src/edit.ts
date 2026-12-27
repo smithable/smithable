@@ -89,11 +89,13 @@ export class YamlEditor {
     const pair = this.pair(path);
     const key = pair.key as ParsedNode;
     const node = pair.value as ParsedNode | null;
-    // A value left empty has no text to replace: it goes right after the colon, before any comment.
+    // A value left empty has no text to replace: it goes right after the colon, and an anchor or a tag there, before any comment.
     const inFlow = this.parentMap(path).flow;
     const empty = node && node.range[0] === node.range[1];
     if (empty && value !== null && (inFlow || !isBlock(value))) {
-      const after = this.source.indexOf(":", key.range[1]) + 1;
+      const colon = this.source.indexOf(":", key.range[1]) + 1;
+      const marks = /^(?:[ \t]*[&!][^\s,{}[\]]*)*/.exec(this.source.slice(colon))?.[0] ?? "";
+      const after = colon + marks.length;
       const plain = !inFlow && !Array.isArray(value) && !isBlock(value);
       this.splice(after, after, ` ${plain ? scalar(value) : flow(value)}`);
       return;

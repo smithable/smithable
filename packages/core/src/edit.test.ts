@@ -138,6 +138,8 @@ describe("YamlEditor changes only what it targets", () => {
     };
     expect(set("a:\n  f:\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x\n  g: 1\n");
     expect(set("a:\n  f:    # why\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x    # why\n  g: 1\n");
+    expect(set("a:\n  f: &v # why\n  g: *v\n", ["a", "f"])).toBe("a:\n  f: &v x # why\n  g: *v\n");
+    expect(set("a:\n  f: !!str &v\n", ["a", "f"])).toBe("a:\n  f: !!str &v x\n");
     expect(set("a: { f:, g: 1 }\n", ["a", "f"])).toBe("a: { f: x, g: 1 }\n");
     expect(set("a: { f: , g: 1 }\n", ["a", "f"])).toBe("a: { f: x , g: 1 }\n");
   });
