@@ -13791,6 +13791,50 @@ for (const [index, example] of examples.entries()) {
           run("pnpm", ["typecheck"], dir);
         },
       );
+    // The trash's daily emptying (trash.md) with something the app does not know pointing to a record.
+    if (example === "crm")
+      step(
+        "the trash's daily emptying goes on past a customer it cannot remove, who stays with the orders that went along, and the trash names what holds them",
+        () => {
+          const check = join(dir, "src/trash-check.test.ts");
+          writeFileSync(
+            check,
+            `import { sql } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { customerData } from "./generated/customer.server";
+import { purgeTrash } from "./generated/trash.server";
+
+test("the free one goes, the held one stays and is named", async () => {
+  const admin = { id: "trash-check", name: "Check", email: "trash-check@example.com", role: "admin" } as never;
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const customer = (name: string) => db.insert(schema.customers).values({ name, deletedAt }).returning().get().id;
+  const [held, free] = [customer("Held Oy"), customer("Free Oy")];
+  for (const [number, customerId] of [["T-1", held], ["T-2", free]] as const)
+    db.insert(schema.orders).values({ number, customerId, total: 100, deletedAt, deletedWith: \`Customer:\${customerId}\` }).run();
+  const left = () => [...db.select().from(schema.customers).all().map((c) => c.name), ...db.select().from(schema.orders).all().map((o) => o.number)].filter((name) => /^(Held|Free|T-)/.test(name));
+  db.run(sql\`create table visits (id integer primary key, customer_id integer references customers(id))\`);
+  try {
+    db.run(sql\`insert into visits (customer_id) values (\${held}), (\${held})\`);
+    purgeTrash();
+    expect(left()).toEqual(["Held Oy", "T-1"]);
+    expect((await customerData.trashed(admin, held))?.heldBy).toBe("2 visits");
+  } finally {
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(left()).toEqual([]);
+});
+`,
+          );
+          try {
+            run("pnpm", ["exec", "vitest", "run", "src/trash-check.test.ts"], dir);
+          } finally {
+            rmSync(check);
+          }
+        },
+      );
     // Contact the owner (marketplace.md §2.4): a customer's page mails the customer's owner.
     if (example === "crm")
       step(

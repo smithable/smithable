@@ -134,7 +134,7 @@ test("the group goes to the trash together, with one mark, and comes back and go
   expect(file("src/generated/trash.server.ts")).toContain(
     '[["Shipment", shipmentData], ["OrderLine", orderLineData], ["Order", orderData], ["Customer", customerData]] as const',
   );
-  expect(customer).toContain('import "./trash.server";');
+  expect(customer).toContain('import { heldRecords, holders } from "./trash.server";');
   expect(customer).not.toContain("setInterval(purge");
   // The pages pass `together`; the API takes it as a query parameter and the tool as an argument.
   expect(file("src/generated/customer.ts")).toContain(
@@ -292,14 +292,23 @@ test("the trash names what needs a record instead of a day it will not go on", (
   expect(file("src/generated/order.ts")).toContain(
     "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
   );
-  // A bill is needed by nothing, but goes with a customer that may be held.
-  expect(file("src/generated/bill.ts")).toContain("until: gone.until, withTitle: gone.withTitle }");
+  // A bill is required by nothing, but goes with a customer that may be held.
+  expect(file("src/generated/bill.ts")).toContain(
+    "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
+  );
 });
 
 test("without such a reference nothing of it is written", () => {
   const file = generate("trash: true");
   expect(file("src/generated/needed.server.ts")).toBe("");
-  expect(file("src/generated/customer.server.ts")).not.toMatch(
-    /keepNeeded|whatNeeds|StillNeeded|[hH]eldBy/,
+  const customer = file("src/generated/customer.server.ts");
+  expect(customer).not.toMatch(/keepNeeded|whatNeeds|whatHolds|StillNeeded/);
+  // What the database itself holds is left out and named all the same (T6045).
+  expect(customer).toContain('return eraseFree("Customer", ids, (lot) => {');
+  expect(customer).toContain("return customerData.eraseFree(null, old, true);");
+  expect(customer).toContain('const holding = heldRecords(["Customer","Order"');
+  expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
+  expect(file("src/generated/trash.server.ts")).toContain(
+    'Customer: { table: "customers", ...customerUi },',
   );
 });

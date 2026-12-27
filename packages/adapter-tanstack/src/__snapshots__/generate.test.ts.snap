@@ -62932,7 +62932,8 @@ import { followUpData } from "./follow-up.server";
 import { orderUi } from "./order";
 import { followUpUi } from "./follow-up";
 import { customerUi, type CustomerSettable } from "./customer";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -63671,7 +63672,8 @@ export const customerData = {
       withCount.set(r.tag as string, (withCount.get(r.tag as string) ?? 0) + r.n);
     // What each was merged into (intents.md §3).
     const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);
-    return rows.map((row) => ({ ...row, deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withCount: withCount.get(\`Customer:\${row.id}\`) ?? 0, mergedInto: merged.get(row.id) ?? null }));
+    const heldBy = customerData.heldBy(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...row, deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withCount: withCount.get(\`Customer:\${row.id}\`) ?? 0, mergedInto: merged.get(row.id) ?? null, trashHeldBy: heldBy.get(row.id) ?? null }));
   },
 
   /** A customer in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -63693,7 +63695,26 @@ export const customerData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: customerData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Customer:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    const ids = [id];
+    return new Set([\`Customer:\${id}\`, ...db.select({ id: schema.orders.id }).from(schema.orders).where(and(isNotNull(schema.orders.deletedAt), inArray(schema.orders.customerId, ids))).all().map((r) => \`Order:\${r.id}\`), ...db.select({ id: schema.followUps.id }).from(schema.followUps).where(and(isNotNull(schema.followUps.deletedAt), inArray(schema.followUps.customerId, ids))).all().map((r) => \`FollowUp:\${r.id}\`)]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = heldRecords(["Customer","Order","FollowUp"]);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const goes = customerData.goesWith(id);
+      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen customers out of the trash, those the viewer may delete. */
@@ -63730,8 +63751,16 @@ export const customerData = {
       .from(schema.customers)
       .where(and(inArray(schema.customers.id, ids), and(isNotNull(schema.customers.deletedAt), customerData.scoped(viewer))))
       .all().filter((row) => allows(customerAccess.delete, viewer, row.accountManagerId));
-    customerData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = customerData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    return eraseFree("Customer", ids, (lot) => {
+      customerData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -63782,8 +63811,13 @@ export const customerData = {
       .where(lt(schema.customers.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    customerData.erase(null, old, true);
-    return old.length;
+    try {
+      return customerData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held: they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 
   /**
@@ -63935,7 +63969,7 @@ export const getCustomer = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await customerData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, canAdd: { orders: false, followUps: false }, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, canAdd: { orders: false, followUps: false }, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
     return {
@@ -64675,7 +64709,8 @@ import { afterChange, afterDelete } from "./hooks";
 import { customerData } from "./customer.server";
 import { type FollowUpSettable } from "./follow-up";
 import { followUpDefaults, withFollowUpFormulas } from "./follow-up.formulas";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -65318,7 +65353,8 @@ export const followUpData = {
     const withTitle = new Map<string, string>();
     for (const r of db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(inArray(schema.customers.id, rows.flatMap((row) => (row.deletedWith?.startsWith("Customer:") ? [Number(row.deletedWith.slice(9))] : [])))).all())
       withTitle.set(\`Customer:\${r.id}\`, String(r.title ?? r.id));
-    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null })).map(withFollowUpFormulas);
+    const heldBy = followUpData.heldBy(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null, trashHeldBy: row.deletedWith && withTitle.has(row.deletedWith) ? null : heldBy.get(row.id) ?? null })).map(withFollowUpFormulas);
   },
 
   /** A follow up in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -65340,7 +65376,27 @@ export const followUpData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: followUpData.heldBy([id]).get(id) ?? null,
+      // "Customer:Acme" is the record it went with, while that is still there.
+      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("FollowUp:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`FollowUp:\${id}\`]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = heldRecords(["FollowUp"]);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const goes = followUpData.goesWith(id);
+      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen follow ups out of the trash, those the viewer may delete. */
@@ -65376,8 +65432,16 @@ export const followUpData = {
       .from(schema.followUps)
       .where(and(inArray(schema.followUps.id, ids), and(isNotNull(schema.followUps.deletedAt), followUpData.scoped(viewer))))
       .all().filter((row) => allows(followUpAccess.delete, viewer, row.ownerId));
-    followUpData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = followUpData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    return eraseFree("FollowUp", ids, (lot) => {
+      followUpData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -65420,13 +65484,20 @@ export const followUpData = {
   /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
   purge(now = Date.now()): number {
     const old = db
-      .select({ id: schema.followUps.id })
+      .select({ id: schema.followUps.id, deletedWith: schema.followUps.deletedWith })
       .from(schema.followUps)
       .where(lt(schema.followUps.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
+      // What went with a record that is still there goes when it does.
+      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))
       .map((row) => row.id);
-    followUpData.erase(null, old, true);
-    return old.length;
+    try {
+      return followUpData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held: they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 
   /**
@@ -65541,7 +65612,7 @@ export const getFollowUp = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await followUpData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle } };
     }
     if (!row) return null;
     return {
@@ -65984,7 +66055,8 @@ import { afterChange, afterDelete } from "./hooks";
 import { customerData } from "./customer.server";
 import { type OrderSettable } from "./order";
 import { orderDefaults, withOrderFormulas } from "./order.formulas";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -66635,7 +66707,8 @@ export const orderData = {
     const withTitle = new Map<string, string>();
     for (const r of db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(inArray(schema.customers.id, rows.flatMap((row) => (row.deletedWith?.startsWith("Customer:") ? [Number(row.deletedWith.slice(9))] : [])))).all())
       withTitle.set(\`Customer:\${r.id}\`, String(r.title ?? r.id));
-    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null })).map(withOrderFormulas);
+    const heldBy = orderData.heldBy(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null, trashHeldBy: row.deletedWith && withTitle.has(row.deletedWith) ? null : heldBy.get(row.id) ?? null })).map(withOrderFormulas);
   },
 
   /** A order in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -66657,7 +66730,27 @@ export const orderData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: orderData.heldBy([id]).get(id) ?? null,
+      // "Customer:Acme" is the record it went with, while that is still there.
+      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Order:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Order:\${id}\`]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = heldRecords(["Order"]);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const goes = orderData.goesWith(id);
+      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen orders out of the trash, those the viewer may delete. */
@@ -66693,8 +66786,16 @@ export const orderData = {
       .from(schema.orders)
       .where(and(inArray(schema.orders.id, ids), and(isNotNull(schema.orders.deletedAt), orderData.scoped(viewer))))
       .all().filter((row) => allows(orderAccess.delete, viewer, row.ownerId));
-    orderData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = orderData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    return eraseFree("Order", ids, (lot) => {
+      orderData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -66737,13 +66838,20 @@ export const orderData = {
   /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
   purge(now = Date.now()): number {
     const old = db
-      .select({ id: schema.orders.id })
+      .select({ id: schema.orders.id, deletedWith: schema.orders.deletedWith })
       .from(schema.orders)
       .where(lt(schema.orders.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
+      // What went with a record that is still there goes when it does.
+      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))
       .map((row) => row.id);
-    orderData.erase(null, old, true);
-    return old.length;
+    try {
+      return orderData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held: they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 
   /**
@@ -66893,7 +67001,7 @@ export const getOrder = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await orderData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle } };
     }
     if (!row) return null;
     return {
@@ -67549,9 +67657,26 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 // The trash's daily emptying (docs/design/trash.md): what has been in a trash for thirty days goes
 // for good, the models that point to others first (docs/design/delete-together.md).
 import { log } from "#/kit/log.server";
+import { databaseHolds, type Holding, holders as named } from "#/kit/trash.server";
+import { customerUi } from "./customer";
+import { orderUi } from "./order";
+import { followUpUi } from "./follow-up";
 import { orderData } from "./order.server";
 import { followUpData } from "./follow-up.server";
 import { customerData } from "./customer.server";
+
+/** The app's kinds of record, as the trash names what holds a record there. */
+const kinds = () => ({
+  Customer: { table: "customers", ...customerUi },
+  Order: { table: "orders", ...orderUi },
+  FollowUp: { table: "follow_ups", ...followUpUi },
+});
+
+/** What the database keeps records of these kinds in the trash for. */
+export const heldRecords = (models: string[]): Holding[] => databaseHolds(kinds(), models);
+
+/** "2 invoices and 1 bill": the records that hold one. */
+export const holders = (its: Pick<Holding, "by" | "record">[]): string => named(kinds(), its);
 
 /** Empties every trash of what is thirty days old; how many records went. */
 export function purgeTrash(now = Date.now()): number {
@@ -71879,6 +72004,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
+  "kit: src/kit/trash.server.ts",
   "kit: src/kit/unused-samples.ts",
   "kit: src/kit/visitor.ts",
   "kit: src/kit/voice-options.ts",
@@ -71984,15 +72110,15 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "43419307 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "d30661ca generated",
-  "src/generated/customer.ts": "44483d3e generated",
+  "src/generated/customer.server.ts": "197850f5 generated",
+  "src/generated/customer.ts": "0bbf280d generated",
   "src/generated/dev-door.server.ts": "83276a54 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "f66ba8f8 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "385016c4 generated",
-  "src/generated/follow-up.server.ts": "adf097e9 generated",
-  "src/generated/follow-up.ts": "ed1a8f23 generated",
+  "src/generated/follow-up.server.ts": "b0331dc8 generated",
+  "src/generated/follow-up.ts": "c51711d3 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -72001,15 +72127,15 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "21e422c9 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "1835710c generated",
-  "src/generated/order.ts": "d675dabc generated",
+  "src/generated/order.server.ts": "fc358b2f generated",
+  "src/generated/order.ts": "a71ab3b8 generated",
   "src/generated/outgoing.server.ts": "81d6235f generated",
   "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/timers.server.ts": "961da72d generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
-  "src/generated/trash.server.ts": "bd5ac85e generated",
+  "src/generated/trash.server.ts": "c9f0567e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/customer.server.ts": "15a9bba9 generated",
   "src/generated/use/follow-up.server.ts": "5c55a6ec generated",
@@ -72112,6 +72238,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
+  "src/kit/trash.server.ts": "bd2b7465 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
@@ -168327,7 +168454,8 @@ import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
 import { tellReviewers } from "#/kit/review-mail.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type GuideSettable } from "./guide";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -169060,7 +169188,8 @@ export const guideData = {
     const people = new Map(
       db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
     );
-    return veiled(viewer, rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null })));
+    const heldBy = guideData.heldBy(rows.map((row) => row.id));
+    return veiled(viewer, rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, trashHeldBy: heldBy.get(row.id) ?? null })));
   },
 
   /** A guide in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -169081,7 +169210,25 @@ export const guideData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: guideData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Guide:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Guide:\${id}\`]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = heldRecords(["Guide"]);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const goes = guideData.goesWith(id);
+      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen guides out of the trash, those the viewer may delete. */
@@ -169112,8 +169259,16 @@ export const guideData = {
       .from(schema.guides)
       .where(and(inArray(schema.guides.id, ids), and(isNotNull(schema.guides.deletedAt), guideData.scoped(viewer))))
       .all().filter((row) => allows(guideAccess.delete, viewer, row.ownerId));
-    guideData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = guideData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    return eraseFree("Guide", ids, (lot) => {
+      guideData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -169168,8 +169323,13 @@ export const guideData = {
       .where(lt(schema.guides.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    guideData.erase(null, old, true);
-    return old.length;
+    try {
+      return guideData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held: they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 };
 "
@@ -169292,7 +169452,7 @@ export const getGuide = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await guideData.trashed(viewer, id);
-      return gone && { row: gone.row, review: [], canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, review: [], canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
     return {
@@ -179430,7 +179590,46 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 // The trash's daily emptying (docs/design/trash.md): what has been in a trash for thirty days goes
 // for good, the models that point to others first (docs/design/delete-together.md).
 import { log } from "#/kit/log.server";
+import { databaseHolds, type Holding, holders as named } from "#/kit/trash.server";
+import { employeeUi } from "./employee";
+import { messageUi } from "./message";
+import { sessionUi } from "./session";
+import { bookingUi } from "./booking";
+import { guideUi } from "./guide";
+import { memberProfileUi } from "./member-profile";
+import { repairUi } from "./repair";
+import { repairUpdateUi } from "./repair-update";
+import { benchUi } from "./bench";
+import { benchMaintenanceUi } from "./bench-maintenance";
+import { appointmentUi } from "./appointment";
+import { repairKitUi } from "./repair-kit";
+import { kitOrderUi } from "./kit-order";
+import { kitLineUi } from "./kit-line";
 import { guideData } from "./guide.server";
+
+/** The app's kinds of record, as the trash names what holds a record there. */
+const kinds = () => ({
+  Employee: { table: "employees", ...employeeUi },
+  Message: { table: "messages", ...messageUi },
+  Session: { table: "sessions", ...sessionUi },
+  Booking: { table: "bookings", ...bookingUi },
+  Guide: { table: "guides", ...guideUi },
+  MemberProfile: { table: "member_profiles", ...memberProfileUi },
+  Repair: { table: "repairs", ...repairUi },
+  RepairUpdate: { table: "repair_updates", ...repairUpdateUi },
+  Bench: { table: "benches", ...benchUi },
+  BenchMaintenance: { table: "bench_maintenances", ...benchMaintenanceUi },
+  Appointment: { table: "appointments", ...appointmentUi },
+  RepairKit: { table: "repair_kits", ...repairKitUi },
+  KitOrder: { table: "kit_orders", ...kitOrderUi },
+  KitLine: { table: "kit_lines", ...kitLineUi },
+});
+
+/** What the database keeps records of these kinds in the trash for. */
+export const heldRecords = (models: string[]): Holding[] => databaseHolds(kinds(), models);
+
+/** "2 invoices and 1 bill": the records that hold one. */
+export const holders = (its: Pick<Holding, "by" | "record">[]): string => named(kinds(), its);
 
 /** Empties every trash of what is thirty days old; how many records went. */
 export function purgeTrash(now = Date.now()): number {
@@ -194387,6 +194586,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
+  "kit: src/kit/trash.server.ts",
   "kit: src/kit/unused-samples.ts",
   "kit: src/kit/uploads.ts",
   "kit: src/kit/visitor.ts",
@@ -194627,8 +194827,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/guide.import.server.ts": "9af28049 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "60c188f8 generated",
-  "src/generated/guide.server.ts": "6e4f7be5 generated",
-  "src/generated/guide.ts": "f1c67888 generated",
+  "src/generated/guide.server.ts": "0a0df45e generated",
+  "src/generated/guide.ts": "23dc2f95 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
   "src/generated/keys.server.ts": "e8cf9ee4 generated",
@@ -194693,7 +194893,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "dc0329c4 generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
-  "src/generated/trash.server.ts": "431ca16b generated",
+  "src/generated/trash.server.ts": "783e3d01 generated",
   "src/generated/uploads.ts": "6b461a2d generated",
   "src/generated/use/appointment.server.ts": "39806e8a generated",
   "src/generated/use/bench-maintenance.server.ts": "98105b1c generated",
@@ -194839,6 +195039,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
+  "src/kit/trash.server.ts": "bd2b7465 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
