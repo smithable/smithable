@@ -800,8 +800,12 @@ async function undoLocked(
     if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir))) {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
       if (flags.studio)
-        flags.studio.warning =
-          "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.";
+        flags.studio.warning = [
+          flags.studio.warning,
+          "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.",
+        ]
+          .filter(Boolean)
+          .join(" ");
     }
   }
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
@@ -813,10 +817,7 @@ async function undoLocked(
       ...(ended ? { signInsGone: ended } : {}),
     });
   const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
-  io.out(
-    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n` +
-      (restored ? "Restart the dev server if it is running.\n" : ""),
-  );
+  io.out(`Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n`);
   return 0;
 }
 
@@ -864,6 +865,10 @@ async function revertNewest(
   const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
   const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
   const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
+  let reopenWarning: string | undefined;
+  const warn = (line: string) => {
+    reopenWarning = line;
+  };
   let ended = true;
   // Before the undo's first write there, the database is as people left it and stays.
   let written = false;
@@ -876,7 +881,7 @@ async function revertNewest(
     const back = discardChanges(dir);
     let restored = !(written && database && (forward || copy));
     try {
-      if (snapshot && written) restored = restoreDatabase(dir, id);
+      if (snapshot && written) restored = restoreDatabase(dir, id, undefined, warn);
     } catch (error) {
       ended = false;
       if (studio && sayInStudio) studio.output = partial;
@@ -913,13 +918,17 @@ async function revertNewest(
     git(dir, ["revert", "--quit"]);
     written = true;
     markWrite(dir);
-    if (copy) restoreDatabase(dir, copy, today);
+    if (copy) restoreDatabase(dir, copy, today, warn);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
       const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
-      if (copy && database && !(restoreDatabase(dir, copy, today) && (await applyPending(dir, io))))
+      if (
+        copy &&
+        database &&
+        !(restoreDatabase(dir, copy, today, warn) && (await applyPending(dir, io)))
+      )
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);
     }
@@ -932,11 +941,13 @@ async function revertNewest(
       `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
     ]);
     if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`, true);
+    if (studio && reopenWarning) studio.warning = reopenWarning;
     return { signInsGone: gone };
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
     if (ended) endOp(dir);
+    if (reopenWarning) io.err(`${reopenWarning}\n`);
   }
 }
 
