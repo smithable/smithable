@@ -216,6 +216,8 @@ export {
   validateKept,
   writtenExample,
 } from "./kept-rules.js";
+export type { LanguageData } from "./languages/language.js";
+export { LANGUAGE_DATA, REQUEST_WORDS } from "./languages.js";
 export {
   LOOK_KEYS,
   type LookOrigin,

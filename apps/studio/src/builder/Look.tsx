@@ -4,6 +4,7 @@
 import {
   defaultColumns,
   humanize,
+  LANGUAGE_DATA,
   LANGUAGES,
   pageModel,
   storesPictures,
@@ -26,12 +27,6 @@ export { SectionChoice } from "./LookSections";
 import { Columns, ListAndForm, PhoneCards } from "./LookLists";
 import { Logo } from "./LookLogo";
 import { LandingLook, SectionAppearance, SectionOrder } from "./LookSections";
-
-/** Each language the kit has words in, by its own name. */
-export const LANGUAGE_NAMES: Record<(typeof LANGUAGES)[number], string> = {
-  en: "English",
-  sv: "Svenska",
-};
 
 /** Icons a page may have in the menu; "auto" picks one from its records. */
 const ICON_CHOICES = [
@@ -84,7 +79,7 @@ export function AppLanguage({ spec, run }: { spec: Spec; run: Run }) {
           aria-label="The app's language"
           value={spec.content?.language ?? LANGUAGES[0]}
           onChange={(e) => void run("setLanguage", { language: e.target.value })}
-          options={LANGUAGES.map((l) => [l, LANGUAGE_NAMES[l]])}
+          options={LANGUAGES.map((l) => [l, LANGUAGE_DATA[l].ownName])}
         />
         <p className="text-xs text-quiet">
           What the app says by itself (buttons, messages, mails) follows it; your own texts stay as

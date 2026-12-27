@@ -22,6 +22,7 @@ import {
   initialsOf,
   KEPT_PATH,
   LANGUAGES,
+  type Language,
   type ListReadIR,
   modelAccess,
   orderOnly,
@@ -546,7 +547,7 @@ export function explainSpec(
   ir: SpecIR,
   auth: AuthIR,
   ux?: UxIR,
-  language?: string,
+  language?: Language,
   initials?: string,
 ): string {
   return `${specExplanation(ir, auth, ux, language, initials).lines.join("\n")}\n`;
@@ -556,7 +557,7 @@ function specExplanation(
   ir: SpecIR,
   auth: AuthIR,
   ux?: UxIR,
-  language?: string,
+  language?: Language,
   initials?: string,
   source: DefaultSources = {},
 ) {

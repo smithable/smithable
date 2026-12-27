@@ -1,5 +1,5 @@
 // The kit's files an app gets in its own version: the words in its languages, and its formats.
-import { formatsOf, type SpecIR } from "@smithable/core";
+import { formatsOf, type Language, type SpecIR } from "@smithable/core";
 import type { GeneratedFile } from "../shared.js";
 import { TEMPLATES } from "../templates.gen.js";
 import { edit } from "./edit.js";
@@ -11,7 +11,7 @@ export const WORDS_FILE = "src/kit/words.ts";
 export const FORMATS_FILE = "src/kit/formats.ts";
 
 /** src/kit/formats.ts with the app's own date order, first day and numbers (formats.md §4). */
-export function formatsFile(ir: SpecIR, language = "en"): string {
+export function formatsFile(ir: SpecIR, language: Language = "en"): string {
   const { date, week, numbers } = formatsOf(ir.app, language);
   return edit(
     FORMATS_FILE,
