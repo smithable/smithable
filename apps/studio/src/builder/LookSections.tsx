@@ -148,7 +148,7 @@ export function SectionAppearance({
                   aria-label={label}
                   defaultValue={named}
                   placeholder={
-                    values === "models" ? "Models to count" : "A field, or start and end"
+                    values === "models" ? "Kinds of record to count" : "A field, or start and end"
                   }
                   onBlur={(e) => {
                     const value = e.target.value.trim() || "default";

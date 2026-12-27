@@ -4,7 +4,7 @@ Use the latest successful full run with all examples. Download its `spec-checks-
 
 Running without `--results` checks the inventory and shows how many entries have links. This is the lint check. A link alone does not establish that a check passed.
 
-- [Assertions](spec-assertions.tsv) lists each linked entry with an example, a named browser flow in `scripts/test-apps.mjs` and the assertion that would fail if the behaviour changed.
+- [Assertions](spec-assertions.tsv) lists each linked entry with an example, a named example flow in `scripts/test-apps.mjs` and the assertion that would fail if the behaviour changed.
 - [Not run yet](not-run.txt) lists everything still missing that evidence. Some entries may already have tests that have yet to be linked. Each line gives a task, a prefix and an explicit list of endings separated by `|`. For example, `T5914 smithable.yml.app. name|currency` covers just those two keys. A new sibling needs its own decision.
 
 ## Counting
@@ -39,3 +39,18 @@ The `confirm-change` check covers both `assistant.may` and its `change` value by
 
 - T5946 keeps `smithableAuth` and `smithableAuth=0.1` on the inventory list. Starting an app cannot distinguish which format versions the parser accepts.
 - T5967 covers only the Google and Facebook **buttons**. Signing in through either provider remains untested. The walk uses placeholders, has no live credentials and never contacts the providers.
+
+## Context checks
+
+- Booking loads a locally taught newsletter plugin. Its new subscriber form must show the email and list fields.
+- Status runs a production build for each counter. The browser intercepts external requests. The Plausible script request covers both `analytics` and `analytics.plausible`. Umami and Fathom must load their own scripts with the configured IDs. Google must wait for consent and stay silent after a refusal.
+- Ultra runs the generated checkout code with a local replacement for fetch. Fake checkout stays in the app. Stripe and Mollie must each call the expected endpoint and return the destination from its response. The Stripe request covers `payments`, `payments.provider` and the selected `stripe` value. No money changes hands.
+
+### Outstanding context checks (T5947)
+
+- `adapter` and `database` appear on Ultra’s app card. Checking the labels cannot establish whether the configured adapter runs or the selected database stores the records.
+- `smithableContext` and `smithableContext=0.1` describe the file format. Loading the app does not test the parser’s version rules.
+- `conventions` guides code style and `guidance` supplies author instructions. Neither has a visible effect in these examples.
+- `packages` declares dependencies. No example check exercises custom code that needs a declared package.
+- `ai`, `ai.policy` and the choices `best-available`, `eu-only`, `local-only` and `custom` need a routing decision based on the context file. Ultra displays the local policy. The CRM CLI check sets `SMITHABLE_AI_POLICY` in the environment. Neither proves which model the context policy permits.
+- `ai.allow` needs a check that a custom policy admits a listed model and refuses an unlisted one.

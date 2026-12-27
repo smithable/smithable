@@ -273,7 +273,7 @@ export function refusalText(
   if (message === "closed") return w.bookingClosed;
   // An action whose condition does not fit: the API knows this sentence too (api.server.ts).
   if (message === "This cannot be done now.") return w.cannotBeDoneNow;
-  if (message === "cancel-closed") return w.cancellingClosed;
+  if (message === "cancel-closed") return w.tooLateToCancel;
   if (message === "change-closed") return w.changingClosed;
   if (message === "time-passed") return w.timePassed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];
