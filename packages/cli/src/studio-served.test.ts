@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -347,3 +348,47 @@ test("a delayed local replacement and the next external commit each announce the
     await read.catch(() => {});
   }
 }, 12_000);
+
+test("the revision look waits while a request that may commit is being answered", async () => {
+  const stream = (await get("/api/events")).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  const changes: (string | undefined)[] = [];
+  void (async () => {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (let part = await stream.read(); !part.done; part = await stream.read()) {
+      text += decoder.decode(part.value, { stream: true });
+      const events = text.split("\n\n");
+      text = events.pop() ?? "";
+      for (const event of events)
+        if (event.startsWith("event: changed\ndata: "))
+          changes.push(JSON.parse(event.slice("event: changed\ndata: ".length)).change);
+    }
+  })().catch(() => {});
+  // A request whose body is still on its way, as a change is while it has not told of itself.
+  const held = httpRequest({
+    host: "127.0.0.1",
+    port,
+    path: "/api/op",
+    method: "POST",
+    headers: { "content-type": "application/json", "x-smithable": "1" },
+  });
+  const answered = new Promise<void>((resolve, reject) => {
+    held.on("response", (res) => res.resume().on("end", resolve));
+    held.on("error", reject);
+  });
+  try {
+    held.write("{");
+    await new Promise((done) => setTimeout(done, 200));
+    writeFileSync(join(dir, "note.txt"), "committed while a request is open\n");
+    commit("smithable: Changed a note during a request");
+    await new Promise((done) => setTimeout(done, 3500));
+    expect(changes).toEqual([]);
+    held.end("}");
+    await answered;
+    await vi.waitFor(() => expect(changes).toHaveLength(1), { timeout: 10_000, interval: 100 });
+  } finally {
+    held.destroy();
+    await stream.cancel().catch(() => {});
+  }
+}, 30_000);

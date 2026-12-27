@@ -339,6 +339,8 @@ export async function studio(
     return revision;
   };
   let pendingPreviewRefreshes = 0;
+  // The POSTs being answered: every route that commits is one, and tells the pages itself.
+  let changing = 0;
   const whileRefreshing = async <T>(work: () => Promise<T>): Promise<T> => {
     pendingPreviewRefreshes++;
     try {
@@ -1130,7 +1132,11 @@ export async function studio(
       }
       const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
-      if (req.method === "POST") people.touch();
+      if (req.method === "POST") {
+        people.touch();
+        changing++;
+        res.once("close", () => changing--);
+      }
       // MCP over HTTP: an agent's changes show up in Studio right away.
       if (url.pathname === "/mcp") {
         const transport = new StreamableHTTPServerTransport({
@@ -1492,7 +1498,9 @@ export async function studio(
   io.out(`Smithable Studio: http://localhost:${port} (the app's preview runs on ${preview})\n`);
   // Changes from the terminal or another Studio do not go through this server's routes.
   const revisionTimer = setInterval(() => {
-    if (!clients.size || replacing || pendingPreviewRefreshes) return;
+    // Not while a change of this server is under way: between its commit and its own event, this
+    // look would tell the pages of it a second time (T6096).
+    if (!clients.size || replacing || pendingPreviewRefreshes || changing) return;
     const revision = head();
     if (!revision || revision === observedHead) return;
     const before = observedHead;
