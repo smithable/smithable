@@ -134,7 +134,7 @@ test("the group goes to the trash together, with one mark, and comes back and go
   expect(file("src/generated/trash.server.ts")).toContain(
     '[["Shipment", shipmentData], ["OrderLine", orderLineData], ["Order", orderData], ["Customer", customerData]] as const',
   );
-  expect(customer).toContain('import "./trash.server";');
+  expect(customer).toContain('import { heldRecords, holders } from "./trash.server";');
   expect(customer).not.toContain("setInterval(purge");
   // The pages pass `together`; the API takes it as a query parameter and the tool as an argument.
   expect(file("src/generated/customer.ts")).toContain(
@@ -280,7 +280,9 @@ test("in a trash it holds the record, what goes along with it, and both for good
 test("the trash names what needs a record instead of a day it will not go on", () => {
   const file = needing("trash: true");
   const customer = file("src/generated/customer.server.ts");
-  expect(customer).toContain('whatHolds(tx, [["Customer", shown], ["Order", tx.select(');
+  expect(customer).toContain(
+    'whatHolds(tx, [shown ? ["Customer", shown] : ["Customer", tx.select({ id: schema.customers.id }).from(schema.customers).where(isNotNull(schema.customers.deletedAt))], ["Order", tx.select(',
+  );
   expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
   expect(customer).toContain("heldBy: customerData.heldBy([id]).get(id) ?? null,");
   expect(file("src/generated/customer.ts")).toContain("until: gone.until, heldBy: gone.heldBy }");
@@ -292,14 +294,29 @@ test("the trash names what needs a record instead of a day it will not go on", (
   expect(file("src/generated/order.ts")).toContain(
     "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
   );
-  // A bill is needed by nothing, but goes with a customer that may be held.
-  expect(file("src/generated/bill.ts")).toContain("until: gone.until, withTitle: gone.withTitle }");
+  // A bill is required by nothing, but goes with a customer that may be held.
+  expect(file("src/generated/bill.ts")).toContain(
+    "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
+  );
 });
 
 test("without such a reference nothing of it is written", () => {
   const file = generate("trash: true");
   expect(file("src/generated/needed.server.ts")).toBe("");
-  expect(file("src/generated/customer.server.ts")).not.toMatch(
-    /keepNeeded|whatNeeds|StillNeeded|[hH]eldBy/,
+  const customer = file("src/generated/customer.server.ts");
+  expect(customer).not.toMatch(/keepNeeded|whatNeeds|whatHolds|StillNeeded/);
+  // What the database itself holds is left out and named all the same (T6045).
+  expect(customer).toContain(
+    'return eraseFree("Customer", free.length || app ? free : ids.slice(0, 1), (lot) => {',
+  );
+  expect(customer).toContain("return customerData.eraseFree(null, old, true);");
+  expect(customer).toContain('return heldRecords(["Customer","Order"');
+  // Known before anything is tried: a trash full of them costs no refused erase.
+  expect(customer).toContain(
+    "const free = freeOf(ids, customerData.holding(), customerData.goesWith);",
+  );
+  expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
+  expect(file("src/generated/trash.server.ts")).toContain(
+    'Customer: { table: "customers", ...customerUi },',
   );
 });

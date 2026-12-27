@@ -5,8 +5,9 @@ import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { closedLists, conditionText, migrateSpec, type SpecIR } from "@smithable/core";
 import { goBackFirst } from "./ask.js";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
+import { copiesBehind } from "./copies.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
-import { generate, projectProfile } from "./generate.js";
+import { generate, projectProfile, readRecord } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
@@ -71,6 +72,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     unsure,
   } = loaded.ir ? leftBehind(dir, loaded.ir) : { sql: [], names: [], unsure: [] };
   if (unsure.length) io.err(`Renamed earlier: ${unsure.join(", ")}. ${LEFT_NAMES}\n`);
+  const record = readRecord(dir);
   if (
     (await generate(dir, io, { tools: true, force: false, upgrade: true, writes, carried })) !== 0
   ) {
@@ -111,7 +113,10 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   );
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
-  const said = rulesSaid(rules);
+  const behind = copiesBehind(dir, record, readRecord(dir))
+    .map((line) => `${line}\n`)
+    .join("");
+  const said = `${rulesSaid(rules)}${behind}`;
   const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
