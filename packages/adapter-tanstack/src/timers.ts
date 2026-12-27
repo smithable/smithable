@@ -24,6 +24,7 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  shownTitleKey,
   type Texts,
   tableRef,
   there,
@@ -44,7 +45,7 @@ export const TIMER_RUNS_TABLE = `export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -63,7 +64,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -75,6 +76,21 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -189,6 +205,8 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
     const run = action(timer.run);
     // An outgoing entry listens: the tick tells it, for each record.
     const told = ir.outgoing.some((o) => "timer" in o.when && o.when.timer === timer.name);
+    const beforeNotice =
+      told && timer.schedule.kind === "record" && timer.schedule.offset?.direction === "before";
     if (told && model) events = true;
     // A list mail on this clock: its records, read as the app, for the day the timer fired.
     const lists = ir.outgoing.filter(
@@ -208,15 +226,23 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
           .join("")}
       });`
       : "";
-    const forRecord = model ? recordRun(timer, model, run, told, t, use) : "";
+    const forRecord = model ? recordRun(timer, model, run, told, beforeNotice, t, use) : "";
     if (timer.schedule.kind === "record") {
       const m = model as ModelIR;
       const offset = timer.schedule.offset;
       const sign = offset?.direction === "before" ? "-" : "+";
-      // The record's time, shifted by its offset, is the due time: the query reads only those due
-      // in the window (from the earlier of `from` and `late` to now).
+      const { data, module } = names(m, t);
+      use(module.replace("#/generated/", "./").concat(".server"), data);
+      const actor = `as(${JSON.stringify(timer.name)})`;
+      const notificationOnly = told && !run;
+      // The record's time, shifted by its offset, is the due time.
       const shiftMs = offset ? (sign === "-" ? -1 : 1) * offset.amount * UNIT_MS[offset.unit] : 0;
-      const { query, instant: at, date, prelude } = recordQuery(timer, m, ir, drizzle, shiftMs);
+      const {
+        query,
+        instant: at,
+        date,
+        prelude,
+      } = recordQuery(timer, m, ir, drizzle, shiftMs, notificationOnly);
       if (prelude) aliased = true;
       // Days before or after a date are calendar days: the day moved, then its midnight in the
       // app's zone, so a clock change between them moves nothing.
@@ -225,32 +251,58 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
         ? `instantOf(\`\${new Date(Date.parse(\`\${row.at}T00:00:00Z\`) ${sign} ${offset.amount * UNIT_MS.day}).toISOString().slice(0, 10)}T00:00\`, app.timeZone).getTime()`
         : at;
       if (instant.includes("instantOf")) zoned = true;
+      if (beforeNotice) use("#/kit/zoned", "timerNoticeExpired");
       const shift = offset && !days ? ` ${sign} ${offset.amount * UNIT_MS[offset.unit]}` : "";
       return `
 /** ${timer.name}: for each record whose time has come, in the window since \`from\`. */
-const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
-  let missed = 0;${prelude}
+const ${camel(timer.name)}Timer: RecordTimer = async (now, from, ordinaryFrom) => {
+  const summary: Recovery = { madeUp: 0, expired: 0, arrivedLate: 0, records: [] };${beforeNotice ? "\n  const started = performance.now();" : ""}${prelude}
   const rows = (only?: number, q: Pick<typeof db, "select"> = db) => ${query.replace(/^db\./, "q.")};
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return ${instant}${shift};
   };
-  for (const row of rows()) {
+${
+  notificationOnly
+    ? `  const arrivedAfter = (row: ReturnType<typeof rows>[number], due: number) =>
+    [row.createdAt, row.updatedAt${timer.schedule.path.length > 1 ? ", row.relatedCreatedAt, row.relatedUpdatedAt" : ""}].some((time) => time && time.getTime() > due);\n`
+    : ""
+}  for (const row of rows()) {
     if (row.at == null) continue;
     const due = dueOf(row.at);
-    if (due > now.getTime()) continue;
+    if (due <= from || due > now.getTime()) continue;
     const run = { timer: ${JSON.stringify(timer.name)}, record: row.id, due: new Date(due).toISOString() };
-    if (due <= from) {
-      if (due > late && !ran(run)) missed++;
-      continue;
-    }
-    await attempt(run, ${JSON.stringify(m.name)}, (owned) => {
+    ${beforeNotice ? "let" : "const"} expired = false;
+    ${notificationOnly ? "let" : "const"} arrivedLate = false;
+    let label = \`#\${row.id}\`;
+${
+  beforeNotice
+    ? `    const deadline = ${at};
+    const canTell = () => {
+      expired = timerNoticeExpired(deadline, now.getTime() + performance.now() - started);
+      return !expired;
+    };\n`
+    : ""
+}    const outcome = await attempt(run, ${JSON.stringify(m.name)}, async (owned) => {
+      if (summary.records.length < 20${beforeNotice || notificationOnly ? "" : " && due < ordinaryFrom"}) {
+        const named = await ${data}.get(${actor}, row.id);
+        label = String(named?.[${JSON.stringify(shownTitleKey(ir, m.name))}] ?? label);
+      }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
+${
+  notificationOnly
+    ? `      const current = rows(row.id)[0];
+      if (current?.at != null && dueOf(current.at) === due && arrivedAfter(current, due)) {
+        arrivedLate = true;
+        return "skipped";
+      }\n`
+    : ""
+}${beforeNotice && !run ? `      if (!canTell()) return "skipped";\n` : ""}
       // Read through the action's own transaction when inside it (T2272).
       const still = (q?: Pick<typeof db, "select">) => {
         const again = rows(row.id, q)[0];
-        return again?.at != null && dueOf(again.at) === due;
+        return again?.at != null && dueOf(again.at) === due${notificationOnly ? " && !arrivedAfter(again, due)" : ""};
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
@@ -258,10 +310,16 @@ const ${camel(timer.name)}Timer: RecordTimer = async (now, from, late) => {
       return ${camel(timer.name)}Record(row.id, (tx) => {
         owned(tx);
         if (!still(tx)) throw new NotOurs();
-      }, owned);
+      }, owned${beforeNotice ? ", canTell" : ""});
     });
+    if (!outcome) continue;
+    const madeUp = outcome === "done" && due < ordinaryFrom${!run ? " && !expired" : ""};
+    if (madeUp) summary.madeUp++;
+    if (expired) summary.expired++;
+    if (arrivedLate) summary.arrivedLate++;
+    if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
-  return missed;
+  return summary;
 };
 ${forRecord}`;
     }
@@ -363,14 +421,14 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number) => Promise<Recovery>;
 /** A clock timer: its clock, and its run for one due time. */
 type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-${record.length ? "const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).get() !== undefined;\n" : ""}
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -466,8 +524,11 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -510,13 +571,21 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = { timer, record: 0, due: "seen" };
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
 }
+const RULES = new Map<string, string>([${ir.timers.map((timer) => `\n  [${JSON.stringify(timer.name)}, JSON.stringify([${JSON.stringify(timer)}, app.timeZone])],`).join("")}
+]);
 ${fns.join("")}
 const RECORD_TIMERS: Record<string, RecordTimer> = {${record.map((x) => `\n  ${JSON.stringify(x.name)}: ${camel(x.name)}Timer,`).join("")}
 };
@@ -532,13 +601,14 @@ const LAST = { timer: "", record: 0, due: "tick" };
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const recovered = await timer(now, first, ordinaryFrom);
+      if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+        audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -546,7 +616,7 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
+      const since = Math.max(firstSeen(name, RULES.get(name)!, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);
       // A run that failed (or was left running) at an earlier time is tried again by its time:
@@ -600,6 +670,7 @@ function recordQuery(
   ir: SpecIR,
   drizzle: Set<string>,
   shiftMs: number,
+  notificationOnly: boolean,
 ): { query: string; instant: string; date: boolean; prelude: string } {
   const schedule = timer.schedule as Extract<TimerIR["schedule"], { kind: "record" }>;
   const table = tableRef(model);
@@ -618,7 +689,7 @@ function recordQuery(
   const bounds = date
     ? []
     : [
-        `gt(${column}, new Date(Math.min(from, late) - (${shiftMs})))`,
+        `gt(${column}, new Date(from - (${shiftMs})))`,
         `lte(${column}, new Date(now.getTime() - (${shiftMs})))`,
       ];
   if (bounds.length) drizzle.add("gt").add("lte");
@@ -635,8 +706,17 @@ function recordQuery(
     ? `.innerJoin(${targetTable}, eq(${table}.${dataKey(ref)}, ${targetTable}.id))`
     : "";
   const where = `.where(and(${conditions.join(", ")}))`;
+  const columns = [`id: ${table}.id`, `at: ${column}`];
+  if (notificationOnly) {
+    columns.push(`createdAt: ${table}.createdAt`, `updatedAt: ${table}.updatedAt`);
+    if (ref)
+      columns.push(
+        `relatedCreatedAt: ${targetTable}.createdAt`,
+        `relatedUpdatedAt: ${targetTable}.updatedAt`,
+      );
+  }
   return {
-    query: `db.select({ id: ${table}.id, at: ${column} }).from(${table})${join}${where}.all()`,
+    query: `db.select({ ${columns.join(", ")} }).from(${table})${join}${where}.all()`,
     // A date is its day's start in the app's zone.
     instant: date ? "instantOf(`${row.at}T00:00`, app.timeZone).getTime()" : "row.at.getTime()",
     date,
@@ -677,6 +757,7 @@ function recordRun(
   model: ModelIR,
   run: ActionIR | undefined,
   told: boolean,
+  beforeNotice: boolean,
   t: Texts,
   use: (module: string, ...what: string[]) => void,
 ): string {
@@ -702,13 +783,13 @@ function recordRun(
   await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
-    steps.push(`  db.transaction((tx) => {
+    steps.push(`  ${beforeNotice ? "if (canTell()) " : ""}db.transaction((tx) => {
     ${run ? "claim" : "owned"}(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now);
   });`);
   return `
-async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && told ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}): Promise<string> {
+async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && told ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}${beforeNotice ? ", canTell = () => true" : ""}): Promise<string> {
 ${steps.join("\n")}
   return "done";
 }

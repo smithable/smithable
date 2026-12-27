@@ -69,7 +69,7 @@ outgoing:
   const timers = file("src/generated/timers.server.ts");
   // A date one reference away, with its offset, among the records that fit.
   expect(timers).toContain(
-    'q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
+    'q.select({ id: schema.bookings.id, at: schema.sessions.startsAt, createdAt: schema.bookings.createdAt, updatedAt: schema.bookings.updatedAt, relatedCreatedAt: schema.sessions.createdAt, relatedUpdatedAt: schema.sessions.updatedAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(from - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all()',
   );
   expect(timers).toContain(
     'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
@@ -83,8 +83,10 @@ outgoing:
   expect(timers).toContain('if (!still()) return Promise.resolve("skipped");');
   // And inside the action's own write: the claim still this attempt's, the record still due then (T2245).
   expect(timers).toContain(
-    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still(tx)) throw new NotOurs();\n      }, owned);",
+    "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still(tx)) throw new NotOurs();\n      }, owned, canTell);",
   );
+  expect(timers).toContain("dueOf(again.at) === due && !arrivedAfter(again, due)");
+  expect(timers).toContain('if (!canTell()) return "skipped";');
   expect(timers).toContain(
     'const owned: Owned = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',
   );
@@ -132,6 +134,12 @@ outgoing:
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',
+  );
+  expect(timers).toContain('const marker = { timer, record: 0, due: "seen" };');
+  expect(timers).toContain("const first = firstSeen(name, RULES.get(name)!, now);");
+  expect(timers).toContain("Math.max(firstSeen(name, RULES.get(name)!, now), last)");
+  expect(file("src/generated/timers.test.ts")).toContain(
+    "a timer has a new starting time when its rule changes",
   );
   // A failed clock run is tried again by its time; one left running on its last try is given up.
   expect(timers).toContain(
@@ -346,7 +354,7 @@ test("a timer whose time falls while its record waits for the payment runs once 
 app: { name: Fund, currency: EUR }
 models:
   Gift:
-    fields: { amount: money!, thankAt: datetime, thanked: bool }
+    fields: { name: string!, amount: money!, thankAt: datetime, thanked: bool }
   Note:
     fields: { gift: Gift!, text: string! }
 actions:
@@ -380,7 +388,12 @@ outgoing:
   type Row = Record<string, unknown>;
   type Test = (row: Row) => boolean;
   const due = new Date("2026-12-26T10:00:00Z").getTime();
-  const gift: Row = { id: 1, thankAt: new Date(due), payHeldAt: new Date(due - 60_000) };
+  const gift: Row = {
+    id: 1,
+    thankAt: new Date(due),
+    payHeldAt: new Date(due - 60_000),
+    name: "Ann's gift",
+  };
   const db = {
     select: (columns: Record<string, string>) => ({
       from: () => ({
@@ -411,6 +424,8 @@ outgoing:
     "lte",
     "isNull",
     "attempt",
+    "giftData",
+    "as",
     "thanksRecord",
     `return (${stripTypeScriptTypes(`const timer = ${code}`).replace("const timer = ", "")});`,
   )(
@@ -429,22 +444,29 @@ outgoing:
     async (run: { due: string }, _model: string, work: (owned: () => void) => Promise<string>) => {
       if (claims.includes(run.due)) return;
       claims.push(run.due);
-      await work(() => {});
+      return work(() => {});
     },
+    { get: async () => gift },
+    (name: string) => name,
     async (id: number) => {
       acted.push(id);
       return "done";
     },
-  ) as (now: Date, from: number, late: number) => Promise<number>;
+  ) as (
+    now: Date,
+    from: number,
+    ordinaryFrom: number,
+  ) => Promise<{ madeUp: number; expired: number; arrivedLate: number; records: string[] }>;
   const tick = (minutes: number) => {
     const now = due + minutes * 60_000;
-    return timer(new Date(now), now - 86_400_000, now - 86_400_000);
+    return timer(new Date(now), due - 60_000, now - 60_000);
   };
   await tick(1);
   expect([claims, acted]).toEqual([[], []]);
   gift.payHeldAt = null;
-  await tick(20);
-  await tick(21);
+  const threeDays = 3 * 24 * 60;
+  expect(await tick(threeDays)).toMatchObject({ madeUp: 1, records: ["Ann's gift"] });
+  expect(await tick(threeDays + 1)).toMatchObject({ madeUp: 0, records: [] });
   expect([claims, acted]).toEqual([["2026-12-26T10:00:00.000Z"], [1]]);
   // What refers to one that waits, by its date, waits with it: a timer's record, and a list mail's.
   expect(timers).toMatch(/from\(schema\.notes\)\.innerJoin\(.*isNull\(schema\.gifts\.payHeldAt\)/);
