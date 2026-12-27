@@ -1,7 +1,6 @@
-import { kebab } from "@smithable/core";
+import { kebab, plural } from "@smithable/core";
 import { modelFor } from "./concepts.js";
 import type { Rule } from "./rule.js";
-import { plural } from "./words.js";
 
 export const PAGE_RULES: Rule[] = [
   {

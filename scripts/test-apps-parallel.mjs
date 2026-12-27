@@ -7,6 +7,7 @@
 // hydration waited past its time (2026-10-18); the self-hosted CI runner runs three, since it
 // shares the machine with the sessions' own work.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
@@ -34,6 +35,7 @@ const ports = appBases(Number(process.env.TEST_APPS_PORT ?? 4400), examples.leng
 
 const passed = walkRecord("scripts/test-apps-parallel.mjs");
 const children = new Set();
+const specRun = process.env.SPEC_RUN ?? randomUUID();
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
     for (const child of children) child.kill(signal);
@@ -64,7 +66,7 @@ const run = (example, port, label = example) =>
   new Promise((resolve) => {
     const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
       cwd: repo,
-      env: { ...process.env, TEST_APPS_PORT: String(port) },
+      env: { ...process.env, SPEC_RUN: specRun, TEST_APPS_PORT: String(port) },
     });
     children.add(child);
     // Each line as it comes, so a stuck run shows which step it is in.

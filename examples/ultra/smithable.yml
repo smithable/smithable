@@ -216,6 +216,11 @@ outgoing:
     to: mail
     recipient: owner
     show: [session]
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
 
 payments:
   repairCollection:

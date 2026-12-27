@@ -65,6 +65,19 @@ describe("a field whose type cannot be read is one error, on its own line", () =
   });
 });
 
+test("the Booking starter's About page shows the week's sessions as a calendar", () => {
+  const path = "../../../examples/booking/smithable.yml";
+  const { ir } = validateSpec({ path, text: valid[path] as string });
+  const about = ir?.pages.find((page) => page.id === "about");
+  expect(about?.sections.find((section) => section.name === "week")).toEqual({
+    name: "week",
+    kind: "records",
+    model: "Session",
+    view: "calendar",
+    starts: "startsAt",
+  });
+});
+
 test("booking's classType: 7 is said once, though a list, a name, filters and a mail use it", () => {
   const text = valid["../../../examples/booking/smithable.yml"] as string;
   const edited = text.replace(/classType: ClassType!/, "classType: 7");

@@ -4,10 +4,12 @@
 import {
   type Allowed,
   type AuthIR,
+  article,
   type ContentIR,
   emptyContent,
   type FieldIR,
   humanize,
+  listed,
   type ModelIR,
   modelAccess,
   type PageIR,
@@ -201,10 +203,10 @@ export function answerQuestion(
       );
       const parts = [
         pages.length
-          ? `on the ${list(pages.map((p) => humanize(p.id).toLowerCase()))} ${pages.length === 1 ? "page" : "pages"}`
+          ? `on the ${listed(pages.map((p) => humanize(p.id).toLowerCase()))} ${pages.length === 1 ? "page" : "pages"}`
           : "",
         refs.length
-          ? `by ${list(refs.map((r) => plural(r)))}, which refer to ${article(the(model))}`
+          ? `by ${listed(refs.map((r) => plural(r)))}, which refer to ${article(the(model))}`
           : "",
       ].filter(Boolean);
       return {
@@ -237,17 +239,17 @@ export function answerQuestion(
         `in the ${the(owner)} form and list`,
         ...(formulas.length
           ? [
-              `in the ${list(formulas.map((f) => w.fieldLabel(owner, f)))} ${formulas.length === 1 ? "formula" : "formulas"}`,
+              `in the ${listed(formulas.map((f) => w.fieldLabel(owner, f)))} ${formulas.length === 1 ? "formula" : "formulas"}`,
             ]
           : []),
         ...(tiles.length
           ? [
-              `on the ${list([...new Set(tiles.map((p) => humanize(p.id).toLowerCase()))])} dashboard`,
+              `on the ${listed([...new Set(tiles.map((p) => humanize(p.id).toLowerCase()))])} dashboard`,
             ]
           : []),
       ];
       return {
-        text: `The ${w.fieldLabel(owner, field)} is used ${list(parts)}.`,
+        text: `The ${w.fieldLabel(owner, field)} is used ${listed(parts)}.`,
         concepts: [`model:${owner.name}`],
         rule: "where-used",
       };
@@ -273,12 +275,12 @@ export function answerQuestion(
     const parts = [
       ...(blocked.length
         ? [
-            `it cannot be deleted while ${list(blocked.map((h) => plural(h.model)))} still refer to it`,
+            `it cannot be deleted while ${listed(blocked.map((h) => plural(h.model)))} still refer to it`,
           ]
         : []),
       ...(cleared.length
         ? [
-            `${list(cleared.map((h) => `${plural(h.model)} lose their ${w.fieldLabel(h.model, h.field)}`))}`,
+            `${listed(cleared.map((h) => `${plural(h.model)} lose their ${w.fieldLabel(h.model, h.field)}`))}`,
           ]
         : []),
     ];
@@ -311,7 +313,7 @@ function describeModel(model: ModelIR, w: ReturnType<typeof wordsFor>): string {
     (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
   );
   const fields = own.map((f) => w.item(model, f));
-  return `${model.description ? `${model.description.replace(/\.$/, "")}. ` : ""}${w.pluralLabel(model)} have ${list(fields)}.`;
+  return `${model.description ? `${model.description.replace(/\.$/, "")}. ` : ""}${w.pluralLabel(model)} have ${listed(fields)}.`;
 }
 
 function describePage(page: PageIR, ir: SpecIR, w: ReturnType<typeof wordsFor>): string {
@@ -331,9 +333,4 @@ function describePage(page: PageIR, ir: SpecIR, w: ReturnType<typeof wordsFor>):
   return `The ${humanize(page.id).toLowerCase()} page (${page.route}) ${what}.`;
 }
 
-const article = (s: string) => (/^[aeiou]/.test(s) ? `an ${s}` : `a ${s}`);
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-function list(items: string[], last = "and"): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)}`;
-}

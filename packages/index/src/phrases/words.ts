@@ -35,9 +35,6 @@ export const singular = (w: string) =>
         ? w.slice(0, -1)
         : w;
 
-export const plural = (w: string) =>
-  /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : /(?:s|x|ch|sh)$/.test(w) ? `${w}es` : `${w}s`;
-
 /** British spellings people type, in the US spelling names are written in. */
 const american = (w: string) =>
   w

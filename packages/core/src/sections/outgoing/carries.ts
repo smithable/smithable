@@ -2,10 +2,9 @@
 // `validate --explain`, the app card and a change's consequences.
 import type { FieldIR, ModelIR, OutgoingIR, SpecIR } from "../../ir.js";
 import { channelsOf } from "../../ir.js";
-import { humanize } from "../../naming.js";
+import { humanize, listed } from "../../naming.js";
 import type { Effect } from "../../operation.js";
 import { notSendable } from "./body.js";
-import { andList } from "./shared.js";
 import { tellsText, whomText } from "./text.js";
 
 /** The fields an entry sends when it names none: each that may leave the app, not worked out. */
@@ -118,8 +117,8 @@ export function carriesChanged(
     if (!more.length && !gone.length) return [];
     const verb = channelsOf(o) ? "list" : "send";
     const what = [
-      more.length ? `will ${verb} ${andList(more)}` : "",
-      gone.length ? `will no longer ${verb} ${andList(gone)}` : "",
+      more.length ? `will ${verb} ${listed(more)}` : "",
+      gone.length ? `will no longer ${verb} ${listed(gone)}` : "",
     ].filter(Boolean);
     const says = `The ${channelsOf(o) ? "mail" : "call"} ${o.name} to ${whomText(o, "the record's owner")} ${what.join(" and ")}.`;
     return [{ says, model: now.model }];

@@ -1130,8 +1130,9 @@ const WASH_ROOM = {
   image:
     "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
 };
-/** Up to lg a picture under paper fades out at its foot; from there on its wash does it (styles.css). */
-const PAPER_FOOT = "max-lg:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
+/** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
+const PAPER_FOOT =
+  "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
   // The page's own text, buttons and links; the quiet lines take its full color.
@@ -1672,7 +1673,7 @@ function HeroView({
           data-layout="cover"
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
-          className="relative isolate overflow-hidden"
+          className={cn("relative isolate overflow-hidden", wash === "paper" && PAPER_FOOT)}
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
@@ -1686,7 +1687,6 @@ function HeroView({
             className={cn(
               "absolute inset-0 -z-10 size-full object-cover",
               roomy && WASH_ROOM.image,
-              wash === "paper" && PAPER_FOOT,
               ...crop,
             )}
           />
@@ -1847,7 +1847,10 @@ function HeroView({
         data-layout="photo"
         data-clear={clear}
         data-shortcuts={shortcutList ? "" : undefined}
-        className="relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center"
+        className={cn(
+          "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
+          wash === "paper" && PAPER_FOOT,
+        )}
       >
         {/* Marked below: over its wash (HeroMark). */}
         <img
@@ -1861,7 +1864,6 @@ function HeroView({
           className={cn(
             "absolute inset-0 -z-10 size-full object-cover",
             roomy && WASH_ROOM.image,
-            wash === "paper" && PAPER_FOOT,
             ...crop,
           )}
         />

@@ -35,6 +35,9 @@ outgoing:
   bookingReminder:
     subject: "Your Fallowglass session is tomorrow"
     text: "A reminder for {session}. Open your booking for details."
+  messageReceived:
+    subject: "Message from {name}"
+    text: Someone has written to the workshop. Open the message to answer it.
 
 assistant:
   name: Ask the workshop

@@ -11,6 +11,13 @@ models:
       place: { label: Where }
 
 pages:
+  privacy:
+    operator:
+      name: Torget
+      address: Torggatan 9, 22100 Mariehamn
+      email: owner@torget.example
+      country: Åland, Finland
+      hosting: in the EU
   catalog:
     title: For sale
     subtitle: Second-hand things from people nearby.

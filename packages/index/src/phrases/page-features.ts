@@ -1,4 +1,4 @@
-import { type FieldIR, filterable, sortableBy, USER_MODEL } from "@smithable/core";
+import { filterable, searchableFields, sortableBy, USER_MODEL } from "@smithable/core";
 import { fieldFor, pageFor } from "./concepts.js";
 import type { PhraseOperation, Rule, Scope } from "./rule.js";
 import { list } from "./words.js";
@@ -40,11 +40,6 @@ function listKeyChange(
   ];
 }
 
-const searchable = (field: FieldIR) =>
-  (field.type.kind === "scalar" &&
-    ["string", "text", "email", "phone", "url"].includes(field.type.name)) ||
-  field.type.kind === "choice";
-
 export const FEATURE_RULES: Rule[] = [
   {
     // "search customers by name on the customers page", "customers should be searchable by name and email"
@@ -70,7 +65,7 @@ export const FEATURE_RULES: Rule[] = [
       const fields: string[] = [];
       for (const phrase of list(m.groups.fields ?? "")) {
         const field = fieldFor(model, phrase);
-        if (!field || !searchable(field)) return null;
+        if (!field || !searchableFields(model).includes(field.name)) return null;
         fields.push(field.name);
       }
       const added = fields.filter((f) => !page.search?.includes(f));

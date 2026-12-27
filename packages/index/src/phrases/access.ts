@@ -1,7 +1,7 @@
-import { type AuthIR, patternInfo, type RoleGrants, USER_MODEL } from "@smithable/core";
+import { type AuthIR, patternInfo, plural, type RoleGrants, USER_MODEL } from "@smithable/core";
 import { modelFor, pageFor } from "./concepts.js";
 import type { PhraseOperation, Rule, Scope } from "./rule.js";
-import { dropArticles, plural, sentence, singular, words } from "./words.js";
+import { dropArticles, sentence, singular, words } from "./words.js";
 
 const ROLE_VERBS: Record<string, "read" | "create" | "write" | "delete"> = {
   delete: "delete",

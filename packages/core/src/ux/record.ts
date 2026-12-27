@@ -4,7 +4,7 @@
 import { isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
-import type { ModelIR, NamePartIR, SpecIR } from "../ir.js";
+import { isUpload, type ModelIR, type NamePartIR, type SpecIR } from "../ir.js";
 import { humanize } from "../naming.js";
 import { missingIn, plainly } from "../plain.js";
 import { readSummaryFields, type SummaryFields } from "../record-emphasis.js";
@@ -241,8 +241,7 @@ export function readRecord(
             f.defaultMe ||
             f.defaultFormula ||
             (f.type.kind === "relation" && f.type.model === model?.name && !f.type.many) ||
-            (f.type.kind === "scalar" &&
-              ["file", "files", "picture", "pictures", "sound"].includes(f.type.name));
+            isUpload(f);
           if (!filled)
             ctx.warning(
               pair.value,

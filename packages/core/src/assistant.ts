@@ -12,6 +12,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   storageOf,
+  storesPictures,
   titleField,
   USER_MODEL,
 } from "./ir.js";
@@ -123,7 +124,7 @@ function fieldWord(field: FieldIR): string {
                 type.name === field.name
                 ? ""
                 : type.name
-              : type.name === "picture" || type.name === "pictures"
+              : storesPictures(field)
                 ? "picture"
                 : type.name === "file" || type.name === "files"
                   ? "document"
@@ -568,10 +569,6 @@ function describeKind(model: ModelIR, actions: SpecIR["actions"], content: Conte
       : []),
   ].join("\n");
 }
-
-/** Marks which reference fields may take "me": those that refer to a user. */
-export const refersToUser = (filter: FieldFilter) =>
-  filter.by === "reference" && filter.model === USER_MODEL;
 
 /**
  * Whether a caller gets "Ask" in the app (the auth file's `assistant` block), and with what: a

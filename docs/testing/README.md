@@ -1,8 +1,10 @@
 # Which parts of the spec have a running-app check?
 
-Run `node scripts/spec-coverage.mjs` for the count. The check runs in `pnpm lint`.
+Use the latest successful full run with all examples. Download its `spec-checks-*` artifacts into one empty directory, with the JSON files side by side. Run `node scripts/spec-coverage.mjs --results DIRECTORY` at that revision to print the verified list and count. For a local run of all examples, use `test-results/spec`. The count names the run and its tested commit (or `local`). Retried jobs from that run count together. Missing checks, mixed commits or runs and changed check scripts invalidate the report.
 
-- [Assertions](spec-assertions.tsv) lists each credited entry with an example, a named browser flow in `scripts/test-apps.mjs` and the assertion that would fail if the behaviour changed.
+Running without `--results` checks the inventory and shows how many entries have links. This is the lint check. A link alone does not establish that a check passed.
+
+- [Assertions](spec-assertions.tsv) lists each linked entry with an example, a named browser flow in `scripts/test-apps.mjs` and the assertion that would fail if the behaviour changed.
 - [Not run yet](not-run.txt) lists everything still missing that evidence. Some entries may already have tests that have yet to be linked. Each line gives a task, a prefix and an explicit list of endings separated by `|`. For example, `T5914 smithable.yml.app. name|currency` covers just those two keys. A new sibling needs its own decision.
 
 ## Counting
@@ -14,7 +16,26 @@ Alternatives at the same path share entries. The number and text spellings of th
 ## Recording a check
 
 1. Find or add a flow in the full example run. Check the effect in the running app. A key appearing in YAML or a generated snapshot earns no credit on its own.
-2. In `checks` in `scripts/spec-coverage.mjs`, give the example, flow, unique failure message from its conditional throw and the paths the check exercises. Remove just those endings from the outstanding list. If the behaviour still needs a test, list the exact new endings there with the task that will cover them.
-3. Run `node scripts/spec-coverage.mjs --write` and review the assertion diff. The command only writes the assertion list. Lint rejects missing, stale or duplicate entries and checks that the example calls the flow and that the cited assertion is still present.
+2. Give the check a unique ID. Wrap its failure condition in `specFailed`, for example `if (specFailed("day-count", days !== 7)) throw new Error("Expected seven days");`. Keep the expected result independent of the code being checked.
+3. In `checks` in `scripts/spec-coverage.mjs`, list the example, flow, ID and paths. The recorder checks the temporary app’s YAML while the flow runs, including settings the test adds and later undoes. Skipping a linked check or catching a failed check still fails the example.
+4. Remove only the linked endings from the outstanding inventory and run `node scripts/spec-coverage.mjs --write` to refresh the source index. Review the diff and run full CI with all apps. Verify the resulting report before crediting the entries. Keep untested entries on the outstanding list with their task.
 
-The count measures documented checks. Reviewers verify that each assertion exercises the claimed behaviour. The full example run determines whether those checks pass on a given commit.
+## Auth checks
+
+The CRM checks compare delivery to the local outbox for an invited address outside the allowed domain, an uninvited address inside it and the owner. The Records example compares Ask on the same public list before and after signing in. The API example compares a member's and an assistant's ability to delete the same task. Where a parent setting and its selected value share a check, the assertion observes the selected child directly.
+
+The final steps of three walks change only disposable projects through CLI operations.
+
+| Walk | Expected result |
+| --- | --- |
+| Records | A visitor can ask for the card count after public Ask is enabled. A member previously refused the new card form can open it with full access. |
+| Ultra | A member previously refused the upload queue can open it with review access to all models. For the same request to start a task as in API, staff's read-only Ask offers the local model a read tool and no changes. |
+| API | A new account gets the member role and the listed owner becomes an administrator after each enters a code from the local outbox. The two provider buttons appear only when configured. |
+| API | Tasks remain available when notes are excluded. The assistant advertises the delete tool when enabled. An assistant key can edit a task but cannot complete it. A member key can complete that same task but cannot edit it. |
+
+The `confirm-change` check covers both `assistant.may` and its `change` value by observing the task change after confirmation. The `all-actions` check covers both `roles.*.actions` and its `all` value by completing a task without write access.
+
+### Outstanding auth checks
+
+- T5946 keeps `smithableAuth` and `smithableAuth=0.1` on the inventory list. Starting an app cannot distinguish which format versions the parser accepts.
+- T5967 covers only the Google and Facebook **buttons**. Signing in through either provider remains untested. The walk uses placeholders, has no live credentials and never contacts the providers.

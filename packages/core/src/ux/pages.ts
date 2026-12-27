@@ -11,8 +11,15 @@ import {
   readNameList,
   readString,
 } from "../context.js";
-import type { FieldIR, ModelIR, PageIR, PatternOf, SpecIR } from "../ir.js";
-import { isLongText } from "../ir.js";
+import {
+  type FieldIR,
+  isLongText,
+  type ModelIR,
+  type PageIR,
+  type PatternOf,
+  type SpecIR,
+  storesPictures,
+} from "../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
 import { pageModel } from "../patterns.js";
@@ -495,10 +502,7 @@ function readTableMark(read: PageRead, node: ParsedNode | null, where: string) {
   const mark = readString(ctx, node, `"mark" of ${where}`);
   if (mark === "initials" || mark === "none") return mark;
   if (mark === "picture") {
-    const picture = fields.some(
-      (f) =>
-        !f.formula && f.type.kind === "scalar" && ["picture", "pictures"].includes(f.type.name),
-    );
+    const picture = fields.some((f) => !f.formula && storesPictures(f));
     if (picture) return mark;
     ctx.error(
       node,
@@ -630,11 +634,7 @@ function readTable(read: PageRead, part: Entry): void {
             fields.map((f) => f.name),
           ),
         );
-      else if (
-        field.formula ||
-        field.type.kind !== "scalar" ||
-        (field.type.name !== "picture" && field.type.name !== "pictures")
-      )
+      else if (field.formula || !storesPictures(field))
         ctx.error(
           option.value,
           "invalid-value",
@@ -647,12 +647,7 @@ function readTable(read: PageRead, part: Entry): void {
     } else if (option.key === "open") {
       // A card's picture opens whole: the model needs a picture to show.
       const open = readString(ctx, option.value, `"open" of ${where}`);
-      const picture = fields.some(
-        (f) =>
-          !f.formula &&
-          f.type.kind === "scalar" &&
-          (f.type.name === "picture" || f.type.name === "pictures"),
-      );
+      const picture = fields.some((f) => !f.formula && storesPictures(f));
       if (open === "picture" && picture) {
         result.open = open;
         cardOnly.push({ key: "open", node: option.keyNode });

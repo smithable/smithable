@@ -9,6 +9,13 @@ models:
       addedOn: { label: Added }
 
 pages:
+  privacy:
+    operator:
+      name: Our Collection
+      address: Skolgatan 3, 22100 Mariehamn
+      email: hello@collection.example
+      country: Åland, Finland
+      hosting: in the EU
   home:
     hero:
       title: Mariehamn Skerry Beasts Collectors

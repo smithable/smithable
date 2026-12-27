@@ -9,13 +9,138 @@ import { explainSpec } from "./validate.js";
 
 const examples = new URL("../../../examples/", import.meta.url).pathname;
 
+test("validate explains inferred calendar, list, landing-card and sign-up choices", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "booking"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "schedule calendar: starts startsAt (by rule), block title classType · startsAt (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "home news cards of Post: badge status (hidden for published, the only value allowed by the public filter), amount none, text summary, picture cover",
+  );
+  expect(io.stdout).toContain(
+    "home classes cards of ClassType: badge level, amount none, text summary, picture none",
+  );
+  expect(io.stdout).toContain("class-types list columns: name, level, durationMinutes (by rule)");
+  expect(io.stdout).toContain("class-types list order: name (sort in smithable.ux.yml)");
+  expect(io.stdout).toContain(
+    "instructors list columns: name, portrait (columns in smithable.ux.yml)",
+  );
+  expect(io.stdout).toContain("instructors list order: newest first (by rule)");
+  expect(io.stdout).toContain(
+    "sign-up: open to anyone who can sign in (by rule: selfSignUp is true when omitted)",
+  );
+});
+
+test.each([
+  [
+    "[published]",
+    "badge status (hidden for published, the only value allowed by the public filter)",
+  ],
+  ["[published, draft]", "badge status"],
+])("validate describes the landing badge when the public filter is %s", async (filter, badge) => {
+  const booking = join(examples, "booking");
+  const dir = tempDir("smithable-");
+  cpSync(join(booking, "smithable.yml"), join(dir, "smithable.yml"));
+  const auth = readFileSync(join(booking, "smithable.auth.yml"), "utf8");
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    auth.replace("status: published }", `status: ${filter} }`),
+  );
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(`home news cards of Post: ${badge}, amount none`);
+});
+
+test("validate explains order choices, closed sign-up and both scopes of theme settings", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "ultra"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "supplies order: price price (order), quantity quantity (order), available available (order), wanted none (by rule), group none (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "supplies order cards of RepairKit: text description, picture photo (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "sign-up: invited people and configured administrators only (selfSignUp in smithable.auth.yml)",
+  );
+  expect(io.stdout).toContain(
+    "app theme: preset loom (theme.preset in smithable.ux.yml), body font Hanken Grotesk (app theme loom), heading font Newsreader (theme loom), density standard (theme.density in smithable.ux.yml), motion subtle (theme.motion in smithable.ux.yml), modes both (theme loom)",
+  );
+  expect(io.stdout).toContain(
+    "home theme: preset studio (pages.home.theme.preset in smithable.ux.yml), body font Inter (page theme studio), heading font Instrument Serif (theme studio), density comfortable (pages.home.theme.density in smithable.ux.yml), motion subtle (page theme studio), modes both (theme studio)",
+  );
+  expect(io.stdout.match(/^\S+ theme:/gm)).toHaveLength(2);
+});
+
+test("validate distinguishes order fields selected by shape from those written into the spec", async () => {
+  const ultra = join(examples, "ultra");
+  const dir = tempDir("smithable-");
+  const spec = readFileSync(join(ultra, "smithable.yml"), "utf8").replace(
+    /^ {6}(price: price|available: available|quantity: quantity)\n/gm,
+    "",
+  );
+  writeFileSync(join(dir, "smithable.yml"), spec);
+  cpSync(join(ultra, "smithable.auth.yml"), join(dir, "smithable.auth.yml"));
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "supplies order: price price (by rule), quantity quantity (by rule), available available (by rule), wanted none (by rule), group none (by rule)",
+  );
+  expect(io.stdout).toContain("app theme: preset modern (platform default)");
+});
+
+test("validate --write lists only the remaining theme and landing-card choices", async () => {
+  const dir = tempDir("smithable-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Shelf }
+models:
+  Item: { fields: { name: string!, price: money } }
+pages:
+  home:
+    landing:
+      hero:
+      featured: { records: Item }
+      quiet: { records: Item }
+`,
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  writeFileSync(
+    join(dir, "smithable.ux.yml"),
+    `smithableUx: 0.1
+theme: { preset: studio, brand: { font: Inter }, density: comfortable, motion: none }
+pages:
+  home:
+    theme: { preset: loom, density: comfortable }
+    sections:
+      quiet: { layout: ledger, figure: false }
+`,
+  );
+  const explained = captureIo();
+  expect(await run(["validate", dir, "--explain"], explained)).toBe(0);
+  expect(explained.stdout).toContain("app theme: preset studio");
+  expect(explained.stdout).toContain("home theme: preset loom");
+  expect(explained.stdout).toContain("home quiet cards of Item: badge none, amount hidden");
+
+  const written = captureIo();
+  expect(await run(["validate", dir, "--write"], written)).toBe(0);
+  const remaining = written.stdout.split("Still left to the rules:\n")[1];
+  expect(remaining).toContain("home theme: motion subtle (page theme loom)");
+  expect(remaining).toContain("home featured cards of Item: amount price");
+  expect(remaining).not.toContain("app theme:");
+  expect(remaining).not.toContain("home theme: preset");
+  expect(remaining).not.toContain("home quiet cards of Item:");
+});
+
 test("validate accepts a directory and summarizes a valid spec", async () => {
   const io = captureIo();
   const path = join(examples, "crm");
   expect(await run(["validate", path], io)).toBe(0);
   // The verdict first; then the notes (advice, with the operation that does it), the starter's one.
   expect(
-    io.stdout.startsWith(`${join(path, "smithable.yml")} is valid: 3 models, 5 pages.\n`),
+    io.stdout.startsWith(`${join(path, "smithable.yml")} is valid: 3 models, 6 pages.\n`),
   ).toBe(true);
   expect(io.stdout).toContain("1 note, advice the app is fine without:");
   expect(io.stdout).toContain("do: smithable op setFilters --page customers --fields segment");
@@ -103,6 +228,38 @@ test("validate --explain says where a form's message goes, and that a hero leads
   expect(io.stdout).toContain(
     "jobs contact: mails nobody itself (outgoing enquiryReceived tells of it), keeps a copy in Enquiry, its job filled with the record by the server",
   );
+});
+
+test("validate --explain says the English plural an app in another language is given (T5703)", async () => {
+  const dir = tempDir("smithable-plural-");
+  const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
+  write(
+    "smithable.yml",
+    "smithable: 0.1\napp: { name: Butik }\nmodels:\n  Customer: { fields: { name: string! } }\n  ClassType: { fields: { name: string! } }\n  Order: { fields: { title: string! } }\n",
+  );
+  write("smithable.auth.yml", "smithableAuth: 0.1\nsignIn: none\n");
+  const content =
+    "smithableContent: 0.1\nlanguage: sv\nmodels:\n  Customer: { label: Kund }\n  Order: { label: Order, pluralLabel: Ordrar }\n";
+  write("smithable.content.yml", content);
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stderr).toContain('Customer: the plural would be made by an English rule ("Kunds")');
+  const rule = "(by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)";
+  expect(io.stdout).toContain(`Customer: several are called "Kunds" ${rule}\n`);
+  expect(io.stdout).toContain(`ClassType: several are called "Class types" ${rule}\n`);
+  expect(io.stdout).not.toContain("Order: several are called");
+
+  const written = captureIo();
+  expect(await run(["validate", dir, "--write"], written)).toBe(0);
+  const remaining = written.stdout.split("Still left to the rules:\n")[1];
+  expect(remaining).toContain(`Customer: several are called "Kunds" ${rule}`);
+  expect(remaining).toContain(`ClassType: several are called "Class types" ${rule}`);
+  expect(remaining).not.toContain("Order: several are called");
+
+  write("smithable.content.yml", content.replace("language: sv", "language: en"));
+  const english = captureIo();
+  expect(await run(["validate", dir, "--explain"], english)).toBe(0);
+  expect(english.stdout).not.toContain("several are called");
 });
 
 test("validate --explain names what each mail carries, and what settled it", async () => {

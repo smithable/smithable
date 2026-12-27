@@ -46,6 +46,9 @@ pages:
     favorites: only
   review:
     review: all                    # for admins: the photos waiting for approval
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation:
   main: [catalog, myItems, saved, review]
