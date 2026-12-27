@@ -32,7 +32,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -45,7 +45,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -12070,7 +12070,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -14335,11 +14341,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -15187,7 +15193,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "cbc521ae generated",
+  "README.md": "ec83c00c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -15306,7 +15312,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
@@ -15345,7 +15351,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "87b1bc2f generated",
+  "src/lib/auth.ts": "f9308eba generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -15395,7 +15401,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/index.tsx": "aafcc5e4 generated",
   "src/routes/mcp.ts": "911cee15 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
-  "src/routes/sign-in.tsx": "9eb77c47 generated",
+  "src/routes/sign-in.tsx": "b27b4055 generated",
   "src/routes/team/activity.tsx": "4c8ebca2 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
@@ -15441,7 +15447,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -15454,7 +15460,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -22331,7 +22337,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -24105,11 +24117,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -25292,7 +25304,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "720a71fd generated",
+  "README.md": "ab651561 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -25414,7 +25426,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -25451,7 +25463,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "fc73bb90 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "3fae5187 generated",
+  "src/lib/auth.ts": "8d954a86 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -25483,7 +25495,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/services/$id.tsx": "72f44ed6 generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "ab9e49ec generated",
-  "src/routes/sign-in.tsx": "fd2c44ec generated",
+  "src/routes/sign-in.tsx": "6abfb526 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/team/activity.tsx": "c2e92d1b generated",
   "src/routes/team/index.tsx": "bc42f154 generated",
@@ -25533,7 +25545,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -25546,7 +25558,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -37614,7 +37626,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -42512,11 +42530,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -43551,7 +43569,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "e1aa8d31 generated",
+  "README.md": "4420d965 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -43706,7 +43724,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -43748,7 +43766,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "83e01f2d generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a3ea19ea generated",
+  "src/lib/auth.ts": "464e0939 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -43817,7 +43835,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sessions/$id.tsx": "a9c33740 generated",
   "src/routes/sessions/index.tsx": "aa657e0f generated",
   "src/routes/sessions/new.tsx": "2cd16009 generated",
-  "src/routes/sign-in.tsx": "fd2c44ec generated",
+  "src/routes/sign-in.tsx": "6abfb526 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/routes/team/activity.tsx": "4b480688 generated",
   "src/routes/team/index.tsx": "6872c17a generated",
@@ -43864,7 +43882,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -43877,7 +43895,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -50259,7 +50277,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -52153,11 +52177,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -53105,7 +53129,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "26c0c04d generated",
+  "README.md": "a6eeb7b7 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -53230,7 +53254,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -53264,7 +53288,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "12fe76b3 generated",
+  "src/lib/auth.ts": "981e23da generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -53294,7 +53318,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/services/$id.tsx": "cdccafbf generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "ab9e49ec generated",
-  "src/routes/sign-in.tsx": "fc26205e generated",
+  "src/routes/sign-in.tsx": "6dd2e690 generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
   "src/routes/team/activity.tsx": "f5835b50 generated",
@@ -53342,7 +53366,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -53355,7 +53379,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -57419,7 +57443,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -58871,11 +58901,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -59717,7 +59747,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a14f7fdf generated",
+  "README.md": "8b0a453d generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -59821,7 +59851,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -59853,7 +59883,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "52ef2bea generated",
+  "src/lib/auth.ts": "f0d086c5 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -59882,7 +59912,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/privacy/index.tsx": "fa1868e9 generated",
   "src/routes/robots[.]txt.ts": "a8709303 generated",
   "src/routes/services/index.tsx": "5d3e5c5c generated",
-  "src/routes/sign-in.tsx": "11f3b277 generated",
+  "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
   "src/routes/team/activity.tsx": "1a58ed94 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
@@ -59929,7 +59959,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -59942,7 +59972,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -68458,7 +68488,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -70500,11 +70536,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -71444,7 +71480,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "2a8c9a24 generated",
+  "README.md": "e02f478e generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -71577,7 +71613,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -71616,7 +71652,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/lib/app-card.server.ts": "d501619d generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "57be6567 generated",
+  "src/lib/auth.ts": "74b960ee generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -71648,7 +71684,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/orders/new.tsx": "9248ba2c generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
-  "src/routes/sign-in.tsx": "1155ec62 generated",
+  "src/routes/sign-in.tsx": "3e35c1d4 generated",
   "src/routes/team/activity.tsx": "93e8d99b generated",
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "612f127b generated",
@@ -71695,14 +71731,14 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 ## Mail
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -80917,7 +80953,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -82673,11 +82715,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -83438,7 +83480,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "929e2229 generated",
+  "README.md": "f0a0b4ab generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -83577,7 +83619,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -83619,7 +83661,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/lib/app-card.server.ts": "1e94b5dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "26751999 generated",
+  "src/lib/auth.ts": "03e49be2 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -83651,7 +83693,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/privacy/index.tsx": "96f36609 generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
   "src/routes/settings/index.tsx": "a62e8eee generated",
-  "src/routes/sign-in.tsx": "f931fe7c generated",
+  "src/routes/sign-in.tsx": "9fe2d536 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "3d0e5020 generated",
   "src/start.ts": "b0988775 kit",
@@ -83697,7 +83739,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -83712,7 +83754,7 @@ Browser push (\`to: push\`) needs no settings: the app makes a key pair at its f
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -93194,7 +93236,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -95229,11 +95277,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -96520,7 +96568,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ede08604 generated",
+  "README.md": "457dc9dc generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -96665,7 +96713,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/hours.ts": "f719b43a kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -96706,7 +96754,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/lib/app-card.server.ts": "160eee7a generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "29b4ad97 generated",
+  "src/lib/auth.ts": "1b45e282 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -96737,7 +96785,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/orders/index.tsx": "4d5d823a generated",
   "src/routes/orders/new.tsx": "1fcf1aaf generated",
   "src/routes/robots[.]txt.ts": "404154a4 generated",
-  "src/routes/sign-in.tsx": "11f3b277 generated",
+  "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "68c60616 generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
@@ -96788,14 +96836,14 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 ## Mail
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -100340,7 +100388,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -101962,11 +102016,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -102669,7 +102723,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "796894c0 generated",
+  "README.md": "a4d2dc42 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -102775,7 +102829,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -102814,7 +102868,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "dcb24550 generated",
+  "src/lib/auth.ts": "80a98035 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -102845,7 +102899,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/saved/$id.tsx": "61074426 generated",
   "src/routes/saved/index.tsx": "d67e3b31 generated",
   "src/routes/saved/new.tsx": "2e1b765a generated",
-  "src/routes/sign-in.tsx": "563d1820 generated",
+  "src/routes/sign-in.tsx": "f3f9c72a generated",
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "cce792f0 generated",
   "src/start.ts": "b0988775 kit",
@@ -102891,7 +102945,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -102904,7 +102958,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -108427,7 +108481,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -110084,11 +110144,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -111021,7 +111081,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "eff42475 generated",
+  "README.md": "667d490f generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -111142,7 +111202,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -111180,7 +111240,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "894dd5ff generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "d23e4797 generated",
+  "src/lib/auth.ts": "d09b3fae generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -111208,7 +111268,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/jobs/new.tsx": "cb9ed579 generated",
   "src/routes/privacy/index.tsx": "fb614639 generated",
   "src/routes/robots[.]txt.ts": "d304a0a1 generated",
-  "src/routes/sign-in.tsx": "fc26205e generated",
+  "src/routes/sign-in.tsx": "6dd2e690 generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
   "src/routes/team/activity.tsx": "cd9b615a generated",
@@ -112577,7 +112637,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -112662,14 +112722,14 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 ## Mail
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -115751,7 +115811,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -116717,11 +116783,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -117284,7 +117350,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "adefe546 generated",
+  "README.md": "92baba44 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -117385,7 +117451,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -117423,7 +117489,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "379234e2 generated",
+  "src/lib/auth.ts": "4557719b generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -117447,7 +117513,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/items/index.tsx": "91e1b4fa generated",
   "src/routes/items/new.tsx": "8db7507c generated",
   "src/routes/robots[.]txt.ts": "01580117 generated",
-  "src/routes/sign-in.tsx": "563d1820 generated",
+  "src/routes/sign-in.tsx": "f3f9c72a generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
@@ -117492,7 +117558,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -117505,7 +117571,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -123245,7 +123311,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -124861,11 +124933,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -125797,7 +125869,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "adfc70a5 generated",
+  "README.md": "cd0acb7f generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -125907,7 +125979,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -125937,7 +126009,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "13996027 generated",
+  "src/lib/auth.ts": "46441832 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -125964,7 +126036,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/service-hours/$id.tsx": "cfce8d2d generated",
   "src/routes/service-hours/index.tsx": "91097e50 generated",
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
-  "src/routes/sign-in.tsx": "11f3b277 generated",
+  "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
   "src/routes/team/activity.tsx": "9d5d748d generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
@@ -126012,7 +126084,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -126025,7 +126097,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -138557,7 +138629,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -141193,11 +141271,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -142426,7 +142504,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a0a124d3 generated",
+  "README.md": "3ff65651 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -142567,7 +142645,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
@@ -142607,7 +142685,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/lib/app-card.server.ts": "e0249b77 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "6aa6f8e9 generated",
+  "src/lib/auth.ts": "f328ce58 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -142649,7 +142727,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/mcp.ts": "0d8813db generated",
   "src/routes/overview/index.tsx": "b7fcafb7 generated",
   "src/routes/robots[.]txt.ts": "65fb164b generated",
-  "src/routes/sign-in.tsx": "11f3b277 generated",
+  "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
   "src/routes/team/activity.tsx": "7e6ef95f generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
@@ -142699,7 +142777,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -142712,7 +142790,7 @@ Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -149317,7 +149395,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -150883,11 +150967,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -151704,7 +151788,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d6148f4d generated",
+  "README.md": "3e873eb7 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -151824,7 +151908,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -151866,7 +151950,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/lib/app-card.server.ts": "a7e25420 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "dcd160a0 generated",
+  "src/lib/auth.ts": "22576a1b generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -151892,7 +151976,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/incoming/support.ts": "1c43aae6 generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
-  "src/routes/sign-in.tsx": "e52e206e generated",
+  "src/routes/sign-in.tsx": "333e34a0 generated",
   "src/routes/team/activity.tsx": "39cef141 generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
@@ -151938,7 +152022,7 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 
 ### Email
 
-People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. In production each network address can request a code 20 times a minute and enter one 20 times a minute, counted separately. The hourly limits on requests are five per email address and twenty per network address. Beyond them the same confirmation appears without sending mail. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
 
 ## Users and invitations
 
@@ -151953,7 +152037,7 @@ Payments are made on the payment provider's own page (\`payments: { provider: â€
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; in production Better Auth limits sign-in to 3 attempts per network address per 10 seconds, except for email codes (see Email). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -181898,7 +181982,13 @@ export const auth = betterAuth({
       : {}),
   },
   // On in every production build, not only where NODE_ENV says so (Better Auth's default).
-  rateLimit: { enabled: !import.meta.env.DEV },
+  rateLimit: {
+    enabled: !import.meta.env.DEV,
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    },
+  },
   // Email and password only serve the development sign-in; production builds leave it off. Nobody
   // signs up with a password: the development sign-in makes its users on the server.
   emailAndPassword: { enabled: import.meta.env.DEV || demoSignIn, disableSignUp: true },
@@ -188508,11 +188598,11 @@ function SignInPage() {
       kept={kept}
       onSendCode={async (address) => {
         const { error } = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "sign-in" });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
       }}
       onCode={async (address, code) => {
         const { error } = await authClient.signIn.emailOtp({ email: address, otp: code.replace(/\\s/g, "") });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);
         await router.invalidate();
         await router.navigate({ href: redirect });
       }}
@@ -193420,7 +193510,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "30a5e5c4 generated",
+  "README.md": "02cf0d04 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -193662,7 +193752,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/hours.ts": "f719b43a kit",
   "src/kit/import.server.ts": "699f9c9c kit",
   "src/kit/import.ts": "7ed6a7fc kit",
-  "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -193710,7 +193800,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "fc43946d generated",
+  "src/lib/auth.ts": "250a6bac generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -193793,7 +193883,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sessions/$id.tsx": "231bce87 generated",
   "src/routes/sessions/index.tsx": "b3237f12 generated",
   "src/routes/sessions/new.tsx": "08dfd250 generated",
-  "src/routes/sign-in.tsx": "1dedd1c4 generated",
+  "src/routes/sign-in.tsx": "74b0a45e generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "0ec9c9f9 generated",
   "src/routes/team/activity.tsx": "96e6f30d generated",
