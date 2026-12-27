@@ -134,9 +134,13 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
     said: () =>
       [
         ...Object.entries(env).flatMap(([name, value]) => (SECRET.test(name) ? [value ?? ""] : [])),
-        ...[...(input ?? "").matchAll(/"([^"]+)"/g)].map(([, text]) => text),
+        // Each text in it as it was sent, and as a program that read the JSON says it.
+        ...[...(input ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].flatMap(([sent, raw]) => [
+          raw,
+          JSON.parse(sent),
+        ]),
       ]
-        .filter((secret) => secret.length > 5)
+        .filter(Boolean)
         .sort((a, b) => b.length - a.length)
         .reduce((text, secret) => text.replaceAll(secret, "***"), said)
         .slice(-4000)

@@ -549,11 +549,16 @@ if (typeof window !== "undefined" && window.parent !== window) {
       ? { on, x: event.screenX, y: event.screenY, at: underPointer(on, event) }
       : null;
   }, true);
+  const strayed = (event) => Math.hypot(event.screenX - press.x, event.screenY - press.y) > 4;
+  // Moved off and back again is moved too.
+  document.addEventListener("pointermove", (event) => {
+    if (press && strayed(event)) press = null;
+  }, true);
   const pickedBy = (event) => {
     if (!press || !event.isTrusted || !event.detail) return event.target;
-    const { on, x, y, at } = press;
+    const { on, at } = press;
     if (!on.isConnected || !(event.target instanceof Node) || !event.target.contains(on)) return event.target;
-    if (Math.hypot(event.screenX - x, event.screenY - y) > 4) return event.target;
+    if (strayed(event)) return event.target;
     const now = underPointer(on, event);
     return Math.hypot(now.left - at.left, now.top - at.top) > 8 ? on : event.target;
   };

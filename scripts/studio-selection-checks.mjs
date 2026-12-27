@@ -423,7 +423,17 @@ export async function checkStudioSelection(browser, base, shot) {
           await scrolled(20);
           await page.mouse.move(x, y + height);
         }),
+      // Off and back again, onto the text that came under it.
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await page.mouse.move(x, y + height);
+          assert.ok((await scrolled(height)) > height / 2, "the page did not move");
+          await page.mouse.move(x, y);
+        }),
     ]) {
+      await scrolled(-10000);
+      // Text the last one left marked would be dragged, too.
+      await heading.evaluate((node) => node.ownerDocument.getSelection().removeAllRanges());
       await leave();
       await frame.locator("[data-hero][data-sm-selected]").waitFor();
       assert.equal(await heading.evaluate((node) => node.isContentEditable), false);

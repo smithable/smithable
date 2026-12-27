@@ -48,12 +48,14 @@ test("a secret it was given is not in the failure, in its environment, its input
     { env },
   );
   assert.match(given, /it has \*\*\*$/);
-  const input = JSON.stringify({ studioToken: "a-token-of-the-input" });
-  const echoed = await failure('process.stdin.on("data", (d) => console.log("read " + d))', {
-    input,
-  });
-  assert.match(echoed, /read /);
-  assert.doesNotMatch(echoed, /a-token/);
+  // Said as it was sent, and as read from the JSON; a short one too.
+  const input = JSON.stringify({ studioToken: 'a-token"of\\the-input', pin: "4711" });
+  const echoed = await failure(
+    'process.stdin.on("data", (d) => console.log("read " + d, ...Object.values(JSON.parse(d))))',
+    { input },
+  );
+  assert.match(echoed, /read .*\*\*\* \*\*\*$/);
+  assert.doesNotMatch(echoed, /a-token|the-input|4711/);
   // 4000 characters are kept: the cut falls inside the token.
   const cut = await failure(
     'console.log(process.env.SMITHABLE_STUDIO_TOKEN + "x".repeat(3990)); process.exit(3)',
