@@ -95,6 +95,7 @@ export function queueSms(
       }
     }
     if (!number || seen.has(number)) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("sms", number)) continue;
     seen.add(number);
     // A person with an account gets the link; a number on a record the title line alone, since
     // the page would ask them to sign in.

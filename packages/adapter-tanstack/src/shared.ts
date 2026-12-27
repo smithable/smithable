@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  channelsOf,
   closedLists,
   type FieldContent,
   type FieldIR,
@@ -23,6 +24,7 @@ import {
   type StandardActionIR,
   snake,
   type ThemeIR,
+  type TimerIR,
   USER_MODEL,
   type UxIR,
   uniqueScope,
@@ -57,6 +59,17 @@ export {
  * to the project and its tools, e.g. pnpm adds supply-chain exceptions to pnpm-workspace.yaml.
  */
 export type Zone = "generated" | "kit" | "scaffold" | "custom";
+
+/** Whether the timer's late notifications need one claim per recipient during recovery. */
+export function groupsLateNotices(ir: SpecIR, timer: TimerIR): boolean {
+  return (
+    timer.schedule.kind === "record" &&
+    timer.schedule.offset?.direction === "after" &&
+    ir.outgoing.some(
+      (entry) => "timer" in entry.when && entry.when.timer === timer.name && channelsOf(entry),
+    )
+  );
+}
 
 export interface GeneratedFile {
   path: string;

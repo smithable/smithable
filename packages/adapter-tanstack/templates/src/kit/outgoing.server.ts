@@ -64,6 +64,8 @@ export interface Happening {
   view?: (email: string) => string;
   /** The link to pay for the record (payments.md §4.1), one per recipient, where the texts say {pay}. */
   pay?: (email: string) => string;
+  /** While making up missed notices, take this recipient in the same transaction as the queue row. */
+  claimRecipient?: (channel: "mail" | "push" | "sms", recipient: string) => boolean;
   /* reply-to */
   /** Where a reply goes: one address from the record (reply-to.ts); without it, the app's own. */
   replyTo?: string;
@@ -263,6 +265,7 @@ export function queueMail(
     if (!email || !key || sent.has(key)) continue;
     if (!viewer && !person.id) continue;
     if (!own && viewer && (person.id === viewer.id || key === viewer.email.toLowerCase())) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("mail", key)) continue;
     sent.add(key);
     // Each recipient's own links: to the sent copy where the texts say {view}, to pay where {pay}.
     const address = happening.view?.(email);
