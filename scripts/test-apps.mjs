@@ -12590,11 +12590,7 @@ async function browserFlow(dir, base) {
     const outbox = join(dir, "data", "mail", "outbox");
     const priorMail = new Set(readdirSync(outbox));
     const visitor = await browser.newPage();
-    for (const address of [
-      "new.person@example.com",
-      "uninvited@acme.example",
-      "owner@acme.example",
-    ]) {
+    for (const address of ["new.person@example.com", "uninvited@acme.dev", "owner@acme.dev"]) {
       await open(visitor, `${base}/sign-in`);
       await visitor.locator("#sign-in-email").fill(address);
       await visitor.getByRole("button", { name: "Send me a code" }).click();
@@ -12608,9 +12604,9 @@ async function browserFlow(dir, base) {
           !priorMail.has(file) &&
           readFileSync(join(outbox, file), "utf8").includes(`To: ${address}`),
       );
-    for (let i = 0; i < 100 * P && !delivered("owner@acme.example"); i++)
+    for (let i = 0; i < 100 * P && !delivered("owner@acme.dev"); i++)
       await page.waitForTimeout(100);
-    if (!delivered("owner@acme.example"))
+    if (!delivered("owner@acme.dev"))
       throw new Error("the CRM owner's code did not reach the outbox");
 
     // Removing a member whom records name gives them to another (backlog A56): a customer's
@@ -12818,7 +12814,7 @@ async function browserFlow(dir, base) {
       throw new Error("sales can delete customers");
     if (specFailed("invited-domain", delivered("new.person@example.com")))
       throw new Error("an invitation must not override the CRM domain restriction");
-    if (specFailed("invite-only", delivered("uninvited@acme.example")))
+    if (specFailed("invite-only", delivered("uninvited@acme.dev")))
       throw new Error("an uninvited address in the allowed domain received a code");
     console.log("  ✓ browser: sales edit customers but cannot delete or merge them; admins can");
   } catch (error) {
@@ -14302,6 +14298,12 @@ test("the session cookie's name and attributes", async () => {
           }
         },
       );
+    // Creating a project drops the starter's sample domain. Restrict this preview
+    // to the owner's domain so the invitation and domain rules can be tested separately.
+    if (example === "crm") {
+      const domains = smithable(dir, "op", "setDomains", "acme.dev");
+      if (domains.code !== 0) throw new Error(domains.out);
+    }
     const receiver = example === "status" ? await callReceiver() : undefined;
     stop = await serve(dir, port + APP_PORT.dev, "dev", {
       ...receiver?.env,
@@ -14436,8 +14438,8 @@ test("the session cookie's name and attributes", async () => {
     }
     // The CRM's later steps work on its customers page as the starter has it.
     if (example === "crm")
-      step("undo takes the list's filters, sort, hearts and contact block back off", () => {
-        for (let i = 0; i < 4; i++) {
+      step("undo removes the preview domain, filters, sort, hearts and contact block", () => {
+        for (let i = 0; i < 5; i++) {
           const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0) throw new Error(undone.out);
         }

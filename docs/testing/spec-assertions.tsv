@@ -33,7 +33,7 @@ smithable.auth.yml.signIn	crm	browserFlow	if ( specFailed( "email-option", !(awa
 smithable.auth.yml.signIn.allowedDomains	crm	browserFlow	if (specFailed("invited-domain", delivered("new.person@example.com"))) throw new Error("an invitation must not override the CRM domain restriction");
 smithable.auth.yml.signIn.providers	crm	browserFlow	if ( specFailed( "email-option", !(await signInCard.locator('form[data-part="email"] input[type="email"]').isVisible()), ) ) throw new Error("the CRM must offer sign-in by email");
 smithable.auth.yml.signIn.providers[]=email	crm	browserFlow	if ( specFailed( "email-option", !(await signInCard.locator('form[data-part="email"] input[type="email"]').isVisible()), ) ) throw new Error("the CRM must offer sign-in by email");
-smithable.auth.yml.signIn.selfSignUp	crm	browserFlow	if (specFailed("invite-only", delivered("uninvited@acme.example"))) throw new Error("an uninvited address in the allowed domain received a code");
+smithable.auth.yml.signIn.selfSignUp	crm	browserFlow	if (specFailed("invite-only", delivered("uninvited@acme.dev"))) throw new Error("an uninvited address in the allowed domain received a code");
 smithable.auth.yml.signIn=none	product	productAccessFlow	if ( specFailed( "no-sign-in", signInStatus !== 404 || sample.status !== 200 || !(await sample.text()).includes("Offline guides"), ) ) throw new Error("the sample must open without a session and have no sign-in endpoint");
 smithable.content.yml.languages	booking	languagesFlow	if (specFailed("language", !/<html lang="sv"/.test(html))) throw new Error("/sv is not lang=sv");
 smithable.content.yml.languages[]=sv	booking	languagesFlow	if (specFailed("language", !/<html lang="sv"/.test(html))) throw new Error("/sv is not lang=sv");
