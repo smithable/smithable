@@ -12,7 +12,6 @@ import {
   fillColumns,
   generateApp,
   inTurn,
-  quoteReferences,
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
@@ -23,6 +22,7 @@ import {
   renameModelSql,
   STACK_PROFILE,
   trashKinds,
+  wholeReferences,
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
@@ -738,7 +738,7 @@ function migrate(
     );
   }
   const name = migration ? ["--name", migration.name] : [];
-  // The new migration, if any, with its references quoted (quoteReferences) and a rebuilt table
+  // The new migration, if any, with its references whole (wholeReferences) and a rebuilt table
   // copying only the columns it had (copyKeptColumns).
   const newest = () => {
     try {
@@ -761,7 +761,10 @@ function migrate(
   let own = convertColumns([], migration?.converts, migration?.fill);
   if (tag && tag !== before) {
     const file = join(dir, "drizzle", `${tag}.sql`);
-    const sql = quoteReferences(treeText(file));
+    const now = JSON.parse(
+      treeText(join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`)),
+    ) as Parameters<typeof wholeReferences>[1];
+    const sql = wholeReferences(treeText(file), now);
     const fills = [...(migration?.fill ?? [])];
     if (was && sql.includes("`__new_"))
       fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), was));
@@ -772,8 +775,7 @@ function migrate(
     );
     own = rest;
     // A trash that goes is emptied while its columns still say what is in it.
-    const now = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
-    const emptied = was ? emptyTrashSql(was, JSON.parse(treeText(now)), kinds) : [];
+    const emptied = was ? emptyTrashSql(was, now, kinds) : [];
     writeTreeFile(file, [...emptied, text].join("--> statement-breakpoint\n"));
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of

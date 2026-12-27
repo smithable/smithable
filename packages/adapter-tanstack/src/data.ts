@@ -585,7 +585,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
@@ -1287,7 +1287,6 @@ export function dataModule(
     : "";
   // What a record requires as it is now refuses the delete, of the record and of what goes with it.
   const needed = neededWith(ir, model).filter((m) => m === model || (trashing && m.trash));
-  const rootNeeded = roots.some((r) => neededWith(ir, r).length > 0);
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
     anyOf(
@@ -1437,7 +1436,6 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
         needed,
         guarded,
         inList,
-        rootNeeded,
         pointsAt,
         pictures,
         asListed,
@@ -4308,7 +4306,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** tally: the records the viewer may read added up in the query, for a dashboard and a chart. */
@@ -4383,8 +4381,6 @@ interface TrashBlock extends DataBlock {
   guarded: boolean;
   /** Whether a list of another record closes its records. */
   inList: boolean;
-  /** Whether a record it went to the trash with may be held there (needed.server.ts). */
-  rootNeeded: boolean;
   pointsAt: (m: string, path: string[]) => string;
   pictures: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
@@ -4400,7 +4396,7 @@ function trashFunctions(c: TrashBlock): string {
   const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
   const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
   const { asListed, shownOne, compute, dataOf, tell, dropPictures, closes, keeps } = c;
-  const { needed, rootNeeded, pointsAt, places } = c;
+  const { needed, pointsAt, places } = c;
   const self = n.data;
   // In the trash view: the record a member went with, by name, and how many went with a root.
   const groupShown = `${
@@ -4460,8 +4456,9 @@ ${members
         orderBy: (t) => [desc(t.deletedAt)],
         limit: ${TRASH_SHOWN},
       }),
-    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}${needed.length ? `\n    const heldBy = ${self}.heldBy(rows.map((row) => row.id));` : ""}
-    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""}${needed.length ? `, trashHeldBy: ${roots.length ? "row.deletedWith && withTitle.has(row.deletedWith) ? null : " : ""}heldBy.get(row.id) ?? null` : ""} }))`, "return ")}
+    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
+    const heldBy = ${self}.heldBy(rows.map((row) => row.id));
+    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""}, trashHeldBy: ${roots.length ? "row.deletedWith && withTitle.has(row.deletedWith) ? null : " : ""}heldBy.get(row.id) ?? null }))`, "return ")}
   },
 
   /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -4476,12 +4473,11 @@ ${members
       row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
       deletedAt: row.deletedAt as Date,
       by: ${byName},
-      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),${needed.length ? `\n      heldBy: ${self}.heldBy([id]).get(id) ?? null,` : ""}${rootNeeded ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
+      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: ${self}.heldBy([id]).get(id) ?? null,${roots.length ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
     };
   },
-${
-  needed.length
-    ? `
+
   /** What is removed for good when this is, itself among them ("${model.name}:12"): it holds nothing. */
   goesWith(id: number): Set<string> {${members.some((m) => m.trash) ? "\n    const ids = [id];" : ""}
     return new Set([\`${model.name}:\${id}\`${members
@@ -4493,20 +4489,31 @@ ${
       .join("")}]);
   },
 
-  /** What requires each of these in the trash, or what would go with it, as it is now ("2 invoices"): it stays past its thirty days. */
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(${needed.includes(model) ? "shown?: number[]" : ""}): Holding[] {
+    return ${needed.length ? "[\n      ..." : ""}heldRecords(${JSON.stringify([model, ...members.filter((m) => m.trash)].map((m) => m.name))})${
+      needed.length
+        ? `,
+      ...db
+        .transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `shown ? [${JSON.stringify(m.name)}, shown] : ${inTrash(m)}` : inTrash(m))).join(", ")}]))
+        .map((x) => ({ by: x.need.by, record: x.record, model: x.need.model, id: x.id })),
+    ]`
+        : ""
+    };
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = db.transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `[${JSON.stringify(m.name)}, shown]` : inTrash(m))).join(", ")}]));
+    const holding = ${self}.holding(${needed.includes(model) ? "shown" : ""});
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = ${self}.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.need.model}:\${x.id}\`) && !goes.has(\`\${x.need.by}:\${x.record}\`));
+      const its = holds(${self}.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
   },
-`
-    : ""
-}
+
   /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
   restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
     const rows = db
@@ -4556,35 +4563,35 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
       .all()${allowed};
-${
-  needed.length
-    ? `    const deleted = ${self}.eraseFree(viewer, rows.map((row) => row.id));
-    return { deleted, skipped: new Set(ids).size - deleted };`
-    : `    ${self}.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };`
-}
+    const deleted = ${self}.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
   },
-${
-  needed.length
-    ? `
-  /** erase, without those a record still requires, which stay: how many went; refused when none can. */
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    let left = ids;
-    for (;;)
-      try {
-        ${self}.erase(viewer, left, app);
-        return left.length;
-      } catch (error) {
-        // All that is held at once: what holds it stays, whatever else goes.
-        const held = error instanceof StillNeeded ? error.records : new Set<string>();
-        const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
-        if (!free.length || free.length === left.length) throw error;
-        left = free;
-      }
-  },
-`
-    : ""
+    const free = freeOf(ids, ${self}.holding(), ${self}.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("${model.name}", free.length || app ? free : ids.slice(0, 1), (${needed.length ? "some" : "lot"}) => {
+${
+  needed.length
+    ? `      let left = some;
+      for (;;)
+        try {
+          ${self}.erase(viewer, left, app);
+          return left.length;
+        } catch (error) {
+          // All that is required at once: what requires it stays, whatever else goes.
+          const held = error instanceof StillNeeded ? error.records : new Set<string>();
+          const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
+          if (!free.length || free.length === left.length) throw error;
+          left = free;
+        }`
+    : `      ${self}.erase(viewer, lot, app);
+      return lot.length;`
 }
+    });
+  },
+
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
   erase(viewer: Viewer | null, ids: number[], app = false): void {
     let after: (() => void)[] = [];
@@ -4641,22 +4648,18 @@ ${dropPictures(
   /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
   purge(now = Date.now()): number {
     const old = db
-      .select({ id: ${n.table}.id${rootNeeded ? `, deletedWith: ${n.table}.deletedWith` : ""} })
+      .select({ id: ${n.table}.id${roots.length ? `, deletedWith: ${n.table}.deletedWith` : ""} })
       .from(${n.table})
       .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
-      .all()${rootNeeded ? "\n      // What went with a record that is still there goes when it does.\n      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))" : ""}
+      .all()${roots.length ? "\n      // What went with a record that is still there goes when it does.\n      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))" : ""}
       .map((row) => row.id);
-${
-  needed.length
-    ? `    try {
+    try {
       return ${self}.eraseFree(null, old, true);
     } catch (error) {
-      if (!(error instanceof StillNeeded)) throw error;
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
       return 0;
-    }`
-    : `    ${self}.erase(null, old, true);
-    return old.length;`
-}
+    }
   },${
     roots.length
       ? `
