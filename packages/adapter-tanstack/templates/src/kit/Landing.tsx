@@ -2186,6 +2186,8 @@ function FeaturesView({
   /** A short line over the title, e.g. what the section is ("Why us"). */
   eyebrow?: string;
 }) {
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "features"}
@@ -2220,9 +2222,9 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
+                <Under className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
-                </h3>
+                </Under>
               )}
               {item.text && (
                 <p className="text-muted-foreground" {...mark(texts, `items.${i}.text`)}>
@@ -2396,6 +2398,8 @@ function RecordCardsView({
       )}
     </>
   );
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id}
@@ -2460,9 +2464,9 @@ function RecordCardsView({
             .slice(0, 7)
             .map((day) => (
               <section key={day} data-part="day" aria-label={longDate(day)}>
-                <h3 className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
+                <Under className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
                   {longDate(day)}
-                </h3>
+                </Under>
                 <ul className="divide-y">
                   {cards
                     .filter((card) => card.day === day)
@@ -2498,7 +2502,7 @@ function RecordCardsView({
                       {timesText(card.when, card.until)}
                     </p>
                   )}
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2517,7 +2521,7 @@ function RecordCardsView({
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2551,7 +2555,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2588,7 +2592,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2634,6 +2638,8 @@ function PricingView({
 }) {
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "pricing"}
@@ -2654,9 +2660,9 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
+              <Under className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
-              </h3>
+              </Under>
               {plan.price && (
                 <p>
                   <span

@@ -49,3 +49,15 @@ test("sizes follow the browser's text, the waiting page holds still and Yes and 
     expect(TEMPLATES[file], file).not.toMatch(/text-\[\d+px\]/);
   expect(TEMPLATES["src/kit/Live.tsx"]?.match(/min-h-6 min-w-8 underline/g)).toHaveLength(2);
 });
+
+test("headings skip no level, names are not cut at one line and a tip can be closed", () => {
+  const { "src/kit/Landing.tsx": landing = "", "src/kit/AppShell.tsx": shell = "" } = TEMPLATES;
+  expect(landing.match(/const Under = title \? "h3" : "h2";/g)).toHaveLength(3);
+  expect(shell).not.toContain("title={shell.appName}");
+  expect(shell).not.toContain("title={viewer.email}");
+  const filters = TEMPLATES["src/kit/Filters.tsx"] ?? "";
+  expect(filters).toContain(
+    'if (event.key === "Escape") tip.current?.setAttribute("data-closed", "")',
+  );
+  expect(filters).not.toContain("pointer-events-none absolute top-full");
+});

@@ -164,7 +164,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           // One landmark around the name and the links, however they are laid out.
           <nav aria-label={w.mainMenu} data-kit="nav-top" className="contents">
             {centered && <TopLinks {...bare} half="start" />}
-            <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+            <p className="line-clamp-2 min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
               <AppName {...shell} />
             </p>
             <TopLinks
@@ -174,7 +174,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
             />
           </nav>
         ) : (
-          <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+          <p className="line-clamp-2 min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} />
           </p>
         )}
@@ -307,7 +307,7 @@ function AppName({
         className={`size-6 shrink-0 rounded-[4px] object-contain ${wrap ? "mt-1.5" : ""}`}
       />
       {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
-      <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
+      <span className="min-w-0">
         <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
           {appName}
         </span>
@@ -424,9 +424,7 @@ function Navigation({
                   settings={settings}
                 />
               ) : (
-                <p className="truncate font-semibold" title={viewer.email}>
-                  {viewer.name}
-                </p>
+                <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
               )}
               <p className="capitalize">{viewer.role}</p>
               <button

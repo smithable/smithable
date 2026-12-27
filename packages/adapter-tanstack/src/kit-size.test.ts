@@ -32,12 +32,12 @@ const LINES: Record<string, number> = {
   "FieldInput.tsx": 345,
   "FileInput.tsx": 386,
   "Film.tsx": 150,
-  "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
+  "Filters.tsx": 963, // A tip is hovered and closed with Escape.
   "ImportDialog.tsx": 285,
   "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
-  "Landing.tsx": 3548, // The skip link and its main.
+  "Landing.tsx": 3554, // The skip link, and card headings that skip no level.
   "Languages.tsx": 68,
   "LegalPage.tsx": 256,
   "Live.tsx": 181,

@@ -323,11 +323,31 @@ export function Filters({
 
 /** What an icon does, in words, under it: on hover and when the keyboard reaches it. */
 function Tip({ children, end = false }: { children: React.ReactNode; end?: boolean }) {
+  const tip = useRef<HTMLSpanElement>(null);
+  // Escape closes it while it shows; leaving its icon lets it show again.
+  useEffect(() => {
+    const icon = tip.current?.parentElement;
+    if (!icon) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") tip.current?.setAttribute("data-closed", "");
+    };
+    const open = () => tip.current?.removeAttribute("data-closed");
+    document.addEventListener("keydown", close);
+    icon.addEventListener("pointerleave", open);
+    icon.addEventListener("focusout", open);
+    return () => {
+      document.removeEventListener("keydown", close);
+      icon.removeEventListener("pointerleave", open);
+      icon.removeEventListener("focusout", open);
+    };
+  }, []);
   return (
     <span
+      ref={tip}
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
+        // The pointer may move onto it: the strip before it bridges the gap under the icon.
+        "data-closed:hidden! before:absolute before:inset-x-0 before:-top-1.5 before:h-1.5 absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
         end && "right-0",
       )}
     >
