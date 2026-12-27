@@ -364,7 +364,8 @@ test("a calendar coloured by a choice gives each block the value in words", () =
     undefined,
     "smithableUx: 0.1\npages:\n  schedule: { calendar: { colorBy: status } }\n",
   )("src/routes/schedule/index.tsx");
-  expect(route).toContain('planned: "Planned"');
-  expect(route).toContain('cancelled: "Cancelled"');
-  expect(route).toContain("[String(row.status)]");
+  // Read from the model's own labels: a label is written once (words-once.md).
+  expect(route).toContain(
+    'Ui.fields.find((f) => f.name === "status")?.choices?.find((c) => c.value === row.status)?.label',
+  );
 });

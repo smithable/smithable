@@ -225,10 +225,11 @@ function calendarCode(
       const value = through ? `colors.get(${refKey} as number)` : `row.${colorBy.field}`;
       if (through)
         colorLoad = `\n    // Each ${target.name}'s ${colorBy.field}, for the blocks' colour (none where the viewer may not read them).\n    const colors = new Map((await ${names(target, t).data}.list(viewer).catch(() => [])).map((r) => [r.id, r.${colorBy.field}]));`;
-      // The colour says a value: the block says it in words too.
-      const labels = t.field(target, field as FieldIR).values ?? {};
-      const said = Object.fromEntries(values.map((v) => [v, labels[v] ?? humanize(v)]));
-      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),\n        said: (${literal(said)} as Record<string, string>)[String(${value})],`;
+      // The colour says a value: the block says it in words too, by the label the model's
+      // description has (a label is written once, words-once.md).
+      const words = names(target, t);
+      imports.add(words.module, words.ui);
+      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),\n        said: ${words.ui}.fields.find((f) => f.name === ${JSON.stringify(colorBy.field)})?.choices?.find((c) => c.value === ${value})?.label,`;
       imports.add("#/kit/Calendar", "colorOf");
     }
   }
