@@ -1,7 +1,7 @@
 // The app's trash.server.ts: emptying every model's trash after thirty days.
 
 import { kebab, type SpecIR } from "@smithable/core";
-import { HEADER, modelNamed, names, references, type Texts } from "../shared.js";
+import { HEADER, modelNamed, names, references, type Texts, tableNames } from "../shared.js";
 
 /**
  * The trash's daily emptying, once for the app (docs/design/trash.md): what has been in a trash
@@ -25,7 +25,20 @@ export function trashModule(ir: SpecIR, t: Texts): string {
   return `${HEADER}// The trash's daily emptying (docs/design/trash.md): what has been in a trash for thirty days goes
 // for good, the models that point to others first (docs/design/delete-together.md).
 import { log } from "#/kit/log.server";
+import { databaseHolds, type Holding, holders as named } from "#/kit/trash.server";
+${ir.models.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
 ${models.map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`).join("\n")}
+
+/** The app's kinds of record, as the trash names what holds a record there. */
+const kinds = () => ({
+${ir.models.map((m) => `  ${m.name}: { table: ${JSON.stringify(tableNames(m).sqlTable)}, ...${names(m, t).ui} },`).join("\n")}
+});
+
+/** What the database keeps records of these kinds in the trash for. */
+export const heldRecords = (models: string[]): Holding[] => databaseHolds(kinds(), models);
+
+/** "2 invoices and 1 bill": the records that hold one. */
+export const holders = (its: Pick<Holding, "by" | "record">[]): string => named(kinds(), its);
 
 /** Empties every trash of what is thirty days old; how many records went. */
 export function purgeTrash(now = Date.now()): number {
