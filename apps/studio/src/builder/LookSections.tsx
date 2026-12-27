@@ -1,7 +1,7 @@
 // The Look tab's page sections: their order, a landing page's look, and each section's appearance.
 
 import { HERO_ACROSS, humanize, type PageUx, SECTION_LOOKS } from "@smithable/core";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { PendingInput } from "./pending-edit";
@@ -107,7 +107,15 @@ export function SectionAppearance({
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
-          if (values === "unit" && ux.looks?.[section.name]?.layout !== "ledger") return null;
+          if (values === "unit")
+            return ux.looks?.[section.name]?.layout !== "ledger" ? null : (
+              <FigureChoice
+                key={`${section.name}.${key}`}
+                section={humanize(section.name)}
+                figure={ux.looks[section.name]?.figure}
+                set={set}
+              />
+            );
           // A stage hero's list page, by its name (unsaid, the first list in the navigation).
           if (values === "page")
             return heroLayoutOf(section.name) !== "stage" && !current ? null : (
@@ -162,7 +170,7 @@ export function SectionAppearance({
           // Keys whose first value is not the section's own (a hero's overlay and eyebrow): a
           // Default of their own, which takes the key away.
 
-          return values === "text" || values === "unit" ? (
+          return values === "text" ? (
             <label
               key={`${section.name}.${key}`}
               htmlFor={inputId}
@@ -173,7 +181,7 @@ export function SectionAppearance({
                 id={inputId}
                 aria-label={label}
                 defaultValue={String(current ?? "")}
-                placeholder={values === "unit" ? "Unit or false to hide" : "A plan's name"}
+                placeholder="A plan's name"
                 onBlur={(e) => {
                   const value = e.target.value.trim() || "default";
                   if (value !== String(current ?? "default")) void set(value);
@@ -197,6 +205,75 @@ export function SectionAppearance({
             />
           );
         }),
+      )}
+    </div>
+  );
+}
+
+export type Figure = "number" | "unit" | "none";
+
+/** What a ledger row's `figure` in smithable.ux.yml says: no key, a unit's text, or false. */
+export const figureChoice = (figure: string | false | undefined): Figure =>
+  figure === undefined ? "number" : figure === false ? "none" : "unit";
+
+/** setSectionLook's value for a choice; a unit left empty takes the key away. */
+export const figureValue = (choice: Figure, unit = ""): string =>
+  choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
+
+/** A ledger row's figure: the number, the number with a unit (then typed), or none. */
+export function FigureChoice({
+  section,
+  figure,
+  set,
+}: {
+  section: string;
+  figure: string | false | undefined;
+  set: (value: string) => unknown;
+}) {
+  const controlId = useId();
+  const unitId = useId();
+  const stored = figureChoice(figure);
+  // "With a unit" has nothing to write until one is typed; a change to the file ends the wait.
+  const [asked, setAsked] = useState<{ over: string | false | undefined }>();
+  const choice = asked && asked.over === figure ? "unit" : stored;
+  const label = `Figure of ${section}`;
+  const unit = typeof figure === "string" ? figure : "";
+  return (
+    <div className="space-y-1">
+      <label htmlFor={controlId} className="flex items-center justify-between gap-2">
+        <span>{label}</span>
+        <Select
+          id={controlId}
+          aria-label={label}
+          value={choice}
+          options={[
+            ["number", "Show the number"],
+            ["unit", "Show it with a unit"],
+            ["none", "Leave it out"],
+          ]}
+          onChange={(event) => {
+            const next = event.target.value as Figure;
+            setAsked(next === "unit" && stored !== "unit" ? { over: figure } : undefined);
+            if (next !== "unit" && next !== stored) void set(figureValue(next));
+          }}
+          className="w-44"
+        />
+      </label>
+      {choice === "unit" && (
+        <label htmlFor={unitId} className="flex items-center justify-between gap-2">
+          <span>Unit of {section}</span>
+          <PendingInput
+            id={unitId}
+            aria-label={`Unit of ${section}`}
+            defaultValue={unit}
+            placeholder="min"
+            onBlur={(e) => {
+              const value = figureValue("unit", e.target.value);
+              if (value !== (unit || "default")) void set(value);
+            }}
+            className="h-8 w-44 rounded border border-line px-2 text-xs"
+          />
+        </label>
       )}
     </div>
   );
