@@ -3090,9 +3090,15 @@ async function languagesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   let added = false;
+  // The footer's line follows the page's language (the words are the kit's, the name is not).
+  const builtWith = (text) =>
+    page.locator('footer [data-part="built-with"]', { hasText: text }).waitFor({
+      timeout: 15000 * P,
+    });
   try {
     ok(smithable(dir, "op", "addLanguage", "sv"));
     added = true;
+    ok(smithable(dir, "op", "setBuiltWith", "on"));
     ok(
       smithable(
         dir,
@@ -3130,8 +3136,10 @@ async function languagesFlow(dir, base) {
     // The switch, in a browser: from Swedish to English and back.
     await open(page, `${base}/sv`);
     await page.getByRole("heading", { name: "Hitta ditt lugn" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Byggd med Smithable$/);
     await page.locator('[data-kit="languages"]').getByRole("link", { name: "English" }).click();
     await page.getByRole("heading", { name: "Find your calm" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Built with Smithable$/);
     if (new URL(page.url()).pathname !== "/") throw new Error(`the switch went to ${page.url()}`);
     // Signed in, the switch keeps the choice with the person (languages.md §3.2): another
     // browser of theirs, with no choice of its own, opens their pages in it.
@@ -3146,7 +3154,7 @@ async function languagesFlow(dir, base) {
     await open(other, `${base}/my-bookings`);
     await other.locator('html[lang="sv"]').waitFor({ timeout: 15000 * P });
     console.log(
-      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them; signed in, the choice is kept with the person and another browser of theirs opens in it",
+      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them, the footer's Built with line too; signed in, the choice is kept with the person and another browser of theirs opens in it",
     );
   } catch (error) {
     console.log(
@@ -3155,7 +3163,10 @@ async function languagesFlow(dir, base) {
     failures.push("languages");
   } finally {
     await browser.close();
-    if (added) smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    if (added) {
+      smithable(dir, "op", "setBuiltWith", "off");
+      smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    }
   }
 }
 

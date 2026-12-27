@@ -30,4 +30,10 @@ test("setBuiltWith on writes the key and off takes it away, the rest of the file
   const off = applyOperation(on.files, "setBuiltWith", { value: "off" });
   expect(off.ok && off.files.ux).toBe(ux);
   expect(applyOperation({ spec, ux }, "setBuiltWith", { value: "maybe" }).ok).toBe(false);
+  // A file that says false in its own hand: on changes that line, off takes it away.
+  const no = "smithableUx: 0.1\nbuiltWith: false\nchrome: dark\n";
+  const said = applyOperation({ spec, ux: no }, "setBuiltWith", { value: "on" });
+  expect(said.ok && said.files.ux).toBe(no.replace("false", "true"));
+  const gone = applyOperation({ spec, ux: no }, "setBuiltWith", { value: "off" });
+  expect(gone.ok && gone.files.ux).toBe("smithableUx: 0.1\nchrome: dark\n");
 });
