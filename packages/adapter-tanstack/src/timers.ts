@@ -11,21 +11,25 @@ import {
   type OutgoingListIR,
   type SpecIR,
   type TimerIR,
+  titleField,
 } from "@smithable/core";
 import { askedFields } from "./actions/asked.js";
 import { actionNames } from "./actions.js";
 import { wantedCode, wantedSql } from "./data/helpers.js";
+import { nameFunction } from "./names.js";
 import {
   allOf,
   type Called,
+  composedName,
   dataKey,
   groupsLateNotices,
   HEADER,
   importedAs,
+  longTitle,
   modelNamed,
   names,
   SCHEMA_IMPORT,
-  shownTitleKey,
+  shownTitle,
   type Texts,
   tableRef,
   there,
@@ -103,8 +107,9 @@ test("the first ordinary run after recovery is skipped only within half its gap"
   let calls = 0;
   const work = async () => { calls++; return "done"; };
   const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
-  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: madeUpAt, ordinaryFrom: next - 3_600_000 });
-  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next };
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
   await attempt(run(1, next), undefined, work, undefined, ordinary);
   await attempt(run(1, next), undefined, work, undefined, ordinary);
   expect(calls).toBe(1);
@@ -112,7 +117,7 @@ test("the first ordinary run after recovery is skipped only within half its gap"
     eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
   )).get()?.outcome).toBe("skipped");
   await attempt(run(2, next), undefined, work, undefined, ordinary);
-  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later });
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
   expect(calls).toBe(3);
 });
 ${
@@ -304,8 +309,8 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
       const shift = offset && !days ? ` ${sign} ${offset.amount * UNIT_MS[offset.unit]}` : "";
       return `
 /** ${timer.name}: for each record whose time has come, in the window since \`from\`. */
-const ${camel(timer.name)}Timer: RecordTimer = async (now, from, ordinaryFrom, automatic = true) => {
-  const summary = emptyRecovery();${beforeNotice ? "\n  const started = performance.now();" : ""}${prelude}
+const ${camel(timer.name)}Timer: RecordTimer = async (now, from, ordinaryFrom, actualNow, automatic = true) => {
+  const summary = emptyRecovery();${prelude}
   const rows = (only?: number, q: Pick<typeof db, "select"> = db) => ${query.replace(/^db\./, "q.")};
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
@@ -328,14 +333,14 @@ ${
   beforeNotice
     ? `    const deadline = ${at};
     const canTell = () => {
-      expired = timerNoticeExpired(deadline, now.getTime() + performance.now() - started);
+      expired = timerNoticeExpired(deadline, actualNow());
       return !expired;
     };\n`
     : ""
 }    const outcome = await attempt(run, ${JSON.stringify(m.name)}, async (owned) => {
       if (summary.records.length < 20${beforeNotice || notificationOnly ? "" : " && due < ordinaryFrom"}) {
         const named = await ${data}.get(${actor}, row.id);
-        label = String(named?.[${JSON.stringify(shownTitleKey(ir, m.name))}] ?? label);
+        if (named) label = ${recoveryName(m, "named", "label", use)};
       }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
@@ -360,7 +365,7 @@ ${
         owned(tx);
         if (!still(tx)) throw new NotOurs();
       }, owned${beforeNotice ? ", canTell" : ""}${afterNotice ? ", automatic && due < ordinaryFrom ? { at: due, now } : undefined" : ""});
-    }, undefined, automatic ? { at: due, now, ordinaryFrom } : undefined);
+    }, undefined, automatic ? { at: due, now, ordinaryFrom, actualNow } : undefined);
     if (!outcome) continue;
     const madeUp = outcome === "done" && due < ordinaryFrom${!run ? " && !expired" : ""};
     if (madeUp) summary.madeUp++;
@@ -419,7 +424,7 @@ ${
       if (madeUp) summary.madeUp++;
       if (arrivedLate) summary.arrivedLate++;
       if ((madeUp || arrivedLate) && summary.records.length < 20)
-        summary.records.push(String(row[${JSON.stringify(shownTitleKey(ir, model.name))}] ?? \`#\${row.id}\`));
+        summary.records.push(${recoveryName(model, "row", "`#${row.id}`", use)});
     }
     return summary;
   },
@@ -500,8 +505,8 @@ interface Due {
 }
 type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
 /** A record timer runs from its first sighting and reports late work once per tick. */
-type RecordTimer = (now: Date, from: number, ordinaryFrom: number, automatic?: boolean) => Promise<Recovery>;
-type Scheduled = { at: number; now: Date; ordinaryFrom: number; previous?: () => number | undefined };
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
 type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
 
@@ -688,10 +693,11 @@ const RULES = new Map<string, string>([${ir.timers.map((timer) => `\n  [${JSON.s
 const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
 function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
   const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
-  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt: scheduled.now }).onConflictDoUpdate({
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
     target: [runs.timer, runs.record, runs.due],
-    set: { outcome, ranAt: scheduled.now },
-    setWhere: lte(runs.ranAt, scheduled.now),
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
   }).run();
 }
 
@@ -768,12 +774,14 @@ function clockSchedule(
   first: Date,
   now: Date,
   ordinaryFrom: number,
+  actualNow: () => number,
 ): Scheduled {
   let previous: { at: number | undefined } | undefined;
   return {
     at: due.at,
     now,
     ordinaryFrom,
+    actualNow,
     previous: () => {
       if (previous) return previous.at;
       let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
@@ -791,15 +799,22 @@ function clockSchedule(
   };
 }
 
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
       const first = firstSeen(name, RULES.get(name)!, now);
-      reportRecovery(name, await timer(now, first, ordinaryFrom));
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -811,7 +826,7 @@ export async function tick(now = clockNow()): Promise<void> {
       const since = new Date(Math.max(first, last));
       const due = latestMoment(timer.clock, since, now, app.timeZone);
       const summary = emptyRecovery();
-      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom)));
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -823,7 +838,7 @@ export async function tick(now = clockNow()): Promise<void> {
         if (run.due === due?.wall) continue;
         const at = instantOf(run.due, app.timeZone).getTime();
         if (!Number.isFinite(at) || at <= first) continue;
-        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom);
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
       reportRecovery(name, summary);
@@ -843,7 +858,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, false);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -951,6 +966,24 @@ function fitsCode(where: Condition, row: string): string {
     .join(" && ");
 }
 
+/** A record's display name for the recovery summary, using the same name as its page. */
+function recoveryName(
+  model: ModelIR,
+  row: string,
+  fallback: string,
+  use: (module: string, ...what: string[]) => void,
+): string {
+  if (composedName(model)) {
+    const name = nameFunction(model);
+    use(`./${kebab(model.name)}.name`, name);
+    return `${name}(${row})`;
+  }
+  const title = titleField(model);
+  if (title === "id") return fallback;
+  if (longTitle(model)) use("#/kit/format", "titleOf");
+  return shownTitle(model, `${row}.${title} ?? ${fallback}`);
+}
+
 /** What a timer does for one record: its action where it fits, then its event for outgoing. */
 function recordRun(
   timer: TimerIR,
@@ -984,10 +1017,10 @@ function recordRun(
   await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
-    steps.push(`  ${beforeNotice ? "if (canTell()) " : ""}db.transaction((tx) => {
+    steps.push(`  db.transaction((tx) => {
     ${run ? "claim" : "owned"}(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
-    if (now) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now${afterNotice ? `, undefined, late && claimLateNotice(tx, ${JSON.stringify(timer.name)}, late)` : ""});
+    if (now${beforeNotice ? " && canTell()" : ""}) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now${afterNotice ? `, undefined, late && claimLateNotice(tx, ${JSON.stringify(timer.name)}, late)` : ""});
   });`);
   return `
 async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && told ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}${beforeNotice ? ", canTell = () => true" : ""}${afterNotice ? ', late?: Pick<Scheduled, "at" | "now">' : ""}): Promise<string> {

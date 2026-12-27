@@ -464,10 +464,11 @@ outgoing:
     now: Date,
     from: number,
     ordinaryFrom: number,
+    actualNow: () => number,
   ) => Promise<{ madeUp: number; expired: number; arrivedLate: number; records: string[] }>;
   const tick = (minutes: number) => {
     const now = due + minutes * 60_000;
-    return timer(new Date(now), due - 60_000, now - 60_000);
+    return timer(new Date(now), due - 60_000, now - 60_000, () => now);
   };
   await tick(1);
   expect([claims, acted]).toEqual([[], []]);
@@ -481,7 +482,7 @@ outgoing:
   expect(timers).toMatch(/_at = new Map\(.*, isNull\(schema\.gifts\.payHeldAt\)\)\)\.all\(\)/);
 });
 
-test("recovery sends upcoming reminders once and counts expired and late records", async () => {
+test("recovery checks reminders against the time spent in earlier timers of the same tick", async () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -504,6 +505,8 @@ outgoing:
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
   const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
   const code = /^const remindTimer: RecordTimer = ([\s\S]*?^\});/m.exec(timers)?.[1];
+  const tickingTime = /^function tickingTime\([\s\S]*?^}/m.exec(timers)?.[0] ?? "";
+  const tickCode = /^export async function tick\([\s\S]*?^}/m.exec(timers)?.[0] ?? "";
   const day = 86_400_000;
   const now = Date.parse("2026-12-27T18:00:00Z");
   const rows = [
@@ -526,6 +529,12 @@ outgoing:
       title: "New class",
       startsAt: new Date(now + day / 2),
       createdAt: new Date(now - day / 4),
+    },
+    {
+      id: 5,
+      title: "Class starting in one minute",
+      startsAt: new Date(now + 60_000),
+      createdAt: new Date(now - day * 2),
     },
   ];
   type Row = (typeof rows)[number];
@@ -583,14 +592,72 @@ outgoing:
       if (canTell()) sent.push(id);
       return "done";
     },
-  ) as (now: Date, from: number, ordinaryFrom: number) => Promise<unknown>;
-  expect(await run(new Date(now), now - 7 * day, now - 60_000)).toEqual({
+  ) as (now: Date, from: number, ordinaryFrom: number, actualNow: () => number) => Promise<unknown>;
+  let elapsed = 0;
+  const reported: unknown[] = [];
+  const tick = new Function(
+    "performance",
+    "clockNow",
+    "db",
+    "runs",
+    "at",
+    "LAST",
+    "RECORD_TIMERS",
+    "CLOCK_TIMERS",
+    "leftActing",
+    "MODELS",
+    "firstSeen",
+    "RULES",
+    "reportRecovery",
+    "log",
+    `${stripTypeScriptTypes(`${tickingTime}\n${tickCode.replace(/^export /, "")}`)}\nreturn tick;`,
+  )(
+    { now: () => elapsed },
+    () => new Date(now),
+    {
+      select: () => ({
+        from: () => ({ where: () => ({ get: () => ({ ranAt: new Date(now - day) }) }) }),
+      }),
+      insert: () => ({ values: () => ({ onConflictDoUpdate: () => ({ run: () => {} }) }) }),
+    },
+    {},
+    () => ({}),
+    {},
+    {
+      earlier: async () => {
+        elapsed += 90_000;
+      },
+      remind: run,
+    },
+    {},
+    () => {},
+    {},
+    () => now - 7 * day,
+    new Map(),
+    (timer: string, summary: unknown) => {
+      if (timer === "remind") reported.push(summary);
+    },
+    {
+      error: (_message: string, { error }: { error: unknown }) => {
+        throw error;
+      },
+    },
+  ) as (now: Date) => Promise<void>;
+  await tick(new Date(now));
+  expect(reported[0]).toEqual({
     madeUp: 1,
-    expired: 1,
+    expired: 2,
     arrivedLate: 2,
-    records: ["Past class", "Upcoming class", "Moved class", "New class"],
+    records: [
+      "Past class",
+      "Upcoming class",
+      "Moved class",
+      "New class",
+      "Class starting in one minute",
+    ],
   });
-  expect(await run(new Date(now + 60_000), now - 7 * day, now)).toEqual({
+  await tick(new Date(now + 120_000));
+  expect(reported[1]).toEqual({
     madeUp: 0,
     expired: 0,
     arrivedLate: 0,
