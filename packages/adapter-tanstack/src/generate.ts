@@ -94,11 +94,11 @@ export { starterSources } from "./generate/starters.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
-import { favicon } from "./generate/app-files.js";
+import "./generate/app-files.js";
 import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
-import { readme } from "./generate/readme.js";
+import "./generate/readme.js";
 import "./generate/starters.js";
 import { custom, generated } from "./generate/file.js";
 import { actions } from "./generate/sections/actions.js";
