@@ -122,3 +122,22 @@ test("a required app field needs a source on creation", () => {
     check(text.replace("by: app, required:", "by: app, default: ok, required:")).paths[0]?.verdict,
   ).toBe("holds");
 });
+
+test("a person may clear an earlier action's value before a later lock", () => {
+  const text = spec
+    .replace("draft | sent | done", "draft | sent | held | done")
+    .replace("locked: { stage: sent }", "locked: { stage: held }")
+    .replace("set: { stage: sent }", "set: { stage: sent, reason: ok }")
+    .replace(
+      "  finish: { on: Ticket, when: { stage: sent }",
+      `  hold: { on: Ticket, when: { stage: sent }, set: { stage: held } }
+  finish: { on: Ticket, when: { stage: held }`,
+    )
+    .replace("[finish]", "[hold, finish]");
+  expect(check(text).paths[0]).toMatchObject({
+    verdict: "unknown",
+    reason: expect.stringContaining("clear reason"),
+  });
+  const locked = text.replace("locked: { stage: held }", "locked: { stage: [sent, held] }");
+  expect(check(locked).paths[0]?.verdict).toBe("holds");
+});

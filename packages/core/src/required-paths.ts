@@ -140,6 +140,18 @@ function search(
     seen.add(key);
     queue.push(state);
     if (matches(wanted, state.value)) reached = true;
+    else if (state.filled && !field.byApp && !field.required) {
+      // A later action can lock the field after a form edit has cleared it.
+      const lock = field.locked;
+      const staysLocked =
+        lock === true ||
+        (lock &&
+          Object.keys(lock).length === 1 &&
+          lock[status] !== undefined &&
+          matches(lock[status], state.value));
+      if (!staysLocked)
+        uncertainty ||= `A person may clear ${field.name} in the form before the next action.`;
+    }
   };
   for (const { role, page } of paths.starts) {
     for (const value of initial) {
