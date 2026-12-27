@@ -1,7 +1,9 @@
 // What an update says of a copy of one's own, and of the ignore lines a new app has (T5552).
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { copiesBehind } from "./copies.js";
 import { customize } from "./customize.js";
 import { generate, hashFile, readRecord } from "./generate.js";
 import { git } from "./git.js";
@@ -22,7 +24,7 @@ const PAGE = "src/custom/pages/customers.tsx";
 const KIT = "src/kit/ModelTable.tsx";
 const KIT_COPY = "src/custom/components/ModelTable.tsx";
 const PAGE_SAID = `${PAGE} is your own copy of a page`;
-const KIT_SAID = `${KIT} changed in this update, and your ${KIT_COPY} does not have the change.`;
+const KIT_SAID = `${KIT} changed in this update. Your ${KIT_COPY} was not changed`;
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -53,7 +55,7 @@ async function app(): Promise<string> {
   git(dir, ["config", "user.name", "Test"]);
   save(dir);
   expect(await customize(dir, io, "page:customers"), io.stderr).toBe(0);
-  put(dir, KIT_COPY, text(dir, KIT));
+  put(dir, KIT_COPY, `// Mine.\n${text(dir, KIT)}`);
   save(dir);
   return dir;
 }
@@ -66,6 +68,7 @@ function older(dir: string) {
   const record = readRecord(dir);
   for (const path of [KIT, "smithable.lock"]) record.files[path] = hashFile(join(dir, path));
   if (record.copies) record.copies[PAGE] = "0".repeat(64);
+  put(dir, PAGE, `// Mine.\n${text(dir, PAGE)}`);
   put(dir, ".smithable/files.json", JSON.stringify(record));
   save(dir);
 }
@@ -88,7 +91,7 @@ test.each([
   expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain(PAGE_SAID);
   const again = captureIo();
   expect(await update(dir, again), again.stderr).toBe(0);
-  expect(again.stdout).not.toContain("does not have");
+  expect(again.stdout).not.toMatch(/copy of a page|compare the two/);
 });
 
 test("a change of the spec since the page was copied is not reported as the update's", async () => {
@@ -110,7 +113,7 @@ test("a change of the spec since the page was copied is not reported as the upda
   save(dir);
   const later = captureIo();
   expect(await upgrade(dir, later), later.stderr).toBe(0);
-  expect(later.stdout).not.toContain("does not have");
+  expect(later.stdout).not.toMatch(/copy of a page|compare the two/);
 });
 
 test("an upgrade names the ignore lines a new app has and this one lacks, and writes none", async () => {
@@ -129,4 +132,34 @@ test("an upgrade names the ignore lines a new app has and this one lacks, and wr
     ".dockerignore is yours and was not changed. A new app's also has: android\n",
   );
   expect(text(dir, ".dockerignore")).toBe(old);
+});
+
+test("a copy that already is what is written now is not spoken of; a removed original is", () => {
+  const dir = tempDir("smithable-copies-said-");
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  put(dir, KIT_COPY, "new");
+  put(dir, PAGE, "new");
+  const before = { files: { [KIT]: sha("old") }, copies: { [PAGE]: sha("old") } };
+  const after = { files: { [KIT]: sha("new") }, copies: { [PAGE]: sha("new") } };
+  expect(copiesBehind(dir, before, after)).toEqual([]);
+  expect(copiesBehind(dir, before, { files: {} })).toEqual([
+    expect.stringContaining(`${PAGE} is your own copy of a page that Smithable no longer writes`),
+    expect.stringContaining(`${KIT} is no longer written`),
+  ]);
+});
+
+test("a page copied before this was noted is named once", async () => {
+  const dir = await app();
+  older(dir);
+  const record = readRecord(dir);
+  delete record.copies;
+  put(dir, ".smithable/files.json", JSON.stringify(record));
+  put(dir, PAGE, `// Mine.\n${text(dir, PAGE)}`);
+  save(dir);
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("from before Smithable noted");
+  const again = captureIo();
+  expect(await upgrade(dir, again), again.stderr).toBe(0);
+  expect(again.stdout).not.toContain("from before Smithable noted");
 });

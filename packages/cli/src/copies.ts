@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { treeText } from "./secrets.js";
 
 /** The parts of the generation record that say what a copy of one's own was made from. */
 interface Originals {
@@ -8,30 +10,57 @@ interface Originals {
   copies?: Record<string, string>;
 }
 
+const KIT = "src/kit/";
 const KIT_COPY = "src/custom/components/";
 
+const hashOf = (path: string) => createHash("sha256").update(treeText(path)).digest("hex");
+
 /**
- * What an update changed under a copy of one's own, a line each (rule 5: the copy stays as it is,
- * so it does not get the change). Pages made one's own, and kit files copied to
- * src/custom/components/ under their own names.
+ * What an update changed under a copy of one's own, a line each (rule 5: the copy stays as it is).
+ * Pages made one's own, and kit files copied to src/custom/components/ under their own names. A copy
+ * that already is what Smithable writes now is not spoken of.
  */
 export function copiesBehind(dir: string, before: Originals, after: Originals): string[] {
-  const changed = (old?: string, now?: string) => Boolean(old && now && old !== now);
-  const pages = Object.entries(after.copies ?? {})
-    .filter(([path, hash]) => changed(before.copies?.[path], hash))
-    .map(
-      ([path]) =>
-        `${path} is your own copy of a page: this update changed the page Smithable writes, and your copy does not have the change.`,
+  const lines: string[] = [];
+  const say = (copy: string, now: string | undefined, line: string) => {
+    const path = join(dir, copy);
+    if (existsSync(path) && (!now || hashOf(path) !== now)) lines.push(line);
+  };
+  for (const [copy, now] of Object.entries(after.copies ?? {})) {
+    const was = before.copies?.[copy];
+    if (!was)
+      say(
+        copy,
+        now,
+        `${copy} is your own copy of a page, from before Smithable noted what a copy was made from: whether an update has changed that page cannot be told. Later updates are reported.`,
+      );
+    else if (was !== now)
+      say(
+        copy,
+        now,
+        `${copy} is your own copy of a page. The page Smithable writes there is different after this update, and your copy was not changed.`,
+      );
+  }
+  for (const copy of Object.keys(before.copies ?? {}))
+    if (!after.copies?.[copy])
+      say(
+        copy,
+        undefined,
+        `${copy} is your own copy of a page that Smithable no longer writes after this update. Your copy was not changed.`,
+      );
+  for (const [kit, was] of Object.entries(before.files)) {
+    if (!kit.startsWith(KIT) || after.files[kit] === was) continue;
+    const copy = `${KIT_COPY}${kit.slice(KIT.length)}`;
+    const now = after.files[kit];
+    say(
+      copy,
+      now,
+      now
+        ? `${kit} changed in this update. Your ${copy} was not changed: compare the two.`
+        : `${kit} is no longer written after this update. Your ${copy} was not changed.`,
     );
-  const kit = Object.entries(after.files)
-    .filter(([path, hash]) => path.startsWith("src/kit/") && changed(before.files[path], hash))
-    .map(([path]) => [path, `${KIT_COPY}${path.slice("src/kit/".length)}`] as const)
-    .filter(([, copy]) => existsSync(join(dir, copy)))
-    .map(
-      ([path, copy]) =>
-        `${path} changed in this update, and your ${copy} does not have the change.`,
-    );
-  return [...pages, ...kit];
+  }
+  return lines;
 }
 
 /** The lines of an ignore file that a new app has and this one lacks. */
