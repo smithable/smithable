@@ -3,6 +3,7 @@
 import {
   type AuthIR,
   type ContentIR,
+  datesBy,
   emptyUx,
   type FieldIR,
   humanize,
@@ -25,7 +26,7 @@ import { samplePeople } from "./dev-door.js";
 import { INCOMING_SEEN_TABLE, MAIL_THREADS_TABLE } from "./incoming.js";
 import { hasKeys, KEY_TABLE } from "./keys.js";
 import { hasOutbox, linkEntries, pushEntries, smsEntries } from "./outgoing.js";
-import { calendarStart } from "./pages/calendar.js";
+import { calendarStarts } from "./pages/calendar.js";
 import { sampleRows } from "./sample-data.js";
 import {
   addressOwned,
@@ -40,6 +41,7 @@ import {
   ownerKey,
   references,
   storedFields,
+  storedLiteral,
   tableNames,
   threadLists,
 } from "./shared.js";
@@ -52,7 +54,10 @@ export function schemaModule(
   auth: AuthIR,
   ux: UxIR = emptyUx(),
   content?: ContentIR,
+  keepsPayments = false,
 ): string {
+  // Payments once made stay when the last entry goes (payments.md §3.3): so do their tables.
+  const payments = ir.payments.length > 0 || keepsPayments;
   const imports = new Set(["integer", "sqliteTable"]);
   if (hasSignIn(auth)) for (const i of ["index", "text"]) imports.add(i);
   if (pushEntries(ir, auth).length || smsEntries(ir, auth).length) imports.add("uniqueIndex");
@@ -87,10 +92,10 @@ export function schemaModule(
         const target = isUser ? "user" : tableNames(modelNamed(ir, field.type.model)).table;
         return [`  ${field.name}Id: ${reference(field, target, isUser ? "text" : "integer")},`];
       }
-      const { expr, uses } = column({
-        ...field,
-        unique: Boolean(scopeOf(field)) && !indexed(field),
-      });
+      const { expr, uses } = column(
+        { ...field, unique: Boolean(scopeOf(field)) && !indexed(field) },
+        ir.app.timezone,
+      );
       imports.add(uses);
       return [`  ${field.name}: ${expr},`];
     });
@@ -259,12 +264,7 @@ export const ${n.table}Reads = sqliteTable(
       ]
     : [];
   for (const used of ["index", "integer", "text"]) imports.add(used);
-  if (
-    ir.timers.length ||
-    ir.incoming.length ||
-    ir.payments.length ||
-    linkEntries(ir, content).length
-  )
+  if (ir.timers.length || ir.incoming.length || payments || linkEntries(ir, content).length)
     imports.add("uniqueIndex");
   const pictures = ir.models.some((m) => m.fields.some(storesPictures));
   const documents = ir.models.some((m) => m.fields.some(storesFiles));
@@ -272,12 +272,39 @@ export const ${n.table}Reads = sqliteTable(
   const trashed = ir.models.some((m) => m.trash);
   const orm = [
     ...(relationBlocks.length ? ["relations"] : []),
-    ...(trashed || ir.payments.length ? ["sql"] : []),
+    ...(trashed || payments ? ["sql"] : []),
   ];
   return `${HEADER}${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${[...imports].sort().join(", ")} } from "drizzle-orm/sqlite-core";
 ${stored.length ? `import type { ${stored.join(", ")} } from "#/kit/uploads";\n` : ""}
-${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW_TABLE] : []), ...(ir.models.some((m) => m.fields.some(isUpload)) ? [UPLOADS_TABLE] : []), ...(hasKeys(ir, auth) ? [KEY_TABLE] : []), ...(hasOutbox(ir) ? [OUTGOING_TABLE, OUTGOING_CALL_TABLE] : []), ...(pushEntries(ir, auth).length || smsEntries(ir, auth).length ? [CHOICES_TABLE] : []), ...(pushEntries(ir, auth).length ? PUSH_TABLES : []), ...(pushEntries(ir, auth).length || ir.payments.length ? [APP_KEYS_TABLE] : []), ...(ir.payments.length ? PAYMENT_TABLES : []), ...(linkEntries(ir, content).length ? SENT_TABLES : []), ...(smsEntries(ir, auth).length ? SMS_TABLES : []), ...(ir.timers.length ? [TIMER_RUNS_TABLE] : []), ...(ir.incoming.length || ir.payments.length ? [INCOMING_SEEN_TABLE] : []), ...(ir.incoming.some((i) => i.reply) ? [MAIL_THREADS_TABLE] : []), ...(ir.models.some((m) => m.fields.some((f) => f.sequence)) ? [SEQUENCES_TABLE] : []), ...tables, ...relationBlocks].join("\n\n")}
+${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW_TABLE] : []), ...(ir.models.some((m) => m.fields.some(isUpload)) ? [UPLOADS_TABLE] : []), ...(hasKeys(ir, auth) ? [KEY_TABLE] : []), ...(hasOutbox(ir) ? [OUTGOING_TABLE, OUTGOING_CALL_TABLE] : []), ...(pushEntries(ir, auth).length || smsEntries(ir, auth).length ? [CHOICES_TABLE] : []), ...(pushEntries(ir, auth).length ? PUSH_TABLES : []), ...(pushEntries(ir, auth).length || ir.payments.length ? [APP_KEYS_TABLE] : []), ...(payments ? PAYMENT_TABLES : []), ...(linkEntries(ir, content).length ? SENT_TABLES : []), ...(smsEntries(ir, auth).length ? SMS_TABLES : []), ...(ir.timers.length ? [TIMER_RUNS_TABLE] : []), ...(ir.incoming.length || ir.payments.length ? [INCOMING_SEEN_TABLE] : []), ...(ir.incoming.some((i) => i.reply) ? [MAIL_THREADS_TABLE] : []), ...(ir.models.some((m) => m.fields.some((f) => f.sequence)) ? [SEQUENCES_TABLE] : []), ...tables, ...relationBlocks].join("\n\n")}
 `;
+}
+
+/**
+ * Why the schema module cannot hold these models' tables: two of its tables with one name, in the
+ * code or in the database, or one named like something the module imports. Read from the module, so
+ * a table of any feature counts, and only where the app has it.
+ */
+export function tableClash(module: string, models: ModelIR[]): string | undefined {
+  const all = (pattern: RegExp) => [...module.matchAll(pattern)].map((m) => m[1] as string);
+  const imported = all(/^import (?:type )?\{ (.*) \} from /gm).flatMap((names) =>
+    names.split(", ").map((name) => name.replace("type ", "")),
+  );
+  const twice = [
+    [...imported, ...all(/^export const (\w+) = /gm)],
+    all(/^export const \w+ = sqliteTable\(\s*"([^"]+)"/gm),
+  ].flatMap((names) => names.filter((name, i) => names.indexOf(name) !== i));
+  if (!twice.length) return undefined;
+  const named = models.filter((m) => {
+    const { table, sqlTable } = tableNames(m);
+    return twice.includes(table) || twice.includes(sqlTable);
+  });
+  const [first, second] = named;
+  if (!first) return `Two parts of the app would make the table ${twice[0]}.`;
+  const { table } = tableNames(first);
+  return second && tableNames(second).table === table
+    ? `The models ${first.name} and ${second.name} would both make the table ${table}: give one another name.`
+    : `The model ${first.name} would make the table ${table}, which the app itself uses: give the model another name.`;
 }
 
 /**
@@ -379,7 +406,7 @@ const OUTGOING_TABLE = `export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -644,7 +671,7 @@ const OUTGOING_CALL_TABLE = `export const outgoingCall = sqliteTable(
   (t) => [index("outgoing_call_due").on(t.sentAt, t.failedAt, t.nextAt)],
 );`;
 
-export function column(field: FieldIR): { expr: string; uses: string } {
+export function column(field: FieldIR, timeZone?: string): { expr: string; uses: string } {
   let expr: string;
   let uses = "text";
   if (field.type.kind === "relation") throw new Error("References are columns of their own.");
@@ -678,7 +705,8 @@ export function column(field: FieldIR): { expr: string; uses: string } {
         expr = `text({ mode: "json" }).$type<Picture[]>()`;
         break;
       case "file":
-        // The stored document, the name it was sent with, its kind and size, as JSON.
+      case "sound":
+        // The stored document or sound, the name it was sent with, its kind and size, as JSON.
         expr = `text({ mode: "json" }).$type<StoredFile>()`;
         break;
       case "files":
@@ -692,7 +720,7 @@ export function column(field: FieldIR): { expr: string; uses: string } {
   if (field.unique) expr += ".unique()";
   if (field.default !== undefined) {
     if (field.type.kind === "scalar" && field.type.name === "datetime") {
-      expr += `.$defaultFn(() => new Date(${JSON.stringify(field.default)}))`;
+      expr += `.$defaultFn(() => ${storedLiteral(field, field.default, timeZone)})`;
     } else if (field.type.kind === "scalar" && field.type.name === "money") {
       expr += `.default(${Math.round(Number(field.default) * 100)})`;
     } else {
@@ -706,18 +734,21 @@ export function column(field: FieldIR): { expr: string; uses: string } {
  * A model's rows for the seed: its sample file's (samples/<Model>.yml) when it has one, with a
  * date and time read as written, or generated ones.
  */
-function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples">) {
+function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "content">) {
   const own = options.samples?.[model.name];
+  // A number counting up is given when the seed runs, from the app's own counter (seedModule).
+  const counting = model.fields.filter((f) => f.sequence).map((f) => f.name);
   // A generated reference points at one of the related model's rows: a sample file may have
   // fewer than the generated ones (a starter's four clients).
   if (!own)
-    return sampleRows(model).map((row) => {
+    return sampleRows(model, options.content).map((row) => {
       for (const field of model.fields) {
         const rows = field.type.kind === "relation" && options.samples?.[field.type.model];
         const id = row[field.name];
         if (rows && typeof id === "number")
           row[field.name] = rows.length ? ((id - 1) % rows.length) + 1 : null;
       }
+      for (const name of counting) row[name] = null;
       return row;
     });
   return own.map((row) =>
@@ -737,10 +768,29 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples">) {
   );
 }
 
+/**
+ * A model's numbers counting up, for the seed: each one's key, and the code naming a record's
+ * counter as the app's own create does (sequenceEntries in shared.ts), per owner where it is.
+ */
+function numbersOf(model: ModelIR, auth?: AuthIR) {
+  return model.fields
+    .filter((f) => f.sequence)
+    .map((f) => {
+      const name = `${model.name}.${f.name}`;
+      const perOwner = auth && uniqueScope(f.unique || true, model, auth) === "owner";
+      return {
+        key: dataKey(f),
+        counter: perOwner
+          ? `(r) => \`${name}:\${r.${ownerKey(model)} ?? null}\``
+          : `() => ${JSON.stringify(name)}`,
+      };
+    });
+}
+
 export function seedModule(
   ir: SpecIR,
   options: Pick<GenerateOptions, "samples" | "people"> &
-    Partial<Pick<GenerateOptions, "auth">> = {},
+    Partial<Pick<GenerateOptions, "auth" | "content" | "ux">> = {},
 ): string {
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's
@@ -774,11 +824,43 @@ export function seedModule(
       ? JSON.stringify(person.email)
       : `SAMPLE_USERS ? ${JSON.stringify(person.id)} : null`;
   };
+  // What the rows use of the kit's zoned.ts, told as they are written: a text may look like a call.
+  const helpers = new Set<string>();
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
-    const start = calendarStart(model, ir);
-    const rows = seedRows(model, options).map((row, i) => {
+    const [inCalendar] = calendarStarts(model, ir);
+    // So are those a section shows as dates, all in the weeks to come where no calendar has them.
+    const dates = ir.pages
+      .flatMap((p) =>
+        p.sections.map((s) => ({ s, look: options.ux?.pages[p.id]?.looks?.[s.name] })),
+      )
+      .flatMap(({ s, look }) =>
+        s.kind === "records" && s.model === model.name && look?.layout === "dates"
+          ? (datesBy(model, look) ?? [])
+          : [],
+      );
+    const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
+    // An end and the start it moves with, also where another section is led by that end.
+    const startOf = new Map<FieldIR, FieldIR>();
+    for (const d of dates) if (d.ends && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
+    // What a calendar shows is in its weeks, this one first: its own date, or the start that moves it.
+    const thisWeek = inCalendar && (startOf.get(inCalendar) ?? inCalendar);
+    const seeded = seedRows(model, options);
+    // Where such a date may not be the same twice, the samples keep their distance: all of them
+    // move by the same number of weeks, counted here from the first one's.
+    const moved = [...starts, ...startOf.keys()];
+    const apart = moved.some(
+      (f) => f.unique || model.unique?.some((u) => u.fields.includes(f.name)),
+    );
+    const week = (value: unknown) =>
+      Math.floor((Date.parse(String(value).slice(0, 10)) / 86_400_000 + 3) / 7);
+    const first = Math.min(
+      ...seeded.flatMap((r) => moved.map((f) => week(r[f.name]))).filter(Number.isFinite),
+    );
+    const rows = seeded.map((row, i) => {
+      const weekOf = (field: FieldIR) =>
+        (apart ? week(row[field.name]) - first : i % 2) + (field === thisWeek ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
@@ -811,7 +893,18 @@ export function seedModule(
           addressOwned(model) && field.name === model.ownedBy && typeof filled === "string"
             ? filled.trim().toLowerCase()
             : filled;
-        const value = sampleLiteral(field, given);
+        // A default may name its zone itself (2026-09-01T08:00Z): then it is that moment. One that
+        // does not is the clock's time, as a sample's is: never the zone of the machine that seeds.
+        const byDefault = own === undefined && typeof given === "string";
+        const named = byDefault && /(Z|[+-]\d{2}:\d{2})$/.test(given);
+        const clock =
+          byDefault && !named && field.type.kind === "scalar" && field.type.name === "datetime";
+        const value = sampleLiteral(
+          field,
+          clock ? `${given}Z` : given,
+          starts.has(field) || named ? undefined : ir.app.timezone,
+        );
+        if (value.startsWith("instantOf(")) helpers.add("instantOf");
         // A sample picture from public/images/samples/, when the app ships any.
         if (storesPictures(field) && options.samples?.[model.name])
           return `${dataKey(field)}: null`;
@@ -821,10 +914,29 @@ export function seedModule(
         // Several pictures: one to three of the starter's, in turn.
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
-        if (field !== start || value === "null") return `${dataKey(field)}: ${value}`;
+        // An end moves with its start, as long after it as the sample says.
+        const start = startOf.get(field);
+        const length = start
+          ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
+          : Number.NaN;
+        if (start && length >= 0) {
+          helpers.add("wallTime");
+          const dated = field.type.kind === "scalar" && field.type.name === "date";
+          const began = `new Date(${JSON.stringify(dated ? `${row[start.name]}T00:00:00Z` : row[start.name])})`;
+          if (dated) {
+            helpers.add("dayAfter");
+            return `${dataKey(field)}: dayAfter(aroundToday(${began}, ${weekOf(start)}).slice(0, 10), ${length / 86_400_000})`;
+          }
+          helpers.add("instantOf");
+          return `${dataKey(field)}: new Date(instantOf(aroundToday(${began}, ${weekOf(start)}), app.timeZone).getTime() + ${length / 60_000} * 60_000)`;
+        }
+        if (!starts.has(field) || value === "null") return `${dataKey(field)}: ${value}`;
+        helpers.add("wallTime");
+        if (field.type.kind === "scalar" && field.type.name === "datetime")
+          helpers.add("instantOf");
         return field.type.kind === "scalar" && field.type.name === "date"
-          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${i % 2}).slice(0, 10)`
-          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${i % 2}), app.timeZone)`;
+          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${weekOf(field)}).slice(0, 10)`
+          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${weekOf(field)}), app.timeZone)`;
       });
       if (owner && creatorOwned(model)) entries.push(`ownerId: ${owner}`);
       return held
@@ -839,17 +951,31 @@ export function seedModule(
     // A required picture may have no sample to come from: such a row is left out, not inserted
     // without its picture (the column refuses it, and the types would too).
     const needed = model.fields.filter((f) => isPicture(f) && f.required).map(dataKey);
-    if (needed.length)
+    // A number counting up that a record does not bring is taken as the app's own create takes it.
+    const counted = numbersOf(model, options.auth);
+    const without = (open: string[]) =>
+      `Omit<Row, ${open.map((k) => JSON.stringify(k.split(":")[0])).join(" | ")}> & { ${open.join("; ")} }`;
+    const numbers = counted.map((c) => `${c.key}: number | null`);
+    if (needed.length || counted.length) {
+      const pictured = needed.length > 0;
+      const list = pictured ? "pictured" : "rows";
       return [
         `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
   type Row = typeof schema.${n.table}.$inferInsert;
-  const rows: (Omit<Row, ${needed.map((k) => JSON.stringify(k)).join(" | ")}> & { ${needed.map((k) => `${k}: Picture | null`).join("; ")} })[] = [
+  const rows: (${without([...needed.map((k) => `${k}: Picture | null`), ...numbers])})[] = [
 ${rows.map((r) => `  ${r}`).join("\n")}
   ];
-  const pictured = rows.filter((r) => ${needed.map((k) => `r.${k} !== null`).join(" && ")}) as Row[];
-  if (pictured.length) db.insert(schema.${n.table}).values(pictured).run();
+${pictured ? `  const pictured = rows.filter((r) => ${needed.map((k) => `r.${k} !== null`).join(" && ")}) as ${counted.length ? `(${without(numbers)})` : "Row"}[];\n` : ""}${
+  counted.length
+    ? `  db.transaction((tx) => {
+    const records = ${counted.reduce((of, c) => `numbered(tx, ${of}, ${JSON.stringify(c.key)}, ${c.counter})`, list)};
+    if (records.length) tx.insert(schema.${n.table}).values(records).run();
+  });`
+    : `  if (pictured.length) db.insert(schema.${n.table}).values(pictured).run();`
+}
 }`,
       ];
+    }
     if (some)
       return [
         `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
@@ -886,19 +1012,24 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
     .onConflictDoNothing()
     .run();
 }`);
+  const counts = blocks.some((b) => b.includes("numbered(tx, "));
   // Only when a sample row has a picture: samples may leave every picture out.
   const pictures = blocks.some((b) => b.includes("samplePicture("));
   // A model that needs a person who signs in gets no sample rows; with no rows at all, the seed
   // has nothing to import.
   return `${HEADER}// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
-${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${
-  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
-  blocks.some((b) => b.includes("aroundToday("))
+${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${counts ? 'import { numbered } from "#/kit/sequence.server";\n' : ""}${
+  helpers.size
     ? `import { app } from "#/generated/app";
-import { ${blocks.some((b) => b.includes("instantOf(")) ? "instantOf, wallTime" : "wallTime"} } from "#/kit/zoned";
-
+import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";
+`
+    : ""
+}${
+  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
+  helpers.has("wallTime")
+    ? `
 /**
- * A sample moved to this week (0) or the next (1) in the app's time zone, as a wall time
+ * A sample moved to this week (0), the next (1) or the one after, in the app's time zone, as a wall time
  * ("2026-09-30T09:00"): the same weekday, and the clock time the sample is written with.
  */
 function aroundToday(sample: Date, week: number): string {
@@ -931,10 +1062,13 @@ export function dependencyOrder(models: ModelIR[]): ModelIR[] {
   return done;
 }
 
-export function sampleLiteral(field: FieldIR, value: unknown): string {
+/** A sample's value in the seed; its date and time is the clock's in the app's zone, if it has one. */
+export function sampleLiteral(field: FieldIR, value: unknown, timeZone?: string): string {
   if (value === null || value === undefined) return "null";
   if (field.type.kind === "scalar" && field.type.name === "datetime")
-    return `new Date(${JSON.stringify(value)})`;
+    return timeZone
+      ? `instantOf(${JSON.stringify(String(value).slice(0, 16))}, app.timeZone)`
+      : `new Date(${JSON.stringify(value)})`;
   return JSON.stringify(value);
 }
 

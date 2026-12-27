@@ -36,7 +36,7 @@ const TIMEOUT = 20_000;
 const INDEX_TIMEOUT = 8_000;
 const MAX_PICTURE = 2_000_000;
 /** A project's own picture is read up to what Studio serves and the ink-wash worker takes (T1123). */
-const OWN_PICTURE = 32 * 1024 * 1024;
+export const OWN_PICTURE = 32 * 1024 * 1024;
 
 /** A style in the library's index: its id, whether an image model makes it, its words. */
 export interface LibraryStyle {

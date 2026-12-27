@@ -37,9 +37,9 @@ async function answer(line: string): Promise<void> {
   };
   let value: boolean | undefined;
   try {
-    if (step === "createMigration") value = await steps.createMigration(dir, migration);
+    if (step === "createMigration") value = await steps.createMigration(dir, say, migration);
     else if (step === "routeTree") value = await steps.routeTree(dir, say);
-    else if (step === "applyMigrations") value = steps.applyMigrations(dir, say);
+    else if (step === "applyMigrations") value = steps.applyMigrations(dir, say, migration);
     else if (step === "verifyMigrations") value = steps.verifyMigrations(dir, say);
     else err = `No step "${step}".`;
   } catch (error) {

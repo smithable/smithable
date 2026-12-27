@@ -43,7 +43,10 @@ The container serves plain HTTP. In front of it, put a proxy that handles HTTPS 
 - `BETTER_AUTH_SECRET`: the key that signs sessions. Made once and kept in the project's `data/.smithable/auth-secret` (never committed), so sign-ins survive a redeploy.
 - `BETTER_AUTH_URL`: the app's public address, from `--url`.
 - `DATA_DIR=/data` and `PORT=3000`, set in the image.
-- From your shell, when they are set there: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID` and `FACEBOOK_CLIENT_SECRET`, and the mail settings `SMTP_URL` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) with `MAIL_FROM`.
+- From your shell, when they are set there: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID` and `FACEBOOK_CLIENT_SECRET`, the mail settings `SMTP_URL` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) with `MAIL_FROM`, the settings for push (`PUSH_…`), texts (`SMS_…`) and Ask (`ASSISTANT_…`), and for payments `PAYMENTS_SECRET_KEY`, `PAYMENTS_WEBHOOK_SECRET` and `PAYMENTS_HOLD_MINUTES`.
+- From your shell too, for each connection the app's spec names: `OUTGOING_<TARGET>_…` and `INCOMING_<NAME>_…`. Before it builds, deploy names an outgoing target without its address or secret and an incoming entry without its secret.
+
+It passes no other setting of the tables below. To give the app one of those, write `compose.yaml` with `--target compose` and put the setting on a line of its own in `.env` ([below](#with-docker-compose)). A container keeps the settings it was started with, so after a change deploy again, or run `docker compose up -d` again; a restart alone does not bring it in.
 
 **Signing in.** A production build signs people in with a code by email, so a self-hosted app needs mail settings (`SMTP_URL` and `MAIL_FROM`); without them its sign-in page says it cannot send mail, and other mail is written to `/data/mail/outbox` instead of sent. An app that also offers Google or Facebook needs an OAuth client of its own for each: the app's README says how to make one, with the redirect address for your domain. The development sign-in (any role, one click) is left out of production builds.
 
@@ -51,7 +54,7 @@ The container serves plain HTTP. In front of it, put a proxy that handles HTTPS 
 
 ## Every setting
 
-The app reads these from its environment. None is needed beyond the ones `smithable deploy` passes (above); each of the others turns something on or changes a default. A setting not set is the default. Names with `<NAME>` come from the app's own spec: an entry named `statusFeed` reads `OUTGOING_STATUSFEED_URL`.
+The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` are needed, and `smithable deploy` sets both; each of the others turns something on or changes a default. A setting not set is the default. Names with `<NAME>` come from the app's own spec: an entry named `statusFeed` reads `OUTGOING_STATUSFEED_URL`.
 
 **Address, data and the server**
 
@@ -78,7 +81,7 @@ The app reads these from its environment. None is needed beyond the ones `smitha
 
 | Setting | Default | What it is for |
 |---|---|---|
-| `SMTP_URL` | none | Where mail is sent (`smtp://user:password@host:587`); or the four below. Without either, mail is written to `DATA_DIR/mail/outbox`. |
+| `SMTP_URL` | none | Where mail is sent (`smtp://user:password@host:587`); or the four below. Without either, mail is written to `DATA_DIR/mail/outbox`, and in production sign-in by a code in the mail is off: the sign-in page says the app cannot send mail. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | none | The same, one part each. |
 | `MAIL_FROM` | none | The sender of the app's mail (`Acme <hello@acme.example>`). |
 | `MAIL_MODE` | none | Set by a host that holds or limits a copy's mail: `outbox` (or any value but the two below, an empty one too) keeps every mail in `DATA_DIR/mail/outbox` even with mail settings; `testers` (the mail server lets only testers through) and `all` send as usual. Import then says which, beside the rows it will add. |
@@ -144,6 +147,7 @@ Backed up to ../backups/acme-crm/20261003-094216 (1 file(s)).
 
 $ smithable restore --container acme-crm --from ../backups
 Restored acme-crm/20261003-094216 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094301507 in acme-crm.
 ```
 
 To an S3-compatible bucket (AWS S3, Scaleway, Backblaze B2, MinIO, SeaweedFS…), with its credentials in the usual variables:
@@ -155,20 +159,21 @@ Backed up to s3://backups/acme-crm/20261003-094317 (1 file(s)).
 
 $ smithable restore --container acme-crm --from s3://backups
 Restored acme-crm/20261003-094317 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094502118 in acme-crm.
 ```
 
-The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days.
+The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. It replaces all data, not some kinds of record; the database from just before stays beside the new one, as `app.db.before-<time>`, and `restore` says where. Remove it when you no longer need it. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days: it shows what is new, changed and removed since, and with `--bring-back Order --yes` or `--undo-changes Order --yes` writes only those records back. An app whose data is not in the project's own `data/` is named with `--data <folder>`, for `backup` too.
 
 ## With Docker Compose
 
 ```console
 $ smithable deploy --target compose --port 8411
-Wrote compose.yaml, with its secrets in .env. Set BETTER_AUTH_URL there to the app's public address, then:
+Wrote compose.yaml and .env.compose.local. Set BETTER_AUTH_URL in .env.compose.local to the app's public address, then:
 
   docker compose up -d
 ```
 
-It writes `compose.yaml` (the app, its port and its data volume) and `.env` (the session secret and the address, with a commented line for mail), which `.gitignore` keeps out of Git. After setting `BETTER_AUTH_URL` in `.env`:
+It writes `compose.yaml` (the app, its port and its data volume) and `.env.compose.local` (the session secret and the address). The app gets every setting in that file and in `.env`, where your mail settings and Google keys go; where both name one, `.env.compose.local` wins. `smithable run` reads `.env` alone, so the public address and the session secret stay out of development. `.gitignore` keeps both files out of Git, and a value you have set in either is never replaced. Before it writes the secret into a `.env.compose.local` that other users of the machine can read, it makes the file yours alone. After setting `BETTER_AUTH_URL` in `.env.compose.local`:
 
 ```console
 $ docker compose up -d
@@ -178,6 +183,26 @@ $ docker compose up -d
 ```
 
 Compose names the volume and the container after the folder (`my-crm_data`, `my-crm-app-1`); back it up with `smithable backup --container my-crm-app-1 --to ../backups`.
+
+## An Android app
+
+Every app can be added to a phone's home screen from the browser's menu, where it opens like an app of its own. To have it in Google Play too, or as a file to install, write an Android project for the published app:
+
+```console
+$ smithable android --url https://crm.example.com
+Wrote android/, an Android project named com.example.crm that opens https://crm.example.com. The name cannot change once the app is in Google Play.
+```
+
+It opens the app full screen in the phone's own browser (a Trusted Web Activity), so what people see is always the published app, and it needs a connection as the app does. `--package` gives it another name. It asks to show notifications only when the app sends push notifications at that time. The project is an ordinary one for Android Studio, written once and then yours; its `README.md` says how to build and sign it.
+
+The phone shows an address bar until the site names the certificate the Android app is signed with. Write that file with the certificate's SHA-256 fingerprint, commit it and publish the app again:
+
+```console
+$ smithable android --fingerprint 14:6D:E9:83:…
+Wrote public/.well-known/assetlinks.json for com.example.crm. Commit it and publish the app: the phone reads it there.
+```
+
+Google Play signs an app with a key of its own, so use the fingerprint Play Console shows; for a file you install yourself, your own key's. Several can be given, with a comma between. The Android project belongs to one address: if the app moves to another domain, change the address in `android/` too and send out a new version.
 
 ## Update
 

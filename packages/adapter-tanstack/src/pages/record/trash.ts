@@ -1,4 +1,4 @@
-import { camel, type ModelIR, type PageIR, type SpecIR } from "@smithable/core";
+import { camel, type ModelIR, type PageIR, RESERVED_WORDS, type SpecIR } from "@smithable/core";
 import { trashNames } from "../../data.js";
 import { guard, HEADER, join, names, type Texts, trashedLists } from "../../shared.js";
 
@@ -12,6 +12,8 @@ export function allTrashRoute(team: PageIR, ir: SpecIR, t: Texts): string {
     page,
     n: names(model, t),
     fns: trashNames(model),
+    // A model named Case has its rows in "case_": no other name ends so, and a key may be any word.
+    own: RESERVED_WORDS.has(camel(model.name)) ? `${camel(model.name)}_` : camel(model.name),
   }));
   return `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { app } from "#/generated/app";
@@ -24,8 +26,8 @@ import { w } from "#/kit/words";
 
 export const Route = createFileRoute(${JSON.stringify(join(team.route, "trash"))})({
 ${guard(`pageAccess[${JSON.stringify(team.id)}]`)}  loader: async () => {
-    const [${lists.map(({ model }) => camel(model.name)).join(", ")}] = await Promise.all([${lists.map(({ fns }) => `${fns.list}()`).join(", ")}]);
-    return { ${lists.map(({ model }) => `${camel(model.name)}: ${camel(model.name)}.rows`).join(", ")} };
+    const [${lists.map(({ own }) => own).join(", ")}] = await Promise.all([${lists.map(({ fns }) => `${fns.list}()`).join(", ")}]);
+    return { ${lists.map(({ model, own }) => `${camel(model.name)}: ${own}.rows`).join(", ")} };
   },
   component: TrashPage,
 });
@@ -43,7 +45,7 @@ ${lists
   .map(
     ({ model, page, n, fns }) => `      {rows.${camel(model.name)}.length > 0 && (
         <section data-model=${JSON.stringify(model.name)} className="space-y-3 pb-8">
-          <h2 className="text-lg font-semibold">{${n.ui}.pluralLabel}</h2>
+          <h2 className="text-lg">{${n.ui}.pluralLabel}</h2>
           <TrashTable
             ui={${n.ui}}
             app={app}

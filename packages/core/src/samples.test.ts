@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { parse, parseDocument } from "yaml";
 import { validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
@@ -92,6 +92,38 @@ test("a sample naming a field or model that is gone warns and is left out, never
   });
   expect(stale.diagnostics.map((d) => d.severity)).toEqual(["warning", "warning"]);
   expect(stale.samples.Instructor).toEqual([{ name: "Emma" }]);
+});
+
+test("a phone number YAML reads as a number is said, with the quotes it needs", () => {
+  const phones = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Library }
+models:
+  Reader: { fields: { name: string!, phone: phone } }
+pages:
+  readers: { crud: Reader }
+`,
+  }).ir as SpecIR;
+  const read = (phone: string) =>
+    validateSamples(
+      [{ path: "samples/Reader.yml", text: `- name: Ann\n  phone: ${phone}\n` }],
+      phones,
+    );
+  const bare = read("+46701234501");
+  expect(bare.samples.Reader).toEqual([{ name: "Ann", phone: "46701234501" }]);
+  expect(bare.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: "warning",
+      code: "phone-as-number",
+      hint: 'Put it in quotes: phone: "+46701234501".',
+    }),
+  ]);
+  const quoted = read('"+46701234501"');
+  expect(quoted.samples.Reader).toEqual([{ name: "Ann", phone: "+46701234501" }]);
+  expect(quoted.diagnostics).toEqual([]);
+  // Spaces or dashes make it a text already.
+  expect(read("+46 70 123 45 01").diagnostics).toEqual([]);
 });
 
 test("mistakes are reported where they are: model, field, kind, required, reference", () => {
@@ -493,6 +525,23 @@ pages:
     "Record 2 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
     "Record 3 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
   ]);
+  // The night a clock changes, one answer whatever zone the machine is in.
+  const night = (first: string, second: string) =>
+    said(
+      [first, second]
+        .map((time) => `- { service: Cut, barber: Ana, startsAt: "2026-03-29 ${time}" }\n`)
+        .join(""),
+    ).length;
+  for (const zone of ["UTC", "Europe/Stockholm", "Europe/Mariehamn"]) {
+    vi.stubEnv("TZ", zone);
+    expect([
+      zone,
+      night("02:30", "03:30"),
+      night("03:30", "04:30"),
+      night("03:30", "04:20"),
+    ]).toEqual([zone, 0, 0, 1]);
+  }
+  vi.unstubAllEnvs();
   // A length read from the service's default (30), not past it.
   expect(
     said('- { service: Trim, barber: Ana, startsAt: "2026-12-01 09:00" }\n' + at("Ana", "09:40")),
@@ -646,4 +695,112 @@ test("a record that holds an alias to itself is still moved", () => {
   const text = remapDishes("- &row { title: Soup, chef: Ann, extra: *row }\n", ["Cy", "Di"]);
   expect(text).toContain("chef: Cy");
   expect(text).toContain("extra: *row");
+});
+
+test("broken YAML is reported at its own line, in one line of text", () => {
+  const at = (text: string) =>
+    check({ "samples/Instructor.yml": text }).diagnostics.map((d) => [d.line, d.column, d.message]);
+  const open = [[3, 9, 'Missing closing "quote']];
+  // The open quote runs to the end of the file, ends with its line, or is the last thing there.
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy\n- name: Di\n')).toEqual(open);
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy\n- name: "Di"\n')).toEqual(open);
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy')).toEqual(open);
+  expect(at("- name: Ann\n- name: Bo\n- name: 'Cy\n- name: Di\n")).toEqual([
+    [3, 9, "Missing closing 'quote"],
+  ]);
+  // Another mistake than a quote, with the hint the other files give.
+  const [nested] = check({ "samples/Instructor.yml": "- name: Ann\n- name: Bo: Cy\n" }).diagnostics;
+  expect(nested).toMatchObject({ line: 2, hint: expect.stringContaining("in quotes") });
+  expect(nested?.message).not.toContain("\n");
+});
+
+test("a sample the app's form would refuse is warned about, and a day that does not exist is refused", () => {
+  const { diagnostics } = check({
+    "samples/Instructor.yml": `- { name: ${"x".repeat(201)} }\n- { name: Emma }\n`,
+    "samples/ClassType.yml": "- { name: Yoga }\n",
+    "samples/Session.yml":
+      "- { classType: Yoga, startsAt: 2026-10-05 08:00, day: 2026-02-30 }\n- { classType: Yoga, startsAt: 2026-02-30 08:00 }\n",
+  });
+  expect(diagnostics.map((d) => [d.severity, d.file, d.line])).toEqual([
+    ["warning", "samples/Instructor.yml", 1],
+    ["error", "samples/Session.yml", 1],
+    ["error", "samples/Session.yml", 2],
+  ]);
+  expect(diagnostics[0]?.message).toContain('"name" must have at most 200 characters.');
+});
+
+test("a sample names a record as the app does, or by its title; two of a name are said, and the first is taken", () => {
+  const flats = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Flats }
+models:
+  Building: { fields: { name: string!, main: Flat } }
+  Flat:
+    namedBy: [building.name, number]
+    fields: { building: Building!, number: string! }
+  Fault:
+    fields: { number: { type: int!, sequence: true }, flat: Flat!, title: string! }
+`,
+  }).ir as SpecIR;
+  const { samples, diagnostics } = validateSamples(
+    [
+      {
+        path: "samples/Building.yml",
+        text: "- { name: North, main: South · 1101 }\n- { name: South }\n",
+      },
+      {
+        path: "samples/Flat.yml",
+        text: '- { building: North, number: "1101" }\n- { building: South, number: "1101" }\n- { building: 2, number: "7" }\n',
+      },
+      {
+        path: "samples/Fault.yml",
+        text: '- { flat: South · 1101, title: Tap }\n- { flat: South · 7, title: Door }\n- { flat: "7", title: Lamp }\n- { flat: "1101", title: Key }\n',
+      },
+    ],
+    flats,
+  );
+  expect(samples.Building?.map((b) => b.main)).toEqual([2, undefined]);
+  expect(samples.Fault?.map((f) => f.flat)).toEqual([2, 3, 3, undefined]);
+  expect(diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "error",
+      "several-records",
+      'Record 4 of Fault ("Key"): 2 records of samples/Flat.yml are called "1101".',
+    ],
+  ]);
+  expect(diagnostics[0]?.hint).toBe("Name one by its number: 1 or 2.");
+
+  // By its number it is that one.
+  const byNumber = validateSamples(
+    [
+      { path: "samples/Building.yml", text: "- { name: North }\n- { name: South }\n" },
+      {
+        path: "samples/Flat.yml",
+        text: '- { building: North, number: "1101" }\n- { building: South, number: "1101" }\n',
+      },
+      { path: "samples/Fault.yml", text: "- { flat: 2, title: Key }\n" },
+    ],
+    flats,
+  );
+  expect([byNumber.samples.Fault?.[0]?.flat, byNumber.diagnostics]).toEqual([2, []]);
+
+  // A name written with the name of a record that several answer to: refused where it is written.
+  const nested = validateSamples(
+    [
+      { path: "samples/Building.yml", text: "- { name: North }\n- { name: North }\n" },
+      { path: "samples/Flat.yml", text: '- { building: North, number: "7" }\n' },
+      { path: "samples/Fault.yml", text: "- { flat: North · 7, title: Tap }\n" },
+    ],
+    flats,
+  );
+  expect(nested.samples.Fault?.[0]?.flat).toBeUndefined();
+  expect(nested.diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "error",
+      "several-records",
+      expect.stringContaining('2 records of samples/Building.yml are called "North".'),
+    ],
+    ["error", "unknown-record", 'samples/Flat.yml has no record called "North · 7".'],
+  ]);
 });

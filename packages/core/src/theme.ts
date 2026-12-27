@@ -193,9 +193,13 @@ export function parseTheme(
   diagnostics: Diagnostic[];
 } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   if (doc.errors.length) return { diagnostics: ctx.diagnostics };
   const root = doc.contents;
   const entries = mapEntries(ctx, root, "the theme") ?? [];
@@ -785,6 +789,22 @@ export function brandWashStrength(tokens: Tokens, mode: "light" | "dark"): numbe
       (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
     );
   for (let strength = 0.5; strength < 1; strength += 0.02)
+    if (reads(strength)) return Math.round(strength * 100) / 100;
+  return 1;
+}
+
+/**
+ * How strong a hero's paper wash (the kit's styles.css, [data-wash="paper"]) must be: the page's
+ * background under the page's text, which reads at 4.5:1, with a little to spare, over a white and
+ * a black picture. Never under 0.92: weaker, the picture shows as a ghost behind the words.
+ */
+export function paperWashStrength(tokens: Tokens): number {
+  const [wash, text] = [hexOf(tokens.background), hexOf(tokens.foreground)];
+  const reads = (strength: number) =>
+    ["#ffffff", "#000000"].every(
+      (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
+    );
+  for (let strength = 0.92; strength < 1; strength += 0.02)
     if (reads(strength)) return Math.round(strength * 100) / 100;
   return 1;
 }

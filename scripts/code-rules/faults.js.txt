@@ -1,0 +1,11 @@
+// One of each fault in plain JavaScript, which every kind of code file can hold.
+export const a = (el, text) => (el.innerHTML = text); // raw-html
+export const b = (text) => eval(text); // text-as-code
+export const c = (sql, text) => sql.raw(text); // sql-from-text
+export const d = (exec, name) => exec(`ls ${name}`); // command-from-text
+export const e = (host) => fetch(`https://${host}/api`); // address-from-text
+export const f = { rejectUnauthorized: false }; // open-certificate
+export const g = () => ({ token: Math.random() }); // guessable-secret
+export const h = (other, data) => other.postMessage(data, "*"); // message-to-anyone
+export const i = (request) =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin"), "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site

@@ -1,0 +1,8 @@
+id: timer-runs-whole-action
+title: A timer that runs a custom action now runs all of it, so the mails and calls the app sends after that action are sent then too.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers]
+migration: none

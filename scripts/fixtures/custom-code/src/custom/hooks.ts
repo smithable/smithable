@@ -26,6 +26,8 @@ export const hooks: Hooks = {
       followed.push(`made ${order.number}`);
       seen.push(structuredClone(order));
       if (order.number.startsWith("FAILS")) throw new Error(`The hook of ${order.number} failed.`);
+      // One that never answers: the app is stopped before what called it goes on.
+      if (order.number.startsWith("HANGS")) return new Promise<void>(() => {});
     },
   },
   afterUpdate: {

@@ -1,5 +1,6 @@
 import type { YamlEditor } from "./edit.js";
-import type { SpecIR, Storage } from "./ir.js";
+import { type SpecIR, type Storage, typeKey } from "./ir.js";
+import type { SpecPlugin } from "./plugin.js";
 import type { JsonSchema } from "./section.js";
 import type { ThemeIR } from "./theme.js";
 
@@ -31,6 +32,10 @@ export interface Editors {
   themes: ThemeFiles;
   /** The language files, smithable.content.<language>.yml (docs/design/languages.md §2). */
   translations: TranslationFiles;
+  /** The paths of the actions' and queries' written code (ProjectFiles.written). */
+  written?: readonly string[];
+  /** The project's plugins, for an operation that reads a whole new spec (editSpec). */
+  plugins?: SpecPlugin[];
 }
 
 /** The project's language files, one editor each; an operation may add or take one away. */
@@ -47,6 +52,8 @@ export type Effect =
   | { kind: "rename-model"; from: string; to: string }
   /** A page renamed: the companions' entries for it follow; its default address changes. */
   | { kind: "rename-page"; from: string; to: string }
+  /** A page's address changed (its route, or its name without one): links written to it follow. */
+  | { kind: "move-page"; was: string; now: string }
   | { kind: "rename-field"; model: string; from: string; to: string; storage: Storage }
   | { kind: "remove-field"; model: string; field: string; storage: Storage }
   /** A field's type changed; `choices` are its choice values now (none if not a choice). */
@@ -57,12 +64,26 @@ export type Effect =
       choices: string[];
       /** A choice field's old values and what records holding them get instead ("" clears them). */
       renamed?: Record<string, string>;
+      /** What the sample records without a value get (samples/<Model>.yml). */
+      samples?: string | number | boolean;
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
+      /** The field is a long text after the change. */
+      longText?: true;
     }
+  /** A model gone, told after its fields: its texts go with it. */
+  | { kind: "remove-model"; model: string }
+  /** A model's trash turned off: what is in it goes for good. */
+  | { kind: "remove-trash"; model: string }
   | { kind: "remove-page"; page: string }
   | { kind: "remove-section"; page: string; section: string }
-  | { kind: "remove-action"; action: string }
+  /** An action or a query gone; `code` is what was written for it, which the host removes. */
+  | { kind: "remove-action"; action: string; code?: string[] }
+  | { kind: "remove-query"; query: string; code?: string[] }
+  /** An outgoing message gone: its texts go with it. */
+  | { kind: "remove-outgoing"; outgoing: string }
+  /** An action or a query renamed: the host moves what was written for it, `code`. */
+  | { kind: "rename-action" | "rename-query"; from: string; to: string; code?: string[] }
   /** A rule got an id: its text is the baseline for noticing later edits. */
   | { kind: "rule-identified"; rule: string; text: string }
   /**
@@ -88,6 +109,23 @@ export type Effect =
    * (public/images/pictures.json) is one (docs/design/picture-kinds.md §3).
    */
   | { kind: "ai-badge-off" };
+
+/**
+ * Whether a changed field's values are converted to another type, rather than the choices or a
+ * flag changed within it. A field not found under its name in both (renamed too) counts as converted.
+ */
+export function convertsField(
+  effect: Extract<Effect, { kind: "change-field" }>,
+  before: SpecIR,
+  after: SpecIR | undefined,
+): boolean {
+  const [was, is] = [before, after].map(
+    (ir) =>
+      ir?.models.find((m) => m.name === effect.model)?.fields.find((f) => f.name === effect.field)
+        ?.type,
+  );
+  return !was || !is || typeKey(was) !== typeKey(is);
+}
 
 export type OperationArgs = { [key: string]: unknown };
 
@@ -121,26 +159,6 @@ export type ArgRef = { label?: string } & (
   | { ref: "choiceValue"; model: string; field: string }
   | { ref: "section"; page: string }
 );
-
-/** How a form describes each kind of name (not sent to models: prompts stay as small as they were). */
-const REF_HINTS: Record<ArgRef["ref"], string> = {
-  model: "A kind of record, e.g. Customer.",
-  page: "A page's name, e.g. customers.",
-  menu: 'A menu, usually "main".',
-  siteMenu: "A group of the site's menu, e.g. learn; main for the links on their own.",
-  role: "Roles from smithable.auth.yml, e.g. admin sales.",
-  grantNames: "Pages, kinds of record or custom actions, by what is granted; or all.",
-  field: "A field of that kind of record, e.g. email.",
-  choiceValue: "One of the choice field's values.",
-  section: "A section of that landing page.",
-  outgoing: "An entry under outgoing, e.g. bookingMade.",
-  incoming: "An entry under incoming, e.g. monitorDown.",
-  timer: "A timer, e.g. remind.",
-  payment: "An entry under payments, e.g. orderPayment.",
-};
-
-/** What a form says under an argument that names something, when its schema says nothing. */
-export const refHint = (ref: ArgRef) => REF_HINTS[ref.ref];
 
 /** A string argument (or, with `list`, a list of them) that names something in the spec. */
 export function refTo(ref: ArgRef, schema: JsonSchema = {}, list = false): JsonSchema {
@@ -182,7 +200,26 @@ export interface Operation<A extends OperationArgs = OperationArgs> {
   apply(editors: Editors, args: A, ir: SpecIR): (Effect | Note)[];
 }
 
-export class OperationError extends Error {}
+/**
+ * Why an operation cannot be applied. The message is for who reads the spec; as a diagnostic does,
+ * it can carry what to do next (`hint`), and the whole said for a person who does not read the spec
+ * (`plain`), which names no key and says itself what to do.
+ */
+export class OperationError extends Error {
+  readonly hint?: string;
+  readonly plain?: string;
+  constructor(message: string, { hint, plain }: RefusalWords = {}) {
+    super(message);
+    if (hint !== undefined) this.hint = hint;
+    if (plain !== undefined) this.plain = plain;
+  }
+}
+
+/** What a refusal says beside its message. */
+export interface RefusalWords {
+  hint?: string | undefined;
+  plain?: string | undefined;
+}
 
 /**
  * Who gives an argument (media-storage.md §2). `x-host: true` on an argument's schema: only the

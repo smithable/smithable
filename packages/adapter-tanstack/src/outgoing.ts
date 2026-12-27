@@ -8,7 +8,6 @@ import {
   channelsOf,
   type FieldIR,
   humanize,
-  isUpload,
   kebab,
   type ModelIR,
   type OutgoingIR,
@@ -16,19 +15,21 @@ import {
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
-  sensitiveKind,
+  sendable,
   sha256Hex,
   titleField,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
-import { apiFields, readCode } from "./api.js";
+import { readCode } from "./api.js";
 import { hasSignIn } from "./auth.js";
+import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
 import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
 import { documentReaderName } from "./pages/document.js";
 import {
+  allOf,
   composedName,
   HEADER,
   inert,
@@ -42,6 +43,7 @@ import {
   shownTitle,
   sorted,
   type Texts,
+  there,
 } from "./shared.js";
 
 /**
@@ -68,24 +70,6 @@ export function keepsContact(ir: SpecIR): boolean {
     return contact?.to !== undefined && contact.keep !== undefined;
   });
 }
-
-/**
- * The fields a mail may list: nothing a picture or document field holds, nothing sensitive (what
- * looks like a card number, a password or an identity number stays in the app), and no lists of
- * other records.
- */
-export const sendable = (model: ModelIR): FieldIR[] =>
-  model.fields.filter(
-    (f) =>
-      !f.formula &&
-      !isUpload(f) &&
-      !sensitiveKind(f) &&
-      !(f.type.kind === "relation" && f.type.many),
-  );
-
-/** The fields a call's record may carry: as the API gives it, without what is worked out or sensitive. */
-const sentFields = (model: ModelIR): FieldIR[] =>
-  apiFields(model).filter((f) => !f.formula && !sensitiveKind(f));
 
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };
@@ -173,7 +157,10 @@ export function liveModels(ir: SpecIR, auth: AuthIR | undefined): string[] {
   ].sort();
 }
 
-/** The person's stream of events, `/events`: the session's, checked as it goes. */
+/**
+ * The person's stream of events, `/api/live`: the session's, checked as it goes. Under /api, which
+ * no page may take (T5355).
+ */
 export function liveRoute(ir: SpecIR, t: Texts, models: string[]): string {
   const used = models.map((m) => names(modelNamed(ir, m), t));
   return `${HEADER}// Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
@@ -187,7 +174,7 @@ liveReaders({
 ${used.map((n, i) => `  ${JSON.stringify(models[i])}: (viewer, id) => ${n.data}.canRead(viewer, id),`).join("\n")}
 });
 
-export const Route = createFileRoute("/events")({
+export const Route = createFileRoute("/api/live")({
   server: {
     handlers: {
       GET: async ({ request }) => {
@@ -236,7 +223,7 @@ export function toldAbout(ir: SpecIR, model: string): boolean {
  */
 export function entryMark(ir: SpecIR, o: RecordOutgoing): string {
   const { when } = o;
-  const sent = sentFields(modelNamed(ir, when.model));
+  const sent = sendable(modelNamed(ir, when.model));
   const shown = o.show === "none" ? [] : (o.show ?? sent.map((f) => f.name));
   const facts = {
     version: 1,
@@ -316,8 +303,8 @@ export function outgoingModule(
     if (recipient.kind === "role")
       return people(`eq(schema.user.role, ${JSON.stringify(recipient.role)})`);
     if (recipient.kind === "list") {
-      // Every record of the list (the records referring back to this one, none in the trash):
-      // each one's owner, or an address on it; a person is told once.
+      // Every record of the list (the records referring back to this one, none in the trash or
+      // waiting for its payment): each one's owner, or an address on it; a person is told once.
       const target = modelNamed(ir, recipient.model);
       const back = target.fields.find(
         (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
@@ -331,9 +318,10 @@ export function outgoingModule(
           : each.via === "user"
             ? `${each.field}Id`
             : each.field;
-      const where = target.trash
-        ? `and(eq(${n.table}.${back.name}Id, r.id as number), isNull(${n.table}.deletedAt))`
-        : `eq(${n.table}.${back.name}Id, r.id as number)`;
+      const where = allOf([
+        `eq(${n.table}.${back.name}Id, r.id as number)`,
+        ...there(target, n.table),
+      ]);
       const rows = `tx.select({ v: ${n.table}.${column} }).from(${n.table}).where(${where}).all()`;
       if (each.kind === "field" && each.via === "email")
         return `${rows}.map((x) => ({ email: x.v as string | null }))`;
@@ -357,6 +345,9 @@ export function outgoingModule(
       ? `[{ email: ${value(target, second, `r.${first}Id`)} as string | null }]`
       : `((id) => (id == null ? [] : ${people("eq(schema.user.id, String(id))")}))(${value(target, `${second}Id`, `r.${first}Id`)})`;
   };
+  // A role nobody has gives no recipients: the entry says which it was, for Activity.
+  const forRole = (o: OutgoingIR) =>
+    channelsOf(o)?.includes("mail") && o.recipient?.kind === "role" ? o.recipient.role : undefined;
   // The record's fields as its page shows them: labels, formatted values, references by title.
   // Each field's formatted value by its name, and the labels beside, in the page's order.
   const shown = (model: ModelIR) =>
@@ -493,7 +484,7 @@ ${lines.join("\n")}
   const senders = modelsOf(calls).map(
     (model) => `  ${JSON.stringify(model.name)}: (row) => ({
     id: row.id,
-${sentFields(model)
+${sendable(model)
   .map((f) => `    ${f.name}: ${readCode(f)},`)
   .join("\n")}
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
@@ -504,9 +495,7 @@ ${sentFields(model)
     o.where
       ? `(r) => ${Object.entries(o.where)
           .map(([k, v]) =>
-            Array.isArray(v)
-              ? `${literal(v)}.includes(r.${k} as string)`
-              : `r.${k} === ${JSON.stringify(v)}`,
+            Array.isArray(v) ? `${literal(v)}.includes(r.${k} as string)` : wantedCode(`r.${k}`, v),
           )
           .join(" && ")}`
       : undefined;
@@ -571,7 +560,7 @@ ${each.join("\n")}
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
     when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
-    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}
+    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
   // A custom action's entries: the mail shows its input and output by their labels.
@@ -583,6 +572,7 @@ ${each.join("\n")}
       ...(action?.output ?? []).map((f) => [f.name, "output"] as const),
     ];
     const subject = words?.subject ?? (action ? t.action(action) : o.name);
+    const role = JSON.stringify(o.recipient?.kind === "role" ? o.recipient.role : "admin");
     return `  {
     name: ${JSON.stringify(o.name)},
     action: ${JSON.stringify(action?.name ?? "")},${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}
@@ -590,7 +580,8 @@ ${each.join("\n")}
       o.to === "mail"
         ? `subject: ${JSON.stringify(subject)},
     fields: (${shownFields.some(([, from]) => from === "input") ? "input" : "_input"}, ${shownFields.some(([, from]) => from === "output") ? "output" : "_output"}) => [${shownFields.map(([name, from]) => `[${JSON.stringify(humanize(name))}, shownValue(${from}?.${name})]`).join(", ")}],
-    ${toCode(people(`eq(schema.user.role, ${JSON.stringify(o.recipient?.kind === "role" ? o.recipient.role : "admin")})`))}`
+    role: ${role},
+    ${toCode(people(`eq(schema.user.role, ${role})`))}`
         : `target: ${JSON.stringify(o.to)},`
     }
   },`;
@@ -606,20 +597,22 @@ ${each.join("\n")}
   });
   const body = [...showers, ...senders, ...workers, ...list, ...afterList].join("\n");
   const replies = entries.some((o) => o.replyTo);
+  const roles = mails.some(forRole);
   const ones = body.includes("one(tx,");
   const trashOne = body.includes(".deletedAt)");
+  const live = trashOne || /isNull\(schema\.\w+\.payHeldAt\)/.test(body);
   const imports = threading ? 'import { AsyncLocalStorage } from "node:async_hooks";\n' : "";
   const drizzle = [
-    ...(trashOne || threaded ? ["and"] : []),
+    ...(live || threaded ? ["and"] : []),
     ...(threaded ? ["asc"] : []),
     ...(ones || users || threaded || body.includes("eq(") ? ["eq"] : []),
     ...(body.includes("inArray(") ? ["inArray"] : []),
-    ...(trashOne ? ["isNull"] : []),
+    ...(live ? ["isNull"] : []),
     ...(users ? ["type SQL"] : []),
   ];
   return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
 ${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}import type { Viewer } from "#/kit/access";
-${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...workedBy.keys()].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...workedBy.keys()].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
 type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
@@ -750,7 +743,7 @@ ${viewModels.map((m) => `  ${JSON.stringify(m.name)}: ${documentReaderName(m)},`
 `
           : ""
       }
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -770,7 +763,7 @@ const ENTRIES: {
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
   more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
-  to?: (tx: Tx, r: Row) => Recipient[];${
+  to?: (tx: Tx, r: Row) => Recipient[];${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
     pushes.length || texts.length
       ? `
   /** Pushed to the browsers of those who turned it on (notifications.md §4), texted (§5); not mailed when its mail is false. */
@@ -808,6 +801,8 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   const fill = (text: string, oneLine = false) =>
     fillText(text, { count: String(fitting.length), date: dayWords(day) }, oneLine);
   const table = listText(shown, list.columns, fitting.length);
+  const to = entry.to(tx, {});
+  if (!to.length && entry.role) mailedNobody(tx, null, { entry: name, model: list.model, record: null }, entry.role);
   queueMail(
     tx,
     null,
@@ -819,7 +814,7 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
       text: entry.text ? \`\${fill(entry.text)}\n\n\${table}\` : table,
       fields: [],
     },
-    entry.to(tx, {}),
+    to,
   );
 }
 
@@ -854,7 +849,7 @@ export function outgoing(tx: Tx, ${mails.length ? "viewer" : "_viewer"}: Viewer 
     if (!shown || !entry.to) continue;
     // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
     const to = entry.to(tx, record);
-    if (!to.length) continue;
+${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
     ${
       workers.length
         ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
@@ -900,11 +895,11 @@ function shownValue(value: unknown): string {
   return value == null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-/** The entries of smithable.yml's outgoing section that wait for a custom action. */
+/** The entries of the spec's outgoing section that wait for a custom action. */
 const AFTER: {
   name: string;
   action: string;
-  text?: string;${mailsAfter ? "\n  subject?: string;\n  fields?: (input: Row, output: Row | undefined) => [string, string][];\n  to?: (tx: Tx, r: Row) => Recipient[];" : ""}${callsAfter ? "\n  target?: string;" : ""}
+  text?: string;${mailsAfter ? "\n  subject?: string;\n  fields?: (input: Row, output: Row | undefined) => [string, string][];\n  role?: string;\n  to?: (tx: Tx, r: Row) => Recipient[];" : ""}${callsAfter ? "\n  target?: string;" : ""}
 }[] = [
 ${afterList.join("\n")}
 ];
@@ -932,13 +927,19 @@ export function outgoingAfter(tx: Tx, ${mailsAfter ? "viewer" : "_viewer"}: View
     }${
       mailsAfter
         ? `
-    if (!entry.to || !entry.fields) continue;
+    if (!entry.to || !entry.fields || !entry.role) continue;
+    const about = { entry: entry.name, model: null, record: null };
+    const to = entry.to(tx, {});
+    if (!to.length) {
+      mailedNobody(tx, viewer, about, entry.role);
+      continue;
+    }
     const out = output && typeof output === "object" ? (output as Row) : undefined;
     queueMail(
       tx,
       viewer,
-      { entry: entry.name, model: null, record: null, subject: entry.subject ?? entry.name, ...(entry.text ? { text: entry.text } : {}), fields: entry.fields(input, out) },
-      entry.to(tx, {}),
+      { ...about, subject: entry.subject ?? entry.name, ...(entry.text ? { text: entry.text } : {}), fields: entry.fields(input, out) },
+      to,
     );`
         : ""
     }

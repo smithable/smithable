@@ -1,0 +1,8 @@
+id: payment-condition-worked-out
+title: A payment or refund whose condition names a computed field or a reference could be offered and then not recorded, recorded when it should not be, or never offered.
+severity: fix
+exposure: A payment whose condition names a computed field could be taken by the provider and not recorded on its record.
+introduced: unknown
+affects:
+  kit: [src/kit/payments.server.ts]
+migration: none

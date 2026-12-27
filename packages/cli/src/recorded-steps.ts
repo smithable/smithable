@@ -93,7 +93,8 @@ function noteRemade(remade: Remade, op: string | undefined, args: Record<string,
 export const mayBeAnother = (remade: Remade, role: string): boolean =>
   remade.records || remade.roles.some((roles) => !roles.has(role));
 
-const renamesOf = (steps: RecordedStep[]): KeptRename[] =>
+/** The names a list of steps gives, in order. */
+export const renamesOf = (steps: RecordedStep[]): KeptRename[] =>
   steps.flatMap(({ op, args: { model, from, to } }): KeptRename[] => {
     if (typeof from !== "string" || typeof to !== "string") return [];
     if (op === "renameModel") return [{ kind: "rename-model", from, to }];

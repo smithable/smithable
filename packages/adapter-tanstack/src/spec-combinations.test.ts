@@ -69,7 +69,7 @@ roles:
 defaultRole: member
 `;
 
-function generate() {
+function generateFrom(spec: string, authText: string) {
   const roles = validateAuth({ path: "smithable.auth.yml", text: authText }).auth?.roles.map(
     (r) => r.name,
   );
@@ -84,7 +84,7 @@ function generate() {
 }
 
 describe("spec combinations that validated but did not type-check (T2727)", () => {
-  const file = generate();
+  const file = generateFrom(spec, authText);
 
   test("a required address owner has one key in the schema: its check, made optional", () => {
     const schema = file("src/generated/repair.schema.ts");
@@ -138,5 +138,39 @@ describe("spec combinations that validated but did not type-check (T2727)", () =
     expect(drizzle).not.toMatch(/\bgt\b/);
     expect(bookings).not.toMatch(/\bgt\(/);
     expect(bookings).toContain("fitsTime(SCHEDULE,");
+  });
+});
+
+describe("shapes whose files named what they do not have (T5494)", () => {
+  const file = generateFrom(
+    `smithable: 0.1
+app: { name: Depot, timezone: Europe/Mariehamn }
+models:
+  Contact: { fields: { name: string! } }
+  Parcel:
+    namedBy: [number, contact]
+    fields: { number: int!, contact: Contact!, note: string, lines: "Line[]" }
+  Line: { fields: { parcel: Parcel!, text: string! } }
+  Delivery: { fields: { parcel: Parcel!, startsAt: datetime!, endsAt: datetime! } }
+pages:
+  parcels: { crud: Parcel, document: { show: [number], lines: { list: lines, show: [text] } } }
+  calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
+`,
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
+  );
+
+  test("a document that may only be refused says so in what it returns", () => {
+    const reader = file("src/generated/parcel.document.server.ts");
+    expect(reader).toContain('if (!read) return { refused: "read" as const };');
+    expect(reader).not.toContain("READ");
+  });
+
+  test("a calendar of records without a page neither opens nor makes them, and names their reference", () => {
+    const page = file("src/routes/calendar/index.tsx");
+    expect(page).toContain("const { items } = Route.useLoaderData();");
+    expect(page).not.toMatch(/canOpen|canCreate|allows|deliveryAccess/);
+    expect(page).toContain(
+      'title: String((row.parcel as { $name?: string } | null | undefined)?.$name ?? ""),',
+    );
   });
 });

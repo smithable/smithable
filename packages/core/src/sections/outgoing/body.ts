@@ -1,9 +1,11 @@
 // What an outgoing entry carries (../outgoing.ts): the fields whose change counts, and the fields
 // its mail or call shows, with why a field may not leave the app.
+
 import type { Expr } from "../../formula.js";
 import type { FieldIR, ModelIR } from "../../ir.js";
 import { isUpload } from "../../ir.js";
-import { sensitiveKind } from "../../sensitive.js";
+import { plainMissingIn } from "../../plain.js";
+import { SENSITIVE_REASON, sensitiveKind } from "../../sensitive.js";
 import { didYouMean } from "../../suggest.js";
 import type { When } from "./when.js";
 
@@ -15,7 +17,7 @@ export function readFields(
   fields: string[],
   when: When,
   model: ModelIR,
-): { fields: string[] } | { problem: string } {
+): { fields: string[] } | { problem: string; plain?: string } {
   if (!("event" in when) || when.event !== "changed")
     return {
       problem: `"fields" says which fields' change counts, so it goes with "${model.name} changed" only.`,
@@ -36,6 +38,12 @@ export function readFields(
               )}`
             : ""
         }`,
+        plain: plainMissingIn(
+          model.name,
+          "field",
+          name,
+          model.fields.map((x) => x.name),
+        ),
       };
     if (f.formula)
       return {
@@ -50,12 +58,14 @@ export function readFields(
 }
 
 /**
- * Why a field never goes in a mail or a call (docs/design/outgoing-templates.md §4): it holds
- * files, it looks sensitive, or it lists other records. Undefined when it may go.
+ * Why a field never goes in a mail or a call (docs/design/outgoing-templates.md §4) or on a
+ * document (record-documents.md §4): it holds files, it looks sensitive, or it lists other
+ * records. Undefined when it may go.
  */
 export function notSendable(f: FieldIR): string | undefined {
   if (isUpload(f)) return "holds files or pictures";
-  if (sensitiveKind(f)) return "looks like a card number, a password or an identity number";
+  const sensitive = sensitiveKind(f);
+  if (sensitive) return SENSITIVE_REASON[sensitive];
   if (f.type.kind === "relation" && f.type.many) return "lists other records";
   return undefined;
 }
@@ -137,7 +147,7 @@ export function readShow(
   key: string,
   worked: string | undefined,
   models: readonly ModelIR[],
-): { show: string[] } | { problem: string } {
+): { show: string[] } | { problem: string; plain?: string } {
   if (!names.length)
     return {
       problem: `"${key}" names at least one field of ${model.name}${key === "show" ? ", or is none" : ""}.`,
@@ -149,7 +159,15 @@ export function readShow(
         name,
         model.fields.map((x) => x.name),
       );
-      return { problem: `${model.name} has no field named "${name}".${hint ? ` ${hint}` : ""}` };
+      return {
+        problem: `${model.name} has no field named "${name}".${hint ? ` ${hint}` : ""}`,
+        plain: plainMissingIn(
+          model.name,
+          "field",
+          name,
+          model.fields.map((x) => x.name),
+        ),
+      };
     }
     const why =
       (f.formula ? (worked ?? workedOutFrom(f, model, models)) : undefined) ?? notSendable(f);
@@ -168,7 +186,7 @@ export function readBody(
   model: ModelIR,
   told = false,
   models: readonly ModelIR[] = [model],
-): { show?: string[] | "none"; previous?: boolean } | { problem: string } {
+): { show?: string[] | "none"; previous?: boolean } | { problem: string; plain?: string } {
   const out: { show?: string[] | "none"; previous?: boolean } = {};
   if (body.show !== undefined) {
     const none =

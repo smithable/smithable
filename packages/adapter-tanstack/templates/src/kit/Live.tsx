@@ -6,6 +6,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { noticeHeight } from "./measure";
 import { w } from "./words";
 
 interface Notice {
@@ -60,7 +61,7 @@ export function Live({ model }: { model?: string }) {
   page.current = model;
   const unseen = useRef(0);
   useEffect(() => {
-    const source = new EventSource("/events");
+    const source = new EventSource("/api/live");
     let opened = false;
     // Back after a break: events missed are not replayed, so the page loads its lists again.
     source.addEventListener("open", () => {
@@ -104,6 +105,7 @@ export function Live({ model }: { model?: string }) {
     <div
       role="status"
       data-kit="live-notice"
+      ref={noticeHeight}
       className="sticky top-0 z-40 flex flex-wrap items-center gap-x-4 gap-y-1 bg-primary px-4 py-2 text-sm text-primary-foreground"
     >
       {first.link ? (

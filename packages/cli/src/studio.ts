@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
@@ -10,12 +11,13 @@ import {
   builtInThemes,
   KEPT_PATH,
   type OperationArgs,
+  PLUGIN_IMPORTS,
+  pluginImports,
   themeThumbnail,
   type Verification,
-  validateSpec,
   verificationBefore,
 } from "@smithable/core";
-import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
+import { aiState, providersFor } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
 import {
   type ChangeTiming,
@@ -34,10 +36,10 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository } from "./git.js";
+import { asMade, git, ownRepository, standing } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
-import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
+import { devServer, type Io, lapFrom, listening, portFault } from "./io.js";
 import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
 import { DRAFTS, RESUMES, readMark, removeMark, writeMark } from "./making-mark.js";
@@ -49,7 +51,8 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
-import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
+import { stillCutOff } from "./op-recovery.js";
+import { declaredPlugins, loadPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
   PREVIEW_TOKEN_HEADER,
@@ -60,15 +63,15 @@ import {
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError } from "./project-mutation.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { redoTarget } from "./redo.js";
+import { canRedo } from "./redo.js";
 import {
   type AskingStage,
   DESCRIBED,
   type MakingStage,
   type Replacement,
-  reopenDatabase,
   replaceProject,
 } from "./replace.js";
 import { buildReport, recordFailure, reportChoice, reportsTaken, traceIdOf } from "./report.js";
@@ -84,14 +87,23 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import type { StudioContext } from "./studio-context.js";
-import { closeStudioServer, readJson, studioRequestUrl, TooLarge } from "./studio-http.js";
+import {
+  closeStudioServer,
+  eachAddress,
+  listenAlsoOn,
+  readJson,
+  studioRequestUrl,
+  TooLarge,
+} from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { oldAppEcho } from "./studio-preview-log.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
 import { contentRoutes } from "./studio-routes-content.js";
 import { fixRoute } from "./studio-routes-fix.js";
+import { ideaRoutes } from "./studio-routes-ideas.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
 import { panelRoutes, peopleRoute } from "./studio-routes-panels.js";
@@ -109,6 +121,7 @@ import { warmPreview } from "./warm.js";
 export {
   BODY_MAX,
   closeStudioServer,
+  listenAlsoOn,
   readJson,
   studioRequestUrl,
   TooLarge,
@@ -137,6 +150,7 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
 };
 
 /**
@@ -189,19 +203,34 @@ export function refusal(
 /**
  * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
  * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
+ * A file that imports or requires is not handed over: the tab gets a module that says why.
  */
-export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
-    ? readTreeOrNone(pluginPath(dir, name))
-    : undefined;
+export const projectPlugin = (dir: string, name: string): Buffer | undefined => {
+  if (loadsNoProjectCode() || !declaredPlugins(dir).includes(name)) return undefined;
+  const code = readTreeOrNone(pluginPath(dir, name));
+  return code && pluginImports(code.toString("utf8"))
+    ? Buffer.from(`throw new Error(${JSON.stringify(PLUGIN_IMPORTS)});\n`)
+    : code;
+};
 
-/** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
-export const tabPlugins = (dir: string): { name: string; version: number }[] =>
+/** A declared plugin as the tab is told of it: what to import, or why it is not loaded. */
+export type TabPlugin = { name: string; path: string; version: number } | { refused: string };
+
+/**
+ * The declared plugins for the tab, each with a version for its module cache and its path for what
+ * is said of it, or refused in the CLI's words; none where projectPlugin serves none.
+ */
+export const tabPlugins = (dir: string): TabPlugin[] =>
   loadsNoProjectCode()
     ? []
-    : declaredPlugins(dir)
-        .filter((name) => existsSync(pluginPath(dir, name)))
-        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
+    : declaredPlugins(dir).map((name, i, names) => {
+        try {
+          const path = pluginFile(dir, name, names.slice(0, i));
+          return { name, path, version: statSync(path).mtimeMs };
+        } catch (error) {
+          return { refused: (error as Error).message };
+        }
+      });
 
 export async function studio(
   dir: string,
@@ -240,12 +269,21 @@ export async function studio(
     io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
     return 1;
   }
+  // Where the project is now, in full: a relative folder follows this process when it is moved.
+  const folder = resolve(dir);
+  const manifest = join(folder, "smithable.yml");
   const previewPort = port + 1;
-  for (const asked of options.host ? [] : [port, previewPort])
-    if (await answersOnIpv6(asked)) {
-      io.err(portTaken(asked));
-      return 1;
-    }
+  // Before anything is started. The preview of a Studio that was just stopped may still be ending.
+  const taken =
+    (options.host ? undefined : await portFault(port)) ?? (await portFault(previewPort, 5000));
+  // Behind a proxy only the preview's port is looked at (listening, below, answers for Studio's),
+  // and Studio starts without it: the project can still be opened, and the preview keeps trying.
+  if (taken && options.host)
+    io.err(`${taken.trimEnd()} Studio starts without the app's preview, which keeps trying.\n`);
+  else if (taken) {
+    io.err(taken);
+    return 1;
+  }
   // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
@@ -290,7 +328,33 @@ export async function studio(
   let checkingRuntime = false;
   let runtimeProgress: { stage: RuntimeStage; startedAt: number } | null = null;
   const runtimeSnapshot = () => runtimeProgress && { ...runtimeProgress, observedAt: Date.now() };
+  const head = () => {
+    const result = git(dir, ["rev-parse", "--short", "HEAD"]);
+    return result.ok && /^[a-f0-9]{4,40}$/.test(result.out) ? result.out : undefined;
+  };
+  let observedHead = head();
+  const observeHead = () => {
+    const revision = head();
+    if (revision) observedHead = revision;
+    return revision;
+  };
+  let pendingPreviewRefreshes = 0;
+  const whileRefreshing = async <T>(work: () => Promise<T>): Promise<T> => {
+    pendingPreviewRefreshes++;
+    try {
+      return await work();
+    } finally {
+      pendingPreviewRefreshes--;
+    }
+  };
+  // What the pages were last told of the project, as a number that only grows in this run: a project
+  // read and a stream's opening both carry it, so a page knows whether it missed any between them.
+  const run = randomUUID();
+  let told = 0;
+  const toldAt = () => `${run}.${told}`;
   const send = (event: string, data: unknown) => {
+    if (event === "changed" && !(data as { change?: string } | null)?.change) observeHead();
+    if (["changed", "making", "waiting", "beta"].includes(event)) told++;
     for (const client of clients)
       client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -373,7 +437,6 @@ export async function studio(
   const media = mediaSource ? mediaSyncer(dir, mediaSource, (line) => io.err(line)) : undefined;
   void media?.sync(true);
   // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
-  const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
   // The plain clock of the step lines starts here too: an undo has no start among its laps.
   const timeChange = (operation: string) => {
     lapFrom();
@@ -390,35 +453,38 @@ export async function studio(
     if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
   };
   // Resolves once the preview has answered again and Studio was told.
-  const changed = (data: unknown, timing = changeTiming("other")): Promise<void> => {
+  const changed = (
+    data: unknown,
+    timing = changeTiming("other"),
+    revision = head(),
+  ): Promise<void> => {
     // Read now: a later change may have moved on by the time the preview answers.
-    const after: Followed = { change: head() };
+    if (revision) observedHead = revision;
+    const after: Followed = { change: revision };
     let step = Date.now();
     const lap = () => {
       const ms = Date.now() - step;
       step = Date.now();
       return ms;
     };
-    return settled()
-      .then(() => {
-        after.devServer = lap();
-        return renders();
-      })
-      .then(async (clean) => {
-        after.previewReady = lap();
-        if (!clean) after.previewTimedOut = true;
-        const files = await media?.sync();
-        if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
-        // The commit it reached, so a client can wait for its own change, not count events.
-        send("changed", { ...(data as object), change: after.change });
-        report(timing, after);
-      });
+    return whileRefreshing(async () => {
+      await settled();
+      after.devServer = lap();
+      const clean = await renders();
+      after.previewReady = lap();
+      if (!clean) after.previewTimedOut = true;
+      const files = await media?.sync();
+      if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
+      // The commit it reached, so a client can wait for its own change, not count events.
+      send("changed", { ...(data as object), change: after.change });
+      report(timing, after);
+    });
   };
   // The sample users (sample-users.md §4–§6), acting in the preview through its door.
   const people = sampleRunner({
     door: doorAt(localPreview, doorSecret, previewHeaders),
     load: projectPeople(dir),
-    providers: () => providersFor(),
+    providers: () => providersFor(process.env, dir),
     changed: (state) => send("people", state),
   });
   // The preview runs with the editor (select, drag columns) through a wrapper config in data/,
@@ -488,25 +554,24 @@ export async function studio(
    */
   const restored = (packagesBefore: string, timing?: ChangeTiming): Promise<void> => {
     if (installed() !== packagesBefore) {
-      stopApp();
-      startApp();
-      const after: Followed = { change: head(), previewRestarted: true };
+      const after: Followed = { change: observeHead(), previewRestarted: true };
       const since = Date.now();
-      return Promise.resolve(media?.sync()).then(async (files) => {
+      return whileRefreshing(async () => {
+        stopApp();
+        startApp();
+        const files = await media?.sync();
         const synced = Date.now();
         if (files !== undefined)
           Object.assign(after, { mediaSync: synced - since, mediaFiles: files });
-        send("changed", {});
+        send("changed", { change: after.change });
         if (!timing || !process.env.SMITHABLE_TIMINGS) return;
         if (!(await renders())) after.previewTimedOut = true;
         after.previewReady = Date.now() - synced;
         report(timing, after);
       });
     }
-    reopenDatabase(dir);
     return changed({}, timing);
   };
-  startApp();
   // An old version a crash left open is removed before anything else (old-version-preview.md §3.6);
   // a server of it that cannot be told for its own (no /proc) is named below, once notice is there.
   const leftover = closeOldVersion(dir).unstopped;
@@ -515,8 +580,6 @@ export async function studio(
   // got (a visitor's own localhost) and whose memory it has not got either: there, until the
   // service passes a second port (old-version-preview.md §6), none is offered or opened.
   const oldVersions = oldVersionsOffered(options.host);
-  // The first operation then finds its tools loaded.
-  void warmTools(dir);
 
   // Each surface holds one pending proposal. Asking for help must leave the wizard's proposal usable.
   const pending: Partial<
@@ -579,10 +642,8 @@ export async function studio(
       ...(custom ? { custom } : {}),
     });
     if (result.ok) {
-      const ir = (text: string) =>
-        validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
-      const before = ir(files.spec);
-      if (before && ir(result.files.spec))
+      const before = specOf(files);
+      if (before && specOf({ ...result.files, plugins: files.plugins }))
         countConsequences(dir, before, result.effects, v.consequences);
     }
     return { base, verification: v };
@@ -700,7 +761,10 @@ export async function studio(
     const { ir, auth, themes } = loadSpec(dir, quiet);
     const read = (f: string) => readTreeText(join(dir, f));
     const better = improvements(read(MARKS), auth);
+    // Read once for everything below that asks it of Git: each asking is a process of its own.
+    const history = standing(dir);
     return {
+      at: toldAt(),
       name: ir?.app.name ?? "",
       // The themes the ux file may name, each with its picture, for the Look tab's cards.
       themes: [...builtInThemes(), ...(themes ?? [])].map((t) => ({
@@ -731,14 +795,14 @@ export async function studio(
       // its module cache.
       plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
-      trace: trace(dir),
+      trace: trace(dir, history),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
-      ...(asMade(dir) ? { asMade: true as const } : {}),
+      ...(asMade(dir, history.own) ? { asMade: true as const } : {}),
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
-      revision: projectRevision(dir),
-      // Whether Redo has a change it would make again.
-      canRedo: Boolean(redoTarget(dir)),
+      revision: projectRevision(dir, true, history),
+      // Whether Redo has a change it can make again.
+      canRedo: canRedo(dir, history),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
       ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),
@@ -749,9 +813,9 @@ export async function studio(
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
       ...((found) => (found ? { beta: found } : {}))(beta.read()),
-      // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
-      ai: aiDestinations(),
-      ...(aiInEu() ? { aiEu: true as const } : {}),
+      // Where Smith's requests may go, for his AI notice (legal-1.0 U6), and where he may hear and
+      // speak, from the same policy (smith-speech.md §3).
+      ...aiState(process.env, dir),
       // Smithable's privacy page speaks for the hosted service's model only; a self-hosted Studio
       // sends to its own provider, so it links none.
       ...(hostedLevel() ? { aiPrivacy: "https://smithable.ai/legal/privacy" } : {}),
@@ -760,8 +824,6 @@ export async function studio(
       ...(hostedLevel() ? { servicePays: true as const } : {}),
       // Where no kept rule is tried yet (keep-checking.md §8), as the release review says it.
       ...(options.home || hostedLevel() ? { hosted: true as const } : {}),
-      // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
-      speech: speechProviders(),
       ...(notice ? { notice, noticeId } : {}),
       ...(described() ? { described: described() } : {}),
       ...(fallback ? { fallback } : {}),
@@ -875,22 +937,25 @@ export async function studio(
       keepFallback(fallback);
     }
     if (making) endMaking(result.ok ? undefined : making.description);
-    await settledAndRenders();
-    // The log starts with the person's app: nothing of the app that was here, and nothing
-    // of what the dev server said while the files under it were being exchanged.
-    logs.length = 0;
-    if (result.ok) replacedAt = Date.now();
-    if (making)
-      making = result.ok
-        ? undefined
-        : {
-            ...making,
-            stage: "failed",
-            // A plain sentence: the engine's own lines are for the log.
-            error: "The app could not be made just now. Your description is kept: try again.",
-          };
-    send("making", making ?? null);
-    send("changed", {});
+    const revision = observeHead();
+    await whileRefreshing(async () => {
+      await settledAndRenders();
+      // The log starts with the person's app: nothing of the app that was here, and nothing
+      // of what the dev server said while the files under it were being exchanged.
+      logs.length = 0;
+      if (result.ok) replacedAt = Date.now();
+      if (making)
+        making = result.ok
+          ? undefined
+          : {
+              ...making,
+              stage: "failed",
+              // A plain sentence: the engine's own lines are for the log.
+              error: "The app could not be made just now. Your description is kept: try again.",
+            };
+      send("making", making ?? null);
+      send("changed", { change: revision });
+    });
     return result;
   };
   /**
@@ -902,10 +967,15 @@ export async function studio(
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
     // No questions is better than no app: the draft goes on without them.
-    const open = await openQuestions(description, showModel).catch(() => undefined);
+    const open = await openQuestions(description, showModel, dir).catch((error) => {
+      if (error instanceof PolicyError) throw error;
+      return undefined;
+    });
     if (!open) return to;
     const starter = to.starter ?? open.starter;
-    if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
+    const { teamSendsForm } = open;
+    const read = { ...to, ...(teamSendsForm ? { teamSendsForm } : {}) };
+    if (open.questions.length === 0) return { ...read, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
     send("making", making ?? null);
     const answers = await new Promise<string[]>((resolve) => {
@@ -917,8 +987,9 @@ export async function studio(
       open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
     );
     // A public starter picked here is weighed again, now with what was answered (T4951).
-    const picked = to.starter ?? (starter && starterFor(describe, starter).name);
-    return { ...to, ...(picked ? { starter: picked } : {}), describe };
+    const weighed = open.picked ?? starter;
+    const picked = to.starter ?? (weighed && starterFor(describe, weighed).name);
+    return { ...read, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
   const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
@@ -961,7 +1032,10 @@ export async function studio(
         making = {
           ...making,
           stage: "failed",
-          error: "The app could not be made just now. Your description is kept: try again.",
+          error:
+            error instanceof PolicyError
+              ? error.message
+              : "The app could not be made just now. Your description is kept: try again.",
         };
       send("making", making ?? null);
     });
@@ -1026,6 +1100,34 @@ export async function studio(
       if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
+      // The person moved the folder: said before anything reads the project or makes the old folder
+      // again. The page itself and its event stream still come. Not on a host, where nobody moves it.
+      if (
+        !options.host &&
+        (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) &&
+        url.pathname !== "/api/events" &&
+        !existsSync(manifest)
+      ) {
+        // Git removes the old manifest before writing the replacement during Undo.
+        // Wait only when a marked change could be between those two writes.
+        const changing = existsSync(folder) && stillCutOff(folder);
+        const deadline = Date.now() + 2000;
+        while (changing && !existsSync(manifest) && existsSync(folder) && Date.now() < deadline)
+          await pause(25);
+        if (!existsSync(manifest)) {
+          if (changing && existsSync(folder) && stillCutOff(folder))
+            throw new ProjectBusyError(
+              "The app description is unavailable while a change is in progress.",
+            );
+          return json(
+            {
+              ok: false,
+              output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
+            },
+            409,
+          );
+        }
+      }
       const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();
@@ -1069,6 +1171,7 @@ export async function studio(
           Connection: "keep-alive",
         });
         res.write(": connected\n\n");
+        res.write(`event: at\ndata: ${toldAt()}\n\n`);
         res.write(`event: runtime\ndata: ${checkingRuntime}\n\n`);
         res.write(`event: runtime-progress\ndata: ${JSON.stringify(runtimeSnapshot())}\n\n`);
         clients.add(res);
@@ -1115,6 +1218,7 @@ export async function studio(
             log(String(error));
           }
         });
+      if (await ideaRoutes(ctx, exchange)) return;
       if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).
@@ -1299,8 +1403,20 @@ export async function studio(
         res.writeHead(404, { "Content-Type": "text/plain" });
         return res.end("Not here.");
       }
-      if (!existsSync(file) || !statSync(file).isFile()) file = join(STUDIO, "index.html");
-      res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+      const page = join(STUDIO, "index.html");
+      if (!existsSync(file) || !statSync(file).isFile()) file = page;
+      // A built file's name carries a hash of its content, so the browser keeps it for good; the
+      // page names the files of the version that runs, so it is asked for each time. Decided on the
+      // file that is sent: a name from another version gets the page, which must not be kept.
+      const keep = file.startsWith(join(STUDIO, "assets/"))
+        ? "public, max-age=31536000, immutable"
+        : file === page
+          ? "no-cache"
+          : undefined;
+      res.writeHead(200, {
+        "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+        ...(keep ? { "Cache-Control": keep } : {}),
+      });
       res.end(readFileSync(file));
     } catch (error) {
       // A body too large was not read to its end: the connection closes, so no unread bytes meet the next request.
@@ -1313,7 +1429,21 @@ export async function studio(
         );
     }
   });
-  server.listen(port, options.host ?? "127.0.0.1");
+  // The app's own code runs once Studio has its port: where the port is taken, Studio ends here
+  // and has started nothing.
+  const fault = await listening(server, port, options.host ?? "127.0.0.1");
+  if (fault) {
+    io.err(fault);
+    await previewServer.close();
+    return 1;
+  }
+  if (options.host === "0.0.0.0") {
+    const without = await listenAlsoOn(server, port, eachAddress());
+    if (without.length) io.err(`Studio does not listen on ${without.join(", ")} by itself.\n`);
+  }
+  startApp();
+  // The first operation then finds its tools loaded.
+  void warmTools(dir);
   // A making the last Studio did not finish (T4956): taken up before any request is answered.
   // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
   // file; elsewhere only a Studio started as replaceable does, so a project that someone hands
@@ -1360,6 +1490,17 @@ export async function studio(
   if (options.host && !studioToken())
     io.err(`Studio listens on ${options.host} without a token (--insecure).\n`);
   io.out(`Smithable Studio: http://localhost:${port} (the app's preview runs on ${preview})\n`);
+  // Changes from the terminal or another Studio do not go through this server's routes.
+  const revisionTimer = setInterval(() => {
+    if (!clients.size || replacing || pendingPreviewRefreshes) return;
+    const revision = head();
+    if (!revision || revision === observedHead) return;
+    const before = observedHead;
+    void changed({}, undefined, revision).catch((error) => {
+      if (observedHead === revision) observedHead = before;
+      log(String(error));
+    });
+  }, 3_000).unref();
   await new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const)
       process.once(signal, () => {
@@ -1367,8 +1508,17 @@ export async function studio(
         resolve();
       });
   });
-  previewServer.close();
+  clearInterval(revisionTimer);
+  // Asked to stop once more: nothing is waited for any longer.
+  const hurry = () => {
+    previewServer.hurry();
+    server.closeAllConnections();
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, hurry);
+  const previewGone = previewServer.close();
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
+  await previewGone;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, hurry);
   return 0;
 }

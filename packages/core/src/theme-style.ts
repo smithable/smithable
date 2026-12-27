@@ -197,7 +197,7 @@ export function themeFaces(style: ThemeStyle, body: string): string[] {
 }
 
 /**
- * The style fields of a theme file, over `base` (the defaults, or a preset's shape). `font` is
+ * The style fields of a theme file, over the defaults. `font` is
  * the body font the file named the old way, if any; `fonts.body` says the same. Problems are
  * reported on `ctx`.
  */
@@ -205,20 +205,15 @@ export function readStyle(
   ctx: ParseContext,
   byKey: Map<string, Entry>,
   font: string | undefined,
-  base: ThemeStyle = DEFAULT_STYLE,
 ): { body: string | undefined; style: ThemeStyle } {
   const style: ThemeStyle = {
-    ...(base.headingFont ? { headingFont: base.headingFont } : {}),
-    ...(base.labelsFont ? { labelsFont: base.labelsFont } : {}),
-    ...(base.brandFont ? { brandFont: base.brandFont } : {}),
-    ...(base.cardsFont ? { cardsFont: base.cardsFont } : {}),
-    headings: { ...base.headings },
-    labels: { ...base.labels },
-    surfaces: { ...base.surfaces },
-    buttons: { ...base.buttons },
-    pictures: { ...base.pictures },
-    tables: { ...base.tables },
-    texture: base.texture,
+    headings: { ...DEFAULT_STYLE.headings },
+    labels: { ...DEFAULT_STYLE.labels },
+    surfaces: { ...DEFAULT_STYLE.surfaces },
+    buttons: { ...DEFAULT_STYLE.buttons },
+    pictures: { ...DEFAULT_STYLE.pictures },
+    tables: { ...DEFAULT_STYLE.tables },
+    texture: DEFAULT_STYLE.texture,
   };
   const fontOf = (node: unknown, what: string) => {
     const name = readString(ctx, node as never, what);

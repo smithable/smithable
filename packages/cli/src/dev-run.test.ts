@@ -146,6 +146,8 @@ test.each(["127.0.0.1", "::1"])(
 test("the app is told its own address, and the environment of run itself stays as it was", async () => {
   // A line that is only a comment says nothing.
   writeFileSync(join(dir, ".env"), "# BETTER_AUTH_URL=https://app.example.test\n");
+  // Nor does what the compose target gives the published app alone.
+  writeFileSync(join(dir, ".env.compose.local"), "BETTER_AUTH_URL=https://app.example.test\n");
   const { opened } = await runUntilReady();
   expect(await text(`${opened}/address`)).toBe(`http://localhost:${port}`);
   expect(process.env.BETTER_AUTH_URL).toBeUndefined();

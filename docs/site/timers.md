@@ -42,8 +42,13 @@ timers:
 - **`cron`** takes the five-field expression (minute, hour, day of the month, month, weekday: `*`, numbers, ranges, steps and lists) for what `every` cannot say.
 - With a **custom action** in `run` the timer runs it once, so it has no `on`. With `on`, a clock timer runs its action over every record that fits `where`, and its event fires once per record.
 - With neither `on` nor `run` (`morning: { every: day, at: "06:30" }`) it only raises its event, for a list mail: an outgoing entry with `list` that names it.
+- In autumn, when the clocks go back and an hour comes twice, a time in that hour runs once. So a timer of every few minutes rests for an hour.
 
 ## What a timer may do
+
+A run has ten minutes. One that is not done by then is given up, with a line in Activity, and the other timers go on. The app cannot stop its code, so it is not run again: what it had left to do may be done or not.
+
+While the app is down no timer runs. When it starts again, a record's time that came within the last 24 hours runs late and an older one is skipped (Activity says how many); a clock timer runs once, late, however many times it missed.
 
 A timer runs as the app, with no one signed in: no role's rights apply, as for [calls in](incoming.md). The app's summary says each timer in one sentence ("Every Monday at 08:00: runs Send digest").
 

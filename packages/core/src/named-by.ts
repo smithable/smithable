@@ -1,11 +1,10 @@
 import { YamlEditor } from "./edit.js";
-import type { ModelIR, SpecIR } from "./ir.js";
-import { titleFieldByRule } from "./samples.js";
+import { type ModelIR, type SpecIR, titleFieldByRule } from "./ir.js";
 
 /**
  * The title rule before 2026-10-21 (docs/design/inference.md): a short text field called like a
- * name or title came first. Kept here only for `smithable upgrade`, which writes out what it
- * settled where today's rule would pick another field.
+ * name or title came first. Kept here only for apps from before that day (the CLI's older-rules.ts),
+ * where what it settled is written out if today's rule would pick another field.
  */
 function titleFieldByName(model: ModelIR): string | undefined {
   return model.fields.find(

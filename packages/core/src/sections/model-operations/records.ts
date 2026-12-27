@@ -1,10 +1,13 @@
 // The operations on what happens to a model's records (../model-operations.ts): how many each
 // referenced record may have, importing them, a trash, a time to appear and go, and review.
+
 import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { isUpload, USER_MODEL } from "../../ir.js";
+import { LANGUAGE_DATA, type Language } from "../../languages.js";
 import { humanize, plural } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
+import { called, noSuch } from "../../plain.js";
 import { WINDOW_KEY } from "../../show-window.js";
 import { readDeadline } from "../models.js";
 import { isCalculator, model, name } from "./shared.js";
@@ -78,7 +81,7 @@ export const setCapacity: Operation<{
   destructive: () => false,
   apply({ spec }, { model, per, max, where, closes, cancelUntil, closesChanges }, ir) {
     const on = ir.models.find((m) => m.name === model);
-    if (!on) throw new OperationError(`There is no model named "${model}".`);
+    if (!on) throw noSuch("model", model, ir);
     const path = ["models", model, "capacity"];
     if (per === "none") {
       if (spec.has(path)) spec.removeAndPrune(path, 0);
@@ -130,7 +133,7 @@ export const importRecords: Operation<{
     additionalProperties: false,
     properties: {
       model: refTo({ ref: "model", label: "Kind of record" }, name),
-      from: { type: "string", description: "The CSV file, e.g. customers.csv." },
+      from: { type: "string", description: "The CSV file, e.g. data/customers.csv." },
       text: { type: "string", description: "The CSV itself, instead of a file." },
       map: {
         type: "object",
@@ -190,13 +193,16 @@ export const setTrash: Operation<{ model: string; trash: boolean }> = {
     !trash && ir.models.find((m) => m.name === model)?.trash === true,
   apply({ spec }, { model, trash }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     if (Boolean(found.trash) === trash)
       throw new OperationError(trash ? `${model} has a trash already.` : `${model} has no trash.`);
     const path = ["models", model, "trash"];
-    if (trash) spec.add(["models", model], "trash", true);
-    else spec.remove(path);
-    return [];
+    if (trash) {
+      spec.put(path, true);
+      return [];
+    }
+    spec.remove(path);
+    return [{ kind: "remove-trash", model }];
   },
 };
 
@@ -235,24 +241,18 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
         `${USER_MODEL} is the people who sign in: they have no time to appear and go.`,
       );
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     if (Boolean(found.window) === window)
       throw new OperationError(
         window
           ? `${model} records have a time to appear and go already.`
           : `${model} records have no time to appear and go.`,
       );
-    if (window) spec.add(["models", model], WINDOW_KEY, true);
+    if (window) spec.put(["models", model, WINDOW_KEY], true);
     else spec.remove(["models", model, WINDOW_KEY]);
     windowWords(editors, model, window);
     return [];
   },
-};
-
-/** A show window's own words in each language an app may be in (show-window.md §9), as the kit says them. */
-const WINDOW_WORDS: Record<string, Record<string, string>> = {
-  en: { title: "On show", from: "From", until: "Until" },
-  sv: { title: "Visas", from: "Från", until: "Till" },
 };
 
 /**
@@ -260,8 +260,8 @@ const WINDOW_WORDS: Record<string, Record<string, string>> = {
  * turned on, for the maker to change; gone with it when it is turned off.
  */
 function windowWords(editors: Editors, model: string, on: boolean): void {
-  const main = (editors.content.get(["language"]) as string | undefined) ?? "en";
-  const others = (editors.content.get(["languages"]) as string[] | undefined) ?? [];
+  const main = (editors.content.get(["language"]) as Language | undefined) ?? "en";
+  const others = (editors.content.get(["languages"]) as Language[] | undefined) ?? [];
   for (const language of [main, ...others]) {
     const file = language === main ? editors.content : editors.translations.get(language);
     const path = ["models", model, "window"];
@@ -270,7 +270,8 @@ function windowWords(editors: Editors, model: string, on: boolean): void {
       if (file.has(path)) file.removeAndPrune(path, 0);
       continue;
     }
-    const words = WINDOW_WORDS[language];
+    // None for a language written by hand that there is not: the content file's check says so.
+    const words = LANGUAGE_DATA[language]?.window;
     if (words && !file.has(path)) file.add(["models", model], "window", words);
   }
 }
@@ -309,7 +310,7 @@ export const setReview: Operation<{ model: string; fields: string[] }> = {
   destructive: () => false,
   apply({ spec }, { model, fields }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     const uploads = found.fields.filter(isUpload).map((f) => f.name);
     const path = ["models", model, "review"];
     if (fields.length === 0 || fields[0] === "none") {
@@ -325,6 +326,9 @@ export const setReview: Operation<{ model: string; fields: string[] }> = {
         if (!uploads.includes(f))
           throw new OperationError(
             `${f} is not a picture or file field of ${model}: ${uploads.join(", ")}.`,
+            {
+              plain: `${called(f)} is no picture or file of ${called(model)}. Choose ${uploads.map(called).join(" or ")}.`,
+            },
           );
     spec.put(path, value);
     return [];

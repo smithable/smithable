@@ -1,6 +1,7 @@
 import {
   type AuthIR,
   apiOffers,
+  article,
   type CapacityIR,
   type ContentIR,
   capitalize,
@@ -11,6 +12,8 @@ import {
   humanize,
   incomingText,
   type LandingSection,
+  listed,
+  lowerLabel,
   type ModelIR,
   outgoingText,
   type PageIR,
@@ -49,6 +52,7 @@ export const KINDS: Record<string, string> = {
   pictures: "pictures",
   file: "a document",
   files: "documents",
+  sound: "a sound",
   int: "a whole number",
   decimal: "a number",
   money: "an amount",
@@ -96,7 +100,7 @@ export function summarize(
   const named = (code: string) =>
     new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
   const languages = content.languages?.length
-    ? `The app is in ${named(content.language)}, and in ${list(content.languages.map(named))} for those who choose ${content.languages.length > 1 ? "them" : "it"}.`
+    ? `The app is in ${named(content.language)}, and in ${listed(content.languages.map(named))} for those who choose ${content.languages.length > 1 ? "them" : "it"}.`
     : undefined;
   if (ir.app.description || languages) {
     sections.push({
@@ -143,16 +147,16 @@ export function summarize(
       const notes = [
         model ? `lists ${many(model)}` : "",
         p.pattern.kind === "landing"
-          ? `a landing page: ${list(landingWords(p.pattern.sections))}`
+          ? `a landing page: ${listed(landingWords(p.pattern.sections))}`
           : p.pattern.kind === "sections"
-            ? `a page of parts: ${list(landingWords(partSections(p)))}`
+            ? `a page of parts: ${listed(landingWords(partSections(p)))}`
             : (PATTERN_WORDS[p.pattern.kind] as (p: PageIR["pattern"]) => string)(p.pattern),
         p.pattern.kind !== "landing" && p.pattern.kind !== "sections" && partSections(p).length
-          ? `with ${list(landingWords(partSections(p)))}`
+          ? `with ${listed(landingWords(partSections(p)))}`
           : "",
-        searched.length ? `search by ${list(searched, "or")}` : "",
-        filtered.length ? `filter by ${list(filtered, "or")}` : "",
-        sorted.length ? `sort by ${list(sorted, "or")}` : "",
+        searched.length ? `search by ${listed(searched, "or")}` : "",
+        filtered.length ? `filter by ${listed(filtered, "or")}` : "",
+        sorted.length ? `sort by ${listed(sorted, "or")}` : "",
         p.mine ? "only the viewer's own records" : "",
         p.favorites === "only"
           ? "only the viewer's saved records"
@@ -162,7 +166,7 @@ export function summarize(
         p.contact ? contactWords(p.contact, model, fieldLabel) : "",
         // A record printed or saved as PDF (record-documents.md §4).
         p.document && model
-          ? `${article(one(model))} can be printed as a document with its ${list(
+          ? `${article(one(model))} can be printed as a document with its ${listed(
               [
                 ...p.document.show,
                 ...(p.document.lines ? [p.document.lines.list] : []),
@@ -185,7 +189,7 @@ export function summarize(
         ...(p.actions ?? []).map((a) => `“${humanize(a)}”`),
         narrowed ? `only for ${who(opens)}` : "",
         shown.length && model
-          ? `visitors see ${many(model)} on the ${list(shown.map((o) => content.pages[o.id]?.title ?? humanize(o.id)))} page`
+          ? `visitors see ${many(model)} on the ${listed(shown.map((o) => content.pages[o.id]?.title ?? humanize(o.id)))} page`
           : "",
       ].filter(Boolean);
       return `${title} (${notes.join("; ")})`;
@@ -201,7 +205,7 @@ export function summarize(
     const away = schedule.away && modelNamed(schedule.away.model);
     const parts = [
       hoursText(schedule.hours) || "never open",
-      breaks.length ? `${breaks.length > 1 ? "breaks" : "a break"} ${list(breaks)}` : "",
+      breaks.length ? `${breaks.length > 1 ? "breaks" : "a break"} ${listed(breaks)}` : "",
       schedule.gap ? `${schedule.gap} minutes kept free after each booking` : "",
       away && schedule.away
         ? `away during their ${many(away)} (by their fields ${humanize(schedule.away.from).toLowerCase()} and ${humanize(schedule.away.until).toLowerCase()})`
@@ -267,6 +271,11 @@ export function summarize(
       } else if (f.type.kind === "relation" && f.type.many) {
         const target = modelNamed(f.type.model);
         if (target) sentences.push(`Each ${single} lists its ${many(target)}.`);
+        // Closed by its record (closed-lines.md §6), in the words of validate's --explain.
+        if (f.locked && f.locked !== true)
+          sentences.push(
+            `While its ${conditionWords(f.locked)}, its ${fieldLabel(model, f)} are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.`,
+          );
       } else if (f.formula) {
         sentences.push(`The ${fieldLabel(model, f)} is calculated as ${words(model, f.formula)}.`);
       }
@@ -335,7 +344,7 @@ export function summarize(
         ];
       });
       if (words.length)
-        sentences.push(`${capitalize(article(one(model)))} is named after ${list(words)}.`);
+        sentences.push(`${capitalize(article(one(model)))} is named after ${listed(words)}.`);
     }
     if (model.thread) {
       const t = model.thread;
@@ -364,12 +373,12 @@ export function summarize(
       // "Photos of listings are reviewed before others see them; a listing waits until its photo is."
       const reviewed = model.review.flatMap((n) => model.fields.find((f) => f.name === n) ?? []);
       const word = (f: FieldIR) => humanize(f.name).toLowerCase();
-      const plain = list(reviewed.map((f) => (/s$/.test(f.name) ? word(f) : plural(word(f)))));
+      const plain = listed(reviewed.map((f) => (/s$/.test(f.name) ? word(f) : plural(word(f)))));
       const holding = reviewed.filter((f) => f.required);
       sentences.push(
         `${capitalize(plain)} of ${many(model)} are reviewed before others see them${
           holding.length
-            ? `; ${article(humanize(model.name).toLowerCase())} waits until its ${list(holding.map(word))} ${holding.length > 1 || /s$/.test(holding[0]?.name ?? "") ? "are" : "is"}`
+            ? `; ${article(humanize(model.name).toLowerCase())} waits until its ${listed(holding.map(word))} ${holding.length > 1 || /s$/.test(holding[0]?.name ?? "") ? "are" : "is"}`
             : ""
         }.`,
       );
@@ -397,7 +406,7 @@ export function summarize(
       const f = field(name);
       if (!f) return name;
       if (typeof wanted === "boolean") return `${wanted ? "" : "not "}${fieldLabel(model, f)}`;
-      return list(
+      return listed(
         [wanted].flat().map((v) => choice(model, f, v)),
         "or",
       );
@@ -456,7 +465,7 @@ export function summarize(
       });
       const counted = model.fields.filter((f) => f.sequence).map((f) => fieldLabel(model, f));
       return [
-        `Split ${article(item)}: the picked ${moved} go to a new ${item}${copied.length ? ` with the same ${list(copied)}` : ""}${counted.length ? `; the ${list(counted)} ${counted.length === 1 ? "is" : "are"} new` : ""}.`,
+        `Split ${article(item)}: the picked ${moved} go to a new ${item}${copied.length ? ` with the same ${listed(copied)}` : ""}${counted.length ? `; the ${listed(counted)} ${counted.length === 1 ? "is" : "are"} new` : ""}.`,
         ...(action.intent ? [action.intent] : []),
       ];
     }
@@ -489,19 +498,21 @@ export function summarize(
       }
       const rules = [
         ...(rule.keep.length
-          ? [`${list(rule.keep)} from ${action.merge.into === "new" ? "the first picked" : stays}`]
+          ? [
+              `${listed(rule.keep)} from ${action.merge.into === "new" ? "the first picked" : stays}`,
+            ]
           : []),
-        ...(rule.other.length ? [`${list(rule.other)} from the others`] : []),
-        ...(rule.add.length ? [`${list(rule.add)} added up`] : []),
-        ...(rule.append.length ? [`${list(rule.append)} written one after the other`] : []),
+        ...(rule.other.length ? [`${listed(rule.other)} from the others`] : []),
+        ...(rule.add.length ? [`${listed(rule.add)} added up`] : []),
+        ...(rule.append.length ? [`${listed(rule.append)} written one after the other`] : []),
       ];
       if (action.merge.into === "new")
         return [
-          `Combine two or more ${many(model)} into a new one: its values come from the picked ones, which stay; where they differ, the person chooses${rules.length ? `, except ${list(rules)}` : ""}.`,
+          `Combine two or more ${many(model)} into a new one: its values come from the picked ones, which stay; where they differ, the person chooses${rules.length ? `, except ${listed(rules)}` : ""}.`,
           ...(action.intent ? [action.intent] : []),
         ];
       return [
-        `Merge two or more ${many(model)}: ${pointing.length ? `the others' ${list(pointing)} move to ${stays}` : `${stays} stays`}; where they differ, the person chooses${rules.length ? `, except ${list(rules)}` : ""}; the others ${model.trash ? "go to the trash" : "are deleted"}.`,
+        `Merge two or more ${many(model)}: ${pointing.length ? `the others' ${listed(pointing)} move to ${stays}` : `${stays} stays`}; where they differ, the person chooses${rules.length ? `, except ${listed(rules)}` : ""}; the others ${model.trash ? "go to the trash" : "are deleted"}.`,
         ...(action.intent ? [action.intent] : []),
       ];
     }
@@ -515,19 +526,19 @@ export function summarize(
         return f ? fieldLabel(model, f) : l;
       });
       return [
-        `${when.length ? `For ${article(item)} that is ${list(when)}, makes` : "Makes"} a copy of ${article(item)}${given.length ? ` with ${list(given)}` : ""}${askedOf.length ? `, asking for ${list(askedOf)}` : ""}${lists.length ? `; its ${list(lists)} are copied too` : ""}.`,
+        `${when.length ? `For ${article(item)} that is ${listed(when)}, makes` : "Makes"} a copy of ${article(item)}${given.length ? ` with ${listed(given)}` : ""}${askedOf.length ? `, asking for ${listed(askedOf)}` : ""}${lists.length ? `; its ${listed(lists)} are copied too` : ""}.`,
         ...(action.intent ? [action.intent] : []),
       ];
     }
     const does = [
-      ...(sets.length ? [`sets ${list(sets)}`] : []),
+      ...(sets.length ? [`sets ${listed(sets)}`] : []),
       ...(asked.length
-        ? [`asks for ${list(asked.map((a) => (a.startsWith("the ") ? a : `the ${a}`)))}`]
+        ? [`asks for ${listed(asked.map((a) => (a.startsWith("the ") ? a : `the ${a}`)))}`]
         : []),
-      ...(adds.length ? [`adds ${list(adds)}`] : []),
+      ...(adds.length ? [`adds ${listed(adds)}`] : []),
     ].join("; ");
     return [
-      `${when.length ? `For ${article(item)} that is ${list(when)}; ${does}` : `${does.charAt(0).toUpperCase()}${does.slice(1)}`}.`,
+      `${when.length ? `For ${article(item)} that is ${listed(when)}; ${does}` : `${does.charAt(0).toUpperCase()}${does.slice(1)}`}.`,
       ...(action.intent ? [action.intent] : []),
     ];
   };
@@ -547,12 +558,12 @@ export function summarize(
         const f = m.fields.find((x) => x.name === name);
         return f ? fieldLabel(m, f) : name;
       });
-      return `${article(one(m))}'s ${list(fields)}`;
+      return `${article(one(m))}'s ${listed(fields)}`;
     });
     const parts = [
-      ...(action.touches ? [reads.length ? `reads ${list(reads)}` : "reads nothing"] : []),
-      ...(action.touches ? [writes.length ? `writes ${list(writes)}` : "writes nothing"] : []),
-      ...(action.triggers?.length ? [`may send ${list(action.triggers)}`] : []),
+      ...(action.touches ? [reads.length ? `reads ${listed(reads)}` : "reads nothing"] : []),
+      ...(action.touches ? [writes.length ? `writes ${listed(writes)}` : "writes nothing"] : []),
+      ...(action.triggers?.length ? [`may send ${listed(action.triggers)}`] : []),
     ];
     const text = parts.join(", ");
     return [`${text.charAt(0).toUpperCase()}${text.slice(1)}.`];
@@ -658,14 +669,14 @@ export function summarize(
     const everything = auth.api?.models === "all" && auth.api.except.length === 0;
     const records = everything
       ? "every kind of record, also ones added later,"
-      : list(
+      : listed(
           offered.models.flatMap((name) => {
             const model = modelNamed(name);
             return model ? [many(model)] : [];
           }),
         );
     const run = offered.actions.length
-      ? `, and run ${list(offered.actions.map((a) => humanize(a).toLowerCase()))}`
+      ? `, and run ${listed(offered.actions.map((a) => humanize(a).toLowerCase()))}`
       : "";
     const api =
       auth.api && (everything || offered.models.length)
@@ -682,7 +693,7 @@ export function summarize(
               ? "Anyone, visitors too,"
               : ask.for === "signed-in"
                 ? "Everyone who signs in"
-                : list(ask.for.map((r) => humanize(r)))
+                : listed(ask.for.map((r) => humanize(r)))
           } can ask the app questions${content.assistant?.name ? ` as ${content.assistant.name}` : ""}; ${ask.may === "change" ? "it may also add and change records and run actions, each confirmed by the person" : "it changes nothing"}.${ask.for === "anyone" ? " Visitors are answered without a model, over what is public." : ""} ${VOICE_WORDS[ux?.assistant.voice ?? "plain"]}`,
         ]
       : [];
@@ -714,7 +725,7 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent()) {
   const many = (m: ModelIR) => (foreign ? quote(pluralLabel(m)) : pluralLabel(m).toLowerCase());
   const fieldLabel = (m: ModelIR, f: FieldIR) => {
     const own = content.models[m.name]?.fields[f.name]?.label;
-    return foreign && own ? quote(own) : lower(own ?? humanize(f.name));
+    return foreign && own ? quote(own) : lowerLabel(own ?? humanize(f.name));
   };
   const choice = (m: ModelIR, f: FieldIR, value: string) => {
     const own = content.models[m.name]?.fields[f.name]?.values?.[value];
@@ -738,7 +749,7 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent()) {
     const notes: string[] = [];
     if (f.type.kind === "choice") {
       notes.push(
-        list(
+        listed(
           f.type.values.map((v) => choice(model, f, v)),
           "or",
         ),
@@ -810,9 +821,9 @@ export function noSignIn(
   const open =
     pages.length || kinds.length || adds.length
       ? `Anyone with the address can ${[
-          pages.length ? `use the ${list(pages)} page${pages.length > 1 ? "s" : ""}` : "",
-          kinds.length ? `read ${list(kinds)}` : "",
-          adds.length ? `add ${list(adds)}` : "",
+          pages.length ? `use the ${listed(pages)} page${pages.length > 1 ? "s" : ""}` : "",
+          kinds.length ? `read ${listed(kinds)}` : "",
+          adds.length ? `add ${listed(adds)}` : "",
         ]
           .filter(Boolean)
           .join(", ")
@@ -828,12 +839,12 @@ function access(auth: AuthIR, closed?: string): string[] {
   } else {
     const domains = auth.signIn.allowedDomains;
     sentences.push(
-      `People sign in with ${list(
+      `People sign in with ${listed(
         auth.signIn.providers.map((p) =>
           p === "email" ? "a code sent to their email" : humanize(p),
         ),
         "or",
-      )}${domains ? `, only with ${list(domains, "or")} ${auth.signIn.providers.every((p) => p === "email") ? "addresses" : "accounts"}` : ""}.`,
+      )}${domains ? `, only with ${listed(domains, "or")} ${auth.signIn.providers.every((p) => p === "email") ? "addresses" : "accounts"}` : ""}.`,
     );
     sentences.push(
       auth.defaultAccess === "shared"
@@ -857,7 +868,7 @@ function access(auth: AuthIR, closed?: string): string[] {
     ...auth.public.create.map((m) => `adding ${humanize(plural(m)).toLowerCase()}`),
   ];
   // With no sign-in, the sentence above says it all (T769).
-  if (open.length && !closed) sentences.push(`Open to anyone without signing in: ${list(open)}.`);
+  if (open.length && !closed) sentences.push(`Open to anyone without signing in: ${listed(open)}.`);
   return sentences;
 }
 
@@ -865,7 +876,7 @@ function access(auth: AuthIR, closed?: string): string[] {
 export function grantWords(role: RoleIR): string {
   if (role.name === "admin" || role.grants === "all") return "everything";
   const names = (g: GrantNames | undefined, one: (n: string) => string, every: string) =>
-    g === "all" ? every : g?.length ? list(g.map(one)) : undefined;
+    g === "all" ? every : g?.length ? listed(g.map(one)) : undefined;
   const kinds = (n: string) => humanize(plural(n)).toLowerCase();
   const parts = [
     ((p) => (p ? `opens ${p}` : undefined))(
@@ -886,32 +897,6 @@ export function grantWords(role: RoleIR): string {
     ),
   ].filter((p): p is string => p !== undefined);
   return parts.length ? parts.join("; ") : "only their own records";
-}
-
-/** Common abbreviations stay in capitals when a label is lowercased: "a VAT number". */
-const ACRONYMS = new Set([
-  "vat",
-  "iban",
-  "bic",
-  "id",
-  "url",
-  "sku",
-  "ean",
-  "pin",
-  "api",
-  "faq",
-  "pdf",
-  "gps",
-]);
-
-/** A label inside a sentence: lowercase, except abbreviations. */
-function lower(label: string): string {
-  return label
-    .split(" ")
-    .map((w) =>
-      ACRONYMS.has(w.toLowerCase()) || /^[A-Z0-9]{2,}$/.test(w) ? w.toUpperCase() : w.toLowerCase(),
-    )
-    .join(" ");
 }
 
 /**
@@ -938,30 +923,7 @@ export function who(roles: string[]): string {
   const others = roles
     .filter((r) => r !== "admin")
     .map((r) => (r === "owner" ? "the record's owner" : roleWord(r)));
-  return list([...others, "admins"]);
-}
-
-/**
- * Who may do something with a kind of record, as a sentence: "owner" is each person for the
- * records they own, beside the roles that may for all of them ("Sales users and admins can see
- * all customers; everyone else only the ones they own.").
- */
-export function whoCan(roles: string[], verb: string, things: string): string {
-  if (!roles.includes("owner")) return `Only ${who(roles)} can ${verb} ${things}`;
-  const all = roles.filter((r) => r !== "owner" && r !== "admin").map(roleWord);
-  return all.length
-    ? `${capitalize(list([...all, "admins"]))} can ${verb} all ${things}; everyone else only the ones they own`
-    : `Each person can ${verb} only the ${things} they own; admins can ${verb} all`;
-}
-
-export function list(items: string[], last = "and"): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)}`;
-}
-
-function article(word: string): string {
-  // "a unit price", "a user": a "u" that sounds like "you" takes "a".
-  return `${/^[aeiou]/i.test(word) && !/^u(ni|s[eu])/i.test(word) ? "an" : "a"} ${word}`;
+  return listed([...others, "admins"]);
 }
 
 /** What each page pattern is, in the summary's words (a crud page says what it lists instead). */
@@ -970,9 +932,10 @@ const PATTERN_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } =
   legal: () =>
     "a privacy page written from the app: who runs it, what it stores and why, cookies, mail, logs, your rights",
   crud: () => "",
-  landing: (p) => `a landing page: ${list(p.sections.map((s) => humanize(s.name).toLowerCase()))}`,
+  landing: (p) =>
+    `a landing page: ${listed(p.sections.map((s) => humanize(s.name).toLowerCase()))}`,
   sections: () => "a page of sections",
-  dashboard: (p) => `a dashboard: ${list(p.items.map((i) => humanize(i.name).toLowerCase()))}`,
+  dashboard: (p) => `a dashboard: ${listed(p.items.map((i) => humanize(i.name).toLowerCase()))}`,
   settings: (p) => `settings: edits your ${humanize(p.model).toLowerCase()}`,
   onboarding: (p) =>
     `a first-time setup of your ${humanize(p.model).toLowerCase()} in ${p.steps.length} steps`,
@@ -983,13 +946,13 @@ const PATTERN_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } =
   articles: (p) =>
     `${plural(humanize(p.model)).toLowerCase()} as articles, newest first, each on its own page`,
   review: (p) =>
-    `the pictures and files waiting for review${p.all ? "" : ` (${list(p.models.map((m) => plural(humanize(m)).toLowerCase()))})`}, to approve or reject`,
+    `the pictures and files waiting for review${p.all ? "" : ` (${listed(p.models.map((m) => plural(humanize(m)).toLowerCase()))})`}, to approve or reject`,
   data: (p) =>
     p.all
       ? "every kind of record, to find, open, change and delete"
-      : `${list(p.models.map((m) => plural(humanize(m)).toLowerCase()))}, to find, open, change and delete`,
+      : `${listed(p.models.map((m) => plural(humanize(m)).toLowerCase()))}, to find, open, change and delete`,
   calculator: (p) =>
-    `a calculator: ${list(p.calculator.fields.filter((f) => !f.formula).map((f) => humanize(f.name).toLowerCase()))} give ${list(p.calculator.fields.filter((f) => f.formula).map((f) => humanize(f.name).toLowerCase()))}`,
+    `a calculator: ${listed(p.calculator.fields.filter((f) => !f.formula).map((f) => humanize(f.name).toLowerCase()))} give ${listed(p.calculator.fields.filter((f) => f.formula).map((f) => humanize(f.name).toLowerCase()))}`,
 };
 
 /** "contact the owner by mail", or the user field's label; with where a copy is kept. */

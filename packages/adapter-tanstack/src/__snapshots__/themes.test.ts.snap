@@ -43,6 +43,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #8fb4ff;
   --wash-strength: 0.7;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -54,6 +55,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -168,6 +170,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #8fb4ff;
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -229,6 +232,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #3043b6;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -240,6 +244,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -354,6 +359,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -413,6 +419,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #3043b6;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -424,6 +431,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -539,6 +547,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -595,6 +604,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #3043b6;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(194deg) saturate(1.6) contrast(1.05);
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -606,6 +616,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -720,6 +731,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(1deg) saturate(1.6) contrast(1.05);
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);

@@ -35,15 +35,15 @@ The app now answers at `/incoming/newIssue`, and the entry's code is in `src/cus
 
 ```ts
 // A new GitHub issue becomes a report; GitHub's ping and every other issue event are only received.
-import { reportData } from "#/generated/report.server";
-import type { Viewer } from "#/kit/access";
+import type { Caller } from "#/generated/use/caller.server";
+import { reports } from "#/generated/use/report.server";
 
 type Delivery = { action?: string; issue?: { title: string; html_url: string; user: { login: string } } };
 
-export async function handle(body: unknown, caller: Viewer): Promise<void> {
+export async function handle(body: unknown, caller: Caller): Promise<void> {
   const { action, issue } = body as Delivery;
   if (action !== "opened" || !issue) return;
-  await reportData.create(caller, { title: issue.title, link: issue.html_url, reportedBy: issue.user.login, status: "new" });
+  await reports.create(caller, { title: issue.title, link: issue.html_url, reportedBy: issue.user.login, status: "new" });
 }
 ```
 

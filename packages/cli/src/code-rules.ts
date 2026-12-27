@@ -2,7 +2,7 @@
 // wrong that the type check, the approved surface (surface-check.ts) and the scan for keys do not
 // see. Written for these apps, as data for Semgrep's engine, which reads JSON as it reads YAML.
 // Each names a way the code can do harm; test files are left out, since they only run on a
-// developer's machine.
+// developer's machine. They read TypeScript and JavaScript, whatever a code file's name ends in.
 //
 // What they do not see, on purpose, since a wrong finding fails an owner's check and gets the whole
 // scan switched off:
@@ -11,7 +11,8 @@
 // - an origin put in a variable before it is given back;
 // - an origin looked up with `includes` in a text, where a part of an address is enough: the scanner
 //   does not know a text from a list;
-// - an origin given back, with credentials, in the very answer that turns it away.
+// - an origin given back, with credentials, in the very answer that turns it away, where that is in
+//   an `else`, or where the origin is looked at twice or is also put in a variable.
 
 type Pattern =
   | { pattern: string }
@@ -26,12 +27,15 @@ interface Rule {
   id: string;
   message: string;
   severity: "ERROR" | "WARNING";
-  languages: ["typescript"];
+  languages: ["typescript", "javascript"];
   patterns: Pattern[];
   paths?: { exclude: string[] };
   /** The scanner lets this be; the report says it, so that no finding is not read as no fault. */
   metadata: { looksFor: string };
 }
+
+/** What a code file's name ends in. */
+const CODE_KINDS = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"];
 
 /** What every one of our rules' names starts with, however the scanner writes the file before it. */
 export const OWN_RULE = "smithable-";
@@ -42,13 +46,34 @@ const any = (...patterns: string[]): Pattern => ({
 const not = (...patterns: string[]): Pattern[] =>
   patterns.map((pattern) => ({ "pattern-not": pattern }));
 
+// The same header of the same request, looked at to give it back only where a list has it or it is the one named.
+const ORIGIN_CHECKS = ["", " ?? $OTHER", " || $OTHER", "!"]
+  .map((rest) => `$REQUEST.headers.get($NAME)${rest}`)
+  .flatMap((asked) => [
+    ...["includes", "has"].map((has) => [`$LIST.${has}(${asked})`, `!$LIST.${has}(${asked})`]),
+    // In brackets: `origin || "" === "x"` lets every origin in.
+    ...[`(${asked}) === "..."`, `"..." === (${asked})`].map((is) => [is, is.replace("===", "!==")]),
+  ])
+  .map(([listed, unlisted]) => ({ listed, refused: [`${unlisted}`, `$FIRST || ${unlisted}`] }));
+const ORIGIN_GIVEN = any(
+  // The header itself, or with something in its place where there is none; not one that only decides.
+  ...["", " ?? $ELSE", " || $ELSE", "!"].flatMap((rest) => {
+    const origin = `$ORIGIN: $REQUEST.headers.get($NAME)${rest}`;
+    return [
+      `{ ..., ${origin}, ..., $SIGNED: "true", ... }`,
+      `{ ..., $SIGNED: "true", ..., ${origin}, ... }`,
+    ];
+  }),
+);
+const ORIGIN_READ = "if (<... $REQUEST.headers.get($NAME) ...>)";
+
 const rule = (id: string, looksFor: string, message: string, ...patterns: Pattern[]): Rule => ({
   id: `${OWN_RULE}${id}`,
   message,
   severity: "ERROR",
-  languages: ["typescript"],
+  languages: ["typescript", "javascript"],
   patterns,
-  paths: { exclude: ["*.test.ts", "*.test.tsx"] },
+  paths: { exclude: CODE_KINDS.map((kind) => `*.test.${kind}`) },
   metadata: { looksFor },
 });
 
@@ -91,6 +116,7 @@ export const CODE_RULES: Rule[] = [
       "$EL.outerHTML = $HTML",
       // What a constant object holds can be changed after it was made.
       "$EL.__html = $HTML",
+      "Object.assign($EL, { ..., __html: $HTML, ... })",
       "$EL.insertAdjacentHTML($WHERE, $HTML)",
       "document.write($HTML)",
     ),
@@ -102,6 +128,7 @@ export const CODE_RULES: Rule[] = [
         `$EL.innerHTML = ${safe}`,
         `$EL.outerHTML = ${safe}`,
         `$EL.__html = ${safe}`,
+        `Object.assign($EL, { ..., __html: ${safe}, ... })`,
         `$EL.insertAdjacentHTML($WHERE, ${safe})`,
         `document.write(${safe})`,
       ),
@@ -208,16 +235,6 @@ export const CODE_RULES: Rule[] = [
     "open-to-every-site",
     "answers open to every website",
     "This names whichever website asks as one that may read the answer with the person's own sign-in, so every site may. Name the sites that may.",
-    any(
-      // The header itself, or with something in its place where there is none; not one that only decides.
-      ...["", " ?? $ELSE", " || $ELSE", "!"].flatMap((rest) => {
-        const origin = `$ORIGIN: $REQUEST.headers.get($NAME)${rest}`;
-        return [
-          `{ ..., ${origin}, ..., $SIGNED: "true", ... }`,
-          `{ ..., $SIGNED: "true", ..., ${origin}, ... }`,
-        ];
-      }),
-    ),
     {
       "metavariable-regex": {
         metavariable: "$ORIGIN",
@@ -231,28 +248,47 @@ export const CODE_RULES: Rule[] = [
       },
     },
     { "metavariable-regex": { metavariable: "$NAME", regex: "(?i)[\"']?origin[\"']?$" } },
-    // The same header of the same request, given back only where a list has it or it is the one named.
-    ...["", " ?? $OTHER", " || $OTHER", "!"]
-      .map((rest) => `$REQUEST.headers.get($NAME)${rest}`)
-      .flatMap((asked) => [
-        ...["includes", "has"].map((has) => [`$LIST.${has}(${asked})`, `!$LIST.${has}(${asked})`]),
-        // In brackets: `origin || "" === "x"` lets every origin in.
-        ...[`(${asked}) === "..."`, `"..." === (${asked})`].map((is) => [
-          is,
-          is.replace("===", "!=="),
-        ]),
-      ])
-      .flatMap(([listed, unlisted]) => [
-        `if (${listed}) { ... }`,
-        `if (${listed}) return ...;`,
-        ...[`${unlisted}`, `$FIRST || ${unlisted}`].flatMap((refused) => [
-          `if (${refused}) return ...;\n...`,
-          `if (${refused}) { ... return ...; }\n...`,
-          `if (${refused}) throw ...;\n...`,
-          `if (${refused}) { ... throw ...; }\n...`,
-        ]),
-      ])
-      .map((pattern) => ({ "pattern-not-inside": pattern })),
+    {
+      "pattern-either": [
+        {
+          patterns: [
+            ORIGIN_GIVEN,
+            ...ORIGIN_CHECKS.flatMap(({ listed, refused }) => [
+              `if (${listed}) { ... }`,
+              `if (${listed}) return ...;`,
+              ...refused.flatMap((is) => [
+                `if (${is}) return ...;\n...`,
+                `if (${is}) { ... return ...; }\n...`,
+                `if (${is}) throw ...;\n...`,
+                `if (${is}) { ... throw ...; }\n...`,
+              ]),
+            ]).map((pattern) => ({ "pattern-not-inside": pattern })),
+          ],
+        },
+        // Or in the very answer that turns the origin away.
+        {
+          patterns: [
+            ORIGIN_GIVEN,
+            {
+              "pattern-either": ORIGIN_CHECKS.flatMap(({ refused }) =>
+                refused.flatMap((is) => [
+                  { "pattern-inside": `if (${is}) return ...;` },
+                  { "pattern-inside": `if (${is}) { ... return ...; }` },
+                ]),
+              ),
+            },
+            ...[
+              `${ORIGIN_READ} { ... } else { ... }`,
+              // To the scanner `{ ... }` is also a lone statement without braces.
+              `${ORIGIN_READ} { ... ${ORIGIN_READ} { ... } ... }`,
+              `${ORIGIN_READ} { ... }\n...\n${ORIGIN_READ} { ... }`,
+              "const $KEPT = <... $REQUEST.headers.get($NAME) ...>;\n...",
+              "let $KEPT = <... $REQUEST.headers.get($NAME) ...>;\n...",
+            ].map((pattern) => ({ "pattern-not-inside": pattern })),
+          ],
+        },
+      ],
+    },
   ),
 ];
 

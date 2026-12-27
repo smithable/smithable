@@ -47,7 +47,9 @@ import {
 } from "./ux-operations/landing.js";
 import {
   setBelow,
+  setCardText,
   setColumns,
+  setPhoneCards,
   setRowActions,
   setSort,
   setTableMark,
@@ -63,11 +65,13 @@ import {
   setMenuTone,
 } from "./ux-operations/menu.js";
 import {
+  setListRead,
   setRecordEmphasis,
   setRecordFirst,
   setRecordLines,
   setRecordList,
   setRecordPictures,
+  setRecordRead,
   setRecordSummary,
 } from "./ux-operations/record.js";
 import { addTheme, applyTheme, resetThemeOverride, setTheme } from "./ux-operations/theme.js";
@@ -84,6 +88,7 @@ export const uxOperations: AnyOperation[] = [
   setSiteHeader,
   setBuiltWith,
   setColumns,
+  setPhoneCards,
   setTotals,
   setRecordList,
   setLandingWidth,
@@ -91,6 +96,8 @@ export const uxOperations: AnyOperation[] = [
   setRecordEmphasis,
   setRecordFirst,
   setRecordPictures,
+  setRecordRead,
+  setListRead,
   setRecordLines,
   setFieldOrder,
   setTone,
@@ -120,4 +127,5 @@ export const uxOperations: AnyOperation[] = [
   setCalendarFilters,
   setTableMark,
   setRowActions,
+  setCardText,
 ];

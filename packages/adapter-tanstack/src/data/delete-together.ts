@@ -1,7 +1,13 @@
 // What a delete reads of the records around it (docs/design/delete-together.md): the trash's
 // constants, what still uses a record, and the root a record went to the trash with.
 
-import { type GroupEdge, looseReferrers, type ModelIR, type SpecIR } from "@smithable/core";
+import {
+  type GroupEdge,
+  looseReferrers,
+  type ModelIR,
+  type SpecIR,
+  trashGroup,
+} from "@smithable/core";
 import {
   inert,
   modelNamed,
@@ -17,6 +23,19 @@ export const TRASH_CONSTANTS = `/** How long a record stays in the trash, and th
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 `;
+
+/** The roots whose group a model with a trash is in: a member comes back with its root, not alone. */
+export function trashRoots(ir: SpecIR, model: ModelIR): ModelIR[] {
+  if (!model.trash) return [];
+  return ir.models.filter((r) => {
+    const edges = trashGroup(ir, r.name);
+    return (
+      r.trash &&
+      edges.some((e) => e.model === model.name) &&
+      edges.every((e) => modelNamed(ir, e.model).trash)
+    );
+  });
+}
 
 /** What the facts of a refused or shared delete read of the model (docs/design/delete-together.md). */
 export interface UsedByBlock {

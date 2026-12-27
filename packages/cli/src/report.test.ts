@@ -1,9 +1,18 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { ensureRepository } from "./git.js";
 import { type Outcome, runOperation } from "./op.js";
+import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import {
   buildFeedback,
   buildReport,
@@ -61,6 +70,17 @@ test("a whole file's text is its size; an import's problems are no failure", () 
   expect(buildReport(dir)?.args).toEqual({ text: "(3001 lines left out)" });
   recordFailure(dir, "importRecords", { model: "Customer" }, '"lots" is not an amount');
   expect(buildReport(dir)?.operation).toBe("editSpec");
+});
+
+test("a failure in a project whose folder has moved writes nothing where it was", () => {
+  renameSync(dir, `${dir}-moved`);
+  onTestFinished(() => rmSync(`${dir}-moved`, { recursive: true, force: true }));
+  recordFailure(dir, "addField", { model: "Customer" }, "Unknown type.");
+  expect(existsSync(dir)).toBe(false);
+  // The app's dev server makes an empty src/ there again at once.
+  mkdirSync(join(dir, "src"), { recursive: true });
+  recordFailure(dir, "addField", { model: "Customer" }, "Unknown type.");
+  expect(readdirSync(dir)).toEqual(["src"]);
 });
 
 test("a change that stops to ask has not failed: it says so as a field, and no failure is kept", async () => {
@@ -199,6 +219,7 @@ test("a report carries the trace id of the request that failed, from its tracepa
   expect(traceIdOf(undefined)).toBeUndefined();
   expect(traceIdOf("not a traceparent")).toBeUndefined();
   const dir = tempDir("report-trace-");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp: { name: CRM }\n");
   recordFailure(
     dir,
     "addField",
@@ -237,9 +258,18 @@ test("hosted, a failure's record goes without content: name, class, message, sta
   process.env.SMITHABLE_FAILURE_URL = `http://localhost:${port}/failures/p1?key=k`;
   try {
     expect(await sendFailure(failure)).toBe(true);
+    // The state the service counts by its code (docs/design/doubled-migration.md): no migration's name.
+    const error =
+      "Migration 0003_add_salary is listed twice as applied (RepeatedMigrationsError); the change is stopped.\nMigrating the development database failed. Nothing was changed.";
+    expect(await sendFailure({ ...failure, error })).toBe(true);
   } finally {
     server.close();
   }
+  expect(JSON.parse(got[1]?.body ?? "{}")).toMatchObject({
+    errorClass: REPEATED_MIGRATIONS,
+    message: "Migrating the development database failed. Nothing was changed.",
+  });
+  expect(got[1]?.body).not.toContain("salary");
   expect(got[0]?.headers["x-smithable-failure"]).toBe("1");
   const record = JSON.parse(got[0]?.body ?? "{}");
   expect(record).toMatchObject({

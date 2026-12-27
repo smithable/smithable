@@ -105,53 +105,27 @@ body {
 }
 
 /*
- * Smith hammering (src/builder/SmithFace.tsx): eight frames side by side in working.webp, 81 by
- * 96 px each, shown at half size, held as long as the drawing's own frames (550, 160, 180, 220,
- * 70, 100, 140 and 300 ms).
+ * Smith's badge (src/builder/SmithFace.tsx): the frames side by side in smith-badge.webp, 96 px
+ * each, shown at half size. He nods a little while he works.
  */
-@keyframes smith-working {
-  0% {
-    background-position-x: 0;
-  }
-  31.98% {
-    background-position-x: -40.5px;
-  }
-  41.28% {
-    background-position-x: -81px;
-  }
-  51.74% {
-    background-position-x: -121.5px;
-  }
-  64.53% {
-    background-position-x: -162px;
-  }
-  68.6% {
-    background-position-x: -202.5px;
-  }
-  74.42% {
-    background-position-x: -243px;
-  }
-  82.56% {
-    background-position-x: -283.5px;
+.smith-badge {
+  border-radius: 50%;
+  background-size: auto 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .smith-badge[data-mood="working"] {
+    animation: smith-nod 1.5s ease-in-out infinite;
   }
 }
-.smith-working {
-  display: block;
-  width: 40.5px;
-  height: 48px;
-  background-size: 324px 48px;
-  background-repeat: no-repeat;
-  animation: smith-working 1720ms step-end infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .smith-working {
-    animation: none;
+@keyframes smith-nod {
+  50% {
+    transform: translateY(1.5%);
   }
 }
 
 /*
  * The effects of Smith's overlay and the guide (smith-first.md §12.2): a line rises as it fades
- * in, his face bounces when it changes, a chip presses down, a lit place pulses once. They run
+ * in, a chip presses down, a lit place pulses once. They run
  * only under .motion, which App sets unless the system asks for reduced motion; none takes longer
  * than a third of a second.
  */
@@ -159,14 +133,6 @@ body {
   from {
     opacity: 0;
     transform: translateY(6px);
-  }
-}
-@keyframes smith-bounce {
-  0% {
-    transform: scale(0.88);
-  }
-  60% {
-    transform: scale(1.06);
   }
 }
 @keyframes guide-pulse {
@@ -179,9 +145,6 @@ body {
 }
 .motion .smith-line {
   animation: smith-rise 250ms ease-out both;
-}
-.motion .smith-face {
-  animation: smith-bounce 250ms ease-out;
 }
 .motion .smith-chip {
   transition: transform 80ms ease-out;

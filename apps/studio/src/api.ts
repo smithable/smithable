@@ -1,5 +1,5 @@
 import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
-import type { ConceptInfo } from "@smithable/index";
+import type { ConceptInfo, Idea, IdeaId } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
@@ -103,6 +103,8 @@ export interface ReleaseReview {
   ownCode?: string[];
   /** The files the owner has taken as their own (`smithable own`): named, and never an open item. */
   ownFiles?: string[];
+  /** Names an upgrade could not carry what is kept beside the records to: "Client (once Customer)". */
+  leftNames?: string[];
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;
@@ -160,6 +162,14 @@ export interface ModelUsage {
   }[];
 }
 
+/** An idea for the app, or why there is none. */
+export interface IdeaAnswer {
+  idea?: Idea;
+  /** It was put away before. */
+  passed?: true;
+  none?: "guest" | "errors" | "no more" | "not now" | "has it";
+}
+
 export interface Project {
   name: string;
   /** Source fingerprint, including Git HEAD, for conditional changes. */
@@ -181,8 +191,8 @@ export interface Project {
   themes: { name: string; source: "built-in" | "project"; font: string; thumbnail: string }[];
   /** The project's own themes (themes/<name>.yml), parsed: `theme.preset` may name them. */
   ownThemes: ThemeIR[];
-  /** The project's plugins, which the engine imports from /api/plugins/<name>.mjs. */
-  plugins: { name: string; version: number }[];
+  /** The project's plugins, which the engine imports from /api/plugins/<name>.mjs, or why not. */
+  plugins: ({ name: string; path: string; version: number } | { refused: string })[];
   concepts: ConceptInfo[];
   trace: TraceEntry[];
   /** The app is as it was made, with no change since (first-look.md §1): the look picker opens by itself. */
@@ -205,6 +215,8 @@ export interface Project {
   admin?: boolean;
   /** Where the project's publishing and settings live, when Studio is hosted. */
   home?: string;
+  /** What Studio's server had told its pages when this was read; its event stream opens with the same. */
+  at?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
   notice?: string;
   /** The description a starter came instead of, until something is sent to Smith. */
@@ -240,6 +252,8 @@ export interface Project {
   };
   /** Where Smith's requests may go, in words, one per model the AI policy allows (U6). */
   ai?: string[];
+  /** Why the AI policy cannot be read, as the server says it: no model is asked until it can. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU, as the service says (ASSISTANT_EU). */
   aiEu?: true;
   /** The privacy page that covers Smith's model: the hosted service's; none self-hosted. */
@@ -326,7 +340,7 @@ export type Proposal = {
       unsettled?: true;
       note?: string;
     }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; plain?: string }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
@@ -337,6 +351,8 @@ export type Proposal = {
 export interface Result {
   ok: boolean;
   output: string;
+  /** Why it was refused, in core's plain words when it has them. */
+  plain?: string;
   runtime?: { commit: string; revision: string };
   retry?: boolean;
   /** Structured validation refusals, including a plain sentence and editor target when known. */
@@ -345,6 +361,14 @@ export interface Result {
   needsConfirm?: boolean;
   /** What the change did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** An undo: how many who signed in to the preview since the change are signed out by it. */
+  signInsGone?: number;
+  /** The undo finished. The app still needs attention before its preview runs. */
+  undoWarning?: string;
+  /** It has not begun: an interrupted change goes back first, and this is asked before. */
+  cutOff?: { digest: string; question: string };
+  /** A change cut off earlier went back first: said beside what this one did. */
+  recovered?: string;
   /** It failed partway and was put back as it was. */
   rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };
@@ -364,8 +388,10 @@ export interface Result {
   failed?: boolean;
   /** A failure whose report can be offered (not when reports are set to never). */
   report?: "offer";
-  /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
+  /** The change it made, by its id; for an editSpec the newest after it, for the editor to grow. */
   change?: string;
+  /** The files were so already: no change was made. */
+  unchanged?: boolean;
   /** Source fingerprint captured under the mutation lock after a picker change. */
   revision?: string;
   /** A proposal whose base moved: not applied, its consequences worked out again (§4.1). */
@@ -420,9 +446,16 @@ export const waking = {
   },
 };
 
+/** No answer, or one that is no answer of Studio's: the browser's and a proxy's own words are no help. */
+export const LOST = "Studio could not be reached. Check your connection and try again.";
+/** Studio answered that it failed, and not why. */
+const NOT_SAID = "Studio could not answer this. Reload Studio and try again.";
+const LOST_CHANGE =
+  "No clear answer came from Studio, so the change may have been made. Look under Changes before you try again.";
+
 /**
  * Studio's own API. An answer that is not OK (a refusal, the workspace restarting, a proxy's
- * plain-text error) throws an Error with a readable message; callers show it.
+ * page) throws an Error with a readable message; callers show it.
  */
 export class StudioRequestError extends Error {
   constructor(
@@ -449,6 +482,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   // the same request again after retry-after, with the bar at the top, never a reload; ten
   // minutes at most.
   let response: Response;
+  let text: string;
   try {
     response = await send();
     for (let tries = 0; response.status === 503 && tries < 300; tries++) {
@@ -460,25 +494,84 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       await new Promise((r) => setTimeout(r, after * 1000));
       response = await send();
     }
+    text = await response.text();
+  } catch {
+    throw new Error(LOST);
   } finally {
     // A send that failed outright ends the wait too: the bar never stays.
     waking.set(undefined);
   }
-  const text = await response.text();
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error(text.trim() || `Studio answered ${response.status}.`);
+    console.warn(`${path} answered ${response.status}, not as Studio does.`);
+    // The service refuses some requests in a plain sentence before they reach Studio (one too large).
+    const refused =
+      response.status >= 400 &&
+      response.status < 500 &&
+      response.headers.get("content-type")?.startsWith("text/plain");
+    throw new Error((refused && text.trim()) || LOST);
   }
   if (!response.ok) {
     const answer = parsed as { output?: string; message?: string };
-    throw new StudioRequestError(
-      answer.output ?? answer.message ?? `Studio answered ${response.status}.`,
-      response.status,
-    );
+    const said = answer.output || answer.message;
+    if (!said) console.warn(`${path} answered ${response.status} without a reason.`);
+    throw new StudioRequestError(said || NOT_SAID, response.status);
   }
   return parsed as T;
+}
+
+/** A change whose answer was lost may have been made: that is said, never just "try again". */
+const change = <R>(result: Promise<R>): Promise<R> =>
+  result.catch((error: unknown) => {
+    if (error instanceof Error && (error.message === LOST || error.message === NOT_SAID))
+      error.message = LOST_CHANGE;
+    throw error;
+  });
+
+let askCutOff: ((question: string) => Promise<boolean>) | undefined;
+/** Who puts the question about an interrupted change to the person (CutOffQuestion). */
+export const onCutOff = (ask: (question: string) => Promise<boolean>) => {
+  askCutOff = ask;
+  return () => {
+    if (askCutOff === ask) askCutOff = undefined;
+  };
+};
+
+/**
+ * Sends a change. Where an earlier one was interrupted and going back takes records with it, nothing
+ * has begun: the person is asked, and on a yes it goes back and the same change is sent again.
+ */
+async function sendChange<R extends Result = Result>(
+  path:
+    | "/api/op"
+    | "/api/undo"
+    | "/api/redo"
+    | "/api/ask/apply"
+    | "/api/ask/build"
+    | "/api/apply-version"
+    | "/api/lab/texts"
+    | "/api/translate"
+    | "/api/customize"
+    | "/api/proposal/picture"
+    | "/api/proposal/samples"
+    | "/api/style",
+  body: object,
+): Promise<R> {
+  let result = await call<R>(path, body);
+  while (result.cutOff && askCutOff) {
+    if (!(await askCutOff(result.cutOff.question)))
+      return {
+        ...result,
+        output: "Nothing was changed. An earlier change was interrupted: your next one asks again.",
+      };
+    const back = await call<Result>("/api/recover", { digest: result.cutOff.digest });
+    if (back.cutOff) result = { ...result, cutOff: back.cutOff };
+    else if (!back.ok) return { ...result, cutOff: undefined, output: back.output };
+    else result = { recovered: back.recovered, ...(await call<R>(path, body)) };
+  }
+  return result;
 }
 
 /**
@@ -487,7 +580,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
  */
 export const EXPECT_RELOAD = "smithable:expect-reload";
 const changing = async <R extends Result>(result: Promise<R>): Promise<R> => {
-  const r = await result;
+  const r = await change(result);
   if (r.ok || r.runtime) window.dispatchEvent(new Event(EXPECT_RELOAD));
   return r;
 };
@@ -539,6 +632,19 @@ export interface PeopleState {
   stopped?: string;
 }
 
+/** What goes to Smith with a request. */
+export interface AskAround {
+  conversation?: { request: string; reply: string }[];
+  docs?: { title: string; url: string; text: string }[];
+  scope?: "reference-help";
+  /** The page and section the preview shows, for a style rule's question (T3060). */
+  place?: { page?: string; section?: string };
+  /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
+  dictated?: boolean;
+  /** Names this request in the "closer" event. */
+  turn?: string;
+}
+
 export const api = {
   modelUsage: () => call<ModelUsage | Record<string, never>>("/api/model-usage"),
   project: () =>
@@ -553,7 +659,12 @@ export const api = {
     call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: false }),
   applyVersion: (commit: string, revision: string, plan: string) =>
     changing(
-      call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: true, plan }),
+      sendChange<Result & { plan?: string; changed?: boolean }>("/api/apply-version", {
+        commit,
+        revision,
+        confirm: true,
+        plan,
+      }),
     ),
   closeOldVersion: () =>
     // A change like any other: Studio's header and JSON, or the daemon refuses it (refusal()).
@@ -587,7 +698,7 @@ export const api = {
     envelope: OperationEnvelope = {},
   ) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name,
         args,
         confirm,
@@ -605,7 +716,7 @@ export const api = {
     args: Record<string, unknown>,
     lookProject: string,
     envelope: { expectedRevision?: string; requestId?: string } = {},
-  ) => changing(call<Result>("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
+  ) => changing(sendChange("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
   /** The look editor's start for a preview path, with the project it is of. */
   look: (path: string) =>
     call<Start & { lookProject?: string }>(`/api/look?path=${encodeURIComponent(path)}`),
@@ -619,7 +730,7 @@ export const api = {
     ),
   applyInkWash: ({ id, project, revision }: InkWashOffer) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name: "setPictureStyle",
         args: { style: "ink-wash", recolour: true },
         expectedRevision: revision,
@@ -634,24 +745,26 @@ export const api = {
     pictureOffer: string,
     { quiet = false } = {},
   ) => {
-    const result = call<Result>("/api/op", {
+    const result = sendChange("/api/op", {
       name: "setPictureStyle",
       args: { style },
       expectedRevision: revision,
       lookProject,
       pictureOffer,
     });
-    return quiet ? result : changing(result);
+    return quiet ? change(result) : changing(result);
   },
   // The first-look picker coordinates its own preview wait.
   /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
   chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
-    call<Result>("/api/op", {
-      name: "setTheme",
-      args: { preset, ...(font ? { font } : {}) },
-      expectedRevision: revision,
-      lookProject,
-    }),
+    change(
+      sendChange("/api/op", {
+        name: "setTheme",
+        args: { preset, ...(font ? { font } : {}) },
+        expectedRevision: revision,
+        lookProject,
+      }),
+    ),
   /**
    * One change of the Look panel, made against the exact revision it was chosen on. `confirm`
    * when the person's own click on what they see is the confirmation (a stored picture replaced).
@@ -665,7 +778,7 @@ export const api = {
     confirm?: true,
   ) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name,
         args,
         expectedRevision: revision,
@@ -684,14 +797,14 @@ export const api = {
     ),
   undoThemeChoice: (change: string, revision: string, lookProject: string, keepNewerLook?: true) =>
     changing(
-      call<Result>("/api/undo", {
+      sendChange("/api/undo", {
         expectedChange: change,
         expectedRevision: revision,
         lookProject,
         keepNewerLook,
       }),
     ),
-  customize: (page: string) => changing(call<Result>("/api/customize", { page })),
+  customize: (page: string) => changing(sendChange("/api/customize", { page })),
   /** What the proposal placed: each library picture and why, the models with sample records (T2344). */
   proposal: () =>
     call<{
@@ -701,9 +814,9 @@ export const api = {
       misses: string[];
     }>("/api/proposal"),
   /** A slot's next picture from the library, as one change undo takes back. */
-  reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
+  reloadPicture: (file: string) => changing(sendChange("/api/proposal/picture", { file })),
   /** New sample records for one model, written by the configured model. */
-  reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
+  reloadSamples: (model: string) => changing(sendChange("/api/proposal/samples", { model })),
   /** The content lab (T2471): what the content command proposes, for an administrator. */
   lab: () =>
     call<{
@@ -721,10 +834,12 @@ export const api = {
     }>("/api/lab"),
   /** A page's or section's texts drafted again by the model, as one change undo takes back. */
   reloadTexts: (page: string, section?: string) =>
-    changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
+    changing(sendChange("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
-  translate: (language: string) => changing(call<Result>("/api/translate", { language })),
-  undo: (undoConfirmation?: string) => changing(call<Result>("/api/undo", { undoConfirmation })),
+  translate: (language: string) => changing(sendChange("/api/translate", { language })),
+  /** The newest change undone: `newest` is the one shown as that, and another is refused. */
+  undo: (newest?: string, undoConfirmation?: string) =>
+    changing(sendChange("/api/undo", { newest, undoConfirmation })),
   /** Opens a held fix's version on its own branch (A 245). */
   openFix: (id: string) =>
     call<{ ok: boolean; branch?: string; newer?: true; replaced?: true; message?: string }>(
@@ -733,10 +848,11 @@ export const api = {
     ),
   /** One change undone by its id (studio-v3.md §3): an earlier one as a new change, or refused. */
   undoChange: (change: string, confirm = false, undoConfirmation?: string) =>
-    changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
+    changing(sendChange("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
-  undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
-  redo: () => changing(call<Result>("/api/redo", {})),
+  undoCheck: (change: string) => sendChange("/api/undo", { change, check: true }),
+  /** The change undone last, made again; one that takes values away asks, and its digest is the yes. */
+  redo: (confirmationDigest?: string) => changing(sendChange("/api/redo", { confirmationDigest })),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),
@@ -811,7 +927,7 @@ export const api = {
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
     changing(
-      call<Result>("/api/style", {
+      sendChange("/api/style", {
         id: style.id,
         hash: style.hash,
         revision: style.revision,
@@ -820,29 +936,24 @@ export const api = {
     ),
   /** The applied style rules, in order (smithable style). */
   styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
-  styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),
+  styleRemove: (id: string) => changing(sendChange("/api/style", { remove: id })),
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
-  /** A request, with the conversation so far and the docs' parts found for it (A 152). */
   /** Search phrases for a question (T755): none when no model is set up. */
   docsPhrases: (text: string) =>
     call<{ phrases: string[] }>("/api/docs-phrases", { text }).then(
       (r) => r.phrases,
       () => [] as string[],
     ),
-  ask: (
-    request: string,
-    around: {
-      conversation?: { request: string; reply: string }[];
-      docs?: { title: string; url: string; text: string }[];
-      scope?: "reference-help";
-      /** The page and section the preview shows, for a style rule's question (T3060). */
-      place?: { page?: string; section?: string };
-      /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
-      dictated?: boolean;
-      /** Names this request in the "closer" event. */
-      turn?: string;
-    } = {},
-  ) => call<Proposal>("/api/ask", { request, ...around }),
+  /** A request, with the conversation so far and the docs' parts found for it (A 152). */
+  ask: (request: string, around: AskAround = {}) =>
+    call<Proposal>("/api/ask", { request, ...around }),
+  /** What the rules make of a request, with no model: undefined when a model has to read it. */
+  askRules: (request: string, around: AskAround = {}) =>
+    call<Proposal | { kind: "unsettled" }>("/api/ask", {
+      request,
+      ...around,
+      rulesOnly: true,
+    }).then((answer) => (answer.kind === "unsettled" ? undefined : answer)),
   openQuestion: () =>
     call<{ question?: Extract<Proposal, { kind: "question" }>; request?: string }>(
       "/api/ask/question",
@@ -856,10 +967,10 @@ export const api = {
     call<Proposal>("/api/ask/part", { id, scope }),
   /** `rest`: what is left of the plan this was a part of, when it can be built now. */
   applyProposal: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+    changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
+    changing(sendChange<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */
   verified: (ids: string[]) => call<Record<string, Verification>>("/api/verified", { ids }),
   /** Test it: the next depth on the newest revision (change-verified.md §5.2). */
@@ -871,6 +982,12 @@ export const api = {
   /** The answers to the making's questions, in their order ("" for one skipped). */
   answerMaking: (answers: string[]) => call<{ ok: boolean }>("/api/making/answer", { answers }),
   /** Keeps a request for when the app is in place, or takes one back. */
+  /** Smith's ideas: one asked for, one unasked when its time has come, one as the app is now. */
+  idea: (ask: { do: "ask"; seen: IdeaId[] } | { do: "offer" } | { do: "show"; id: IdeaId }) =>
+    call<IdeaAnswer>("/api/ideas", ask),
+  /** What became of an idea, kept with the project and sent nowhere. */
+  ideaDid: (did: "offered" | "added" | "passed", id: IdeaId) =>
+    call<{ ok: boolean }>("/api/ideas", { do: did, id }),
   waiting: (change: { add: string } | { remove: number }) =>
     call<{ ok: boolean; waiting: string[] }>("/api/waiting", change),
   events(
@@ -879,6 +996,7 @@ export const api = {
         | "changed"
         | "log"
         | "open"
+        | "at"
         | "disconnect"
         | "making"
         | "waiting"
@@ -890,33 +1008,67 @@ export const api = {
       data: unknown,
     ) => void,
   ): () => void {
-    const source = new EventSource("/api/events");
-    // Also after a reconnect: whatever changed meanwhile is fetched again.
-    source.addEventListener("open", () => onEvent("open", null));
-    source.addEventListener("error", () => onEvent("disconnect", null));
-    source.addEventListener("changed", (e) =>
-      onEvent("changed", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("runtime", (e) =>
-      onEvent("runtime", (e as MessageEvent).data === "true"),
-    );
-    source.addEventListener("runtime-progress", (e) =>
-      onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("closer", (e) =>
-      onEvent("closer", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
-    source.addEventListener("making", (e) =>
-      onEvent("making", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("waiting", (e) =>
-      onEvent("waiting", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("beta", (e) => onEvent("beta", JSON.parse((e as MessageEvent).data)));
-    source.addEventListener("people", (e) =>
-      onEvent("people", JSON.parse((e as MessageEvent).data)),
-    );
-    return () => source.close();
+    let source: EventSource;
+    let closed = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      closed = false;
+      source = new EventSource("/api/events");
+      // Also after a reconnect: whatever changed meanwhile is fetched again.
+      source.addEventListener("open", () => {
+        tries = 0;
+        onEvent("open", null);
+      });
+      // The browser makes a lost connection again itself. One answered with an error (a hosted
+      // workspace that is waking) it closes for good: that one is opened again here.
+      source.addEventListener("error", () => {
+        onEvent("disconnect", null);
+        if (source.readyState !== 2) return;
+        closed = true;
+        timer = setTimeout(reopen, Math.min(2_000 * 2 ** tries++, 30_000));
+      });
+      source.addEventListener("at", (e) => onEvent("at", (e as MessageEvent).data));
+      source.addEventListener("changed", (e) =>
+        onEvent("changed", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("runtime", (e) =>
+        onEvent("runtime", (e as MessageEvent).data === "true"),
+      );
+      source.addEventListener("runtime-progress", (e) =>
+        onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("closer", (e) =>
+        onEvent("closer", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
+      source.addEventListener("making", (e) =>
+        onEvent("making", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("waiting", (e) =>
+        onEvent("waiting", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("beta", (e) => onEvent("beta", JSON.parse((e as MessageEvent).data)));
+      source.addEventListener("people", (e) =>
+        onEvent("people", JSON.parse((e as MessageEvent).data)),
+      );
+    };
+    // Only for a tab in view: asking starts a hosted workspace, which nobody is there to use.
+    const reopen = () => {
+      if (closed && !document.hidden) connect();
+    };
+    const seen = () => {
+      if (!closed || document.hidden) return;
+      clearTimeout(timer);
+      tries = 0;
+      connect();
+    };
+    connect();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+      source.close();
+    };
   },
 };

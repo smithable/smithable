@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
 smithable: 0.1
 
 app:
@@ -25,10 +26,11 @@ models:
   Message:
     description: What a visitor wrote from the contact form.
     fields:
-      name: string!
-      email: email!
-      phone: phone
-      message: text!
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      phone: { type: phone, locked: true }
+      message: { type: text!, locked: true }
       # The business's own: never asked of the visitor.
       status: { type: new | answered, default: new, by: app }
 
@@ -45,13 +47,14 @@ models:
       listed: { type: bool, default: true }
       mentor: Employee
       photos: pictures
+      welcome: sound                    # the mentor says what the class is about
       bookings: Booking[]
 
   Booking:
     namedBy: session
     fields:
       session: { type: Session!, unique: owner, locked: true }
-      status: { type: confirmed | canceled, default: confirmed, by: app }
+      status: { type: confirmed | cancelled, default: confirmed, by: app }
     capacity:
       per: session
       max: session.seats
@@ -94,7 +97,7 @@ models:
       estimate: { type: money, min: 0, required: { status: ready } }
       paid: { type: bool, default: false, by: app }
       hours: { type: decimal, min: 0 }
-      receivedOn: { type: date, default: TODAY() }
+      receivedOn: date = TODAY()
       assignee: { type: User, default: ME() }
       assessment: file
       attachments: files
@@ -133,7 +136,7 @@ models:
       bench: { type: Bench!, locked: true }
       startsAt: datetime!
       minutes: { type: int!, default: 60, min: 30, max: 120 }
-      status: { type: booked | canceled, default: booked, by: app }
+      status: { type: booked | cancelled, default: booked, by: app }
       project: { type: string, required: { status: booked } }
     occupies:
       resource: bench
@@ -141,7 +144,7 @@ models:
       duration: minutes
       while: { status: booked }
       cancelUntil: 12h
-      cancelTo: canceled
+      cancelTo: cancelled
 
   RepairKit:
     fields:
@@ -214,6 +217,11 @@ outgoing:
     to: mail
     recipient: owner
     show: [session]
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
 
 payments:
   repairCollection:
@@ -221,6 +229,7 @@ payments:
     amount: estimate
     when: { status: ready }
     paid: { set: { paid: true } }
+    refund: { by: [staff] }
     description: "Repair {number}"
 
 incoming:
@@ -368,7 +377,6 @@ pages:
       available: available
       quantity: quantity
       hours: { tue-fri: "09:00-17:00", sat: "10:00-15:00" }
-      lead: 30
   kits:
     crud: RepairKit
     search: [name, description]

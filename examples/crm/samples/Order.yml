@@ -1,7 +1,7 @@
 - { number: ORD-1001, customer: Nordic Timber Oy, status: shipped, total: 4820, shippingMethod: standard, placedAt: 2026-09-02 09:15 }
 - { number: ORD-1002, customer: Skerry Software, status: shipped, total: 349, shippingMethod: express, placedAt: 2026-09-05 14:40 }
 - { number: ORD-1003, customer: Helios Energy, status: placed, total: 12600, shippingMethod: standard, placedAt: 2026-09-11 10:05 }
-- { number: ORD-1004, customer: Baltic Freight AB, status: canceled, total: 2300, shippingMethod: express, placedAt: 2026-09-14 16:20 }
+- { number: ORD-1004, customer: Baltic Freight AB, status: cancelled, total: 2300, shippingMethod: express, placedAt: 2026-09-14 16:20 }
 - { number: ORD-1005, customer: Visby Municipality, status: placed, total: 8450, shippingMethod: standard, placedAt: 2026-09-18 08:30 }
 - { number: ORD-1006, customer: Kallio Design, status: draft, total: 85, shippingMethod: standard, placedAt: 2026-09-22 11:00 }
 - { number: ORD-1007, customer: Arctic Outdoor Co, status: placed, total: 3150, shippingMethod: express, placedAt: 2026-09-25 13:45 }
@@ -13,6 +13,6 @@
 - { number: ORD-1013, customer: Oslo Cold Storage AS, status: placed, total: 4300, shippingMethod: express, placedAt: 2026-10-05 08:50 }
 - { number: ORD-1014, customer: Eckerö Ship Chandlers Ab, status: placed, total: 92, shippingMethod: standard, placedAt: 2026-10-06 11:20 }
 - { number: ORD-1015, customer: Arctic Outdoor Co, status: draft, total: 2750, shippingMethod: standard, placedAt: 2026-10-07 16:30 }
-- { number: ORD-1016, customer: Lemland Boatyard Ab, status: canceled, total: 410, shippingMethod: express, placedAt: 2026-10-08 09:05 }
+- { number: ORD-1016, customer: Lemland Boatyard Ab, status: cancelled, total: 410, shippingMethod: express, placedAt: 2026-10-08 09:05 }
 - { number: ORD-1017, customer: Tampere Print House, status: placed, total: 1180, shippingMethod: standard, placedAt: 2026-10-08 13:25 }
 - { number: ORD-1018, customer: Arctic Outdoor, status: draft, total: 1240, shippingMethod: express, placedAt: 2026-10-09 10:10 }

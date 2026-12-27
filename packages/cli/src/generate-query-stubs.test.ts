@@ -7,7 +7,7 @@ import { generate, readRecord } from "./generate.js";
 import { git } from "./git.js";
 import { runOperation } from "./op.js";
 import { withProjectWrites } from "./project-writes.js";
-import { redo } from "./redo.js";
+import { canRedo, redo } from "./redo.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
@@ -33,6 +33,15 @@ function project() {
   cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
     recursive: true,
   });
+  const specPath = join(dir, "smithable.yml");
+  // The CRM without its saved query, timer and mail: these tests add their own.
+  writeFileSync(
+    specPath,
+    readFileSync(specPath, "utf8")
+      .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+      .replace(/^ {6}quiet: .*\n/m, ""),
+  );
+  rmSync(join(dir, "src/custom/queries"), { recursive: true, force: true });
   const read = (suffix: string) => readFileSync(join(dir, `smithable${suffix}.yml`), "utf8");
   function edit(name: string, args: Parameters<typeof applyOperation>[2]) {
     const result = applyOperation(
@@ -201,6 +210,7 @@ test.each([
     expect(await undoLatest(app.dir, io), io.stderr).toBe(0);
     expect(readFileSync(join(app.dir, stub))).toEqual(original);
     expect(readRecord(app.dir).contractStubs?.[stub]).toBeDefined();
+    expect(canRedo(app.dir)).toBe(true);
 
     io = captureIo();
     expect(await redo(app.dir, io), io.stderr).toBe(0);
@@ -211,7 +221,7 @@ test.each([
   },
 );
 
-test("redo still refuses unrelated structured spec edits", async () => {
+test("redo is not offered for a whole saved file of the spec, and refuses it", async () => {
   const app = await checkpointedProject();
   const original = readFileSync(join(app.dir, "smithable.yml"));
   const edited = captureIo();
@@ -220,12 +230,13 @@ test("redo still refuses unrelated structured spec edits", async () => {
       app.dir,
       edited,
       "editSpec",
-      { path: ["app", "description"], value: "A new CRM description." },
+      { text: `${original}# Saved in Code.\n` },
       { yes: true },
     ),
     edited.stderr,
   ).toBe(0);
   expect(await undoLatest(app.dir, captureIo())).toBe(0);
+  expect(canRedo(app.dir)).toBe(false);
 
   const io = captureIo();
   expect(await redo(app.dir, io)).toBe(1);

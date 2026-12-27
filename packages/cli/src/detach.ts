@@ -22,6 +22,22 @@ const GENERATED_HEADER =
 const KIT_PREFIX = /^(\/\/|\/\*) Smithable app kit: (\S)/;
 
 /**
+ * A generated file or a kit file as an ordinary project has it. The key a browser keeps a person's
+ * notice sound under stays as it is in an app that is not detached, so nobody's choice is lost.
+ * The hosted service's level goes too: a detached project is no app of the service's.
+ */
+export const detachedText = (text: string) =>
+  text
+    .replace(GENERATED_HEADER, "")
+    .replace(KIT_PREFIX, (_, comment: string, first: string) => `${comment} ${first.toUpperCase()}`)
+    // Match declarations only. A label or other text of the app can have the same value.
+    .replace(/^const SOUND = "smithable:notice-sound";$/m, 'const SOUND = "app:notice-sound";')
+    .replace(
+      /^ {2}const mine = process\.env\.SMITHABLE_HOSTED_LEVEL === "strict" \? \[\] : offered\(viewer\);$/m,
+      "  const mine = offered(viewer);",
+    );
+
+/**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
  * generated-file headers and Smithable's records, keeps the spec files as documentation in
  * docs/smithable/, and rewrites the README. Custom code is left as it is.
@@ -48,12 +64,7 @@ export function detach(dir: string, io: Io): number {
     const file = join(dir, path);
     if (!existsSync(file)) continue;
     const text = readFileSync(file, "utf8");
-    const plain = text
-      .replace(GENERATED_HEADER, "")
-      .replace(
-        KIT_PREFIX,
-        (_, comment: string, first: string) => `${comment} ${first.toUpperCase()}`,
-      );
+    const plain = detachedText(text);
     if (plain !== text) {
       writeFileSync(file, plain);
       cleaned++;
@@ -69,26 +80,25 @@ export function detach(dir: string, io: Io): number {
   writeFileSync(join(dir, "README.md"), readme(ir, true, auth));
 
   const docs = join(dir, "docs", "smithable");
-  const specs = readdirSync(dir).filter((f) => /^smithable(\.[a-z]+)?\.yml$/.test(f));
+  // Each spec file, and the content file of each other language (smithable.content.sv.yml).
+  const specs = readdirSync(dir).filter((f) =>
+    /^smithable(\.[a-z]+|\.content\.[A-Za-z-]+)?\.yml$/.test(f),
+  );
   mkdirSync(docs, { recursive: true });
   for (const spec of specs) renameSync(join(dir, spec), join(docs, spec));
   // Agent guidance about Smithable goes too; CLAUDE.md only if it is still just the pointer.
   const claude = join(dir, "CLAUDE.md");
   if (existsSync(claude) && readFileSync(claude, "utf8").trim() === "@AGENTS.md") rmSync(claude);
-  for (const path of [
-    "smithable.lock",
-    ".smithable",
-    join("data", ".smithable"),
-    "AGENTS.md",
-    ".mcp.json",
-  ]) {
+  // Keep the untracked snapshots and deployment key so Git can take the detach back.
+  for (const path of ["smithable.lock", ".smithable", "AGENTS.md", ".mcp.json"]) {
     rmSync(join(dir, path), { recursive: true, force: true });
   }
   io.out(
     `Detached: ${cleaned} files no longer mention Smithable, the README is rewritten, and ${specs.join(", ")} ` +
       `moved to docs/smithable/ as documentation.\nThis is now an ordinary TanStack Start + Drizzle project.\n` +
       // One change, not committed (ARCHITECTURE §6.8): the person looks at it, then keeps it or not.
-      "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n",
+      "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n" +
+      "Local undo history and the deployment key are kept in data/.smithable.\n",
   );
   return 0;
 }

@@ -125,10 +125,10 @@
   }
   @media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) {
     [data-link-card] [data-link-card-image] {
-      transition: scale 300ms ease;
+      transition: scale var(--motion-slow) var(--motion-ease);
     }
     [data-link-card]:is(:hover, :focus-visible, :has(a:focus-visible)) [data-link-card-image] {
-      scale: 1.04;
+      scale: var(--picture-grow, 1);
     }
   }
   /* A landing page's content width (its `width` in the ux file sets it on the page): 72rem unsaid. */
@@ -154,7 +154,22 @@
     --wash-from: 1;
     --wash-to: 0;
   }
+  /* Paper: the page's own background under the page's own text, as strong as that text needs on a
+     white or a black picture (--paper-strength, core's paperWashStrength, in the theme's css). */
+  [data-wash="paper"] {
+    --wash-color: var(--background);
+    --wash-from: var(--paper-strength, 1);
+    --wash-to: 0;
+  }
   @media (width >= 64rem) {
+    /* The picture's foot fades into the page too: no edge between them. */
+    [data-wash="paper"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 10rem;
+      background: linear-gradient(to top, var(--background), transparent);
+    }
     [data-wash="dark"] {
       --wash-to: 0.04;
     }
@@ -335,10 +350,59 @@
     opacity: 1;
   }
 
-  /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
-     scrolling stops above it, not behind it. */
-  html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
+  /* A bar that stays on the screen never covers what has the focus: each control outside the bars
+     keeps the bar's height as its scroll margin, so Tab and Shift+Tab stop clear of it. A margin on
+     the control, not padding on the window: padding scrolls the page when a control in the bar
+     itself takes the focus. */
+  :is(a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]):not(
+    :is(header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"]) *,
+    :is(
+        [data-kit="order-total"],
+        [data-part="consent"],
+        [data-kit="model-form"] [data-part="actions"].sticky
+      )
+      *
+  ) {
+    scroll-margin-top: calc(
+      var(--clear-notice, 0px) +
+      var(--clear-header, 0px) +
+      var(--clear-selection, 0px)
+    );
+    scroll-margin-bottom: calc(
+      var(--clear-consent, 0px) +
+      var(--clear-order, 0px) +
+      var(--clear-form, 0px)
+    );
+  }
+  /* The app's header: below lg, or at every width with the menu at the top. */
+  html:has(header[data-navigation]:not([data-navigation="sidebar"])) {
+    --clear-header: calc(4.5rem + 1px);
+  }
+  @media (width < 64rem) {
+    html:has(header[data-navigation="sidebar"]) {
+      --clear-header: calc(4.5rem + 1px);
+    }
+  }
+  /* A landing page's bar, unless it scrolls away with the page; its height is measured. */
+  [data-kit="landing"]:has(> header[data-part="header"]:not([data-position="scrolling"])) > * {
+    --clear-header: var(--landing-anchor-margin, 5rem);
+  }
+  html:has([data-kit="selection-bar"]) {
+    --clear-selection: var(--selection-height, 4rem);
+  }
+  html:has([data-kit="live-notice"]) {
+    --clear-notice: var(--notice-height, 3rem);
+  }
+  /* A form's Save row sticks to the window's foot. */
+  html:has([data-kit="model-form"] [data-part="actions"].sticky) {
+    --clear-form: 6rem;
+  }
+  html:has([data-kit="order-total"]) {
+    --clear-order: 5rem;
+  }
+  /* The question about cookies lies over the foot of the window until it is answered. */
+  html:has([data-part="consent"]) {
+    --clear-consent: var(--consent-height, 12rem);
   }
 
   /* A landing section's band (its own, or a banded theme's): the section on a
@@ -426,6 +490,10 @@
   h2,
   h3 {
     font-family: var(--font-heading, inherit);
+    /* The theme's weight, also inside the app; a small title says its own. A face of one weight is
+       never drawn bold by the browser. */
+    font-weight: var(--heading-weight, 700);
+    font-synthesis-weight: none;
     /* Long compounds must wrap inside their own column, including huge uppercase titles: anywhere,
        since break-word keeps the heading's min-content width, and a grid or flex cell (the hero's
        text column, a card) then grows past its column instead of breaking the word. */
@@ -440,7 +508,7 @@
     text-transform: var(--heading-case, none);
     letter-spacing: var(--wordmark-tracking, -0.02em);
   }
-  [data-kit="model-table"] td {
+  [data-kit="model-table"] tbody :is(th, td) {
     font-variant-numeric: var(--table-numbers, normal);
   }
   [data-kit="model-table"] tbody tr {
@@ -587,6 +655,38 @@
   --chat-theirs: var(--muted);
   --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
   --chat-mine-fg: var(--card-foreground);
+}
+
+/* The bars that stay on the screen stand beside one another, and lists and windows that scroll by
+   themselves keep no room for them. Outside the layers: these go over the kit's own utilities. */
+@media screen {
+  /* The notice is over the top of the window: the top bars stand under it. */
+  header[data-part="header"]:not([data-position="scrolling"]) {
+    top: var(--clear-notice, 0px);
+  }
+  html [data-kit="selection-bar"] {
+    top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
+  }
+  /* The question about cookies: the page ends that much later, so its last links can be scrolled
+     above it, and the other bars at the foot stand on it. */
+  html:has([data-part="consent"]) body {
+    padding-bottom: var(--clear-consent);
+  }
+  html:has([data-part="consent"]) [data-kit="model-form"] [data-part="actions"].sticky,
+  html:has([data-part="consent"]) [data-kit="order-total"] {
+    bottom: var(--clear-consent);
+  }
+  dialog,
+  [popover],
+  [role="listbox"],
+  [data-kit="app-shell"] > aside {
+    --clear-notice: 0px;
+    --clear-header: 0px;
+    --clear-selection: 0px;
+    --clear-order: 0px;
+    --clear-consent: 0px;
+    --clear-form: 0px;
+  }
 }
 
 /* Ask's button floats (T3978): the page keeps no strip for it, and a control the button would
@@ -859,12 +959,12 @@
 }
 /* end-inverse-header */
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
-   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   colour, reaches its dark over 6rem (less than a short section's content), holds, and returns before it ends, as
    one still gradient. Its padding keeps the text on the held dark, the color core checks; a
    field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
    it follows. */
 [data-kit="landing"] [data-band="inverse"]:is([data-band]) {
-  --chapter-edge: 12.5rem;
+  --chapter-edge: 6rem;
   --chapter-fade: linear-gradient(
     to bottom in oklab,
     var(--background),
@@ -877,9 +977,6 @@
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;
-  @media (max-width: 40rem) {
-    --chapter-edge: 6rem;
-  }
 }
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);

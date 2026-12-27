@@ -190,6 +190,11 @@ test("smithable validate refuses a hero's film that is missing or breaks a rule"
   expect(filmFindings(dir, withFilm("images/gone.mp4"))[0]?.message).toBe(
     "The film images/gone.mp4 of home hero: its file is not in public/images/gone.mp4.",
   );
+  // What is there and is no file is a finding, not a crash.
+  mkdirSync(join(dir, "public", "images", "folder.mp4"));
+  expect(filmFindings(dir, withFilm("images/folder.mp4"))[0]?.message).toBe(
+    "The film images/folder.mp4 of home hero: its file public/images/folder.mp4 cannot be read.",
+  );
 });
 
 test("Studio takes a film with its change only as a new MP4 within the rules, named as its src", () => {

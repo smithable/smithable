@@ -1,0 +1,9 @@
+id: payment-sets-a-total
+title: A payment told to store a total on its record (paid.set with a formula that adds up a list) stored 0.
+severity: fix
+exposure: none
+owner_action: A total a payment stored as 0 before the update stays 0 and is corrected by hand; the amount paid is on the Payments page.
+introduced: unknown
+affects:
+  features: [section:payments]
+migration: none

@@ -7,12 +7,20 @@ models:
   Maintenance: { label: Planned maintenance }
 
 pages:
+  privacy:
+    operator:
+      name: Northwind Status
+      address: Norragatan 11, 22100 Mariehamn
+      email: ops@northwind.example
+      country: Åland, Finland
+      hosting: in the EU
   home:
     services: { title: Services }
     uptime: { title: The last 90 days, text: "One bar a day for each service: green when it worked all day, amber or red when an incident was going on. Work we announced ahead is listed under planned maintenance." }
-    open: { title: Going on now }
+    open: { title: Going on now, text: Times are Åland time. }
     recent: { title: Recently resolved }
-    planned: { title: Planned maintenance }
+    planned: { title: Planned maintenance, text: Times are Åland time. }
+    perMonth: { title: Incidents by month }
   history:
     title: Incident history
   overview:

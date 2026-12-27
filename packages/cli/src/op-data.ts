@@ -1,9 +1,24 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
-import { type Effect, type SpecIR, storageOf, YamlEditor } from "@smithable/core";
-import { countOutside, countValue, countValues } from "./database.js";
+import {
+  type AuthIR,
+  convertsField,
+  type Effect,
+  type FieldIR,
+  isUpload,
+  type SpecIR,
+  storageOf,
+  storesFiles,
+  USER_MODEL,
+  validateSamples,
+  YamlEditor,
+} from "@smithable/core";
+import { fieldBefore, misfits, saysMisfits } from "./convert-fields.js";
+import { countOutside, countValue, countValues, roleHolders } from "./database.js";
+import { followedSamples, lacks, sampleRows, sampleText } from "./op-samples.js";
 import { treeText } from "./secrets.js";
+import { trashImpact } from "./trash-off.js";
 
 /** The stored fields `before` has and `after` has not: columns a change from files drops. */
 export function lostFields(before: SpecIR, after: SpecIR): string[] {
@@ -122,10 +137,13 @@ export function requiredButEmpty(
   after: SpecIR,
   effects: Effect[],
 ): string | undefined {
-  // A renamed field is not new: look it up under its old name.
+  // A renamed field is not new: look it up under its old name. One that leaves its column behind
+  // (the app's own, core's names.ts) has no values yet, and is.
   const oldName = new Map(
     effects.flatMap((e) =>
-      e.kind === "rename-field" ? [[`${e.model}.${e.to}`, e.from] as const] : [],
+      e.kind === "rename-field" && e.storage !== "none"
+        ? [[`${e.model}.${e.to}`, e.from] as const]
+        : [],
     ),
   );
   for (const model of after.models) {
@@ -161,28 +179,182 @@ export function requiredButEmpty(
   return undefined;
 }
 
-/** What a destructive change does to existing data, in plain words. */
-export function dataImpact(dir: string, effects: Effect[], args: Record<string, unknown>): string {
-  // Turning a model's trash off: what is in it goes for good.
-  if (args.trash === false && typeof args.model === "string") {
-    const { table } = columnOf(args.model, "id");
-    const counts = countValues(dir, table, "deleted_at");
-    const n = counts?.filled ?? 0;
-    return `this removes the ${n} ${n === 1 ? plural(args.model).toLowerCase().replace(/s$/, "") : plural(args.model).toLowerCase()} in the trash for good.`;
+/**
+ * The required fields a change adds, without a default, to a kind of record that is there: this
+ * project has none of them (requiredButEmpty), but a published app may, and it would not start.
+ */
+export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect[]): string[] {
+  return after.models.flatMap((model) => {
+    const was = effects.flatMap((e) =>
+      e.kind === "rename-model" && e.to === model.name ? [e.from] : [],
+    )[0];
+    const old = before.models.find((m) => m.name === (was ?? model.name));
+    if (!old) return [];
+    const renamed = effects.flatMap((e) =>
+      e.kind === "rename-field" && e.storage !== "none" && [model.name, old.name].includes(e.model)
+        ? [e.to]
+        : [],
+    );
+    return model.fields
+      .filter((field) => {
+        if (!field.required || field.default !== undefined || storageOf(field) === "none")
+          return false;
+        const same = old.fields.find((f) => f.name === field.name);
+        return !renamed.includes(field.name) && (!same || storageOf(same) !== storageOf(field));
+      })
+      .map(({ name, defaultFormula, defaultMe }) => {
+        const late = defaultFormula || defaultMe;
+        const why = late
+          ? "and its default, worked out as a record is made, does not reach the records already there"
+          : "and has no default";
+        return `${model.name}.${name} is required ${why}. If a published app already has ${plural(model.name).toLowerCase()}, they have no value for it, and the new version does not start: give it a ${late ? "fixed " : ""}default or make it optional (without "!") then.`;
+      });
+  });
+}
+
+/**
+ * Stops a field that comes to need a value (made required, new and required, or without its default)
+ * while the sample records would be without one, as the app could then not be generated. It asks
+ * the samples as the change leaves them, and names their file and how to say what they get.
+ */
+export function samplesWithout(
+  dir: string,
+  before: SpecIR,
+  after: SpecIR,
+  effects: Effect[],
+): string | undefined {
+  const files = followedSamples(dir, effects);
+  const textOf = (model: string) =>
+    files.get(model) ?? (files.has(model) ? null : sampleText(dir, model));
+  const names = namesIn(effects);
+  for (const model of after.models) {
+    const given = (field: FieldIR) =>
+      effects.some(
+        (e) =>
+          e.kind === "change-field" &&
+          e.samples !== undefined &&
+          e.model === model.name &&
+          e.field === field.name,
+      );
+    const asked = model.fields.filter((field) => {
+      if (given(field)) return true;
+      if (!field.required || field.default !== undefined || storageOf(field) === "none")
+        return false;
+      const { was } = fieldBefore(before, names, model.name, field.name);
+      return !was?.required || was.default !== undefined;
+    });
+    const file = `samples/${model.name}.yml`;
+    const rows = asked.length ? sampleRows(textOf(model.name)) : [];
+    for (const field of asked) {
+      const empty = rows.filter(
+        // `owner: Maja` names the record's sample user, whose the owner's field then is.
+        (row) => lacks(row, field.name) && !(model.ownedBy === field.name && !lacks(row, "owner")),
+      ).length;
+      if (empty) {
+        const start = `${empty} ${empty === 1 ? "record" : "records"} in ${file} ${empty === 1 ? "has" : "have"} no ${field.name}.`;
+        const person = field.type.kind === "relation" && field.type.model === USER_MODEL;
+        if (person || storesFiles(field))
+          return `${start} Sample records cannot have ${person ? "a person who signs in" : "a document or a sound"}, so leave ${field.name} optional (without "!").`;
+        if (isUpload(field) || (field.unique && empty > 1))
+          return `${start} Write ${empty === 1 ? "it" : "one for each"} in that file before making it required.`;
+        return `${start} Say what ${empty === 1 ? "it gets" : "they get"} when making it required: changeField ${model.name} ${field.name} ... --samples <value>.`;
+      }
+      if (!given(field)) continue;
+      if (field.unique) {
+        const values = rows.map((row) => String((row as Record<string, unknown>)[field.name]));
+        if (new Set(values).size < values.length)
+          return `No two records may have the same ${field.name}, and the samples in ${file} would. Write one for each in that file before making it required.`;
+      }
+      if (field.type.kind !== "relation") continue;
+      // Another record is named by its title or its number, which only the samples can tell.
+      const all = after.models.flatMap(({ name }) => {
+        const text = textOf(name);
+        return text === null ? [] : [{ path: `samples/${name}.yml`, text }];
+      });
+      const wrong = validateSamples(all, after).diagnostics.find(
+        (d) => d.file === file && d.code === "unknown-record",
+      );
+      if (wrong) return `The sample records cannot get that ${field.name}: ${wrong.message}`;
+    }
   }
-  const removed = effects.find((e) => e.kind === "remove-field");
-  const changed = effects.find((e) => e.kind === "change-field");
-  const model = removed?.model ?? changed?.model ?? args.model;
-  const field = removed?.field ?? changed?.field ?? args.field;
+  return undefined;
+}
+
+/**
+ * The roles a change takes away while people hold them, each in a sentence with how many: they keep
+ * signing in, without what the role let them do. When the people cannot be read, it says that.
+ */
+export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string[] {
+  const gone = (before?.roles ?? [])
+    .map((role) => role.name)
+    .filter((name) => !after?.roles.some((role) => role.name === name));
+  if (!gone.length) return [];
+  const holders = roleHolders(dir);
+  if (!holders)
+    return [
+      `this takes away the ${gone.length === 1 ? "role" : "roles"} ${gone.join(", ")}, and who has ${gone.length === 1 ? "it" : "them"} could not be read just now.`,
+    ];
+  return gone.flatMap((name) => {
+    const people = holders.get(name);
+    if (!people) return [];
+    const [have, they] =
+      people === 1 ? ["person has", "that person keeps"] : ["people have", "they keep"];
+    return `${people} ${have} the role ${name}, which goes: ${they} signing in, without what it let them do, until given another role.`;
+  });
+}
+
+/** The names a change gives, for the fields that change type under them. */
+export const namesIn = (effects: Effect[]) => ({
+  models: effects.flatMap((e) => (e.kind === "rename-model" ? [{ from: e.from, to: e.to }] : [])),
+  renames: effects.flatMap((e) =>
+    e.kind === "rename-field" ? [{ model: e.model, from: e.from, to: e.to }] : [],
+  ),
+});
+
+/** What a destructive change does to existing data, in plain words: each loss, in one text. */
+export function dataImpact(
+  dir: string,
+  before: SpecIR,
+  after: SpecIR,
+  effects: Effect[],
+  args: Record<string, unknown>,
+): string {
+  const values = (model: string, field: string, reference = false) => {
+    const { table, column } = columnOf(model, field, reference);
+    const counts = countValues(dir, table, column);
+    return counts
+      ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
+      : "";
+  };
+  const counted = misfits(dir, before, after, namesIn(effects));
+  const converts = (model: string, field: string) => {
+    const own = counted.find((m) => m.model === model && m.field.name === field);
+    if (own) return saysMisfits(own);
+    // A reference, or no database to count in.
+    const held = values(model, field);
+    return `this converts ${model}.${field} to a different type; values that do not fit are cleared${held ? ` (${held})` : ""}.`;
+  };
+  const says = effects.flatMap((e) => {
+    if (e.kind === "remove-field") {
+      if (e.storage === "none") return [];
+      const held = values(e.model, e.field, e.storage === "reference");
+      return [`this deletes the ${e.field} column${held ? `; ${held}` : ""}.`];
+    }
+    if (e.kind === "change-field")
+      return convertsField(e, before, after) ? [converts(e.model, e.field)] : [];
+    return [];
+  });
+  const trash = trashImpact(dir, before, effects);
+  if (trash) says.push(trash);
+  const code = effects.flatMap((e) =>
+    e.kind === "remove-action" || e.kind === "remove-query" ? (e.code ?? []) : [],
+  );
+  if (code.length)
+    says.push(`this deletes the code written for it, ${code.join(" and ")}; undo brings it back.`);
+  if (says.length) return says.join(" Also ");
   // An operation that loses something other than a field's values (a section's kind, a language,
   // a timer) names it in its own description; no field is invented for it.
-  if (typeof model !== "string" || typeof field !== "string")
-    return "what it takes away is lost; undo brings it back.";
-  const { table, column } = columnOf(model, field, removed?.storage === "reference");
-  const counts = countValues(dir, table, column);
-  const values = counts
-    ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
-    : "";
-  if (removed) return `this deletes the ${field} column${values ? `; ${values}` : ""}.`;
-  return `this converts ${model}.${field} to a different type; values that do not fit are lost${values ? ` (${values})` : ""}.`;
+  return typeof args.model === "string" && typeof args.field === "string"
+    ? converts(args.model, args.field)
+    : "what it takes away is lost; undo brings it back.";
 }

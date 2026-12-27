@@ -8,6 +8,7 @@ import { Button } from "#/components/ui/button";
 import { versioned } from "./file-address";
 import { fileSize } from "./format";
 import type { FieldControlProps } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface FileValue {
@@ -15,6 +16,8 @@ export interface FileValue {
   name: string;
   type: string;
   size: number;
+  /** A sound a person said an AI made (src/kit/SoundInput.tsx). */
+  generated?: true;
 }
 
 /** What the browser may offer: the kinds the server takes (it checks again). */
@@ -62,6 +65,9 @@ export function bindFile(model: string, field: string) {
 }
 
 export function FileInput({
+  accept = ACCEPT,
+  choose: chooseLabel = w.chooseFile,
+  player,
   id,
   name,
   value,
@@ -74,8 +80,17 @@ export function FileInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
-}: FieldControlProps & { model: string; field: string }) {
+}: FieldControlProps & {
+  model: string;
+  field: string;
+  /** Other kinds than a document's, and the button's own words for them. */
+  accept?: string;
+  choose?: string;
+  /** What plays the saved file, over its name (src/kit/SoundInput.tsx). */
+  player?: (value: FileValue, href: string) => React.ReactNode;
+}) {
   const current = parse(value);
   // The saved one is served from its record; one just chosen is not saved yet.
   const [saved] = useState(() => parse(value)?.file);
@@ -90,22 +105,31 @@ export function FileInput({
     try {
       onChange(JSON.stringify(await send(model, field, file)));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.fileNotAdded);
+      setFailure(refusalText(error, w.fileNotAdded));
     } finally {
       setBusy(false);
       working?.(false);
     }
   }
-  const href =
+  const address =
     current && record !== undefined && current.file === saved
-      ? versioned(`/files/${model}/${record}/${field}`, current)
+      ? `/files/${model}/${record}/${field}`
       : undefined;
+  const href = address && versioned(address, current);
+  // What a person reaches is the button: it is the field's control, named by its words and the label.
+  const button = {
+    id,
+    "aria-labelledby": `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
     <div className="space-y-2" {...aria}>
+      {current && address && player?.(current, address)}
       {current ? (
         <div className="flex flex-wrap items-center gap-3">
           <Shown value={current} href={href} />
           <Button
+            {...button}
             type="button"
             variant="outline"
             disabled={busy}
@@ -113,27 +137,35 @@ export function FileInput({
           >
             {w.replace}
           </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => onChange("")}>
+          <Button
+            id={`${id}-remove`}
+            type="button"
+            variant="ghost"
+            aria-labelledby={`${id}-remove ${id}-label`}
+            disabled={busy}
+            onClick={() => onChange("")}
+          >
             <X aria-hidden className="size-4" /> {w.remove}
           </Button>
         </div>
       ) : (
         <Button
+          {...button}
           type="button"
           variant="outline"
           disabled={busy}
           onClick={() => fileInput.current?.click()}
         >
-          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : w.chooseFile}
+          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : chooseLabel}
         </Button>
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
-        accept={ACCEPT}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => {
@@ -171,6 +203,7 @@ export function FilesInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
   const files = parseList(value);
@@ -209,7 +242,7 @@ export function FilesInput({
           set([...latest.current, sent]);
         } catch (error) {
           // The others go on; the ones left out are named.
-          failed.push(`${file.name}: ${error instanceof Error ? error.message : w.fileNotAdded}`);
+          failed.push(`${file.name}: ${refusalText(error, w.fileNotAdded)}`);
         }
       }
       if (failed.length) setFailure(failed.join(" "));
@@ -224,8 +257,16 @@ export function FilesInput({
     if (taken) next.splice(to, 0, taken);
     set(next);
   };
+  // The field's control is the button that adds, named by its words and the label; with no room for
+  // more there is none, and the list is the field.
+  const full = files.length >= max;
+  const named = {
+    id,
+    "aria-labelledby": full ? `${id}-label` : `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
-    <div className="space-y-2" {...aria}>
+    <div className="space-y-2" {...aria} {...(full && { role: "group", ...named })}>
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((f, i) => {
@@ -276,8 +317,9 @@ export function FilesInput({
           })}
         </ul>
       )}
-      {files.length < max && (
+      {!full && (
         <Button
+          {...named}
           type="button"
           variant="outline"
           disabled={busy}
@@ -288,9 +330,9 @@ export function FilesInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         multiple
         accept={ACCEPT}

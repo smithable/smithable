@@ -2,6 +2,7 @@ import { strings, text } from "./companion-schema-fields.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
+import { READ_OPENS, READ_SECONDS, READ_TURNS } from "./ux/read.js";
 import {
   CONTROLS,
   HEADER_LOOKS,
@@ -14,6 +15,9 @@ import {
   UX_VERSION,
 } from "./ux.js";
 import { MENU_PLACEMENTS, MENU_TONES, UX_CAPABILITIES } from "./ux-capabilities.js";
+
+/** How an option's description starts what it says of a key left out, when a theme may set it. */
+const UNSAID = "Unsaid, the theme's, else";
 
 /** The menu's placement and background, for the app or a page (T4299). */
 const menuSchema = (where: string): JsonSchema => ({
@@ -36,7 +40,9 @@ const menuSchema = (where: string): JsonSchema => ({
 
 // What each free-text look option names.
 const TEXT_LOOKS: Record<string, string> = {
-  by: "The date field that places each record under its day in a week layout; unsaid, the model's first date field.",
+  figure:
+    "The unit after a ledger's or dates' number, such as min, or false to hide the figure. Money keeps its currency; dates show a number only with its unit.",
+  by: "The date field that places each record under its day in a week layout, or shows it at in a dates layout; unsaid, the model's first date field.",
   line: "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none.",
   highlight: "The name of the plan drawn forward.",
 };
@@ -50,8 +56,13 @@ const look = Object.fromEntries(
       properties: Object.fromEntries(
         Object.entries(options ?? {}).map(([option, values]) => [
           option,
-          values === "text"
-            ? { type: "string", description: TEXT_LOOKS[option] ?? "A name the look refers to." }
+          values === "text" || values === "unit"
+            ? {
+                ...(values === "unit"
+                  ? { anyOf: [{ type: "string" }, { enum: [false] }] }
+                  : { type: "string" }),
+                description: TEXT_LOOKS[option] ?? "A name the look refers to.",
+              }
             : values === "fields"
               ? {
                   anyOf: [
@@ -77,26 +88,69 @@ const look = Object.fromEntries(
                       enum: [...values],
                       description:
                         kind === "records" && option === "columns"
-                          ? `One of ${values.join(", ")}, side by side on a wide screen: ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid when not said; a list has none.`
+                          ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
                           : kind === "faq" && option === "columns"
-                            ? `One of ${values.join(", ")}, for the list layout; the first is the default.`
+                            ? `One of ${values.join(", ")}, for the list layout. ${UNSAID} 1.`
                             : kind === "hero" && option === "overlay"
-                              ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                              ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
                               : kind === "hero" && option === "height"
                                 ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
                                 : kind === "hero" && option === "phoneFocal"
                                   ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
                                   : kind === "hero" && option === "eyebrow"
                                     ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
-                                    : option === "band"
-                                      ? `The section across the width on a surface of the theme: ${values.join(", ")}; none (the default) is an open section, or the muted band a banded theme gives every second section.`
-                                      : `One of ${values.join(", ")}; the first is the default.`,
+                                    : option === "heading"
+                                      ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
+                                      : option === "band"
+                                        ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
+                                        : option === "measure"
+                                          ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                          : option === "field" || option === "cards"
+                                            ? `A ${option} look by name, or none. Unsaid, the page's, the app's or the theme's.`
+                                            : option === "mark" || kind === "footer"
+                                              ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                              : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),
     } satisfies JsonSchema,
   ]),
 );
+
+/** What `record.read` and `table.read` say alike, for one screen named `one`. */
+const readingView = (one: string, stays: string, button: string) => ({
+  text: {
+    anyOf: [{ type: "string" }, { enum: [false] }],
+    description: `The ${one}s' text field, or false for no text; unsaid, their one text or markdown field.`,
+  },
+  picture: {
+    anyOf: [{ type: "string" }, { enum: [false] }],
+    description: `The ${one}s' picture field, or false for no picture; unsaid, their one picture field.`,
+  },
+  turn: {
+    enum: [...READ_TURNS],
+    description: `hand (the default), or timed: the view also offers Play, and the ${one}s then turn by themselves.`,
+  },
+  seconds: {
+    type: "integer",
+    minimum: READ_SECONDS.min,
+    maximum: READ_SECONDS.max,
+    description: `How long a ${one} stays with turn: timed, until the reader picks another pace; 20 unsaid.`,
+  },
+  opens: {
+    enum: [...READ_OPENS],
+    description: `button (the default): a Read button in the ${button}; page: the page opens in the view for whoever may not ${stays}.`,
+  },
+  fade: {
+    type: "boolean",
+    description:
+      "Whether the view offers to go dark when nobody has touched it for a while; false unsaid.",
+  },
+  awake: {
+    type: "boolean",
+    description: "Whether the screen is kept on while someone reads; true unsaid.",
+  },
+});
 
 export const UX_SCHEMA: JsonSchema = {
   $schema: "http://json-schema.org/draft-07/schema#",
@@ -138,7 +192,7 @@ export const UX_SCHEMA: JsonSchema = {
         motion: {
           enum: ["none", "subtle", "lively"],
           description:
-            "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll).",
+            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Unsaid, the preset's own.",
         },
         area: {
           enum: [...THEME_AREAS],
@@ -178,6 +232,11 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["table", "cards"],
                 description: "On a wide screen: a table, or cards (a phone shows cards anyway).",
               },
+              text: {
+                anyOf: [{ type: "string" }, { enum: [false] }],
+                description:
+                  "The long text each card says under its title, or false for no text. Unsaid, the model's first required long text. For a table too: a phone shows it as cards.",
+              },
               cover: text(
                 "The picture field on top of each card. Unsaid, the model's first picture field. Cards only.",
               ),
@@ -191,10 +250,35 @@ export const UX_SCHEMA: JsonSchema = {
                 description:
                   "A round mark before each record's title: its initials on a colour of their own, or the model's first picture.",
               },
+              phone: {
+                type: "object",
+                additionalProperties: false,
+                description: "Presentation overrides for a list's narrow cards.",
+                properties: {
+                  fields: strings(
+                    "The fields shown under the title, in order. An empty list shows the title alone.",
+                  ),
+                  mark: {
+                    enum: UX_CAPABILITIES.mark.values,
+                    description: "The record mark on narrow cards. Unsaid, use the list's mark.",
+                  },
+                },
+              },
+              read: {
+                description:
+                  "The list's records read one after another, a picture, a text or both filling the window, in the list's own order and filters: true, or { picture: picture, text: caption, turn: timed }.",
+                anyOf: [
+                  { enum: [true] },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: readingView("record", "add to the list", "list's head"),
+                  },
+                ],
+              },
               actions: {
                 enum: ["below", "menu"],
-                description:
-                  "Each row's actions as buttons (below, the default) or in a … menu at the row's end.",
+                description: `Each row's actions as buttons (below) or in a … menu at the row's end (menu). ${UNSAID} below.`,
               },
             },
           },
@@ -276,8 +360,32 @@ export const UX_SCHEMA: JsonSchema = {
               },
               first: {
                 enum: ["form", "thread"],
+                description: `What the page shows first: form, or thread, the lists shown as conversations before the form. ${UNSAID} form.`,
+              },
+              read: {
                 description:
-                  "What the page shows first: form (the default), or thread, the lists shown as conversations before the form.",
+                  "The record's parts read one at a time, a picture, a text or both filling the window: the list whose records are the parts, e.g. steps, or { parts: steps, order: place, turn: timed }.",
+                anyOf: [
+                  { type: "string" },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["parts"],
+                    properties: {
+                      parts: {
+                        type: "string",
+                        description:
+                          "A list field of the page's model, or its pictures field: each picture is a part.",
+                      },
+                      order: {
+                        type: "string",
+                        description:
+                          "The parts' number, date or date-time field that orders them, - before it for the largest or latest first; unsaid, the order they were added in.",
+                      },
+                      ...readingView("part", "change the record", "title row"),
+                    },
+                  },
+                ],
               },
               subtitle: {
                 type: "string",
@@ -343,8 +451,7 @@ export const UX_SCHEMA: JsonSchema = {
             properties: {
               view: {
                 enum: ["week", "agenda", "days"],
-                description:
-                  "week (the default): the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list.",
+                description: `week: the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list. ${UNSAID} week.`,
               },
               filters: {
                 type: "array",
@@ -388,8 +495,7 @@ export const UX_SCHEMA: JsonSchema = {
           },
           width: {
             enum: ["contained", "wide", "full"],
-            description:
-              "A landing page's width: contained (72rem, the default), wide (80rem) or full (edge to edge, the page's gutter kept).",
+            description: `A landing page's width: contained (72rem), wide (80rem) or full (edge to edge, the page's gutter kept). ${UNSAID} contained.`,
           },
           field: {
             enum: [...FIELD_LOOKS],
@@ -405,19 +511,25 @@ export const UX_SCHEMA: JsonSchema = {
             type: "object",
             description:
               "A landing page's sections' looks, by section name: a hero's layout, a feature list's columns.",
-            additionalProperties: { oneOf: Object.values(look) },
+            // Not a oneOf: a look several section kinds take (a band, columns) fits several of these.
+            additionalProperties: { anyOf: Object.values(look) },
           },
           header: {
             type: "object",
             description:
-              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls, the default) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
+              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
             additionalProperties: false,
             properties: Object.fromEntries(
               Object.entries(HEADER_LOOKS).map(([option, values]) => [
                 option,
                 {
                   enum: [...values],
-                  description: `One of ${values.join(", ")}; the first is the default.`,
+                  description:
+                    option === "compact"
+                      ? `One of ${values.join(", ")}; unsaid, none.`
+                      : option === "look"
+                        ? `One of ${values.join(", ")}. Unsaid, the app's or the theme's, else none.`
+                        : `One of ${values.join(", ")}. ${UNSAID} ${values[0]}.`,
                 },
               ]),
             ),
@@ -497,13 +609,11 @@ export const UX_SCHEMA: JsonSchema = {
     },
     navigation: {
       enum: ["sidebar", "topbar", "topbar-centered"],
-      description:
-        "Where the menu sits on a wide screen: sidebar (the default), topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links).",
+      description: `Where the menu sits on a wide screen: sidebar, topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links). ${UNSAID} sidebar.`,
     },
     menuActive: {
       enum: ["filled", "subtle", "underline"],
-      description:
-        "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline; unsaid, filled in the sidebar and underlined in a bar.",
+      description: `How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline. ${UNSAID} filled in the sidebar and underlined in a bar.`,
     },
     menu: menuSchema("the whole app"),
     chrome: {

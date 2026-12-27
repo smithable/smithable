@@ -4,10 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
@@ -111,9 +113,14 @@ export interface RulesFile {
   /** When it started; a run that never ended is told from one that is going on. */
   started: number;
   ended?: boolean;
+  /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
+  by?: number;
+  /** Where `by` is a process (processPlace): its number says nothing in another place. */
+  on?: string;
   engine: string;
   check: Check;
 }
+const CUT_OFF = "The check was cut off before it ended.";
 const rulesPath = (dir: string, revision: string, where: Where) =>
   join(dir, KEPT, `${revision}-${where}.rules.json`);
 export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
@@ -130,6 +137,31 @@ export function writeRules(dir: string, revision: string, where: Where, file: Ru
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
 
+/** Whether a process is there, another user's too. */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Where this process's number means something: the machine, and in Linux the container's own numbers. */
+export function processPlace(): string {
+  try {
+    return `${hostname()} ${readlinkSync("/proc/self/ns/pid")}`;
+  } catch {
+    return hostname();
+  }
+}
+
+/** Whether a run has ended or still may: within its time, its process not known to be gone. */
+const holds = (file: RulesFile): boolean =>
+  file.ended === true ||
+  (Date.now() - file.started < 2 * RULES_MOST &&
+    (file.by === undefined || file.on !== processPlace() || alive(file.by)));
+
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
  * as the revision's other result has it: whether there was a rule then.
@@ -143,12 +175,15 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     ...(reason ? { reason } : {}),
   });
   const again = "Run smithable verify --kept.";
-  const file = readRules(dir, revision, where);
+  let file = readRules(dir, revision, where);
+  let good = file !== undefined && holds(file);
+  // Its process may have ended the run, and itself, since the file was read.
+  if (file && !good) {
+    file = readRules(dir, revision, where);
+    good = file !== undefined && holds(file);
+  }
   // A rule holds for the engine it ran on.
-  if (file?.engine === VERSION)
-    return file.ended || Date.now() - file.started < 2 * RULES_MOST
-      ? file.check
-      : check("inconclusive", "The check was cut off before it ended.", again);
+  if (file?.engine === VERSION) return good ? file.check : check("inconclusive", CUT_OFF, again);
   const had = noted
     ? noted.state !== "not-configured"
     : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
@@ -174,7 +209,8 @@ export function keptNow(dir: string, hosted = false): Check {
       state: "not-run",
       says: "Not checked: the app has edits that are not committed.",
     };
-  return now.state === "not-run" ? rulesCheck(dir, revision, "local") : now;
+  // The command that a cut-off check names writes its answer as this computer's own.
+  return now.state === "not-run" || now.says === CUT_OFF ? rulesCheck(dir, revision, "local") : now;
 }
 
 /** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
@@ -284,19 +320,33 @@ export function countConsequences(
 }
 
 /**
+ * The counts said of a change that is made: it may have emptied some of those counted (T5800). Only
+ * then: a question or a refusal hands the same consequences on with nothing changed.
+ */
+export function countsSaidAfter(consequences: Consequence[]): void {
+  for (const c of consequences)
+    if (c.about === "records") c.says = c.says.replace(/ have a value\.$/, " had a value before.");
+}
+
+/**
  * The data check (§3.1): the values per touched column, counted before and after, equal apart
  * from what the change set out to remove: a column the spec no longer has is not compared, and
  * `mayLose` are those a confirmed change may empty (a type conversion, a choice value emptied,
  * the trash).
  */
 export function dataCheck(
-  before: Counts | undefined,
+  counted: Counts | undefined,
   after: Counts | undefined,
   effects: Effect[],
   mayLose: Set<string>,
 ): Pick<Check, "state" | "says" | "reason"> {
-  if (!before)
+  if (!counted)
     return { state: "passed", says: "There was no development database: no records to keep." };
+  // A renamed field that leaves its column behind (the app's own, core's names.ts) moved no values.
+  const left = effects.flatMap((e) =>
+    e.kind === "rename-field" && e.storage === "none" ? [`${e.model}.${e.from}`] : [],
+  );
+  const before = Object.fromEntries(Object.entries(counted).filter(([key]) => !left.includes(key)));
   if (Object.keys(before).length === 0)
     return { state: "passed", says: "No stored values were touched." };
   if (!after)
@@ -324,15 +374,19 @@ export function dataCheck(
     [key, now(key), modelOf(key), modelOf(now(key))].some((k) => mayLose.has(k));
   const lost: string[] = [];
   const confirmed: string[] = [];
+  let uncounted: string | undefined;
   for (const key of keys) {
     const was = before[key];
     const is = after[now(key)];
-    if (was === null || was === undefined || is === null || is === undefined)
-      return {
-        state: "inconclusive",
-        says: `${key} could not be counted before and after the change.`,
-        reason: "not counted",
-      };
+    // There before and not to be found after: never a success.
+    if (was !== null && was !== undefined && (is === null || is === undefined)) {
+      lost.push(`${key} ${was} → not found`);
+      continue;
+    }
+    if (was === null || was === undefined || is === null || is === undefined) {
+      uncounted ??= key;
+      continue;
+    }
     if (is >= was) continue;
     (may(key) ? confirmed : lost).push(`${key} ${was} → ${is}`);
   }
@@ -343,6 +397,12 @@ export function dataCheck(
       state: "failed",
       says: `Values were lost: ${lost.join(", ")}.`,
       reason: "counts dropped",
+    };
+  if (uncounted)
+    return {
+      state: "inconclusive",
+      says: `${uncounted} could not be counted before and after the change.`,
+      reason: "not counted",
     };
   const gone = removed.length ? ` Removed with the spec's change: ${removed.join(", ")}.` : "";
   if (records === 0) return { state: "passed", says: gone ? gone.trim() : "No records to keep." };

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
 smithable: 0.1
 app:
   name: Kiosken
@@ -24,8 +25,9 @@ models:
       email: email
       wanted: datetime                         # empty means as soon as possible
       note: text
-      status: new | accepted | ready | collected | declined
-      reason: text
+      # The app's own: set by the actions below.
+      status: { type: new | accepted | ready | collected | declined, default: new, by: app }
+      reason: { type: text, by: app }          # asked for when an order is declined
       lines: OrderLine[]
       total: { type: money, formula: SUM(lines.amount) }
   OrderLine:
@@ -47,11 +49,12 @@ models:
       status: { type: draft | confirmed | cancelled, default: draft }
   CateringEnquiry:
     fields:
-      name: string!
-      email: email!
+      # The visitor's words stay as they wrote them; the date and the guests follow what is agreed.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
       eventDate: date
       guests: { type: int, min: 1 }
-      message: text!
+      message: { type: text!, locked: true }
       status: { type: new | contacted | booked | closed, default: new, by: app }
       followUpOn: { type: date, default: TODAY(), by: app }
 
@@ -81,8 +84,8 @@ pages:
     landing:
       hero: { shortcuts: [menu, stops] }   # the menu and the week, as the hero's tiles
       stops: { custom: UpcomingStops }
-      gallery: {}
-      footer: {}
+      gallery:
+      footer:
   catering:
     landing:
       hero:
@@ -95,6 +98,9 @@ pages:
     actions: [contacted, booked, closed]
   team:
     users: manage
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation: [orders, dishes, stops, enquiries, team]
 
@@ -148,3 +154,8 @@ outgoing:
   orderAccepted: { when: accept, to: mail, recipient: email }
   orderReady:    { when: ready, to: mail, recipient: email }
   toKitchen:     { when: Order created, to: kitchen }   # OUTGOING_KITCHEN_URL and _SECRET
+  cateringReceived:
+    when: CateringEnquiry created
+    to: mail
+    recipient: staff
+    replyTo: email                      # Reply answers the visitor

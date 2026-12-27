@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import { describedWith } from "./clarify.js";
-import { nameFrom, ownWords, readDescription, stem, visitorsMayLook } from "./read-description.js";
+import {
+  nameFrom,
+  ownWords,
+  readDescription,
+  stem,
+  visitorsMayLook,
+  visitorsReading,
+} from "./read-description.js";
 
 test("words settle the shape, who signs in and what anyone sees; nothing is asked when all three are said", () => {
   const read = readDescription(
@@ -265,12 +272,12 @@ test("once something is answered, only our own question's yes opens what visitor
       if (question !== VISITORS)
         expect(answered(text, question, "Yes, they can look").visitors, question).toBe("nothing");
     }
-  // Said private in the description itself: our own yes does not open that part.
+  // However the description reads, our own yes wins over it, as our no does (T4980).
   for (const text of [
     "A public calendar of our concerts, and rehearsal notes that stay private",
     "An internal log of our repairs",
   ])
-    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).toBe("nothing");
+    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).toBe("read");
   // Nothing answered: the description is read as it is.
   expect(answered(PUBLIC, VISITORS, " ").visitors).toBe("read");
 });
@@ -303,7 +310,17 @@ test("no words of a description let visitors see records, however public it soun
     for (const answer of ["Yes, they can look, No, nothing", "Yes, they can look, members only"])
       expect(yes(text, answer), `${text} ${answer}`).toBe(false);
   }
-  expect(yes("Our recipes. They are private.", "Yes, they can look")).toBe(false);
+  // Nor does any close them against the yes: these two are misread (T2461, T2473), one is not.
+  for (const text of [
+    "A marketplace anyone can browse. Staff must not see buyers' phone numbers",
+    "It is not fancy: visitors see the listings",
+    "Our recipes. They are private.",
+  ]) {
+    expect(visitorsReading(text), text).toBe("nothing");
+    expect(yes(text, "Yes, they can look"), text).toBe(true);
+    expect(yes(text, "No, nothing"), text).toBe(false);
+    expect(visitorsMayLook(text), text).toBe(false);
+  }
 });
 
 test("our question answered twice opens only where both are a yes, in either order (T4967)", () => {

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { discardChanges } from "./git.js";
-import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
+import { beginOp, endOp, markWrite, recoverCutOff } from "./op-recovery.js";
 
 let dir = "";
 const run = (...args: string[]) =>
@@ -18,6 +18,11 @@ const rows = () => {
   } finally {
     db.close();
   }
+};
+const write = (sql: string) => {
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(sql);
+  db.close();
 };
 const marker = () => join(dir, ".git", "smithable-op-in-progress.json");
 
@@ -98,6 +103,21 @@ test("a recovery tried again keeps the files as first found", () => {
   expect(run("show", `refs/smithable/cut-off/${id}:smithable.yml`)).toBe("first found");
 });
 
+test("a Git lock in the way of a recovery is named, and once it is gone the next one is whole", () => {
+  const id = begin();
+  writeFileSync(join(dir, "smithable.yml"), "half\n");
+  const lock = join(dir, ".git", "index.lock");
+  writeFileSync(lock, "");
+  const said = recoverCutOff(dir) ?? "";
+  expect(said).toContain(lock);
+  expect(said).not.toContain("Commit or discard");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("half\n");
+  rmSync(lock);
+  expect(recoverCutOff(dir)).toContain(`refs/smithable/cut-off/${id}`);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("before\n");
+  expect(run("status", "--porcelain")).toBe("");
+});
+
 test("another branch at the same commit is not the cut-off change's: nothing is put back", () => {
   begin();
   run("checkout", "-qb", "other");
@@ -108,9 +128,8 @@ test("another branch at the same commit is not the cut-off change's: nothing is 
 
 test("a recovery cut off in turn never writes over the database it kept", () => {
   const id = begin();
-  const db = new DatabaseSync(databasePath(dir));
-  db.exec("insert into item values ('b')");
-  db.close();
+  markWrite(dir);
+  write("insert into item values ('b')");
   const marker0 = readFileSync(marker(), "utf8");
   recoverCutOff(dir);
   // Killed after the restore, before the marker went: the retry finds it again.
@@ -126,14 +145,47 @@ test("a recovery cut off in turn never writes over the database it kept", () => 
 test("killed after a migration: the database goes back to the snapshot, as found is kept", () => {
   const id = begin();
   writeFileSync(join(dir, "smithable.yml"), "migrated\n");
-  const db = new DatabaseSync(databasePath(dir));
-  db.exec("insert into item values ('b')");
-  db.close();
+  write("alter table item add column size text; insert into item values ('b', 'L')");
   expect(rows()).toBe(2);
   const said = recoverCutOff(dir) ?? "";
   expect(rows()).toBe(1);
   expect(said).toContain(`snapshot ${id}`);
   expect(existsSync(join(dir, "data", ".smithable", "snapshots", `cut-off-${id}.db`))).toBe(true);
+});
+
+test("killed before its migration was in: the files go back, and what people entered meanwhile stays", () => {
+  const id = begin();
+  writeFileSync(join(dir, "smithable.yml"), "half\n");
+  write("insert into item values ('entered')");
+  const said = recoverCutOff(dir) ?? "";
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("before\n");
+  expect(rows()).toBe(2);
+  expect(said).toContain("It had not reached the development database");
+  expect(existsSync(join(dir, "data", ".smithable", "snapshots", `cut-off-${id}.db`))).toBe(false);
+  expect(existsSync(marker())).toBe(false);
+});
+
+test("killed around a write its tables do not show, or by a version that did not say: the database goes back", () => {
+  begin("20261130-150001");
+  markWrite(dir);
+  write("insert into item values ('imported')");
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot 20261130-150001");
+  expect(rows()).toBe(1);
+
+  begin("20261130-150002");
+  const { wrote, ...earlier } = JSON.parse(readFileSync(marker(), "utf8"));
+  expect(wrote).toBe(false);
+  writeFileSync(marker(), JSON.stringify(earlier));
+  write("insert into item values ('b')");
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot 20261130-150002");
+  expect(rows()).toBe(1);
+});
+
+test("a database that is not there to compare with its copy comes back from it", () => {
+  const id = begin();
+  rmSync(databasePath(dir));
+  expect(recoverCutOff(dir)).toContain(`went back to the snapshot ${id}`);
+  expect(rows()).toBe(1);
 });
 
 test("a marker whose change committed, or one not written by a change, puts nothing back", () => {

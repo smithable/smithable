@@ -168,3 +168,13 @@ test("the starter made instead gets what was answered, and says what it closed (
   expect(said).toEqual([closed]);
   expect(vi.mocked(create).mock.lastCall?.[3]).toMatchObject(to);
 });
+
+test("the draft is told who sends the form the description names", async () => {
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockResolvedValue(1);
+  const dir = tempDir("smithable-senders-told-");
+  mkdirSync(join(dir, "node_modules"));
+  const to = { describe: description, teamSendsForm: true };
+  await replaceProject(dir, { out: () => {}, err: () => {} }, to);
+  expect(vi.mocked(create).mock.calls[0]?.[3]).toMatchObject(to);
+});

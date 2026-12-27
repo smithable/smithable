@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -184,4 +191,50 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
   assert.equal(own.status, 1);
   assert.match(own.stdout, /an approve by fable, or/);
+});
+
+test("the list on disk covers where actions and the page guard write access checks (T5001)", () => {
+  const list = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8");
+  const globs = list
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim())
+    .filter(Boolean)
+    .map(globToRegExp);
+  for (const path of [
+    "packages/adapter-tanstack/src/actions/route.ts",
+    "packages/adapter-tanstack/src/actions/custom.ts",
+    "packages/adapter-tanstack/src/generate.ts",
+    "packages/adapter-tanstack/templates/src/kit/page-guard.ts",
+    "packages/adapter-tanstack/src/owners.ts",
+    "packages/adapter-tanstack/src/api/tools.ts",
+    "packages/adapter-tanstack/src/pages/list.ts",
+    "packages/adapter-tanstack/src/pages/record/index.ts",
+    "packages/adapter-tanstack/templates/src/kit/words/en.ts",
+    "packages/adapter-tanstack/templates/src/kit/words/sv.ts",
+    "packages/adapter-tanstack/templates/src/kit/LegalPage.tsx",
+    "packages/adapter-tanstack/templates/src/kit/Consent.tsx",
+    "packages/adapter-tanstack/templates/src/kit/consent.ts",
+    "packages/adapter-tanstack/src/generate/privacy.ts",
+    "packages/adapter-tanstack/src/pages/legal.ts",
+  ])
+    assert.ok(
+      globs.some((g) => g.test(path)),
+      path,
+    );
+});
+
+test("shared.ts, off the list, writes no access check: those are in owners.ts, on it (T5035)", () => {
+  const read = (file) =>
+    readFileSync(new URL(`../packages/adapter-tanstack/src/${file}`, import.meta.url), "utf8");
+  const made = [...read("owners.ts").matchAll(/^export (?:function|const) (\w+)/gm)].map(
+    (m) => m[1],
+  );
+  assert.ok(made.includes("guard") && made.includes("ownerOf"));
+  // What shared.ts passes on is owners.ts's own, every name of it, and no other file's of that name.
+  const shared = read("shared.ts");
+  const passed = /^export \{([^}]*)\} from "\.\/owners\.js";$/m.exec(shared)?.[1].match(/\w+/g);
+  assert.deepEqual(passed?.sort(), made.sort());
+  const code = shared.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  for (const word of ["guardPage", "allows(", "check(", "viewer", "AccessDenied", "beforeLoad"])
+    assert.ok(!code.includes(word), `shared.ts writes ${word}: move it to owners.ts`);
 });

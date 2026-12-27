@@ -19,11 +19,11 @@ import { expect, test } from "vitest";
 const TSC = resolve(import.meta.dirname, "../../../node_modules/.bin/tsc");
 
 /**
- * A name not there, or declared and not read, a key written twice, a call with too few or too many values, a list
+ * A name not there, read before it is made, or declared and not read, a key written twice, a call with too few or too many values, a list
  * of no known kind, a field read of what cannot be there, or one of the app's own modules missing (the route tree and the stylesheet's address are the build's to make).
  */
 const OWN =
-  /error TS(2304|6133|6192|6196|6198|1117|2554|7034|7005):|on type .never.|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
+  /error TS(2304|2448|6133|6192|6196|6198|1117|2554|7034|7005):|on type .never.|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
 
 const minimal = `smithable: 0.1
 app: { name: Timing Shop }
@@ -332,3 +332,45 @@ pages:
     expect(ownErrors(files)).toEqual([]);
   },
 );
+
+// An articles page with no author, date or landing page (T5049).
+const rooms = `smithable: 0.1
+app: { name: Rooms, timezone: Europe/Mariehamn }
+models:
+  House:
+    fields: { name: string!, sessions: "Session[]", sessionsShown: { type: int, formula: COUNT(sessions) } }
+  Session:
+    window: true
+    unique: [[shown, room]]
+    fields:
+      title: string!
+      body: markdown!
+      shown: { type: draft | published, required: true }
+      room: { type: a | b | c, required: true }
+      house: House!
+pages:
+  sessions: { crud: Session }
+  houses: { crud: House }
+  news: { articles: Session }
+`;
+
+test("an articles page with no author, date or landing page", { timeout: 120_000 }, () => {
+  const signIn =
+    "signIn: { providers: [email] }\ndefaultAccess: private\nroles:\n  admin: { description: Runs it. }\n  office: { pages: [sessions, houses], create: [Session, House], write: [Session], read: [Session, House] }\n  member: { pages: [sessions], create: [Session] }\ndefaultRole: member\npublic:\n  pages: [sessions, news]\n  read:\n    - House\n    - Session: { where: { shown: published, room: a } }";
+  expect(ownErrors(generated(rooms, "", "", signIn))).toEqual([]);
+});
+
+// Nor an address or a window: then the reads go by the record's number alone.
+test("an articles page of records with only a title and a body", { timeout: 120_000 }, () => {
+  const text = `smithable: 0.1
+app: { name: Notes }
+models:
+  Note: { fields: { title: string!, body: markdown! } }
+pages:
+  notes: { crud: Note }
+  news: { articles: Note }
+`;
+  const signIn =
+    "signIn: { providers: [email] }\ndefaultAccess: private\npublic: { pages: [news], read: [Note] }";
+  expect(ownErrors(generated(text, "", "", signIn))).toEqual([]);
+});

@@ -64,7 +64,9 @@ takes a `User` field. Two more shapes name an owner just as plainly:
   `delete`: a customer reads the agents' replies and cannot edit or remove one, an agent cannot
   edit a customer's words; the viewer's own unread marks and "a message they wrote is read for
   them" go by that creator too. The owner's standard actions on a through-owned record follow
-  the same line: they are the creator's, not the reader's.
+  the same line: they are the creator's, not the reader's. **"Mine" is whose it is**: a page with
+  `mine`, the Mine filter and a question that says mine give the records whose referenced record
+  is the viewer's own, whoever made them; one the viewer made for someone else is not among them.
 
 What does not change: the record rule, the roles' grants, `review`, `where` on public reads. The
 operation `setOwner <model> [field]` writes `ownedBy` and accepts the two new shapes. The form's

@@ -1,17 +1,21 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
-  ASK_FILE,
   type AskIR,
   type AuthIR,
   actionAccess,
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
-  cutoutFindings,
+  cardText,
+  cardTexts,
+  carriesExplained,
+  closedLists,
+  conditionText,
   type Diagnostic,
   DUE_WITHIN,
+  datesBy,
   deadlineText,
   formatDiagnostic,
   formatsOf,
@@ -21,23 +25,26 @@ import {
   initialsOf,
   KEPT_PATH,
   LANGUAGES,
+  type Language,
+  type ListReadIR,
   modelAccess,
   orderOnly,
-  PEOPLE_FILE,
+  ownedThrough,
   type PersonIR,
   pageModel,
   parseTheme,
-  paymentsProviderNote,
   plural,
   privacyCheck,
+  type READ_KEYS,
+  readProject,
   recordPicture,
   recordSummary,
+  requiredPaths,
   resolveLook,
   SAMPLE_OWNER,
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
-  sectionImages,
   siteMenus,
   stagePage,
   type ThemeIR,
@@ -47,31 +54,29 @@ import {
   type UniqueScope,
   type UxIR,
   uniqueScope,
-  validateAsk,
-  validateAuth,
-  validateContent,
-  validateContext,
-  validateKept,
-  validatePeople,
-  validateSamples,
-  validateSpec,
-  validateUx,
   WINDOW_KEY,
   weekBy,
   windowWords,
   withBusiness,
   writeExplicit,
+  YamlEditor,
 } from "@smithable/core";
 import { customDiagnostics } from "./custom-code.js";
+import {
+  type DefaultSources,
+  explainPageDefaults,
+  explainSignUp,
+  explainThemes,
+} from "./defaults-explained.js";
 import { readFilm, sizeProblems } from "./film-check.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { mediaFindings } from "./media-cache.js";
 import { INK_WASH_GREYSCALE_CUTOFF, inkWashTreatment } from "./picture-recolour.js";
-import { badgeExplained, readRecords, sha256 } from "./picture-style.js";
+import { badgeExplained, OWN_PICTURE, readRecords, sha256 } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { contextFacts, reviewsFor } from "./privacy-review.js";
-import { readTreeText, treeText } from "./secrets.js";
+import { readTreeOrNone, readTreeText, treeText } from "./secrets.js";
 
 /**
  * Reads and validates the spec with its companions: smithable.auth.yml (required) and,
@@ -85,6 +90,8 @@ export function loadSpec(
   extraPlugins: string[] = [],
   /** When given, every finding is collected here as well (`validate --json`). */
   found?: Diagnostic[],
+  /** For a command that answers a question: its answer comes first, so only errors are said. */
+  errorsOnly = false,
 ): {
   ir?: SpecIR;
   auth?: AuthIR;
@@ -113,7 +120,9 @@ export function loadSpec(
   // `smithable validate` alone, from `found`, never by every command that loads the spec.
   const print = (diagnostics: Diagnostic[]) => {
     found?.push(...diagnostics);
-    for (const d of diagnostics) if (d.severity !== "note") io.err(`${formatDiagnostic(d)}\n`);
+    for (const d of diagnostics)
+      if (d.severity === "error" || (d.severity !== "note" && !errorsOnly))
+        io.err(`${formatDiagnostic(d)}\n`);
   };
   const failed = (file: string, diagnostics: Diagnostic[]) => {
     const errors = diagnostics.filter((d) => d.severity === "error").length;
@@ -121,175 +130,65 @@ export function loadSpec(
     return { path };
   };
 
-  const authPath = join(dirname(path), "smithable.auth.yml");
+  const dir = dirname(path);
+  const authPath = join(dir, "smithable.auth.yml");
   if (!existsSync(authPath)) {
     io.err(
       `${authPath} is missing. Every project has one; for an app without sign-in it contains:\n\n  smithableAuth: 0.1\n  signIn: none\n`,
     );
     return { path };
   }
-  const authFile = { path: authPath, text: readText(authPath) };
-  // The roles are needed to check smithable.yml; the full check of the auth file needs its IR.
-  const roles = validateAuth(authFile).auth?.roles.map((r) => r.name);
+  const auth = readText(authPath);
   let plugins: SpecPlugin[];
   try {
-    plugins = loadPlugins(dirname(path), extraPlugins);
+    plugins = loadPlugins(dir, extraPlugins);
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n`);
     return { path };
   }
-  const { ir, diagnostics } = validateSpec(
-    { path, text },
-    { ...(roles ? { roles } : {}), plugins },
-  );
-  print(diagnostics);
-  if (!ir || hasErrors(diagnostics)) return failed(path, diagnostics);
-  const authResult = validateAuth(authFile, ir);
-  print(authResult.diagnostics);
-  if (!authResult.auth) return failed(authPath, authResult.diagnostics);
-  const auth = authResult.auth;
-  // On the hosted service at Strict: a sign-in provider the level does not allow.
-  print(levelWarnings(hostedLevel(), auth, authFile));
-
-  // The optional companions: visible text and presentation.
-  let content: ContentIR | undefined;
-  const contentPath = join(dirname(path), "smithable.content.yml");
-  if (existsSync(contentPath)) {
-    const result = validateContent(
-      { path: contentPath, text: readText(contentPath) },
-      ir,
-      undefined,
-      auth,
-    );
-    print(result.diagnostics);
-    if (!result.content) return failed(contentPath, result.diagnostics);
-    content = result.content;
-    // Each other language's texts (docs/design/languages.md §2), against the content file.
-    for (const language of content.languages ?? []) {
-      const file = join(dirname(path), translationPath(language));
-      if (!existsSync(file)) {
-        io.err(
-          `${file} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
-        );
-        continue;
-      }
-      const read = validateContent(
-        { path: file, text: readText(file) },
-        ir,
-        { of: content, language },
-        auth,
-      );
-      print(read.diagnostics);
-      if (!read.content) return failed(file, read.diagnostics);
-      content.translations = { ...content.translations, [language]: read.content };
-    }
-  }
-  // The project's own themes, which the ux file's preset may name.
-  const themes: ThemeIR[] = [];
-  for (const file of projectThemeFiles(dirname(path))) {
-    const result = parseTheme({ path: file, text: readText(file) });
-    print(result.diagnostics);
-    if (!result.theme) return failed(file, result.diagnostics);
-    themes.push(result.theme);
-  }
-  let ux: UxIR | undefined;
-  const uxPath = join(dirname(path), "smithable.ux.yml");
-  if (existsSync(uxPath)) {
-    const result = validateUx(
-      { path: uxPath, text: readText(uxPath) },
-      ir,
-      themes,
-      auth,
-      sectionImages(content),
-    );
-    print(result.diagnostics);
-    if (!result.ux) return failed(uxPath, result.diagnostics);
-    ux = result.ux;
-  }
-  // A licensed cut-out stands only in a split hero's own picture, which the two files say together.
-  const placed = cutoutFindings(ir, content, ux, contentPath);
-  if (placed.length) {
-    print(placed);
-    return failed(contentPath, placed);
-  }
-  const sampleFiles = projectFiles(dirname(path), "samples");
-  // The sample users, people of the sample data who act in a development build.
-  let people: PersonIR[] | undefined;
-  const peopleFile = sampleFiles.find(
-    (file) => file.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "") === PEOPLE_FILE,
-  );
-  if (peopleFile) {
-    const result = validatePeople({ path: peopleFile, text: readText(peopleFile) }, auth);
-    print(result.diagnostics);
-    if (result.diagnostics.some((d) => d.severity === "error"))
-      return failed(peopleFile, result.diagnostics);
-    people = result.people;
-  }
-  // The project's sample records, seeded instead of generated ones.
-  let samples: SamplesIR | undefined;
-  if (sampleFiles.length) {
-    const result = validateSamples(
-      sampleFiles.map((file) => ({ path: file, text: readText(file) })),
-      ir,
-      content,
-      // A record may name a sample user as its owner.
-      { people: people ?? [], auth },
-    );
-    print(result.diagnostics);
-    const bad = result.diagnostics.find((d) => d.severity === "error");
-    if (bad) return failed(join(dirname(path), "samples"), result.diagnostics);
-    samples = result.samples;
-  }
-  // The Ask check's questions (docs/design/ask-words.md §4): stale names are warnings, said here.
-  let asks: AskIR[] | undefined;
-  const askFile = sampleFiles.find(
-    (file) => file.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "") === ASK_FILE,
-  );
-  if (askFile) {
-    const result = validateAsk({ path: askFile, text: readText(askFile) }, ir, auth);
-    print(result.diagnostics);
-    if (result.diagnostics.some((d) => d.severity === "error"))
-      return failed(askFile, result.diagnostics);
-    asks = result.asks;
-  }
-  const contextPath = join(dirname(path), "smithable.context.yml");
-  if (existsSync(contextPath)) {
-    const problems = validateContext({
-      path: contextPath,
-      text: readText(contextPath),
-    });
-    print(problems);
-    if (hasErrors(problems)) return failed(contextPath, problems);
-  }
-  // The rules the owner keeps checked: what one needs and the app lacks is a warning.
-  const keptPath = join(dirname(path), KEPT_PATH);
-  if (existsSync(keptPath)) {
-    const problems = validateKept(
-      { path: keptPath, text: readText(keptPath) },
-      { ir, auth },
-    ).diagnostics;
-    print(problems);
-    if (hasErrors(problems)) return failed(keptPath, problems);
-  }
-  // A note, not a failure: payments work with fake until a release (payments.md §3.5).
-  const providerNote = paymentsProviderNote(ir, {
-    path: contextPath,
-    text: existsSync(contextPath) ? readText(contextPath) : undefined,
-  });
-  if (providerNote) print([providerNote]);
-  return {
-    ir,
-    auth,
-    path,
-    plugins,
-    ...(content ? { content } : {}),
-    ...(ux ? { ux } : {}),
-    ...(themes.length ? { themes } : {}),
-    ...(samples ? { samples } : {}),
-    ...(people ? { people } : {}),
-    ...(asks ? { asks } : {}),
+  const optional = (name: string) => {
+    const file = join(dir, name);
+    return existsSync(file) ? readText(file) : undefined;
   };
+  const folder = (name: string) =>
+    Object.fromEntries(
+      projectFiles(dir, name).map((file) => [`${name}/${basename(file)}`, readText(file)]),
+    );
+  const translations = projectTranslations(dir);
+  const { files, themes, ...project } = readProject(
+    {
+      spec: text,
+      auth,
+      content: optional("smithable.content.yml"),
+      translations,
+      themes: folder("themes"),
+      ux: optional("smithable.ux.yml"),
+      samples: folder("samples"),
+      context: optional("smithable.context.yml"),
+      kept: optional(KEPT_PATH),
+    },
+    { plugins, at: (name) => (name === "smithable.yml" ? path : join(dir, name)) },
+  );
+  // The texts of a language the app is in and has no file for: not wrong, so no finding.
+  const missing = (project.content?.languages ?? []).filter((l) => translations[l] === undefined);
+  for (const { name, path: file, diagnostics } of files) {
+    print(diagnostics);
+    // The first file with an error ends it: what comes after leans on it.
+    if (hasErrors(diagnostics)) return failed(file, diagnostics);
+    // On the hosted service at Strict: a sign-in provider the level does not allow.
+    if (name === "smithable.auth.yml" && project.auth)
+      print(levelWarnings(hostedLevel(), project.auth, { path: authPath, text: auth }));
+    if (name === "smithable.content.yml")
+      for (const language of missing.splice(0))
+        io.err(
+          `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
+        );
+  }
+  return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
 }
+
+/** `loadSpec` for a command that asks something of the app: warnings are `validate`'s to say. */
+export const askSpec = (dir: string, io: Io) => loadSpec(dir, io, [], undefined, true);
 
 /** The project's language files' texts, by language (smithable.content.<language>.yml). */
 /**
@@ -332,7 +231,10 @@ function projectFiles(dir: string, name: string): string[] {
     .map((f) => join(folder, f));
 }
 
-/** `smithable validate [path]`: a directory containing smithable.yml, or the file itself. */
+/**
+ * `smithable validate [path]`: a directory containing smithable.yml, or the file itself. The MCP
+ * tool smithable_validate is this too, so an agent is told what a person is.
+ */
 export function validate(
   target: string,
   io: Io,
@@ -370,6 +272,9 @@ export function validate(
     extraPlugins,
     found,
   );
+  // Studio loads specs too and names its own next step, so this one is the command's alone.
+  if (!ir && !existsSync(path))
+    io.err("Run this in a project's folder, or make a project with smithable new my-app.\n");
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);
@@ -387,23 +292,52 @@ export function validate(
   io.out(
     `${path} is valid: ${count(ir.models.length, "model")}, ${count(ir.pages.length, "page")}.\n`,
   );
-  // --write: what the rules settled, written into the spec, so it says it all and no later
-  // change of its shape moves anything (docs/design/inference.md §4); then --explain reads the spec as written..
-  let shown = { ir, auth, ux, themes };
+  // --write records the supported defaults. The explanation uses the resulting spec either way.
+  let shown = { ir, auth, ux, themes, content };
+  let specText = write || explain ? readText(path) : "";
   if (write) {
-    const specPath = isDirectory(target) ? join(target, "smithable.yml") : target;
-    const result = writeExplicit(readText(specPath), ir, auth, ux);
+    const result = writeExplicit(specText, ir, auth, ux);
     if (result.written.length) {
-      writeFileSync(specPath, result.text);
-      io.out(`\nWritten into ${specPath}:\n${result.written.map((w) => `  ${w}\n`).join("")}`);
+      writeFileSync(path, result.text);
+      specText = result.text;
+      io.out(`\nWritten into ${path}:\n${result.written.map((w) => `  ${w}\n`).join("")}`);
       const again = loadSpec(target, { ...io, err: () => {} }, extraPlugins);
-      if (again.ir) shown = { ir: again.ir, auth: again.auth, ux: again.ux, themes: again.themes };
-    } else io.out("\nNothing was left to the rules; the spec says it all.\n");
+      if (again.ir)
+        shown = {
+          ir: again.ir,
+          auth: again.auth,
+          ux: again.ux,
+          themes: again.themes,
+          content: again.content,
+        };
+    } else io.out("\nNo more defaults to write into smithable.yml.\n");
+  }
+  const dir = dirname(path);
+  const uxPath = join(dir, "smithable.ux.yml");
+  const explanation =
+    (write || explain) && shown.auth
+      ? specExplanation(
+          shown.ir,
+          shown.auth,
+          shown.ux,
+          shown.content?.language,
+          shown.content?.initials,
+          {
+            spec: new YamlEditor(specText),
+            auth: new YamlEditor(readText(join(dir, "smithable.auth.yml"))),
+            uxText: existsSync(uxPath) ? readText(uxPath) : "",
+            content: shown.content,
+            themes: shown.themes,
+          },
+        )
+      : undefined;
+  if (write && explanation?.rules.length) {
+    io.out(
+      `\nStill left to the rules:\n${explanation.rules.map((line) => `  ${line}\n`).join("")}`,
+    );
   }
   if (explain && shown.auth) {
-    io.out(
-      `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
-    );
+    if (explanation) io.out(`\n${explanation.lines.join("\n")}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of marksExplained(shown.ir)) io.out(`${line}\n`);
@@ -438,12 +372,17 @@ export function filmFindings(dir: string, content: ContentIR | undefined): Diagn
       if (!src) continue;
       const file = join(dir, "public", src);
       const size = existsSync(file) ? statSync(file).size : undefined;
+      // Read as the project's own file: Studio asks this too, for an agent (smithable_validate).
+      const bytes =
+        size === undefined || size > 50_000_000 ? undefined : readTreeOrNone(file, 50_000_000);
       const problems =
         size === undefined
           ? [`its file is not in public/${src}.`]
           : size > 50_000_000
             ? sizeProblems(size)
-            : readFilm(readFileSync(file)).problems;
+            : bytes
+              ? readFilm(bytes).problems
+              : [`its file public/${src} cannot be read.`];
       for (const problem of problems)
         found.push({
           severity: "error",
@@ -506,15 +445,12 @@ function privacyFindings(
 function pictureStyleFindings(dir: string, ux: UxIR | undefined): Diagnostic[] {
   const style = ux?.pictures?.style;
   if (!style) return [];
-  const other = Object.entries(readRecords(dir)).filter(
-    ([file, r]) =>
-      (r.role === "hero" || r.role === "sample") &&
-      r.style &&
-      r.style !== style &&
-      r.sha256 &&
-      existsSync(join(dir, "public", "images", file)) &&
-      sha256(readFileSync(join(dir, "public", "images", file))) === r.sha256,
-  );
+  const other = Object.entries(readRecords(dir)).filter(([file, r]) => {
+    if ((r.role !== "hero" && r.role !== "sample") || !r.style || r.style === style || !r.sha256)
+      return false;
+    const bytes = readTreeOrNone(join(dir, "public", "images", file), OWN_PICTURE);
+    return bytes !== undefined && sha256(bytes) === r.sha256;
+  });
   if (!other.length) return [];
   return [
     {
@@ -559,6 +495,22 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
   });
 }
 
+/**
+ * In an app in another language than English, each model without a `pluralLabel`: what the app
+ * calls several of them, made by the English rule (the warning plural-in-english asks for the word).
+ */
+function pluralsExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content || content.language === "en") return [];
+  return ir.models.flatMap(({ name }) => {
+    const { label, pluralLabel } = content.models[name] ?? {};
+    if (pluralLabel) return [];
+    const made = label ? plural(label) : humanize(plural(name));
+    return [
+      `${name}: several are called "${made}" (by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)`,
+    ];
+  });
+}
+
 /** Where each detail of the firm that a page shows comes from: the part's own text, or `business`. */
 function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
   if (!content?.business) return [];
@@ -598,10 +550,51 @@ export function explainSpec(
   ir: SpecIR,
   auth: AuthIR,
   ux?: UxIR,
-  language?: string,
+  language?: Language,
   initials?: string,
 ): string {
+  return `${specExplanation(ir, auth, ux, language, initials).lines.join("\n")}\n`;
+}
+
+function specExplanation(
+  ir: SpecIR,
+  auth: AuthIR,
+  ux?: UxIR,
+  language?: Language,
+  initials?: string,
+  source: DefaultSources = {},
+) {
   const lines: string[] = [];
+  const rules: string[] = [];
+  const say = (text: string, inferred: boolean | string) => {
+    lines.push(text);
+    if (inferred) rules.push((typeof inferred === "string" ? inferred : text).trimStart());
+  };
+  const paths = requiredPaths(ir, auth);
+  if (paths.length) {
+    lines.push(
+      "Required fields on new records through list pages and their standard actions (excludes existing records, custom code and edits to generated files):",
+    );
+    for (const path of paths) {
+      const result = path.verdict === "unknown" ? "cannot tell" : path.verdict;
+      lines.push(`  ${path.model}.${path.field} — ${result}. ${path.reason}`);
+    }
+  }
+  const fields = ir.models.flatMap((model) => model.fields);
+  if (fields.some((f) => f.locked || f.requiredWhen))
+    lines.push(
+      "Locks use the previous record. Only an explicit set overrides a lock. Requirements use proposed stored values and previously loaded computed values on edit.",
+    );
+  if (fields.some((f) => f.sequence))
+    lines.push("Actions leave sequence numbers to the app. A new record gets the next number.");
+  if (fields.some((f) => f.byApp && !f.sequence))
+    lines.push(
+      "Fields marked by: app stay off the form. Defaults, actions, incoming entries, code and mapped imports can supply them.",
+    );
+  if (ir.actions.some((a) => !a.custom && a.merge))
+    lines.push(
+      "A merge that would clear a required reference on the record that stays is refused in full.",
+    );
   for (const fact of ux?.inherited?.used ?? [])
     lines.push(`${fact.path.join(".")}: ${fact.value} (theme ${fact.theme} default)`);
   for (const fact of ux?.inherited?.masked ?? [])
@@ -614,23 +607,33 @@ export function explainSpec(
     );
   // How the app writes times, dates, weeks and numbers (docs/design/formats.md §3).
   for (const [key, chosen] of Object.entries(formatsOf(ir.app, language)))
-    lines.push(`${key}: ${chosen.value} (${chosen.reason || key})`);
+    say(`${key}: ${chosen.value} (${chosen.reason || key})`, Boolean(chosen.reason));
+  explainSignUp(auth, source.auth, say);
+  explainThemes(ux, source, say);
   // The letters on the app's tile, its favicon (app-logo.md §0).
-  lines.push(
+  say(
     initials
       ? `initials: ${initials} (initials in smithable.content.yml)`
       : `initials: ${initialsOf(ir.app.name) || "none"} (by rule: the first letters of the name's first two words; initials in smithable.content.yml says otherwise)`,
+    !initials,
   );
+  for (const page of ir.pages) explainPageDefaults(page, ir, auth, ux, source, say);
   const scope = (s: UniqueScope | undefined) => (s === "owner" ? "per owner" : "in the whole app");
   for (const model of ir.models) {
-    lines.push(
+    say(
       model.nameParts?.length
         ? `${model.name}: named by ${model.nameParts.map((p) => (p.through ? `${p.through}.${p.field}` : p.field)).join(" · ")} (namedBy)`
         : `${model.name}: named by ${titleField(model)} (by rule: the first short text, else the first long text, else the number)`,
+      !model.nameParts?.length,
     );
     if (model.window)
       lines.push(
         `${model.name}: ${windowWords(humanize(model.name), humanize(plural(model.name)))} (${WINDOW_KEY})`,
+      );
+    const above = auth.signIn === "none" ? undefined : ownedThrough(model, ir.models);
+    if (above)
+      lines.push(
+        `  read by everyone signed in who reads its ${above.name} (ownedBy: ${model.ownedBy})`,
       );
     const uniques = [
       ...model.fields
@@ -644,13 +647,28 @@ export function explainSpec(
       ),
     ];
     if (uniques.length) lines.push(`  unique: ${uniques.join("; ")}`);
+    // What its state closes: its own fields, and the records in its lists (closed-lines.md §6).
+    const closed = closedLists(ir).filter((c) => c.parent === model);
+    const locks = new Map<string, string[]>();
+    for (const f of model.fields)
+      if (f.locked && !closed.some((c) => c.list === f)) {
+        const when = f.locked === true ? "once made" : `while ${conditionText(f.locked)}`;
+        locks.set(when, [...(locks.get(when) ?? []), f.name]);
+      }
+    for (const [when, fields] of locks)
+      lines.push(`  locked ${when}: ${fields.join(", ")} (an action that sets one may)`);
+    for (const c of closed)
+      lines.push(
+        `  its ${c.list.name} are closed while ${conditionText(c.when)}: none is added, changed, moved or deleted, by anyone; an action that says so may`,
+      );
     // A booking with a deadline: what it closes for its owner (appointments.md §10).
     const until = model.occupies?.cancelUntil;
     if (until && auth.signIn !== "none")
-      lines.push(
+      say(
         model.occupies?.closesChanges
           ? `  closed to its owner from ${until} before its start: cancel, move and delete (closesChanges)`
           : `  its owner cancels until ${until} before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)`,
+        !model.occupies?.closesChanges,
       );
     // Places with a deadline: whether it closes a move too (booking.md §7). A locked reference moves nowhere.
     const places = model.capacity;
@@ -662,8 +680,9 @@ export function explainSpec(
           `  closed to its owner from ${deadline}: delete, and a move to another ${places.per} (closesChanges)`,
         );
       else if (per?.locked !== true)
-        lines.push(
+        say(
           `  its owner deletes it until ${deadline}, and can still move it to another ${places.per} after that (by rule: closesChanges: true in capacity closes that too)`,
+          true,
         );
     }
     // Pay to create: who may make one unheld, by the access rules (payments.md §3.2).
@@ -690,8 +709,9 @@ export function explainSpec(
     );
     if (shownAsThread) {
       const b = threadBindings(model);
-      lines.push(
+      say(
         `  as a conversation: the message is ${b.body?.name ?? "?"}${b.author ? `, written by ${b.author.name}` : ", nobody named"}${b.side ? `, ${b.side.field.name} says the side (${b.side.ours} is ours)` : ""}${b.ambiguous.length ? ` (by rule for ${b.ambiguous.join(", ")}: say it with thread)` : model.thread ? " (as thread says)" : " (by rule)"}`,
+        !model.thread || b.ambiguous.length > 0,
       );
     }
   }
@@ -702,10 +722,13 @@ export function explainSpec(
     const own = a.among?.filter((r) => !a.roles.includes(r));
     const owner = own ? `the record's owner (${own.join(", ")})` : "the record's owner";
     const who = [...a.roles, ...(a.owner && own?.length !== 0 ? [owner] : [])];
-    lines.push(
+    say(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
+      !action.custom && auth.signIn !== "none",
     );
   }
+  // What each mail and call carries (outgoing-templates.md §2).
+  for (const line of carriesExplained(ir)) say(line, line.includes("(by rule:"));
   // A contact block's kept copy: its reference to the record, filled by the server (marketplace.md §2.4).
   for (const page of ir.pages) {
     const c = page.contact;
@@ -751,8 +774,9 @@ export function explainSpec(
       : form
         ? `leads to the form in ${form.name} (by rule: visitors may not open ${start}, and the page has a form they can send; say another page with button)`
         : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
-    lines.push(
+    say(
       `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button ${to(hero.secondButton, hero.secondButtonSection)}` : "no second button (secondButton)"}`,
+      !hero.hideButton && !hero.button,
     );
   }
   // A landing's records sections (T1945): in their list page's order, and the card's second line.
@@ -766,8 +790,9 @@ export function explainSpec(
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const line = [look?.line ?? []].flat().join(" to ");
-      lines.push(
+      say(
         `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+        look?.layout !== "week" && !sort,
       );
     }
   }
@@ -786,7 +811,7 @@ export function explainSpec(
   for (const page of ir.pages) {
     const kind = page.pattern.kind;
     const set = ux?.pages[page.id]?.frame;
-    lines.push(
+    say(
       kind === "onboarding"
         ? `${page.id} frame: its own (an onboarding page's)`
         : kind === "landing" || (kind === "articles" && auth.public.pages.includes(page.id))
@@ -794,6 +819,10 @@ export function explainSpec(
           : set
             ? `${page.id} frame: ${set} (frame in smithable.ux.yml)`
             : `${page.id} frame: app, a workspace page with the app's menu (by rule: landing pages and public articles are public pages, the rest workspace pages; say it with frame)`,
+      kind !== "onboarding" &&
+        (kind === "landing" ||
+          (kind === "articles" && auth.public.pages.includes(page.id)) ||
+          !set),
     );
   }
   // Which pictures the release review asks about (picture-kinds.md §6): the hero's always, a
@@ -821,21 +850,32 @@ export function explainSpec(
           : offer.roles.length
             ? offer.roles.join(", ")
             : "nobody";
-      lines.push(
-        `${page.id} import: offered to ${who} (${offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+      say(
+        `${page.id} import: offered to ${who} (${"needs" in offer && offer.needs ? `every ${humanize(model.name).toLowerCase()} needs ${offer.needs.map((f) => f.name).join(" and ")}, which no file can give` : offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+        Boolean(offer.byRule),
       );
     }
     // The cards' cover: the ux file's, else the model's first picture field.
     const look = ux?.pages[page.id];
     const cover = look?.view === "cards" && model ? cardCover(model, look) : undefined;
     if (cover)
-      lines.push(
+      say(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+        cover.byRule,
       );
+    // The text under a card's title, for a model with a long text to say: a phone's cards too.
+    if (model && page.pattern.kind === "crud" && cardTexts(model).length) {
+      const text = cardText(model, look);
+      say(
+        `${page.id} cards: ${text.field ? `text ${text.field.name}` : "no text"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
+        text.byRule,
+      );
+    }
     const sorter = model && orderOnly(model, look);
     if (sorter)
-      lines.push(
+      say(
         `${page.id} cards: ${sorter.name} left out (by rule: an optional whole number the list is sorted by, with no bounds or default; name it in columns to show it)`,
+        true,
       );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);
@@ -850,8 +890,9 @@ export function explainSpec(
         continue;
       }
       const said = ux?.pages[page.id]?.filterPick?.[name];
-      lines.push(
+      say(
         `${page.id} filter ${name}: pick ${said ?? "by count (search from 200 readable records)"}${said ? " (filters.pick)" : ""}`,
+        !said,
       );
     }
   }
@@ -862,8 +903,9 @@ export function explainSpec(
         if (item.when) {
           const within = item.within ?? DUE_WITHIN;
           const span = `${within.amount} ${within.unit}${within.amount === 1 ? "" : "s"}`;
-          lines.push(
+          say(
             `${page.id} tile ${item.name}: due by ${item.when}, within ${span}${item.within ? " (within)" : " (unsaid)"}`,
+            !item.within,
           );
         }
   // A stage hero's list page (look-breadth §3): the one named, else the navigation's first.
@@ -871,8 +913,9 @@ export function explainSpec(
     for (const [name, look] of Object.entries(ux?.pages[page.id]?.looks ?? {}))
       if (look.layout === "stage") {
         const shown = stagePage(ir, look.stage);
-        lines.push(
+        say(
           `${page.id} ${name} stage: ${shown?.id ?? "no list page"}${look.stage ? " (stage)" : " (the first list page in the navigation)"}`,
+          !look.stage,
         );
       }
   // A record's pictures large on its view (A 215): which field, by type.
@@ -880,27 +923,61 @@ export function explainSpec(
     const look = ux?.pages[page.id]?.recordPictures;
     const model = ir.models.find((m) => m.name === pageModel(page));
     if (!look || !model) continue;
-    lines.push(
+    say(
       `${page.id} pictures (${look}): ${recordPicture(model)?.name ?? "none"} (the first picture field), on the read-only view`,
+      true,
     );
   }
-  // A records section as a week (A 215): the date each record is placed by, said or unsaid.
+  // The reading views (reading-view.md §3): every key, said or by default.
+  for (const page of ir.pages) {
+    const { recordRead, listRead } = ux?.pages[page.id] ?? {};
+    const how = (read: ListReadIR, key: (typeof READ_KEYS)[number], unsaid = "unsaid") =>
+      read.said.includes(key) ? "(said)" : `(${unsaid})`;
+    const shows = (read: ListReadIR) =>
+      (["text", "picture"] as const)
+        .map((key) => `${key} ${read[key] ?? "none"} ${how(read, key, "unsaid, by type")}, `)
+        .join("");
+    const turns = (read: ListReadIR) =>
+      (["turn", "seconds", "opens", "fade", "awake"] as const)
+        .filter((key) => key !== "seconds" || read.turn === "timed")
+        .map((key) => `${key} ${read[key]} ${how(read, key)}`)
+        .join(", ");
+    if (recordRead) {
+      const order = recordRead.order
+        ? `${recordRead.order.field}${recordRead.order.descending ? ", the largest or latest first" : ""} (said)`
+        : recordRead.model
+          ? "in the order they were added (unsaid; `order` names a field)"
+          : "the pictures' own";
+      lines.push(
+        `${page.id} reading view: parts ${recordRead.parts} (said), order ${order}, ${recordRead.model ? shows(recordRead) : ""}${turns(recordRead)}`,
+      );
+    }
+    if (listRead)
+      lines.push(
+        `${page.id} list's reading view: the list's records in its own order and filters, ${shows(listRead)}${turns(listRead)}`,
+      );
+  }
+  // A records section as a week (A 215) or as dates: the date each record is placed by, said or unsaid.
   for (const page of ir.pages)
     for (const section of page.sections) {
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const model = ir.models.find((m) => m.name === section.model);
-      if (section.kind !== "records" || look?.layout !== "week" || !model) continue;
-      const by = weekBy(model, look.by);
-      lines.push(
-        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}`,
+      if (section.kind !== "records" || !look || !model) continue;
+      const dates = look.layout === "dates" ? datesBy(model, look) : undefined;
+      if (look.layout !== "week" && !dates) continue;
+      const by = dates?.starts ?? weekBy(model, look.by);
+      say(
+        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}${dates ? `, those to come${dates.ends ? ` or under way until ${dates.ends.name}` : ""}` : ""}`,
+        !look.by,
       );
     }
   // A calendar's view and its time of day (A 215), with the kit's boundaries.
   for (const page of ir.pages) {
     if (page.pattern.kind !== "calendar") continue;
     const calendar = ux?.pages[page.id]?.calendar;
-    lines.push(
+    say(
       `${page.id} calendar view: ${calendar?.view ?? "week"}${calendar?.view ? " (view)" : " (unsaid)"}`,
+      !calendar?.view,
     );
     if (calendar?.filters?.includes("timeOfDay"))
       lines.push(
@@ -917,8 +994,10 @@ export function explainSpec(
     const where = [look.recordHeader && "header", look.formAside && "aside"]
       .filter(Boolean)
       .join(" and ");
-    lines.push(
+    say(
       `${page.id} summary (${where}): status ${status?.name ?? "none"}, amount ${amount?.name ?? "none"}, dates ${dates.map((d) => d.name).join(", ") || "none"} (${look.summaryFields ? "named slots; omitted slots use automatic selection" : "the first choice with tones, money, dates"})`,
+      !look.summaryFields ||
+        ["status", "amount", "dates"].some((key) => !Object.hasOwn(look.summaryFields ?? {}, key)),
     );
     if (look.recordHeader && look.formAside)
       lines.push(
@@ -926,15 +1005,21 @@ export function explainSpec(
       );
   }
   // Where the menu sits and its surface (look-gap §4): the ux file's word, else the default.
-  lines.push(ux?.navigation ? `menu: ${ux.navigation} (navigation)` : "menu: sidebar (unsaid)");
-  lines.push(
+  say(
+    ux?.navigation ? `menu: ${ux.navigation} (navigation)` : "menu: sidebar (unsaid)",
+    !ux?.navigation,
+  );
+  say(
     ux?.chrome ? `menu surface: ${ux.chrome} (chrome)` : "menu surface: the theme's (unsaid)",
+    !ux?.chrome,
   );
   // The public site's menu (page-sections.md §4): its groups, or every page side by side.
   const site = siteMenus(ir, auth, ux);
   if (site.length)
-    lines.push(
+    say(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
+      !ir.siteNavigation,
     );
-  return `${lines.join("\n")}\n`;
+  for (const line of pluralsExplained(ir, source.content)) say(line, true);
+  return { lines, rules };
 }

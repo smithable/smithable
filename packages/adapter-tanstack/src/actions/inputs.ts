@@ -68,38 +68,70 @@ export function outputType(field: FieldIR): string {
   return field.required ? base : `${base} | null`;
 }
 
+/**
+ * What the generated code calls an action and its parts. Each value has an underscore, which no
+ * name in a spec may hold (FIELD_NAME_PATTERN), so whatever an action is called, it is never the
+ * name of something else in a file that uses it: an import, a page's own variable, a model's part
+ * or another action's.
+ */
 export function actionNames(action: ActionIR) {
   const type = pascal(action.name);
   return {
-    input: `${action.name}Input`,
+    /** The action itself, as a page calls it. */
+    call: `${action.name}_action`,
+    /** Its button above a list, for one with a page of its own. */
+    button: `${action.name}_button`,
+    input: `${action.name}_input`,
     inputType: `${type}Input`,
     outputType: `${type}Output`,
-    ui: `${action.name}Ui`,
-    access: `${action.name}Access`,
-    fits: `${action.name}Fits`,
-    asks: `${action.name}Asks`,
+    ui: `${action.name}_ui`,
+    access: `${action.name}_access`,
+    fits: `${action.name}_fits`,
+    asks: `${action.name}_asks`,
     runMany: `run${type}Many`,
-    many: `${action.name}Many`,
-    askUi: `${action.name}AskUi`,
-    askOptions: `${action.name}AskOptions`,
+    /** The two under a name of their own, for a file with others that begin with run. */
+    ownRun: `${action.name}_run`,
+    ownRunMany: `${action.name}_run_many`,
+    many: `${action.name}_many`,
+    askUi: `${action.name}_ask_ui`,
+    askOptions: `${action.name}_ask_options`,
     /** A custom action's people to choose from, for who may run it (T3261). */
-    userOptions: `${action.name}UserOptions`,
+    userOptions: `${action.name}_user_options`,
     run: `run${type}`,
     /** A standard action that asks first (record-documents.md §6): its question, on the server and as the page calls it. */
     question: `question${type}`,
-    questionFn: `${action.name}Question`,
+    questionFn: `${action.name}_question`,
     /** A custom action's fence (intents.md §6): the type of what its code may reach. */
     touches: `${type}Touches`,
     /** A merge (intents.md §3): which stays, and what merging two would do (the server's, the form's). */
-    keep: `${action.name}Keep`,
+    keep: `${action.name}_keep`,
     preview: `preview${type}`,
-    previewFn: `${action.name}Preview`,
+    previewFn: `${action.name}_preview`,
     /** A split (intents.md §4): its undo, on the server and as the page calls it. */
     undo: `undo${type}`,
-    undoFn: `${action.name}Undo`,
+    undoFn: `${action.name}_undo`,
     module: `#/generated/actions/${kebab(action.name)}`,
     custom: `#/custom/actions/${kebab(action.name)}`,
   };
+}
+
+/** What a part of an action was called before its name had an underscore: close_ask_ui was closeAskUi. */
+export const earlierActionName = (name: string): string =>
+  name.replace(/_action$/, "").replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
+/**
+ * An action's module with its parts under their earlier names too, for an app with pages of its own:
+ * one that `customize` made before takes them by those. An export's name is no variable of the
+ * file, so these meet nothing there.
+ */
+export function withEarlierNames(module: string): string {
+  const parts = [...module.matchAll(/^export (?:const|function|async function) (\w+_\w+)/gm)];
+  return `${module}
+// The names a page made before may use.
+export {
+${parts.map(([, name = ""]) => `  ${name} as ${earlierActionName(name)},`).join("\n")}
+};
+`;
 }
 
 /**

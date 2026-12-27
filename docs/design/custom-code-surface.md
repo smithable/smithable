@@ -50,7 +50,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 | **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
-| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
+| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AiMarked` and the type `PictureKind` (`#/kit/AiMark`), which marks a picture an AI made; `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 
 Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
 
@@ -93,13 +93,15 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 `src/custom/auth.ts` and a plugin's folder have contracts of their own and are not held to this one.
 
+**A custom action with a contract** (`touches`, [intents.md](intents.md) §6) is held to its `writes` here as well: `asCaller` keeps the contract for the whole run of the action, and each `create`, `update` and `remove` of a use module, in `together` too, refuses what it does not name. The modules of an app without a contract are as they were.
+
 ## 3. What has to be made first
 
 Without these, refusing `#/db` would only refuse useful code.
 
 1. **A condition by field names.** The API already turns `{ status: "open", startsAt: { from: … } }` into a condition checked against the model (`whereOf` and `sortOf`, `kit/where.ts`), strict bounds too (`over`, `under`), which the kiosk needs. The use modules take an object of the same shape, typed per model.
 
-   As built (`kit/condition.ts`), one thing differs from the API: **a value is the one the record holds.** The API is written for people and programs outside: an amount is `12.50`, a text finds any that contains it, a user is found by a part of their name. In code those are traps: `total: { over: order.total }` would compare 100 times too much, and `email: "a@b.c"` would also find `aa@b.c`. So an amount is in cents, a text is the whole text, a time is a `Date`, a reference is an id, and `null` is an empty field. A field that is not there, a value left `undefined`, an unknown bound and a limit below zero are refused, since leaving one out would quietly give more records.
+   As built (`kit/condition.ts`), one thing differs from the API: **a value is the one the record holds.** The API is written for people and programs outside: an amount is `12.50`, a text finds any that contains it, a user is found by a part of their name. In code those are traps: `total: { over: order.total }` would compare 100 times too much, and `email: "a@b.c"` would also find `aa@b.c`. So an amount is in cents, a text is the whole text, a time is a `Date`, a reference is an id, and `null` is an empty field. A yes/no left empty is no, as everywhere in the app, so `false` finds it too. A field that is not there, a value left `undefined`, an unknown bound and a limit below zero are refused, since leaving one out would quietly give more records.
 
 2. **Several changes, all or nothing:** `together(caller, (use) => { … }, { claim? })`.
    - The callback is synchronous, as SQLite's transactions are, and its functions are too: `use.orders.update(…)` returns the record and not a promise. A callback that returns a promise is refused, and the transaction undone.
@@ -139,7 +141,7 @@ Without these, refusing `#/db` would only refuse useful code.
 | | When | |
 |---|---|---|
 | **Smith** (`smithable code`, Ask, Studio) | on the coder's copy, before anything reaches the project | Every file he changes ends on the surface, *whole*: what it used from before goes too. A refusal goes back to the coder once, with the lines above. The second time nothing is applied, and the person is told why. |
-| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone. The agent's file is left as it is, since it wrote it itself. |
+| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone, and `smithable_validate` warns, as `validate` does. The agent's file is left as it is, since it wrote it itself. |
 | **Publishing** | in the release review | The same failure stops the release, whoever wrote the file. The owner either changes it or says that the file is their own (§5). |
 | **A person's own edits** | `smithable validate`, `smithable verify` | `validate` warns; `verify` fails the check. Operations go on. |
 
@@ -152,7 +154,10 @@ As built (`packages/adapter-tanstack/src/surface.ts`, `packages/cli/src/surface-
 - A generated module that is no longer made (a model or an action that was removed) is left to the type check, which says it better.
 - A library that a customized page's starting file imports may be used whole in that page's file: which icons it has follows the page's settings.
 - In the callback of `together`, what is called there is refused, also in a function called or handed to a call inside it. A function that is only returned runs after the commit and is let be.
-- `import.meta.glob` takes files of `src/custom/` only, written out, and none of the tests there.
+- `import.meta.glob` takes files of `src/custom/` only (a file in `src/components/ui/` also those of its own folder), written out, and none of the tests there.
+- `src/custom` that is itself a link is refused as any link in it is. A file of types (`.d.ts`) is read as code when a file takes it other than as a type, since a bundler runs what is in it; the types it takes itself are let be.
+- The files in `src/components/ui/` are read too, Smithable's and what the project adds beside them, since custom code may use all of that folder. They are held to the same list, and may also use one another, `#/lib/utils` and `class-variance-authority`, as Smithable's own do. Such a file cannot be taken as the owner's own (§5): its code belongs in `src/custom/`.
+- These three were not read by the first version of the check. A list from then (`"version": 1`) is added to once, with what is there in them, by the next `generate` or `upgrade`, which writes version 2; until then they are let be. So this turns no app red either.
 - `surface` runs with the depth `tests`. It blocks no other check and no other check but the spec's blocks it.
 - In Studio's release review the lines are an open item, and the way on to publishing is closed until they are gone. `smithable deploy` stops at the same check among its release checks.
 
@@ -191,7 +196,7 @@ As built (`packages/cli/src/own.ts`):
 - **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. The written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
 - **What the generator writes passes.** Every stub, and a customized page of each kind, goes through the check as it is made.
 - **Adding is free.** A name is added with its test and a line in the CHANGELOG. When Smith had to give up for something that is missing, that is worth a task: it is how the list grows.
-- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next, and the check warns. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
+- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next. No name is marked so yet, and neither the check nor `smithable upgrade` reads the mark: a file that uses a marked name is not pointed out. Once the name is gone and the file no longer type-checks, `upgrade` prints the lines that fail.
 - **The rest of `kit/` and `generated/` is ours to change** in any release, as today. The difference is that this is written down.
 - A detached app keeps the use modules as ordinary files.
 
@@ -210,3 +215,95 @@ Each is one pull request with its tests, and changes what ARCHITECTURE §6.4 say
 - Limits on what a page may load in the browser: that is the app's content policy.
 - Custom sign-in and project plugins, which have their own contracts.
 - A check of what the code *means*. A rule it should follow has a test, as today (ARCHITECTURE §9.1).
+
+## 9. Which writes run which hooks
+
+Read at `0224f5650`, 2026-12-23. The files are in `packages/adapter-tanstack/src`, unless a path says otherwise; a line is where the generator writes the statement or the call. An app is the same on a local checkout and on a host.
+
+**What there is to run** (`hooks.ts:42-51`): `afterCreate`, `afterUpdate` and `afterDelete`, per model of the spec, and `daily`. There is no hook before a change, on purpose (`docs/site/code.md`, Hooks). A plugin has no kinds of its own: its hooks file has the same four, and each event runs the project's and then each plugin's (`hooks.ts:55`). So "runs `afterCreate`" below means both.
+
+### Through the data functions
+
+| Write | Where | Hooks |
+|---|---|---|
+| A record made: `create`, `createNow`, `createGuarded` | `data.ts:2773`, `2780`, `2811`; insert `3608` | `afterCreate` (`2807`). For one held until it is paid: when it is paid, below |
+| The lines of an order page's order, made with it | `data.ts:1557` | **none** for the lines; the order has its `afterCreate` |
+| A record changed: `update`, `updateNow` | `data.ts:2880`, `2887`; update `2932` | `afterUpdate` (`2949`) |
+| A record deleted, or moved to the trash: `remove`, `removeNow` | `data.ts:2264`, `2269`; statement `2247` | `afterDelete` (`2302`) |
+| Several deleted: `removeMany` | `data.ts:2311` | `afterDelete` for each (`2349`) |
+| What goes to the trash with a record: `trashWith` | `data.ts:4006`; update `4023` | **none** for them; the record itself has its `afterDelete` |
+| Out of the trash: `restore`, and `restoreWith` for what went with it | `data.ts:3884`, `4030`; updates `3909`, `4037` | **none** |
+| Gone for good from the trash: `removeForGood`, `erase`, `eraseIn` | `data.ts:3926`, `3937`, `3956`; delete `3971` | **none** |
+| The trash's daily emptying: `purge` | `data.ts:3989`, `data/trash-module.ts:35` | **none**; it is a job of its own and not one of `daily` |
+
+These call the functions above and so run what they run:
+
+| Caller | Where |
+|---|---|
+| The app's forms, lists and pages | `data.ts:574-611`; a place taken `400`, `405`; an order `pages/order.ts:97`; a message kept `pages/record.ts:1099` |
+| The owner's Cancel | `occupies.ts:339` (`afterUpdate`) |
+| The API | `api/routes.ts:128`, `131` (create), `223`, `377` (update, a file sent), `239` (delete), `260` (restore), `231` (for good) |
+| The assistants' tools | `api/tools.ts:523`, `531`, `536`, `186` (restore) |
+| Import from a file or a list in the app, and its undo | `import-module.ts:105` (`afterCreate` for each row), `134` (`afterDelete` for each record) |
+| An incoming call or mail | `incoming.ts:462`, `463` (`afterCreate`); a reply `586` (`afterCreate`), and what it changes on its record `602` (`afterUpdate`) |
+| The project's own code | `use.ts:156-166`; in `together` `191-195`, where the hooks run after the commit (`templates/src/kit/together.server.ts:124`); a custom action with a contract `actions/custom.ts:99`, `109` |
+| The development door | `dev-door.ts:199-205` |
+
+### Actions
+
+| Write | Where | Hooks |
+|---|---|---|
+| A standard action that sets fields | `actions/standard.ts:351` | `afterUpdate`, by `update` |
+| One that also adds records | `actions/standard.ts:286`, `289` | `afterUpdate`, then `afterCreate` for each record added (`295`, `296`) |
+| Either, on several chosen records | `actions/standard.ts:364` | the same for each record, after the one transaction (`380`) |
+| A copy, with its lists' records | `actions/standard.ts:631`, `636` | `afterCreate` for the copy and for each record copied with it (`644`, `645`) |
+| A split: the new record | `split.ts:224` | `afterCreate` (`234`) |
+| A split: the records that move to it | `split.ts:125` | **none** |
+| A split undone: the records that move back, the new one to the trash | `split.ts:125`, `171` | **none** |
+| A merge: the records that refer to the others, moved | `merge.ts:527` | none, as decided: "moved, not changed" ([intents.md](intents.md) §3) |
+| A merge: the kept record's new values, and a reference between the merged records cleared | `merge.ts:570`, `531` | **none** |
+| A merge: the others, and a join record the kept one already has, to the trash or deleted | `merge.ts:556-558`, `536-537` | **none** |
+| A merge undone, by the trash's Restore | `merge.ts:741`, `750`, `769`, `784` | **none** |
+| A combine: the new record | `merge.ts:676` | **none** |
+| A combine: the picked ones removed | `merge.ts:669-670` | **none** |
+| A custom action | `actions/custom.ts:302` | none of its own; what its code writes with the use modules runs theirs |
+
+### By itself, and by an administrator
+
+| Write | Where | Hooks |
+|---|---|---|
+| A timer that runs a standard action | `timers.ts:563` | the action's, as the app itself |
+| A timer that runs a custom action | `timers.ts:260` | none of its own; what the code writes with the use modules runs theirs. The timer calls the project's function directly and not the action's generated module, so what that module does around the call is left out (a task of its own) |
+| The daily jobs | `hooks.ts:127` | `daily`, the project's and each plugin's, in production only; what a job writes with the use modules runs theirs |
+| A payment that makes a held record count | `payments.ts:83` | `afterCreate`, as the app itself, once it is saved (`payments.ts:124`, `templates/src/kit/payments.server.ts:474`); one that throws is logged (`395`) |
+| A payment of a record that was there: `paid.set` | `payments.ts:83` | **none** |
+| A held record nobody paid for, and what refers to it, removed | `payments.ts:102`, `51` | none, as decided: to the rest of the app it was never there ([payments.md](payments.md) §3.2, §4.5), and it had no `afterCreate` |
+| A rejected file taken off its record | `review.ts:102`, `105` | **none** |
+| A person removed: their records given to another, or left without | `users.ts:377` | **none** |
+
+### From outside the running app
+
+| Write | Where | Hooks |
+|---|---|---|
+| `importRecords` (the command line, Studio) | `import.ts:59` | none, as decided ([v0.1.md](../spec/v0.1.md), Importing records) |
+| Sample records (`pnpm db:seed`) | `schema.ts:850`, `859`, `864` | **none** |
+| A choice's value replaced by a migration | `migrations.ts:60` | **none** |
+| A table made anew by a migration, its rows copied | `migrations.ts:49` | none: no value changes |
+
+**The app's own tables** have no hooks, since hooks are per model of the spec (ARCHITECTURE §6.4): people, invitations and keys (`users.ts`, `auth.ts`, `keys.ts`, `generate.ts:314`, `353`, `545`), files waiting for review (`data.ts:1432`, `review.ts:253`), what a person saved or has read (`data.ts:2571`, `1830`), a mail's thread (`incoming.ts:675`, `679`, `outgoing.ts:691`, `700`), calls seen (`incoming.ts:421-499`), a timer's runs (`timers.ts`), and those only the kit writes (Activity, outgoing mail and calls, payments, uploads, sent copies). Code of the owner's own that writes through `#/db` runs none either, as `docs/site/code.md` says.
+
+### Questions
+
+Each is a write above that runs no hook, or not all, where no design note says that this was chosen. `docs/site/code.md` tells owners that hooks run "for changes made through the app (its pages, its API, standard actions)", so for 1 to 8 either the app or that sentence should change.
+
+1. **An order page's lines.** Should each line have `afterCreate`? Records that an action adds, or copies with a list, have it.
+2. **What goes to the trash with a record.** Should each have `afterDelete`? [delete-together.md](delete-together.md) lets the outgoing `deleted` event fire for every one, and says nothing of hooks.
+3. **Restore.** A hook that reacted to `afterDelete` is never told that the record is back. Should Restore run one of the three, or a new one, or none?
+4. **A merge.** The note decides it for the records that move. Should the kept record have `afterUpdate`, and those that go `afterDelete`? And a merge undone?
+5. **A combine.** The new record is "as a record they add", but has no `afterCreate`; the picked ones, when removed, no `afterDelete`. Should they?
+6. **A split.** Is a record that moves to the new one "moved, not changed", as in a merge? And should a split undone run `afterDelete` for the record that goes to the trash, which had its `afterCreate`?
+7. **A payment's `paid.set`** on a record that was there. Should it run `afterUpdate`, as the same fields set by an action do?
+8. **A rejected file** taken off its record, and **a person removed** whose records go to another. Should these run `afterUpdate`?
+9. **Gone for good.** [trash.md](trash.md) says that emptying the trash mails nobody. Does the same hold for hooks? A record deleted by itself had its `afterDelete` when it went to the trash; one that went with another, or by a merge, a combine or a split undone, never had one.
+10. **Sample records, and a choice's value replaced by a migration.** Both are written outside the running app, as `importRecords` is. Is "none" decided for them too?
+11. **A hook that throws, among several records.** After `together` the other steps' hooks still run. After several deleted at once (`data.ts:2349`), an action that adds records or runs on several (`actions/standard.ts:295`, `380`) and a copy (`644`), the first that throws stops the hooks of the records after it. Should these do as `together` does?

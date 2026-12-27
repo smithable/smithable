@@ -108,7 +108,7 @@ export const copyable = (model: ModelIR | undefined): Field[] =>
       !f.byApp &&
       !f.unique &&
       !list(f) &&
-      !scalar(f, "picture", "pictures", "file", "files"),
+      !scalar(f, "picture", "pictures", "file", "files", "sound"),
   );
 
 /** A split's list that moves and the fields the new record takes (every one it can, unsaid). */

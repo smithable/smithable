@@ -1,5 +1,6 @@
 // A model's fields (../models.ts): a field read from its shorthand or its long form, with its
 // bounds, its default and its rules on the record.
+
 import { isMap, isScalar, type ParsedNode } from "yaml";
 import { readCondition } from "../../condition.js";
 import {
@@ -21,7 +22,14 @@ import {
   type SpecIR,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
-import { type FieldShorthand, parseDefault, parseFieldShorthand } from "../field-type.js";
+import { called, plainly } from "../../plain.js";
+import {
+  type FieldShorthand,
+  needsType,
+  parseDefault,
+  parseFieldShorthand,
+  typeMeant,
+} from "../field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
 import { readSemanticText, TEXT_KEYS } from "../text.js";
 import { readExamples, readFormula } from "./formulas.js";
@@ -33,6 +41,7 @@ export const RESERVED_FIELDS = ["id", "owner", "createdAt", "updatedAt"];
 const NUMERIC_TYPES = ["int", "decimal", "money"];
 const TEXT_TYPES = ["string", "text"];
 
+/** The field as written, or undefined, reported, when its name or its type cannot be read. */
 export function readField(
   ctx: ParseContext,
   model: string,
@@ -56,7 +65,7 @@ export function readField(
     );
     return undefined;
   }
-  if (isScalar(value) && typeof value.value === "string") {
+  if (isScalar(value) && typeof value.value === "string" && value.value.trim() !== "") {
     const shorthand = parseFieldShorthand(value.value);
     if (!shorthand.ok) {
       ctx.error(
@@ -69,15 +78,11 @@ export function readField(
     }
     // The model a relation names, at the type itself, for a rename to follow.
     if (shorthand.value.type.kind === "relation")
-      ctx.reference("model", shorthand.value.type.model, value);
+      ctx.reference("model", shorthand.value.type.model, value, typeMeant(shorthand.value.type));
     return buildField(ctx, name, shorthand.value, value, where);
   }
   if (isMap(value)) return readLongField(ctx, name, value, where, pending);
-  ctx.error(
-    value ?? keyNode,
-    "invalid-field",
-    `${capitalize(where)} needs a type, like "string" or "int!".`,
-  );
+  ctx.error(value ?? keyNode, "invalid-field", needsType(capitalize(where)));
   return undefined;
 }
 
@@ -120,14 +125,13 @@ function readLongField(
     return undefined;
   }
   if (parsed.value.type.kind === "relation")
-    ctx.reference("model", parsed.value.type.model, typeEntry.value);
+    ctx.reference("model", parsed.value.type.model, typeEntry.value, typeMeant(parsed.value.type));
   if (parsed.value.defaultText !== undefined) {
     ctx.error(
       typeEntry.value,
       "invalid-field",
       `In the long form, write the default as a separate "default:" key.`,
     );
-    return undefined;
   }
   const shorthand: FieldShorthand = { ...parsed.value };
   const requiredEntry = byKey.get("required");
@@ -142,7 +146,6 @@ function readLongField(
   if (unique !== undefined) shorthand.unique = unique;
 
   const field = buildField(ctx, name, shorthand, typeEntry.value, where, byKey.get("default"));
-  if (!field) return undefined;
   if (field.type.kind === "choice") {
     // A choice with a default always has a value; without one, only "required: true" makes it required.
     field.required = field.default !== undefined || required === true;
@@ -171,6 +174,10 @@ function readLongField(
         entry.keyNode,
         "invalid-field",
         `${capitalize(where)}: "${bound}" only applies to numbers (int, decimal, money) and texts (string, text: a length).`,
+        undefined,
+        plainly(
+          `Only a number or a text can have a ${bound === "min" ? "least" : "greatest"} value or length. Take it away from ${called(name)} first.`,
+        ),
       );
       continue;
     }
@@ -251,7 +258,8 @@ export function ruleConditions(ir: SpecIR, model: string) {
 /**
  * A field's rules on the record (record-rules.md §1–3): `by: app`, `locked` (true, or a
  * condition as an action's `when` writes it) and `required` as a condition. A computed field
- * has none of them: nobody fills it in.
+ * has none of them: nobody fills it in. On a list, `locked` closes the records in it, by a
+ * condition only (closed-lines.md).
  */
 function readRules(
   ctx: ParseContext,
@@ -306,7 +314,16 @@ function readRules(
     }
   }
   if (locked && !isMap(locked.value)) {
-    if (readBoolean(ctx, locked.value, `"locked" of ${where}`)) field.locked = true;
+    if (readBoolean(ctx, locked.value, `"locked" of ${where}`)) {
+      // A list closed from the start could never be filled (closed-lines.md §4).
+      if (field.type.kind === "relation" && field.type.many)
+        ctx.error(
+          locked.value,
+          "invalid-value",
+          `${capitalize(where)} would be closed from the start, so nothing could be added to it: write the condition it is closed in, e.g. locked: { status: sent }.`,
+        );
+      else field.locked = true;
+    }
   } else if (locked)
     pending.push((model) => {
       const condition = readCondition(ctx, locked.value, `"locked" of ${where}`, model, true);
@@ -342,7 +359,10 @@ function computedHint(where: string, type: FieldType, raw: FieldValue): string |
   return `A computed field is written with a formula: \`addField ${names[1]} ${names[2]} ${type.name} --formula "${raw}"\`.`;
 }
 
-/** Builds a field from its shorthand, converting the default from shorthand text or a long-form value. */
+/**
+ * Builds a field from its shorthand, converting the default from shorthand text or a long-form
+ * value. A default that is refused stays as its text, so nothing says that the field has none.
+ */
 function buildField(
   ctx: ParseContext,
   name: string,
@@ -350,7 +370,7 @@ function buildField(
   at: ParsedNode | null,
   where: string,
   defaultEntry?: Entry,
-): FieldIR | undefined {
+): FieldIR {
   const field: FieldIR = {
     name,
     type: shorthand.type,
@@ -367,12 +387,13 @@ function buildField(
         "invalid-field",
         `${capitalize(where)}: ${field.type.name} cannot be unique or have a default.`,
       );
-      return undefined;
+      field.unique = false;
+      return field;
     }
   }
   if (field.unique && field.type.kind === "relation" && field.type.many) {
     ctx.error(at, "invalid-field", `${capitalize(where)}: a list of records cannot be unique.`);
-    return undefined;
+    field.unique = false;
   }
   if (defaultEntry) {
     rawAt = defaultEntry.value;
@@ -383,7 +404,8 @@ function buildField(
         "invalid-default",
         `The default of ${where} must be a single value.`,
       );
-      return undefined;
+      field.default = "";
+      return field;
     }
     raw = v;
   }
@@ -403,7 +425,8 @@ function buildField(
       "invalid-default",
       `The default of ${where} is ME(), a person: the field must refer to User.`,
     );
-    return undefined;
+    field.default = raw;
+    return field;
   }
   if (typeof raw === "string" && raw.includes("(")) {
     try {
@@ -412,7 +435,7 @@ function buildField(
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
       ctx.error(rawAt, "invalid-formula", `The default of ${where}: ${error.message}`, error.hint);
-      return undefined;
+      field.default = raw;
     }
     return field;
   }
@@ -423,9 +446,9 @@ function buildField(
       converted.code,
       `${capitalize(where)}: ${converted.message}`,
       computedHint(where, shorthand.type, raw) ?? converted.hint,
+      converted.plain ? plainly(converted.plain) : undefined,
     );
-    return undefined;
   }
-  field.default = converted.value;
+  field.default = converted.ok ? converted.value : String(raw);
   return field;
 }

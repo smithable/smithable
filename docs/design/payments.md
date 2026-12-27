@@ -86,14 +86,16 @@ payments:
   grammar.
 - **`paid.set`** gives fields of the record their values when the payment succeeds, with the
   values `set` takes in a standard action (literals and formulas; nothing asked, since nobody is
-  there to answer). It runs as the app, like a timer's action, so it needs no role's write right.
+  there to answer). A formula reads the record with its totals, so the lists they add up are read
+  with it. It runs as the app, like a timer's action, so it needs no role's write right.
   It may be left out: every payment made through the provider has its Payment line (§3.3).
 - **`refund`**, optional, names the roles that may refund (admins always may when it is there)
   and, optionally, a condition on the record. Without it the app offers no refund; the owner
   refunds in the provider's own dashboard, and the app learns of it (§4.4).
 - **`description`** is a text with the `{path}` placeholders outgoing mail has (a field of the
   record, one reference away), shown on the provider's page and in the provider's receipt. Its
-  default is the record's title. Nothing sensitive and no list may be named, as for mail.
+  default is the record's title. Nothing sensitive and no list may be named, as for mail, and of a
+  record one reference away only what names it: whoever pays reads it, with no role in the app.
 
 ### 3.2 `when: created` and `when` as a condition
 
@@ -103,7 +105,8 @@ payment, and the rest of the app treats it as not there yet.
 
 - A held record counts where counting protects something (a booking's capacity, a sequence's
   number), so a place is not sold twice while someone is on the provider's page. A held record
-  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API.
+  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API;
+  nor is it in a formula over a list, among the receivers of a list's mail or on a document.
 - Its `created` events wait: an outgoing `Booking created` entry fires when it is paid, not when
   it was held, so the kitchen's mail and banner come for paid orders only. Timers at its dates
   start then too.
@@ -181,9 +184,8 @@ payments: { provider: mollie }       # stripe | mollie | fake
 - One provider per app. Without the key the app uses `fake` in development and preview, and a
   release refuses to start the payments (as it does for mail without its settings): `smithable
   deploy` names what is missing.
-- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY`, `PAYMENTS_WEBHOOK_SECRET`
-  (for a provider that signs its calls with a secret of its own), `PAYMENTS_PUBLIC_KEY` (where
-  the provider has one). Self-hosted, the environment; hosted, the project's Connections page
+- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY` and `PAYMENTS_WEBHOOK_SECRET`
+  (for a provider that signs its calls with a secret of its own). Self-hosted, the environment; hosted, the project's Connections page
   ([integrations.md §6](integrations.md)).
 - `CONTEXT_SCHEMA` gains the key; the context file's "only the keys above" stays true.
 
@@ -195,8 +197,9 @@ payments: { provider: mollie }       # stripe | mollie | fake
   `refund` or the description) and `removePayment <name>`. `setPaymentProvider
   stripe|mollie|fake|none` changes the context file. A renamed field follows into `amount`,
   `when`, `paid.set` and the description; removing one the entry uses is refused until the entry
-  changes. `removePayment` keeps the Payment lines there are (the table stays until the section
-  is gone and the owner removes it with a migration, as for any model's data), and says so.
+  changes. `removePayment` keeps the Payment lines there are, and says so: when the last
+  entry goes, the app keeps the tables of its payments and refunds, and an entry added later goes
+  on in them.
 - **Summary:** "An order is paid when it is added, on the payment provider's page; a paid order
   becomes paid: yes. Admins may refund a declined order." / "An invoice can be paid while it is
   sent or overdue; a paid invoice becomes paid."
@@ -254,9 +257,12 @@ payments: { provider: mollie }       # stripe | mollie | fake
    provider refuses or cannot be reached, the Payment is marked `failed` and a held record is
    released at once, so no place stays blocked; the person is told to try again. If the reference
    cannot be saved, the provider's call still finds the Payment by the id in its metadata (§4.3).
-4. **A second click.** While a Payment is pending, Pay leads to its session again if the provider
-   still has it open; else the kit closes it at the provider, marks it `failed` ("left
-   unfinished") and makes a new one.
+4. **A second click.** While a Payment is pending, Pay asks the provider about its session and
+   leads to it again while it is open, or where the provider cannot be reached. One the provider
+   has closed is marked `failed` ("left unfinished") and, for a record that still asks for the
+   same, a new one is made. One that turns out paid is recorded as the provider's call would have
+   been (§4.3, the paragraph on asking), and like one still being processed it leads to the app's
+   own page of it (§4.2).
 
 ### 4.2 Coming back
 
@@ -311,6 +317,12 @@ held).
   writes the outbox rows of outgoing entries on the payment (below) and of the record's waiting
   `created` entries. Then it answers 200. A failure before the commit answers 500, so the
   provider tries again.
+- **Asked instead of called.** Where the app asks (Pay, §4.1, and the timer, §4.5), a payment that
+  is paid is recorded from the provider's answer and never from what the app stored: the answer
+  must name the app, the payment, the checkout asked about, the amount, the currency and the mode,
+  and it passes the same checks as the call. Another amount or currency is "amount differs" (§4.6). An answer that leaves
+  one of them out, or does not fit the payment, records nothing: the payment stays pending, with a
+  line in the log, and the provider's call may still settle it.
 - **Outgoing hears it:** an outgoing entry's `when` may name the payments entry
   (`when: orderPayment`), fired when a payment of it succeeds, on the paid record, with `where`
   as for an action. So a receipt mail or a call to the kitchen is an ordinary outgoing entry. The
@@ -365,6 +377,11 @@ held).
   time") and removes the record, its place freed. A held record never goes to the trash: it was
   never there. The Payment keeps the record's id as a plain value, not a reference, as the audit
   log does, so the line stays when the record is gone.
+- **A payment for an existing record whose call never came** is asked about by the same timer, once
+  it is past the hold time and then each time its age has doubled, for a month; after the app
+  starts, at the next minute. Paid is recorded as in §4.3, and the call may still come: the record
+  is paid once. Closed is marked `failed` ("not paid in time"), and Pay is offered again. Open and
+  still being processed are left as they are.
 - The hold time should not be shorter than the provider's shortest checkout expiry, so the
   checkout closes by itself before the record is released (Stripe's shortest expiry is
   30 minutes, to check), and the late payment of §4.3 stays rare.
@@ -423,6 +440,7 @@ and the hosted page shows it the next time someone pays.
   currency), or a refusal.
 - `refund(payment)`: asks for a refund.
 - `close(payment)`: closes an open checkout, where the provider can.
+- `status(reference)`: how a checkout stands, and for one that is paid the event its call would be.
 - `methodsLine()`: what the pay button says beside the amount.
 
 Each provider is one module of a few hundred lines on plain HTTPS, through the kit's guarded

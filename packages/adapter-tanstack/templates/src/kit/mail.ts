@@ -171,6 +171,16 @@ export function refusedBy(error: unknown): string {
   return codes.join(" ") || "unknown";
 }
 
+/** What a mail holds as quoted-printable or base64, as it does with an å in it, in plain text. */
+function decoded(text: string, encoding: string): string {
+  if (/^b/i.test(encoding)) return Buffer.from(text, "base64").toString();
+  if (!/^q/i.test(encoding)) return text;
+  const bytes = text
+    .replace(/=\n/g, "")
+    .replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+  return Buffer.from(bytes, "latin1").toString();
+}
+
 /** The mails in the outbox, oldest first, as tests read them: the headers and the text body. */
 export function outbox(): {
   file: string;
@@ -194,13 +204,20 @@ export function outbox(): {
     const raw = readFileSync(join(outboxDir(), file), "utf8");
     const at = raw.indexOf("\n\n");
     const headers = raw.slice(0, at);
+    // A long header goes on in lines that begin with a space; encoded words side by side are one.
     const header = (name: string) =>
-      new RegExp(`^${name}: (.*)$`, "im").exec(headers)?.[1]?.trim() ?? "";
+      (new RegExp(`^${name}: (.*(?:\\n[ \\t].*)*)`, "im").exec(headers)?.[1] ?? "")
+        .replace(/\n[ \t]+/g, " ")
+        .replace(/(=\?utf-8\?[bq]\?\S*?\?=) +(?==\?utf-8\?[bq]\?)/gi, "$1")
+        .replace(/=\?utf-8\?([bq])\?(.*?)\?=/gi, (_, how: string, word: string) =>
+          decoded(word.replace(/_/g, " "), how),
+        )
+        .trim();
     return {
       file,
       to: header("To"),
       subject: header("Subject"),
-      text: raw.slice(at + 2).trim(),
+      text: decoded(raw.slice(at + 2), header("Content-Transfer-Encoding")).trim(),
       messageId: header("Message-ID"),
       inReplyTo: header("In-Reply-To"),
       references: header("References"),

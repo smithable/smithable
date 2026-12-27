@@ -8,7 +8,7 @@ import {
   type PageUx,
   UX_CAPABILITIES,
 } from "@smithable/core";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { usePendingEdit } from "./pending-edit";
@@ -23,29 +23,36 @@ export function Columns({
   fields,
   columns,
   below,
+  phone = false,
+  defaults,
   run,
 }: {
   page: string;
   fields: string[];
   columns?: string[];
-  below: Record<string, string>;
+  below?: Record<string, string>;
+  phone?: boolean;
+  defaults?: string[];
   run: Run;
 }) {
+  const set = (next: string[]) =>
+    phone
+      ? run("setPhoneCards", { page, fields: next })
+      : run("setColumns", { page, columns: next });
   if (!columns)
     return (
       <p className="text-xs text-quiet">
-        Columns chosen automatically.{" "}
+        {phone ? "Phone fields chosen automatically." : "Columns chosen automatically."}{" "}
         <button
           type="button"
           className="font-medium text-accent"
-          onClick={() => run("setColumns", { page, columns: fields.slice(0, 5) })}
+          onClick={() => set(defaults ?? fields.slice(0, 5))}
         >
-          Choose them
+          {phone ? "Choose phone fields" : "Choose them"}
         </button>
       </p>
     );
   const hidden = fields.filter((f) => !columns.includes(f));
-  const set = (next: string[]) => run("setColumns", { page, columns: next });
   const move = (i: number, by: number) => {
     const next = [...columns];
     const [item] = next.splice(i, 1);
@@ -53,20 +60,25 @@ export function Columns({
     void set(next);
   };
   return (
-    <ul aria-label={`Columns of ${humanize(page)}`} className="space-y-1 text-sm">
+    <ul
+      aria-label={`${phone ? "Phone fields" : "Columns"} of ${humanize(page)}`}
+      className="space-y-1 text-sm"
+    >
       {columns.map((c, i) => (
         <li key={c} className="flex items-center gap-2">
           <span className="flex-1">{humanize(c)}</span>
-          <Select
-            aria-label={`Second line under ${humanize(c)}`}
-            value={below[c] ?? "none"}
-            onChange={(e) => run("setBelow", { page, column: c, field: e.target.value })}
-            options={[
-              ["none", "No second line"],
-              ...fields.filter((f) => f !== c).map((f): [string, string] => [f, humanize(f)]),
-            ]}
-            className="h-7 w-36 text-xs"
-          />
+          {below && (
+            <Select
+              aria-label={`Second line under ${humanize(c)}`}
+              value={below[c] ?? "none"}
+              onChange={(e) => run("setBelow", { page, column: c, field: e.target.value })}
+              options={[
+                ["none", "No second line"],
+                ...fields.filter((f) => f !== c).map((f): [string, string] => [f, humanize(f)]),
+              ]}
+              className="h-7 w-36 text-xs"
+            />
+          )}
           <button
             type="button"
             aria-label={`Move ${humanize(c)} up`}
@@ -88,7 +100,7 @@ export function Columns({
           <button
             type="button"
             aria-label={`Hide ${humanize(c)}`}
-            disabled={columns.length === 1}
+            disabled={!phone && columns.length === 1}
             onClick={() => set(columns.filter((x) => x !== c))}
             className="px-1 text-xs text-quiet disabled:opacity-30"
           >
@@ -109,7 +121,63 @@ export function Columns({
           </button>
         </li>
       ))}
+      {phone && (
+        <li>
+          <button
+            type="button"
+            className="text-xs text-accent"
+            onClick={() => run("setPhoneCards", { page, inheritFields: true })}
+          >
+            Choose phone fields automatically
+          </button>
+        </li>
+      )}
     </ul>
+  );
+}
+
+export function PhoneCards({
+  page,
+  fields,
+  defaults,
+  phone,
+  picture,
+  run,
+}: {
+  page: string;
+  fields: string[];
+  defaults: string[];
+  phone?: PageUx["phone"];
+  picture: boolean;
+  run: Run;
+}) {
+  const markId = useId();
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">Phone cards</legend>
+      <label htmlFor={markId} className="flex items-center justify-between gap-3 text-sm">
+        Record mark
+        <Select
+          id={markId}
+          value={phone?.mark ?? "inherit"}
+          onChange={(e) => run("setPhoneCards", { page, mark: e.target.value })}
+          options={[
+            ["inherit", "Same as wide list"],
+            ["none", "No mark"],
+            ["initials", "Initials"],
+            ...(picture ? [["picture", "Picture"] as [string, string]] : []),
+          ]}
+        />
+      </label>
+      <Columns
+        page={page}
+        fields={fields}
+        columns={phone?.fields?.filter((name) => fields.includes(name))}
+        defaults={defaults}
+        phone
+        run={run}
+      />
+    </fieldset>
   );
 }
 

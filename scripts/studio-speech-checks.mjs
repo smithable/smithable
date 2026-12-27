@@ -291,7 +291,12 @@ export async function checkStudioSpeech(
       }
       await speed.selectOption("1.5");
       await speed.press("Escape");
-      assert.equal(await settings.evaluate((element) => element === document.activeElement), true);
+      await settings
+        .and(page.locator(":focus"))
+        .waitFor()
+        .catch((cause) => {
+          throw new Error("Pressing Escape should return focus to Voice settings.", { cause });
+        });
       await voice.waitFor({ state: "hidden" });
       await sound.click();
       const off = page.getByRole("button", { name: "Turn Smith's voice on", exact: true });
@@ -346,7 +351,11 @@ export async function checkStudioSpeech(
           await mic.focus();
           await page.keyboard.press("Space");
           await page.getByText(/Microphone access was refused/).waitFor();
-          assert.equal(await page.evaluate(() => window.speechFixture.local), true);
+          assert.equal(
+            await page.evaluate(() => window.speechFixture.local),
+            true,
+            "Recognition should run on the device when the project requires it.",
+          );
         } else {
           await page
             .getByText(/This browser cannot provide it, so the microphone is unavailable/)
@@ -643,7 +652,11 @@ async function checkSmithCall(page) {
   await endHidden.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
-  assert.equal(await face.evaluate((button) => document.activeElement === button), true);
+  assert.equal(
+    await face.evaluate((button) => document.activeElement === button),
+    true,
+    "Ending a hidden call should return focus to the Smith button.",
+  );
 
   // Permission can be denied after pressing Start call, and the same controls can retry.
   await face.click();
@@ -653,12 +666,17 @@ async function checkSmithCall(page) {
   });
   await start.click();
   await page.getByText(/Microphone access was refused.*You can type instead/).waitFor();
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after microphone access is refused.",
+  );
   assert.equal(
     await page
       .getByRole("textbox", { name: "Describe a change, or ask a question", exact: true })
       .isEnabled(),
     true,
+    "The message box should stay enabled after microphone access is refused.",
   );
 
   // The start can be cancelled while the permission prompt is outstanding, with Smith hidden too.
@@ -717,7 +735,11 @@ async function checkSmithCall(page) {
     .getByText(/The voice detector could not be downloaded.*You can type instead/)
     .waitFor();
   await page.waitForFunction(() => window.speechFixture.released === 1);
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after the voice detector download fails.",
+  );
   console.log(
     "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, failed detector, reduced motion",
   );
@@ -774,9 +796,11 @@ async function checkSmithQuestions(page) {
   }));
   assert.ok(geometry.height >= 48 && Math.abs(geometry.width - geometry.available) < 2);
   assert.equal(geometry.align, "left");
-  await page.waitForTimeout(1800);
-  assert.equal(asks.length, 1, "Smith went on without the required answer");
-  assert.equal(applied, 0);
+  // Smith says his question aloud and then waits for it. Had he gone on by himself, his request
+  // would stand before the answer's in the list below.
+  await page.waitForFunction(() =>
+    window.speechFixture.utterances.some((u) => u.text.includes("When should the reminder run?")),
+  );
   // Beyond the generic follow-up window: a required answer still belongs to its question.
   await page.evaluate(() => {
     const now = Date.now.bind(Date);
@@ -792,7 +816,11 @@ async function checkSmithQuestions(page) {
   );
   await send.click();
   await card.getByText("Proposed change", { exact: true }).waitFor();
-  assert.equal(asks[1], "Add a reminder (Weekdays only, after the morning meeting)");
+  assert.deepEqual(
+    asks,
+    ["Add a reminder", "Add a reminder (Weekdays only, after the morning meeting)"],
+    "Smith went on without the required answer",
+  );
   assert.equal(applied, 0, "answering applied a change without confirmation");
   await card.getByRole("button", { name: "Discard", exact: true }).click();
   for (const mode of ["typed", "button"]) {

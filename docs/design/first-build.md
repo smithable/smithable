@@ -19,11 +19,11 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 { "starter": "records", "questions": [{ "question": "Who will use it?", "options": ["Only me", "My team", "Anyone on the internet"] }] }
 ```
 
-`questions` has at most three entries, and is empty when the description says enough. Rules in the prompt: ask only what changes the app's shape (who uses it, what is public, what the main records are and what they hold), never about looks. The answer is validated; a bad answer means no questions and the word-overlap starter, as today, so nothing gets worse.
+`questions` has at most three entries, and is empty when the description says enough. Rules in the prompt: ask only what changes the app's shape (who uses it, what is public, what the main records are and what they hold), never about looks. The answer is validated; a bad answer means no questions and the word-overlap starter, as today, so nothing gets worse. A description that names a form is asked who sends it as well (`senders`, §2.11).
 
 ### 2.2 The draft, with the answers
 
-`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation). What visitors see is decided by one thing (`visitorsMayLook`): our own question on it, by its exact text, answered with its yes choices. No words of a description, however public it sounds, and no other question or answer open anything: every way of reading them for it had a case it got wrong, and open by mistake shows people's records, while closed by mistake costs the owner a click. So a description that sounds public has that question asked, and otherwise `keptPrivate` closes what the draft or the starter left open and says where to open it. Answers given without their questions (`--answers "a; b"`) open nothing. `create` passes this once, for every way in; only a starter taken as it is, with no description and no answer, stays open. A site brought in keeps its pages public and its records private, as some may be what its visitors sent in. The yes shows what the app is about, never a kind of record visitors may add without signing in, or its parts (an order's lines): those the owner opens by hand. Every combination is a row in `visitors-table.test.ts`.
+`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation). What visitors see is decided by one thing (`visitorsMayLook`): our own question on it, by its exact text, answered with its yes choices. No words of a description, however public it sounds, and no other question or answer open anything: every way of reading them for it had a case it got wrong, and open by mistake shows people's records, while closed by mistake costs the owner a click. So wherever the starter picked shows records that question is asked, whatever the description says, and its answer wins over any reading of the words, yes as well as no (T4980): against a description that reads as private, the yes says which records it opens, before the build. Where nobody answers, `keptPrivate` closes what the draft or the starter left open and says where to open it. Answers given without their questions (`--answers "a; b"`) open nothing. `create` passes this once, for every way in; only a starter taken as it is, with no description and no answer, stays open. A site brought in keeps its pages public and its records private, as some may be what its visitors sent in. The yes shows what the app is about, never a kind of record visitors may add without signing in, or its parts (an order's lines): those the owner opens by hand. Every combination is a row in `visitors-table.test.ts`.
 
 ### 2.3 Where the questions are asked
 
@@ -69,7 +69,7 @@ Johan, 2026-10-05, after the first numbers on reading descriptions without a mod
 
 - **Each starter has a description** that says what it is in plain words: the kind of app, what it keeps, who signs in, what anyone sees. The start page shows it in the box (a starter's button fills the box instead of building at once), so people see which words make which app.
 - **Built unchanged, it is the starter:** no model, at once.
-- **A small edit is read as a difference** between the two readings and made by operations: a known kind of record added (a model with a name and notes, and its page; the summary says to say what else it holds), a page taken out, closed to visitors, by invitation only.
+- **A small edit is read as a difference** between the two readings and made by operations: a known kind of record added (a model with a name and notes, and its page; the summary says to say what else it holds), a page taken out, closed to visitors, by invitation only. Where the starter shows records an edit is asked our question on what visitors see, in Studio, at a terminal and by `clarify`; with that answered, folded in or by `--answers`, it is still the starter without a model (T4980).
 - **Everything else is a new description** and goes to the model as before, with the reason kept: another subject (the starter's texts, samples and pictures would not fit a pilates studio), a word the reader cannot place (SMS reminders), something opened to visitors (a choice), another language, another kind of app.
 
 Reading a whole free description without a model was measured first and is not good enough to build from: on 40 descriptions it had not seen, the reader settled 62 % of the decisions right, asked about 37 % and got 2 % wrong, and only a third of the descriptions needed no question (`scripts/bench-read.mjs`, `docs/benchmarks/read-blind.json`). Its use is here, on text that starts from our own words, and for saying what a description leaves open.
@@ -113,11 +113,13 @@ A first version is checked against its own words before it is shown (`packages/a
 | Promised | Kept when |
 | - | - |
 | Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
-| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a person's own name, an email and a box to tick (a newsletter's sign-up has none). A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a person's own name, an email and a box to tick (a newsletter's sign-up has none). A clause that keeps it to staff, members or those who sign in is never read as a promise of one, and speaks for no other clause: "send an enquiry, and the team follows it up" is a promise. Only the person's own words keep a form they asked for to some, never the app's description, which a model wrote |
 | Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, one they can see |
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 
 What the model can build goes back to it once, with the operations that add it, in a round of its own after the flaws for visitors (§2.10). An operation it answers with that is refused goes back with the reason, twice at most, since leaving it out unsaid would lose what was asked for.
+
+**Who sends a form is not read from words.** "Our volunteers submit the contact form" and "our customers submit the contact form" differ only in who belongs to the owner, and a list of such people would be a guess. So where the description names a form that reads as one for visitors, the questions call (§2.1) is also asked who sends it: each sender, and whether they are the team's or outside it. When every sender is the team's, the form is not a promise to visitors. That answer only takes a promise back, and an answer the person gave counts over it. No call is made for it: where the starter and the questions were settled without a model, or the call failed, the sentence reads as a promise.
 
 **Nothing here changes who may see or add anything.** The words that ask for it may be the draft's own, and a rule about wording is no permission. A flaw's remedy may open or close something, a promise's never, so the two are never in one round. In a round about promises:
 
@@ -127,6 +129,20 @@ What the model can build goes back to it once, with the operations that add it, 
 - When the access file comes out changed, or a new flaw does, whose own round might open something, the round's additions are left out and the model is told why.
 
 What would need more is named, and the person says.
+
+**The one thing said beforehand (T5410).** Our own question "Should people see anything without signing in?" has the answer "Yes, and they can send a form". Where it was pressed, the description asks for a form and the draft gave none, the build adds it by rule, with no model (`new-visitor-form.ts`):
+
+- One kind of record is opened, for adding only: visitors never read, change or delete it. It is opened by the operations a draft uses (`setPublic`, `addSection`), so the limits on what visitors send are the same.
+- Which record is told by its shape: an email or a phone number to answer to, room for words, no reference that must be filled, no owner of its own (`ownedBy`), and nothing visitors read. With none that fits, or more than one, nothing is opened and the form is named as missing.
+- Its form takes the place of a contact section without one on a landing page visitors already open. A reference that may stay empty is taken away only when the form cannot be with it.
+- If anything else in the access came out changed, or a new fault for visitors did, all of it is left out.
+- The owner is told that visitors can send the form, and may close it again there.
+
+No other answer opens anything, nor does any wording of the description.
+
+A record that visitors may add and no page they open has a form for is said the same way, by the record's name, whatever the description says: the check finds it by the spec's shape.
+
+**A button leads where a visitor may go.** Once the records are closed (T4951), a button of a public page to a page visitors cannot open leads to the form they can send, or is left out when there is none, with the call to action that is nothing without it. Who may open the page decides, never its name. Where anyone may make an account the button stays, since the page opens for them.
 
 What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them, and a record that only those who sign in see, when no other has a place.
 

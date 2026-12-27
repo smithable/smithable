@@ -1,0 +1,1 @@
+- The CLI and Studio use the builder model policy shown on the app card, subject to the host’s limits (fix `builder-model-policy`).

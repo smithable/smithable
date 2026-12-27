@@ -613,6 +613,16 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "columns", page: target.dataset.smPage, columns: order.map(fieldOf) });
     dragged = null;
   });
+  // That the person clicks or types here, and no more than that: Smith offers an idea unasked only
+  // after a while of it, and never in the middle.
+  let toldUse = 0;
+  const used = (event) => {
+    if (designOnly() || !event.isTrusted || Date.now() - toldUse < 1000) return;
+    toldUse = Date.now();
+    post({ type: "used" });
+  };
+  document.addEventListener("pointerdown", used, true);
+  document.addEventListener("keydown", used, true);
   // Ctrl+Z (Cmd+Z) outside a text field undoes the last change, as it does in Studio. Heard as
   // the key goes down to the page, so a page that stops a key on its way back up never hides it.
   document.addEventListener("keydown", (event) => {
@@ -921,7 +931,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
         return clearInterval(again);
       // Not there yet, or still busy with the sign-in before this one. A page whose sign-in worked
       // keeps its buttons off as it leaves: sent back before it had left, it is loaded again.
-      const button = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin");
+      const button = document.querySelector('[data-dev-role="admin"]');
       const waited = Date.now() - since;
       if (waited < (button ? 3000 : 20000) && (!button || button.disabled)) return;
       clearInterval(again);
@@ -939,21 +949,32 @@ if (typeof window !== "undefined" && window.parent !== window) {
       else button.click();
     }, 100);
   }
+  // A press can come to nothing (its request fails, the page is changed under it), so what came of it is
+  // looked at: while the page is still here with its button on, it is pressed again, after 3 seconds and
+  // 12 more, three times in all (T5056).
+  let pressed = 0;
+  let pressedAt = 0;
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
     // Any later arrival is signInAgain's, with its limits, also one before this first looked.
     if (!loadedThere || location.pathname !== "/sign-in" || leaving || sampleUser) return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
-    clearInterval(signIn);
+    if (pressed && Date.now() - pressedAt < 3000 * pressed ** 2) return;
     // Studio's Follow asks for a sample user (?as=, sampleUser above too): the page signs in as them,
     // never as admin (T1752).
-    if (new URLSearchParams(location.search).has("as")) return;
+    if (new URLSearchParams(location.search).has("as")) return clearInterval(signIn);
     try {
-      if (sessionStorage.getItem(SIGNED_OUT)) return;
+      if (sessionStorage.getItem(SIGNED_OUT)) return clearInterval(signIn);
     } catch {
-      return;
+      return clearInterval(signIn);
     }
-    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin")?.click();
+    const button = document.querySelector('[data-dev-role="admin"]');
+    if (!button) return clearInterval(signIn);
+    // Off while a sign-in is under way, this one or another the person chose.
+    if (button.disabled) return;
+    pressedAt = Date.now();
+    if (++pressed === 3) clearInterval(signIn);
+    button.click();
   }, 100);
   // A page whose stylesheet did not come (the theme's variables are missing once it has loaded)
   // says so: the dev server can keep failing it until it starts again (Studio review finding 3).

@@ -1,0 +1,8 @@
+id: choice-as-stored
+title: A form showed the first choice as a record's own when the value the record holds is no longer one of the choices.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/FieldInput.tsx]
+migration: none

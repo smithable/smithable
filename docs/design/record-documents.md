@@ -187,7 +187,8 @@ Access rules are core: this part gets the full review and the gate.
   and a choice of one; the document page is its source, so nothing here is thrown away.
 - A record's lines listed in the mail's own text.
 - "Seen by the client": needs a count that mail scanners do not trigger.
-- The Pay button on the copy's page; locking a list's records by their parent.
+- The Pay button on the copy's page; locking a list's records by their parent
+  ([closed-lines.md](closed-lines.md)).
 - Documents on other patterns than crud.
 
 ## 8 Order of work

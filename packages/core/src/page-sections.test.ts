@@ -38,6 +38,30 @@ pages:
 const read = (text: string) => validateSpec({ path: "smithable.yml", text });
 const codes = (text: string) => read(text).diagnostics.map((d) => `${d.code}: ${d.message}`);
 
+test("records beside a page's own section are warned of, being not shown there (T5470)", () => {
+  const warned = (text: string) => {
+    const { ir, diagnostics } = read(text);
+    // A warning, so an app that has it still builds.
+    expect(ir).toBeDefined();
+    return diagnostics.map((d) => `${d.severity} ${d.code}: ${d.message}`);
+  };
+  const beside = (options: string) =>
+    spec.replace(
+      "      notice: { text: }\n",
+      `      notice: { text: }\n      team: { records: Instructor${options} }\n`,
+    );
+  const said = [
+    expect.stringMatching(/^warning records-not-shown: Section "team" of page "sessions" is not/),
+  ];
+  expect(warned(beside(""))).toEqual(said);
+  expect(warned(beside(", view: table"))).toEqual(said);
+  // Where they are shown, nothing is said: the page of sections has them already, and a landing page.
+  expect(warned(spec)).toEqual([]);
+  expect(
+    warned(`${spec}  start:\n    landing:\n      hero:\n      team: { records: Instructor }\n`),
+  ).toEqual([]);
+});
+
 test("a page of sections has no kind; a kind's page lists its own section first unless placed", () => {
   const { ir, diagnostics } = read(spec);
   expect(diagnostics).toEqual([]);
@@ -63,6 +87,27 @@ test("a page of sections has no kind; a kind's page lists its own section first 
   // Without sections naming it, the kind's own section comes first.
   const first = read(spec.replace("      crud:\n", "")).ir?.pages.find((p) => p.id === "sessions");
   expect(first?.sections.map((s) => s.name)).toEqual(["crud", "notice", "faq"]);
+});
+
+test("a calendar section warns about its ignored limit while a table can keep one", () => {
+  const calendar = spec.replace(
+    "records: Session, view: calendar",
+    "limit: 3, records: Session, view: calendar",
+  );
+  const { ir, diagnostics } = read(calendar);
+  expect(ir).toBeDefined();
+  expect(diagnostics).toMatchObject([
+    {
+      severity: "warning",
+      code: "calendar-limit-ignored",
+      message: expect.stringContaining("a calendar shows the whole period"),
+      hint: 'Leave out "limit" on this calendar section.',
+      line: calendar.split("\n").findIndex((line) => line.includes("limit: 3")) + 1,
+    },
+  ]);
+  expect(
+    read(calendar.replace("view: calendar, starts: startsAt", "view: table")).diagnostics,
+  ).toEqual([]);
 });
 
 test("sections are refused when they are flows, take wrong options or miss a date", () => {

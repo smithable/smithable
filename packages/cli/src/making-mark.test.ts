@@ -28,6 +28,15 @@ test("written beside the project, read back and removed", () => {
   expect(readMark(dir)).toBeUndefined();
 });
 
+test("who sends the description's form is kept for a draft taken up again", () => {
+  const dir = project();
+  const to = { describe: "A club's site", teamSendsForm: true };
+  writeMark(dir, to, 1, 0);
+  expect(readMark(dir)?.to).toEqual(to);
+  writeMark(dir, { ...to, teamSendsForm: "yes" }, 1, 0);
+  expect(readMark(dir)?.to).toEqual({ describe: "A club's site" });
+});
+
 test("a link put at the name is not a mark", () => {
   const dir = project();
   writeFileSync(join(dir, "planted.json"), JSON.stringify({ to: { describe: "x" }, drafts: 0 }));

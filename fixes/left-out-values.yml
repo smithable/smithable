@@ -1,0 +1,8 @@
+id: left-out-values
+title: A record made or changed with a value left out could lack a field its rules require, and a booking whose length was left out could take time already taken.
+severity: fix
+exposure: none
+introduced: "d88286a3d"
+affects:
+  features: [any]
+migration: none

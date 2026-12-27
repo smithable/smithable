@@ -586,6 +586,7 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
         "services",
         "barbers",
         "time-off",
+        "team",
       ],
     },
   ],
@@ -872,6 +873,21 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
           "kind": "crud",
           "model": "TimeOff",
           "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
           "own": true,
         },
       ],
@@ -1234,6 +1250,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
       "description": "A question a visitor sends from the contact form on the home page.",
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -1243,6 +1260,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -1252,6 +1270,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -1299,6 +1318,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
     {
       "name": "admin",
       "pages": [
+        "team",
         "admin",
       ],
     },
@@ -1419,6 +1439,22 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         "timer": "morning",
       },
     },
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "messageReceived",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "replyTo": "email",
+      "to": "mail",
+      "when": {
+        "event": "created",
+        "model": "Message",
+      },
+    },
   ],
   "pages": [
     {
@@ -1431,6 +1467,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
             "kind": "hero",
             "name": "hero",
             "secondButton": "blog",
+          },
+          {
+            "kind": "records",
+            "limit": 6,
+            "model": "Session",
+            "name": "coming",
           },
           {
             "kind": "records",
@@ -1547,6 +1589,10 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
             "name": "gallery",
           },
           {
+            "kind": "testimonials",
+            "name": "testimonials",
+          },
+          {
             "kind": "faq",
             "name": "faq",
           },
@@ -1578,6 +1624,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "hero",
           "name": "hero",
           "secondButton": "blog",
+        },
+        {
+          "kind": "records",
+          "limit": 6,
+          "model": "Session",
+          "name": "coming",
         },
         {
           "kind": "records",
@@ -1692,6 +1744,10 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         {
           "kind": "gallery",
           "name": "gallery",
+        },
+        {
+          "kind": "testimonials",
+          "name": "testimonials",
         },
         {
           "kind": "faq",
@@ -1855,6 +1911,13 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         },
         {
           "kind": "records",
+          "model": "Session",
+          "name": "week",
+          "starts": "startsAt",
+          "view": "calendar",
+        },
+        {
+          "kind": "records",
           "model": "Instructor",
           "name": "team",
         },
@@ -1943,6 +2006,21 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "crud",
           "model": "Booking",
           "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
           "own": true,
         },
       ],
@@ -2291,6 +2369,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
       "description": "A visitor's request for an estimate, about a project like one shown.",
       "fields": [
         {
+          "locked": true,
           "name": "project",
           "required": false,
           "type": {
@@ -2301,6 +2380,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -2310,6 +2390,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -2319,6 +2400,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -2328,6 +2410,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -2809,7 +2892,24 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
       ],
     },
   ],
-  "outgoing": [],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "messageReceived",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "replyTo": "email",
+      "to": "mail",
+      "when": {
+        "event": "created",
+        "model": "Message",
+      },
+    },
+  ],
   "pages": [
     {
       "id": "home",
@@ -3215,7 +3315,7 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
               "draft",
               "placed",
               "shipped",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -3420,7 +3520,45 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
       ],
     },
   ],
-  "outgoing": [],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "empty": "skip",
+      "list": {
+        "columns": [
+          "customer",
+          "dueOn",
+          "note",
+        ],
+        "model": "FollowUp",
+        "when": {
+          "path": [
+            "dueOn",
+          ],
+        },
+        "where": {
+          "done": false,
+        },
+        "within": {
+          "amount": 1,
+          "unit": "week",
+        },
+      },
+      "name": "followUpsThisWeek",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "to": "mail",
+      "when": {
+        "clock": true,
+        "model": "FollowUp",
+        "timer": "mondaySummary",
+      },
+    },
+  ],
   "pages": [
     {
       "actions": [
@@ -3557,6 +3695,13 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
             },
           },
           {
+            "kind": "list",
+            "limit": 5,
+            "model": "Customer",
+            "name": "quiet",
+            "query": "quietCustomers",
+          },
+          {
             "kind": "activity",
             "model": "",
             "name": "recent",
@@ -3577,11 +3722,50 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
         },
       ],
     },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
   ],
   "payments": [],
-  "queries": [],
+  "queries": [
+    {
+      "custom": true,
+      "intent": "Customers worth a call, with no order in the last 90 days.",
+      "name": "quietCustomers",
+      "returns": "Customer",
+      "rules": [
+        {
+          "text": "An order that was cancelled does not count.",
+        },
+        {
+          "text": "A customer who has never ordered is quiet too.",
+        },
+      ],
+    },
+  ],
   "specVersion": "0.1",
-  "timers": [],
+  "timers": [
+    {
+      "name": "mondaySummary",
+      "schedule": {
+        "at": "08:00",
+        "every": "monday",
+        "kind": "every",
+      },
+    },
+  ],
 }
 `;
 
@@ -3674,11 +3858,65 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
         "status": "sent",
       },
     },
+    {
+      "copy": [
+        {
+          "asked": true,
+          "field": "number",
+        },
+        {
+          "field": "issuedOn",
+          "formula": {
+            "args": [],
+            "kind": "call",
+            "name": "TODAY",
+          },
+          "text": "TODAY()",
+        },
+        {
+          "field": "dueOn",
+          "formula": {
+            "args": [
+              {
+                "args": [],
+                "kind": "call",
+                "name": "TODAY",
+              },
+              {
+                "kind": "number",
+                "value": 30,
+              },
+              {
+                "kind": "text",
+                "value": "day",
+              },
+            ],
+            "kind": "call",
+            "name": "DATEADD",
+          },
+          "text": "DATEADD(TODAY(), 30, "day")",
+        },
+        {
+          "asked": true,
+          "field": "deliveryDate",
+        },
+      ],
+      "custom": false,
+      "input": [],
+      "intent": "A new draft with the same client and lines, under a new number.",
+      "name": "duplicate",
+      "on": "Invoice",
+      "set": [],
+      "with": [
+        "lines",
+      ],
+    },
   ],
   "app": {
     "currency": "EUR",
     "description": "Simple invoicing for freelancers. Each user manages their own clients and invoices.",
     "name": "Invoicely",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -3971,6 +4209,13 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": {
+            "status": [
+              "sent",
+              "paid",
+              "overdue",
+            ],
+          },
           "name": "lines",
           "required": false,
           "type": {
@@ -4018,6 +4263,52 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
         },
         {
           "formula": {
+            "args": [
+              {
+                "kind": "binary",
+                "left": {
+                  "kind": "field",
+                  "name": "status",
+                },
+                "op": "=",
+                "right": {
+                  "kind": "text",
+                  "value": "overdue",
+                },
+              },
+              {
+                "args": [
+                  {
+                    "args": [],
+                    "kind": "call",
+                    "name": "TODAY",
+                  },
+                  {
+                    "kind": "field",
+                    "name": "dueOn",
+                  },
+                ],
+                "kind": "call",
+                "name": "DAYS",
+              },
+              {
+                "kind": "number",
+                "value": 0,
+              },
+            ],
+            "kind": "call",
+            "name": "IF",
+          },
+          "name": "daysOverdue",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "formula": {
             "field": "vatAmount",
             "kind": "aggregate",
             "list": "lines",
@@ -4038,7 +4329,7 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
           "text": "Invoice numbers are sequential per user, like 2026-001, 2026-002.",
         },
         {
-          "text": "A sent or paid invoice can no longer be edited, only credited.",
+          "text": "A sent or paid invoice can no longer be edited.",
         },
       ],
     },
@@ -4348,6 +4639,7 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
         "sendInvoice",
         "markSent",
         "markPaid",
+        "duplicate",
       ],
       "document": {
         "from": [
@@ -4872,6 +5164,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "byApp": true,
           "default": "new",
           "name": "status",
           "required": true,
@@ -4888,6 +5181,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "byApp": true,
           "name": "reason",
           "required": false,
           "type": {
@@ -5074,6 +5368,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
     {
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -5083,6 +5378,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -5111,6 +5407,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -5227,6 +5524,22 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         "model": "Order",
       },
     },
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "cateringReceived",
+      "recipient": {
+        "kind": "role",
+        "role": "staff",
+      },
+      "replyTo": "email",
+      "to": "mail",
+      "when": {
+        "event": "created",
+        "model": "CateringEnquiry",
+      },
+    },
   ],
   "pages": [
     {
@@ -5241,6 +5554,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         ],
         "available": "available",
         "from": "Dish",
+        "group": "section",
         "hours": {
           "fri": [
             [
@@ -5289,6 +5603,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         "price": "price",
         "quantity": "quantity",
         "unitPrice": "unitPrice",
+        "wanted": "wanted",
       },
       "route": "/",
       "sections": [
@@ -5502,6 +5817,21 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         },
       ],
     },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
   ],
   "payments": [],
   "queries": [],
@@ -5517,6 +5847,7 @@ exports[`valid specs > ../../../examples/marketplace/smithable.yml 1`] = `
     "currency": "EUR",
     "description": "Buy and sell second-hand things in your neighborhood.",
     "name": "Torget",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -5779,6 +6110,21 @@ exports[`valid specs > ../../../examples/marketplace/smithable.yml 1`] = `
         {
           "kind": "review",
           "name": "review",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
           "own": true,
         },
       ],
@@ -6423,6 +6769,7 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
   "app": {
     "description": "Plan a software release from scope to handoff to release note.",
     "name": "Foldmark",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -6702,6 +7049,21 @@ exports[`valid specs > ../../../examples/records/smithable.yml 1`] = `
           "kind": "crud",
           "model": "Item",
           "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
           "own": true,
         },
       ],
@@ -7173,6 +7535,21 @@ exports[`valid specs > ../../../examples/restaurant/smithable.yml 1`] = `
         },
       ],
     },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
   ],
   "payments": [],
   "queries": [],
@@ -7613,7 +7990,49 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
       ],
     },
   ],
-  "outgoing": [],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "empty": "skip",
+      "list": {
+        "columns": [
+          "title",
+          "status",
+          "component",
+        ],
+        "model": "Incident",
+        "when": {
+          "path": [
+            "detectedAt",
+          ],
+        },
+        "where": {
+          "status": [
+            "investigating",
+            "identified",
+            "monitoring",
+          ],
+        },
+        "within": {
+          "amount": 1,
+          "unit": "day",
+        },
+      },
+      "name": "stillOpen",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "to": "mail",
+      "when": {
+        "clock": true,
+        "model": "Incident",
+        "timer": "openIncidents",
+      },
+    },
+  ],
   "pages": [
     {
       "id": "home",
@@ -7656,6 +8075,17 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
             "limit": 3,
             "model": "Maintenance",
             "name": "planned",
+          },
+          {
+            "chart": {
+              "by": "detectedAt",
+              "kind": "chart",
+              "measure": "count",
+              "model": "Incident",
+              "name": "perMonth",
+            },
+            "kind": "chart",
+            "name": "perMonth",
           },
           {
             "kind": "footer",
@@ -7701,6 +8131,17 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
           "limit": 3,
           "model": "Maintenance",
           "name": "planned",
+        },
+        {
+          "chart": {
+            "by": "detectedAt",
+            "kind": "chart",
+            "measure": "count",
+            "model": "Incident",
+            "name": "perMonth",
+          },
+          "kind": "chart",
+          "name": "perMonth",
         },
         {
           "kind": "footer",
@@ -7856,11 +8297,34 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
         },
       ],
     },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
+          "own": true,
+        },
+      ],
+    },
   ],
   "payments": [],
   "queries": [],
   "specVersion": "0.1",
-  "timers": [],
+  "timers": [
+    {
+      "name": "openIncidents",
+      "schedule": {
+        "cron": "0 8,16 * * *",
+        "kind": "cron",
+      },
+    },
+  ],
 }
 `;
 
@@ -8094,6 +8558,25 @@ exports[`valid specs > ../../../examples/support/smithable.yml 1`] = `
           },
           "unique": false,
         },
+        {
+          "formula": {
+            "field": "sender",
+            "kind": "aggregate",
+            "list": "messages",
+            "name": "COUNTIF",
+            "value": {
+              "kind": "text",
+              "value": "customer",
+            },
+          },
+          "name": "fromCustomer",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
       ],
       "name": "SupportCase",
     },
@@ -8163,6 +8646,14 @@ exports[`valid specs > ../../../examples/support/smithable.yml 1`] = `
         },
       ],
       "name": "Message",
+      "thread": {
+        "author": "agent",
+        "body": "content",
+        "side": {
+          "field": "sender",
+          "ours": "agent",
+        },
+      },
     },
   ],
   "navigation": [
@@ -8264,6 +8755,21 @@ exports[`valid specs > ../../../examples/support/smithable.yml 1`] = `
         {
           "kind": "users",
           "name": "users",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "privacy",
+      "pattern": {
+        "kind": "legal",
+        "legal": "privacy",
+      },
+      "route": "/privacy",
+      "sections": [
+        {
+          "kind": "legal",
+          "name": "legal",
           "own": true,
         },
       ],
@@ -8710,6 +9216,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
       "description": "What a visitor wrote from the contact form.",
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -8719,6 +9226,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -8728,6 +9236,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -8737,6 +9246,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -8862,6 +9372,15 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "name": "welcome",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "sound",
+          },
+          "unique": false,
+        },
+        {
           "name": "bookings",
           "required": false,
           "type": {
@@ -8925,7 +9444,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "kind": "choice",
             "values": [
               "confirmed",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -9452,7 +9971,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "kind": "choice",
             "values": [
               "booked",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -9482,7 +10001,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
       "occupies": {
         "cancel": {
           "field": "status",
-          "to": "canceled",
+          "to": "cancelled",
         },
         "cancelUntil": "12h",
         "duration": "minutes",
@@ -9766,6 +10285,22 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
       "when": {
         "model": "Booking",
         "timer": "remindBeforeClass",
+      },
+    },
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "messageReceived",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "replyTo": "email",
+      "to": "mail",
+      "when": {
+        "event": "created",
+        "model": "Message",
       },
     },
   ],
@@ -10610,7 +11145,6 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
         "into": "KitOrder",
         "item": "kit",
         "kind": "order",
-        "lead": 30,
         "line": "KitLine",
         "lines": "lines",
         "number": "number",
@@ -10713,6 +11247,11 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "field": "paid",
             "value": true,
           },
+        ],
+      },
+      "refund": {
+        "by": [
+          "staff",
         ],
       },
       "when": {

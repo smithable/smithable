@@ -19,12 +19,13 @@ import {
   modelNamed,
   names,
   relatedTitle,
+  said,
   type Texts,
   tableRef,
   type Within,
 } from "../../shared.js";
 import { type Favorites, filterCode } from "./filters.js";
-import { listed, PAGE, PAGED_ARGS } from "./rows.js";
+import { listed, PAGE, pagedArgs, pageOrder, queryOf, READ_KEY, readingOf } from "./rows.js";
 
 /** A searchable list's server function and route options: the search text is in the URL. */
 export function searchCode(
@@ -47,6 +48,8 @@ export function searchCode(
   /** The field the ux file sorts by, whose order another field's period does not replace. */
   sortedBy?: string,
   auth?: AuthIR,
+  /** The list has a reading view (docs/design/reading-view.md §3.2). */
+  reads?: boolean,
 ) {
   const n = names(model, t);
   // Filters and sorting live beside the search, in the address too (not inside a data page).
@@ -64,7 +67,7 @@ export function searchCode(
     (name) => model.fields.find((f) => f.name === name) as FieldIR,
   );
   const fn = `search${pascal(plural(model.name))}`;
-  const labels = fields.map((f) => (t.field(model, f).label ?? humanize(f.name)).toLowerCase());
+  const labels = fields.map((f) => said(t, t.field(model, f).label ?? humanize(f.name)));
   // A reference is searched by the related record's name, e.g. an order by its customer.
   const own = fields.filter((f) => f.type.kind !== "relation");
   const terms = [
@@ -97,7 +100,8 @@ export function searchCode(
     .map((f) =>
       f.type.kind === "relation" && f.type.model === USER_MODEL ? "user" : "* as schema",
     );
-  const placeholder = `Search by ${labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}` : labels[0]}`;
+  /** An expression: the app's words around the fields' labels. */
+  const placeholder = `w.searchBy([${labels.join(", ")}])`;
   if (filtering) {
     const periods = filtering.dates.filter((name) => !sortedBy || name === sortedBy);
     const ordered = filtering.columns.length > 0 || periods.length > 0;
@@ -115,13 +119,14 @@ export function searchCode(
       ? `data.q ? ${terms.length > 1 ? `or(${terms.join(", ")})` : terms[0]} : undefined`
       : "undefined";
     const view = favorites === "all";
-    const paged = `await ${n.data}.page(viewer, where, ${ordered ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined")}, ${PAGED_ARGS})`;
+    const by = ordered ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined");
+    const paged = `await ${n.data}.page(viewer, where, ${pageOrder(by, reads)}, ${pagedArgs(reads)})`;
     const keys = ["q", "sort", ...filtering.names];
     return {
       fn: `
 /** The ${inert(n.pluralLabel.toLowerCase())} matching the search and the filters, among those the viewer may read. */
 const ${fn} = createServerFn()
-  .validator(listQuery)
+  .validator(${queryOf(reads)})
   .handler(async ({ data${filtering.defaults ? ": given" : ""} }) => {${
     filtering.defaults
       ? `
@@ -147,12 +152,12 @@ const ${fn} = createServerFn()
     return {
       ...${unread ? "found" : `(${paged})`},
       canCreate: allows(${n.access}.create, viewer),
-      options: { ${filtering.options.join(", ")} },${favorites ? "\n      saved," : ""}${unread ? `\n      threads: ${n.data}.threadCounts(viewer, found.rows.map((row) => row.id)),` : ""}
+      options: { ${filtering.options.join(", ")} },${favorites ? "\n      saved," : ""}${unread ? `\n      threads: ${n.data}.threadCounts(viewer, found.rows.map((row) => row.id)),` : ""}${reads ? `\n      ${readingOf(n, "where", by)},` : ""}
     };
   });
 ${filtering.picks.join("")}`,
-      options: `  validateSearch: (s: Search) => optional({ ${keys.map((k) => (k === "unread" ? 'unread: String(s.unread) === "1" ? "1" : undefined' : k.includes(".") ? `${JSON.stringify(k)}: text(s[${JSON.stringify(k)}])` : `${k}: text(s.${k})`)).join(", ")}${view ? ', view: oneOf(s.view, ["saved"] as const)' : ""}, page: ${PAGE} }),
-  loaderDeps: ({ search }) => search,
+      options: `  validateSearch: (s: Search) => optional({ ${keys.map((k) => (k === "unread" ? 'unread: String(s.unread) === "1" ? "1" : undefined' : k.includes(".") ? `${JSON.stringify(k)}: text(s[${JSON.stringify(k)}])` : `${k}: text(s.${k})`)).join(", ")}${view ? ', view: oneOf(s.view, ["saved"] as const)' : ""}, page: ${PAGE}${reads ? READ_KEY : ""} }),
+  loaderDeps: ({ search${reads ? ": { _read, ...search }" : ""} }) => search,
   loader: ({ deps: { q, sort, ${view ? "view, " : ""}page, ...f } }) => ${fn}({ data: { q, sort, ${view ? "view, " : ""}f, page } }),
   // While a search or filter loads, the page stays (and its controls keep their focus).
   pendingMs: Number.POSITIVE_INFINITY,
@@ -175,18 +180,18 @@ ${filtering.picks.join("")}`,
     fn: `
 /** The ${inert(n.pluralLabel.toLowerCase())} matching the search, among those the viewer may read. */
 const ${fn} = createServerFn()
-  .validator(listQuery)
+  .validator(${queryOf(reads)})
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     const where = data.q ? ${terms.length > 1 ? `or(${terms.join(", ")})` : terms[0]} : undefined;
-    ${listed(n, "where", within, order)}
+    ${listed(n, "where", within, order, reads)}
   });
 `,
     options: within
       ? `  validateSearch: (s: Search) => optional({ q: text(s.q) }),
   loaderDeps: ({ search }) => ({ q: search.q }),
   loader: ({ deps }) => ${fn}({ data: { q: deps.q } }),`
-      : `  validateSearch: (s: Search) => optional({ q: text(s.q), page: ${PAGE} }),
+      : `  validateSearch: (s: Search) => optional({ q: text(s.q), page: ${PAGE}${reads ? READ_KEY : ""} }),
   loaderDeps: ({ search }) => ({ q: search.q, page: search.page }),
   loader: ({ deps }) => ${fn}({ data: { q: deps.q, page: deps.page } }),
   // While a search loads, the page stays (and the box keeps its focus and text), never the

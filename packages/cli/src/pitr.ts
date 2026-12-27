@@ -58,7 +58,15 @@ export function backupContinuous(
       ...childOptions(),
       stdio: "inherit",
     });
-    child.on("exit", (code) => done(code ?? 0));
+    child.on("error", (error) => {
+      io.err(`Litestream could not be started: ${error.message}\n`);
+      done(1);
+    });
+    // Ended by a signal it has no code, and the stream has stopped all the same.
+    child.on("exit", (code, signal) => {
+      if (signal) io.err(`Litestream was ended by ${signal}: nothing is streamed any more.\n`);
+      done(code ?? 1);
+    });
   });
 }
 
@@ -105,6 +113,14 @@ export function restoreAt(
     return 1;
   }
   const spec = ir;
+  const asked = [...new Set([...(options.bringBack ?? []), ...(options.undoChanges ?? [])])];
+  const unknown = asked.filter((name) => !spec.models.some((m) => m.name === name));
+  if (unknown.length) {
+    io.err(
+      `There is no kind of record named ${unknown.join(", ")}. The app has: ${spec.models.map((m) => m.name).join(", ")}. Nothing was written.\n`,
+    );
+    return 2;
+  }
   // The restored copy lives in a folder of its own, gone when this returns.
   const then = join(scratchDir("smithable-restore-", true), "then.db");
   try {
@@ -158,6 +174,13 @@ export function restoreAt(
           ? [{ model, table, title: field ? snake(dataKey(field)) : "id" }]
           : [];
       });
+      const absent = asked.filter((name) => !tables.some((t) => t.model.name === name));
+      if (absent.length) {
+        io.err(
+          `${absent.join(", ")}: there is no table for it both now and at that time, so nothing can be brought back. Nothing was written.\n`,
+        );
+        return 1;
+      }
       io.out(`Since ${at.toISOString().slice(0, 19).replace("T", " ")} UTC:\n`);
       for (const t of tables) {
         const sql = dataDiffSql({ table: t.table, title: t.title });

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promptTokens } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import {
   aiProviders,
@@ -8,6 +9,7 @@ import {
   ask,
   folderStore,
   proposalOutcome,
+  proposeFor,
   providersFor,
   speechProviders,
   usageLine,
@@ -15,6 +17,7 @@ import {
 import * as operations from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { loadSpec } from "./validate.js";
 
 test.each([false, true])(
   "a proposal carries the last operation's revision (another writer: %s)",
@@ -61,6 +64,32 @@ test.each([false, true])(
   },
 );
 
+test("a change's record leaves an unknown cost out, never as 0", async () => {
+  const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);
+  const call = { provider: "smithable", model: "m", tier: "smithable", currency: "EUR" } as const;
+  const recorded = async (cost?: number) => {
+    const usage = [{ ...call, inputTokens: 1, outputTokens: 1, ...(cost ? { cost } : {}) }];
+    const operation = { op: "addField", args: {}, description: "", destructive: false };
+    await applyProposal(
+      tempDir("smithable-proposal-"),
+      captureIo(),
+      "A field",
+      { kind: "change", files: { spec: "" }, operations: [operation], usage },
+      "original",
+    );
+    const trailer = run.mock.lastCall?.[4].trailer ?? "";
+    return JSON.parse(trailer.slice("Smithable-AI: ".length));
+  };
+  try {
+    expect(await recorded(0.25)).toMatchObject({ tokens: 2, cost: 0.25 });
+    const unknown = await recorded();
+    expect(unknown).toMatchObject({ tokens: 2 });
+    expect(unknown).not.toHaveProperty("cost");
+  } finally {
+    run.mockRestore();
+  }
+});
+
 test("a change a wording rule read says so, not that no model was used", () => {
   expect(usageLine([], "required-field")).toBe("Generator (required-field) · 0 tokens");
   expect(usageLine([])).toBe("No model was used");
@@ -80,6 +109,13 @@ test("what a request used: tokens in and out, the cost, and the calls the cache 
     ]),
   ).toBe(
     "Smithable model (m) · 1,200 tokens (1,000 in, 200 out) · $0.0030 · 1 of 2 calls from the cache",
+  );
+  const unknown = { ...call, inputTokens: 10, outputTokens: 0 };
+  expect(usageLine([unknown])).toBe(
+    "Smithable model (m) · 10 tokens (10 in, 0 out) · unknown cost",
+  );
+  expect(usageLine([{ ...unknown, cost: 0.003 }, unknown])).toBe(
+    "Smithable model (m) · 20 tokens (20 in, 0 out) · $0.0030 + unknown cost",
   );
 });
 
@@ -192,6 +228,68 @@ test("a request half of which can be done says both; only --part does the half (
   }
 });
 
+test("the largest example's change request stays under 85,000 tokens in the engine's own count", async () => {
+  vi.stubEnv("SMITHABLE_MODEL", "stand-in");
+  vi.stubEnv("SMITHABLE_MODEL_URL", "http://model.invalid/v1");
+  vi.stubEnv("SMITHABLE_MODEL_KEY", "none");
+  // A coder is set up, so the prompt also asks where each piece of custom code goes.
+  vi.stubEnv("SMITHABLE_CODER_COMMAND", "exit 1");
+  vi.stubEnv("SMITHABLE_CODER_LOCATION", "local");
+  let size = 0;
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+    const { messages, response_format } = JSON.parse(init.body);
+    const [system, user] = messages.map((m: { content: string }) => m.content);
+    size = promptTokens({ system, user, schema: response_format.json_schema.schema });
+    return Response.json({
+      model: "stand-in",
+      choices: [{ message: { content: '{"kind":"none","reason":"No."}' }, finish_reason: "stop" }],
+    });
+  });
+  // As much of a conversation as Studio sends: six turns, each side cut at 500 characters.
+  const said = "words ".repeat(100).slice(0, 500);
+  const conversation = Array.from({ length: 6 }, () => ({ request: said, reply: said }));
+  const examples = new URL("../../../examples/", import.meta.url);
+  const sizes: Record<string, number> = {};
+  try {
+    for (const name of readdirSync(examples)) {
+      const from = new URL(`${name}/`, examples);
+      if (!existsSync(new URL("smithable.yml", from))) continue;
+      const dir = tempDir("smithable-size-");
+      for (const file of readdirSync(from).filter((f) => /^smithable\..*yml$/.test(f)))
+        writeFileSync(join(dir, file), readFileSync(new URL(file, from)));
+      const io = captureIo();
+      const { ir } = loadSpec(dir, io);
+      size = 0;
+      // Every kind of record and every page is named: in the largest, every operation fits then.
+      const names = [
+        ...(ir?.models ?? []).map((m) => m.name),
+        ...(ir?.pages ?? []).map((p) => p.id),
+      ];
+      const request = `Rework ${names.join(", ")} for the new season`;
+      if (name === "ultra") {
+        // Ultra allows local models only. Check that first, then measure the full
+        // hosted prompt (the local tier gets a shorter one) in this temporary copy.
+        await proposeFor(dir, io, request, name, { conversation });
+        expect(size).toBe(0);
+        const context = join(dir, "smithable.context.yml");
+        writeFileSync(
+          context,
+          readFileSync(context, "utf8").replace("policy: local-only", "policy: best-available"),
+        );
+      }
+      await proposeFor(dir, io, request, name, { conversation });
+      expect(size, `${name}: ${io.stderr}`).toBeGreaterThan(0);
+      sizes[name] = size;
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+  const [largest] = Object.entries(sizes).sort(([, a], [, b]) => b - a);
+  // Past it, list fewer operations with their arguments; the provider refuses 100,000.
+  expect(largest?.[1], `${largest?.[0]} is the largest`).toBeLessThanOrEqual(85_000);
+});
+
 test("a proposal's outcome is logged under its id, for training data", () => {
   const dir = tempDir("smithable-ask-");
   proposalOutcome(dir, "p1", "declined");
@@ -206,66 +304,84 @@ test("a proposal's outcome is logged under its id, for training data", () => {
 test("Smith's notice says processed in the EU only when the service says so and only its model is allowed (T876)", async () => {
   const { aiInEu } = await import("./ask.js");
   const hosted = { SMITHABLE_MODEL: "m", SMITHABLE_MODEL_URL: "https://x" };
-  expect(aiInEu({ ...hosted, ASSISTANT_EU: "1" })).toBe(true);
-  expect(aiInEu(hosted)).toBe(false);
-  expect(aiInEu({ ...hosted, ASSISTANT_REGION: "the EU" })).toBe(false);
-  expect(aiInEu({ ASSISTANT_EU: "1" })).toBe(false);
+  expect(aiInEu({ ...hosted, ASSISTANT_EU: "1" }, ".")).toBe(true);
+  expect(aiInEu(hosted, ".")).toBe(false);
+  expect(aiInEu({ ...hosted, ASSISTANT_REGION: "the EU" }, ".")).toBe(false);
+  expect(aiInEu({ ASSISTANT_EU: "1" }, ".")).toBe(false);
   // A frontier model beside it: not every model runs where the service says.
   expect(
-    aiInEu({
-      ...hosted,
-      ASSISTANT_EU: "1",
-      SMITHABLE_FRONTIER: "anthropic",
-      SMITHABLE_FRONTIER_MODEL: "c",
-      ANTHROPIC_API_KEY: "k",
-    }),
+    aiInEu(
+      {
+        ...hosted,
+        ASSISTANT_EU: "1",
+        SMITHABLE_FRONTIER: "anthropic",
+        SMITHABLE_FRONTIER_MODEL: "c",
+        ANTHROPIC_API_KEY: "k",
+      },
+      ".",
+    ),
   ).toBe(false);
 });
 
 test("Smith's AI notice names where the policy's models run, and nothing without a model (legal-1.0 U6)", async () => {
   const { aiDestinations } = await import("./ask.js");
-  expect(aiDestinations({})).toEqual([]);
+  expect(aiDestinations({}, ".")).toEqual([]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "mistral-medium-latest",
-      SMITHABLE_MODEL_URL: "https://api.mistral.ai/v1",
-      SMITHABLE_FRONTIER: "bedrock",
-      SMITHABLE_FRONTIER_MODEL: "eu.anthropic.claude-sonnet-5-5",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "mistral-medium-latest",
+        SMITHABLE_MODEL_URL: "https://api.mistral.ai/v1",
+        SMITHABLE_FRONTIER: "bedrock",
+        SMITHABLE_FRONTIER_MODEL: "eu.anthropic.claude-sonnet-5-5",
+      },
+      ".",
+    ),
   ).toEqual([
     "the Smithable model, where the Smithable service runs it",
     "Anthropic's Claude on Amazon Bedrock, in the EU",
   ]);
   // The service's words for the hosted model, as given; never a place of the engine's own (T864).
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      ASSISTANT_PROVIDER: "the provider the service names",
-      ASSISTANT_REGION: "the region it names",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        ASSISTANT_PROVIDER: "the provider the service names",
+        ASSISTANT_REGION: "the region it names",
+      },
+      ".",
+    ),
   ).toEqual(["the provider the service names, in the region it names"]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      SMITHABLE_MODEL_LOCATION: "eu",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        SMITHABLE_MODEL_LOCATION: "eu",
+      },
+      ".",
+    ),
   ).toEqual(["the Smithable model, where the Smithable service runs it"]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      SMITHABLE_AI_POLICY: "local-only",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        SMITHABLE_AI_POLICY: "local-only",
+      },
+      ".",
+    ),
   ).toEqual([]);
   // An inference profile's prefix decides, whatever the region the calls start from.
   expect(
-    aiDestinations({
-      SMITHABLE_FRONTIER: "bedrock",
-      SMITHABLE_FRONTIER_MODEL: "global.anthropic.claude-sonnet-5-5",
-      AWS_REGION: "eu-north-1",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_FRONTIER: "bedrock",
+        SMITHABLE_FRONTIER_MODEL: "global.anthropic.claude-sonnet-5-5",
+        AWS_REGION: "eu-north-1",
+      },
+      ".",
+    ),
   ).toEqual(["Anthropic's Claude on Amazon Bedrock, outside the EU"]);
 });
 
@@ -286,28 +402,35 @@ test("the stronger model behind the Smithable model's address is named by the se
     model: "big",
   });
   const under = (location: string) =>
-    providersFor({
-      ...env,
-      ...named,
-      SMITHABLE_MODEL_STRONGER_LOCATION: location,
-      SMITHABLE_AI_POLICY: "eu-only",
-    })[0]?.stronger;
+    providersFor(
+      {
+        ...env,
+        ...named,
+        SMITHABLE_MODEL_LOCATION: "eu",
+        SMITHABLE_MODEL_STRONGER_LOCATION: location,
+        SMITHABLE_AI_POLICY: "eu-only",
+      },
+      ".",
+    )[0]?.stronger;
   expect(under("eu")).toEqual({ model: "big", location: "eu" });
   expect(under("elsewhere")).toBeUndefined();
 });
 
 test("Smith hears and speaks where the AI policy lets his requests go (smith-speech.md §3)", () => {
-  expect(speechProviders({})).toEqual([{ name: "browser" }]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "eu-only" })).toEqual([
+  expect(speechProviders({}, ".")).toEqual([{ name: "browser" }]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "eu-only" }, ".")).toEqual([
     { name: "browser", onDeviceOnly: true },
   ]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "local-only" })).toEqual([]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "allow:anthropic" })).toEqual([]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "local-only" }, ".")).toEqual([]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "allow:anthropic" }, ".")).toEqual([]);
   expect(
-    speechProviders({
-      SMITHABLE_AI_POLICY: "eu-only",
-      SMITHABLE_SPEECH_SERVICE: "/_smithable/speech",
-    }),
+    speechProviders(
+      {
+        SMITHABLE_AI_POLICY: "eu-only",
+        SMITHABLE_SPEECH_SERVICE: "/_smithable/speech",
+      },
+      ".",
+    ),
   ).toEqual([{ name: "browser", onDeviceOnly: true }, { name: "service" }]);
 });
 

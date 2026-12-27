@@ -1,4 +1,5 @@
 // A custom action (../actions.ts): its contract, and the fields of its input and output.
+
 import { isScalar } from "yaml";
 import {
   checkKeys,
@@ -9,8 +10,9 @@ import {
   readString,
 } from "../../context.js";
 import { type CustomActionIR, type FieldIR, type ModelIR, USER_MODEL } from "../../ir.js";
+import { missingIn } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
-import { parseFieldShorthand } from "../field-type.js";
+import { parseFieldShorthand, typeMeant } from "../field-type.js";
 import { FIELD_NAME_PATTERN } from "../names.js";
 
 /**
@@ -75,7 +77,9 @@ export function readContract(
               at,
               "unknown-field",
               `${label}: ${modelName} has no field named "${field}".`,
-              didYouMean(
+              ...missingIn(
+                modelName,
+                "field",
                 field,
                 (model?.fields ?? []).map((x) => x.name),
               ),
@@ -195,7 +199,7 @@ export function readFields(
       );
       continue;
     }
-    if (type.kind === "relation") ctx.reference("model", type.model, value);
+    if (type.kind === "relation") ctx.reference("model", type.model, value, typeMeant(type));
     // A list of records is always required: it is the rows the action runs on.
     const must = required || type.kind === "choice" || (type.kind === "relation" && type.many);
     fields.push({ name: key, type, required: must, unique: false });

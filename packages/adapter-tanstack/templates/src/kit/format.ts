@@ -26,6 +26,118 @@ export function titleOf(value: unknown): string {
 }
 
 /**
+ * What a line of the activity log says was done: an action by its button's label where it has one,
+ * the app's own events in the app's language, else the action's name in words (markSent → mark sent).
+ */
+export function didText(action: string, labels: Record<string, string> = {}): string {
+  const label = own(labels, action);
+  if (label) return small(label);
+  return own(w.did as Record<string, string>, action) ?? inWords(action);
+}
+
+/** An action may be called what every object has (toString, valueOf): only the list's own count. */
+const own = (list: Record<string, string>, name: string) =>
+  Object.hasOwn(list, name) ? list[name] : undefined;
+
+/** A label inside a sentence starts small, unless its first word is written in capitals. */
+const small = (label: string) => label.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase());
+
+/** A name from the spec in words: markSent → mark sent. */
+const inWords = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+
+/** The fields a line of the log says were changed, by their labels; one since gone, by its name in words. */
+export const fieldTexts = (
+  names: string[] | null,
+  fields: readonly { name: string; label: string }[] = [],
+): string[] | null =>
+  names?.map((name) => {
+    const label = fields.find((f) => f.name === name)?.label;
+    return label ? small(label) : inWords(name);
+  }) ?? null;
+
+/** Notes are also used to decide refunds. Translate only on display, leaving provider text alone. */
+export function paymentNote(note: string, notes = w.paymentNotes): string {
+  if (Object.hasOwn(notes, note)) {
+    const text = notes[note as keyof typeof notes];
+    if (typeof text === "string") return text;
+  }
+  const amount = /^an amount of (\S+) cannot be paid in (\S+)$/.exec(note);
+  if (amount) return notes["an amount of … cannot be paid in …"](amount[1], amount[2]);
+  const status = /^the provider answered (\d{3})$/.exec(note);
+  return status ? notes["the provider answered …"](status[1]) : note;
+}
+
+export function deliveryReason(error: string, reasons = w.deliveryReasons): string {
+  const plain = (value: string) => {
+    const text = reasons[value as keyof typeof reasons];
+    return typeof text === "string" ? text : value;
+  };
+  const one = (value: string) => {
+    let match = /^Not sent: (.+)\.$/.exec(value);
+    if (match) return reasons["Not sent: …."](plain(match[1]));
+    match = /^The address of (.+) is refused: (.+)\.$/.exec(value);
+    if (match) return reasons["The address of … is refused: …."](match[1], plain(match[2]));
+    match = /^a browser's push address was refused: (.+)$/.exec(value);
+    if (match) return reasons["a browser's push address was refused: …"](plain(match[1]));
+    match = /^the push service answered (\d{3})$/.exec(value);
+    if (match) return reasons["the push service answered …"](match[1]);
+    match = /^the egress proxy refused it \((\d{3})\)$/.exec(value);
+    if (match) return reasons["the egress proxy refused it (…)"](match[1]);
+    match = /^Proxy response \((\d{3})\)$/.exec(value);
+    if (match) return reasons["Proxy response (…)"](match[1]);
+    match = /^(.+) answered (\d{3})\.$/.exec(value);
+    if (match) return reasons["… answered …."](match[1], match[2]);
+    match = /^(\S+) is on a private or local network \((\S+)\)$/.exec(value);
+    if (match) return reasons["… is on a private or local network (…)"](match[1], match[2]);
+    match =
+      /^The hosted service does not let the app call (.+): connect its address on the project's Connections page\.$/.exec(
+        value,
+      );
+    if (match)
+      return reasons[
+        "The hosted service does not let the app call …: connect its address on the project's Connections page."
+      ](match[1]);
+    return plain(value);
+  };
+  const result = /^The result was not recorded: ([\s\S]+)$/.exec(error);
+  if (result) return reasons["The result was not recorded: …"](result[1]);
+  // A push records a separate failure for each browser.
+  if (Object.hasOwn(reasons, error)) return plain(error);
+  return error.split("; ").map(one).join("; ");
+}
+
+/** What a line keeps for an undo or a restore (ids, values as they were) is not for reading. */
+const FOR_UNDO = new Set(["ids", "trashedAt", "with"]);
+const forUndo = (value: unknown): boolean =>
+  value == null ||
+  (Array.isArray(value) ? !value.length || value.some(forUndo) : typeof value === "object");
+
+/**
+ * What a line of the log says besides, each value as text: an action by what `did` calls it, the
+ * app's own sentences in its language. The names get their words where the line is drawn.
+ */
+export function detailTexts(
+  details: Record<string, unknown> | null,
+  did: (action: string) => string,
+): Record<string, string> | null {
+  if (!details) return null;
+  const said = w.detailSaid as Record<string, Record<string, string>>;
+  return Object.fromEntries(
+    Object.entries(details)
+      .filter(([name, value]) => !FOR_UNDO.has(name) && !forUndo(value))
+      .map(([name, value]) => {
+        const text = String(value);
+        if (name === "by" || name === "action") return [name, did(text)];
+        if (typeof value === "boolean") return [name, small(value ? w.yes : w.no)];
+        if (name === "note") return [name, paymentNote(text)];
+        const known = said[name]?.[text];
+        if (typeof known === "string") return [name, known];
+        return [name, name === "error" ? deliveryReason(text) : text];
+      }),
+  );
+}
+
+/**
  * A date or date-time as a record's name says it (docs/design/record-names.md §1), short:
  * "Mon 19 Oct, 08:00", a date alone "Mon 19 Oct". Nothing for no value.
  */
@@ -57,11 +169,11 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
     case "bool":
       return value ? w.yes : w.no;
     case "picture":
-      return typeof value === "object" && value && "alt" in value ? String(value.alt) : "Picture";
+      return typeof value === "object" && value && "alt" in value ? String(value.alt) : w.picture;
     case "pictures": {
       // The cover's description; no pictures reads as nothing.
       const cover = Array.isArray(value) ? value[0] : undefined;
-      return cover ? String(cover.alt || "Picture") : "—";
+      return cover ? String(cover.alt || w.picture) : "—";
     }
     case "file":
       return typeof value === "object" && value && "name" in value ? String(value.name) : "—";
@@ -149,7 +261,7 @@ export function compactText(n: number): string {
       ? [1e9, w.billionShort]
       : shown(1e3) >= 1000
         ? [1e6, w.millionShort]
-        : Math.abs(n) >= 1e4
+        : Math.abs(n) >= 1e3
           ? [1e3, w.thousandShort]
           : [1, ""];
   return `${numberText(n / scale, { max: scale === 1 ? 2 : 1 })}${word}`;

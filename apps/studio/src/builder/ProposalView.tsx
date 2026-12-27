@@ -139,8 +139,8 @@ export function ProposalView({
                 <p key={c.says}>{c.says}</p>
               ))}
               <p className="text-muted">
-                If you change it, confirm the rule again beside its deadline in Settings. Until then
-                it is shown as an open question.
+                If you change it, confirm the rule again under Behavior, beside its deadline in
+                Capacity. Until then it is shown as an open question.
               </p>
             </section>
           )}
@@ -223,7 +223,7 @@ export function ProposalView({
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
       {proposal.kind === "failed" && (
         <>
-          <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+          <p className="text-sm text-red-700">{plainFailure(proposal)}</p>
           {proposal.report && <ReportThis of={{ id: proposal.id, kind: "failed", scope }} />}
         </>
       )}

@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 import { plainFailure, plainRefusal } from "./refusal";
 
+const refused = (output: string, asWritten?: boolean) => plainRefusal({ output }, asWritten);
+
 test("a refusal loses the files' language in Builder", () => {
   expect(
-    plainRefusal(
+    refused(
       [
         "removeField would make smithable.yml invalid.",
         'smithable.yml:39:18  error  The formula of shippingCost names "weight", which Order does not have.',
@@ -13,22 +15,52 @@ test("a refusal loses the files' language in Builder", () => {
   ).toBe(
     'The formula of shippingCost names "weight", which Order does not have.\nChange the formula first.',
   );
-  expect(plainRefusal('addField: "type" is missing.')).toBe("Fill in “Type”.");
+  expect(refused('addField: "type" is missing.')).toBe("Fill in “Type”.");
   expect(
-    plainRefusal(
+    refused(
       'Model name "order line" must start with a capital letter and use only letters and digits.',
     ),
   ).toBe(
     "“order line” cannot be the name of a kind of record: use letters, digits and spaces, starting with a letter.",
   );
+  // A new name written as the files have it (Rename in Code mode) takes no spaces: the rule itself.
+  const rule =
+    'Action name "plan calls" must start with a lowercase letter and use only letters and digits.';
+  expect(refused(`${rule}\n`, true)).toBe(rule);
   // Already plain: as it is.
-  expect(plainRefusal('Customer already has a field named "email".')).toBe(
+  expect(refused('Customer already has a field named "email".')).toBe(
     'Customer already has a field named "email".',
   );
 });
 
+test("a line of the changed text is no part of the reason", () => {
+  expect(
+    refused(
+      [
+        "addField would make smithable.yml invalid.",
+        'smithable.yml:9:14 (in the changed text)  error  There is no model named "Projct".',
+        '    hint: Did you mean "Project"?',
+      ].join("\n"),
+    ),
+  ).toBe('There is no model named "Projct".\nDid you mean "Project"?');
+});
+
+test("a mistake from before the change is not said to be the change's", () => {
+  const problem = 'smithable.content.yml:3:5  error  Unknown key "titel".';
+  expect(
+    refused(
+      ["smithable.content.yml had errors before this change; fix them first.", problem].join("\n"),
+    ),
+  ).toBe(
+    'The app\'s description had a mistake before this change. Mend it under Code first:\nUnknown key "titel".',
+  );
+  expect(refused(["The new smithable.yml still has errors.", problem].join("\n"))).toBe(
+    'Unknown key "titel".',
+  );
+});
+
 test("files changed outside Studio are named in plain words, never 'commit or discard' (T1697)", () => {
-  const said = plainRefusal(
+  const said = refused(
     "Commit or discard these changes first:\n  ?? public/media/\n   M src/custom/a.ts\n",
   );
   expect(said).toBe(
@@ -37,37 +69,26 @@ test("files changed outside Studio are named in plain words, never 'commit or di
   expect(said).not.toMatch(/commit|discard/i);
 });
 
-const FORM =
-  "A contact form's model cannot link to other records (Enquiry has job): visitors would have to choose among them.";
-
-test("a contact form linked to other records is refused with the reason and a next step", () => {
-  const said = plainRefusal(
-    [
-      "editSpec would make smithable.yml invalid.",
-      `smithable.yml:39:18  error  ${FORM}`,
-      "    hint: Use a model of its own for messages, e.g. Message with name, email and message.",
-    ].join("\n"),
-  );
-  expect(said).toBe(
-    "The contact form cannot use “Enquiry”: its field “Job” links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.",
+test("core's plain words are said instead of what the tool printed", () => {
+  const plain = "There is no page called “Hom”. Did you mean “Home”?";
+  expect(plainRefusal({ output: 'There is no page named "hom".\n', plain })).toBe(plain);
+  expect(plainFailure({ message: "No model found a change that applies. x", plain })).toBe(
+    `I could not make that change, so nothing was changed. ${plain}`,
   );
 });
 
-test("Smith's failed request says in the owner's words what to ask instead", () => {
-  const section = plainFailure(
-    "No model found a change that applies. addSection: A section shows records, or is text, a calculator or custom, or of a kind: one of them.",
+test("Smith's failed request without plain words loses the operation's and the file's name", () => {
+  const failed = (message: string) => plainFailure({ message });
+  expect(
+    failed(
+      'No model found a change that applies. addField: addField would make smithable.yml invalid. Unknown type "strng".\nUse one of the types.',
+    ),
+  ).toBe(
+    'I could not make that change, so nothing was changed. Unknown type "strng".\nUse one of the types.',
   );
-  expect(section).toContain("nothing was changed");
-  expect(section).toContain("a section of its own");
-  const key = plainFailure(
-    'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "paragraph" in "hero".',
+  expect(failed("No model found a change that applies. Customer: two are the same.")).toBe(
+    "I could not make that change, so nothing was changed. Customer: two are the same.",
   );
-  expect(key).toContain("The “Hero” section has no “paragraph” text.");
-  expect(key).not.toMatch(/setText|smithable|Unknown key/);
-  // With a second problem beside it the message stays whole, so neither is hidden.
-  const two =
-    'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "paragraph" in "hero". "title" is missing.';
-  expect(plainFailure(two)).toBe(two);
-  // A reason not known here is left as it is.
-  expect(plainFailure("No model answered.")).toBe("No model answered.");
+  // Another message is left as it is.
+  expect(failed("No model answered.")).toBe("No model answered.");
 });

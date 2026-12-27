@@ -4,11 +4,20 @@ import { existsSync, lstatSync, readlinkSync, rmSync } from "node:fs";
 import { join, sep } from "node:path";
 import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
+import { copiesBehind } from "./copies.js";
 import { generate, readRecord } from "./generate.js";
-import { git, gitRead, ownRepository, trailer } from "./git.js";
+import { git, gitRead, indexRefusal, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
-import type { RuntimeStage } from "./op-flags.js";
+import {
+  hasOlderRules,
+  RULE_PATHS,
+  ruleChanges,
+  rulesSaid,
+  ruleTexts,
+  writeRules,
+} from "./older-rules.js";
+import type { OpFlags, RuntimeStage } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -16,6 +25,7 @@ import {
   type RuntimeDependencies,
   runtimeDependencyBackup,
 } from "./op-recovery.js";
+import { sayLongWork } from "./project-mutation.js";
 import { projectRevision, revisionAt } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import {
@@ -27,6 +37,8 @@ import {
   treeText,
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
+import { customLines } from "./upgrade.js";
+import { loadSpec } from "./validate.js";
 
 const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
 
@@ -62,12 +74,72 @@ function clean(dir: string): boolean {
 export function runtimeContinues(dir: string, revision: string): boolean {
   if (!runtimeMatches(dir, revision) || !clean(dir)) return false;
   const parent = git(dir, ["rev-parse", "HEAD^"]);
-  return parent.ok && revisionAt(dir, parent.out) === revision;
+  return parent.ok && revisionAt(dir, parent.out, writtenByUpdate(dir)) === revision;
+}
+
+/** The project's own files that the update at HEAD wrote its rules in, as they were before it; undefined for one it made. */
+export function writtenByUpdate(dir: string): Record<string, string | undefined> {
+  return Object.fromEntries(
+    RULE_PATHS.flatMap((name) => {
+      if (!git(dir, ["diff", "--name-only", "HEAD^", "HEAD", "--", name]).out) return [];
+      const before = gitRead(dir, ["show", `HEAD^:./${name}`]);
+      return [[name, before.ok ? before.out : undefined]];
+    }),
+  );
 }
 
 export function runtimeMatches(dir: string, revision: string): boolean {
   const head = git(dir, ["log", "-1", "--format=%B"]);
   return trailer(head.out, "Smithable-Runtime") === revision;
+}
+
+/** What the update does otherwise for a command whose app it could not generate as it stands. */
+interface Candidate {
+  /** Changes the checked copy before it is generated; what it writes there is not committed. */
+  prepare?: (app: string) => void;
+  /** Hand-edited files of Smithable's that the update leaves alone: the command moves their edit. */
+  keep?: string[];
+}
+
+/** How a command that is no operation updates first, and what its host is told of it. */
+export type UpdateFirst = Candidate &
+  Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">;
+
+/**
+ * The silent update an edit makes first, for the other commands that regenerate the app: in a commit
+ * of its own, so theirs holds their own change. Called with the project's lock held, once the command
+ * has nothing left to refuse and before it writes. False when the command must stop, as said.
+ */
+export async function updateFirst(
+  dir: string,
+  io: Io,
+  { outcome, runtimeChecking, runtimeProgress, ...candidate }: UpdateFirst = {},
+): Promise<boolean> {
+  try {
+    const { ok, update } = await runtimePreflight(
+      dir,
+      io,
+      false,
+      (checking) => {
+        // It runs the app's own tests, which may never end: nobody waits behind them without a word.
+        if (checking) sayLongWork(dir, "The app has been updating to this version of Smithable");
+        runtimeChecking?.(checking);
+      },
+      runtimeProgress,
+      candidate,
+    );
+    if (update && outcome)
+      outcome.runtime = { commit: update.commit, revision: projectRevision(dir) };
+    if (!ok) {
+      if (outcome) outcome.runtimeFailed = true;
+      return false;
+    }
+    if (!update || runtimeContinues(dir, update.base)) return true;
+    io.err("The app changed during the runtime update. Look at it as it is now, then try again.\n");
+    return false;
+  } finally {
+    runtimeProgress?.(null);
+  }
 }
 
 type Preflight = { ok: boolean; update?: { commit: string; base: string } };
@@ -79,6 +151,7 @@ export async function runtimePreflight(
   setup?: boolean,
   onChecking?: (checking: boolean) => void,
   onStage?: (stage: RuntimeStage) => void,
+  { prepare, keep }: Candidate = {},
 ): Promise<Preflight> {
   const { compatible, differences } = runtimeDrift(dir);
   if (!differences.length) return { ok: true };
@@ -86,9 +159,14 @@ export async function runtimePreflight(
     io.err(`${runtimeUpgradeInstruction(dir)}\n`);
     return { ok: false };
   }
+  const behind = clean(dir) ? undefined : indexRefusal(dir);
+  if (behind) {
+    io.err(behind);
+    return { ok: false };
+  }
   if (!clean(dir)) {
     io.err(
-      "A runtime update is needed. Commit or set aside the local changes and retry. The files and your pending edit are unchanged.\n",
+      `A runtime update is needed, and there are local changes. ${uncommittedRefusal(dir, "then retry") ?? ""}The files and your pending edit are unchanged.\n`,
     );
     return { ok: false };
   }
@@ -116,14 +194,26 @@ export async function runtimePreflight(
     if (!listing.ok) throw new Error(listing.err);
     const tracked = listing.out.split("\0").filter(Boolean);
 
-    const previous = readRecord(app).files;
+    prepare?.(app);
+    const record = readRecord(app);
+    const previous = record.files;
     const staged = new ProjectWrites(app);
-    if (await generate(app, io, { tools: false, force: false, writes: staged }))
+    // What the app has from a rule that has changed since is said in its own files first, as an
+    // upgrade does. Not in a prepared copy, whose spec is not the project's.
+    const texts = ruleTexts(app);
+    const rules =
+      !prepare && hasOlderRules(dir)
+        ? writeRules(dir, texts, loadSpec(app, { out() {}, err() {} }))
+        : undefined;
+    const ruled = rules ? ruleChanges(app, texts, rules) : [];
+    if (ruled.length) staged.change(ruled);
+    if (await generate(app, io, { tools: false, force: false, keep, writes: staged }))
       throw new Error("generation failed.");
     const allowed = new Set([
       ...Object.keys(previous ?? {}),
       ...Object.keys(readRecord(app).files ?? {}),
       ...PACKAGE_INPUTS,
+      ...(rules ? RULE_PATHS : []),
       ".smithable/files.json",
       ".smithable/custom-code.json",
       "src/routeTree.gen.ts",
@@ -208,6 +298,8 @@ export async function runtimePreflight(
         "the project changed during the checks. Review the current project before retrying.",
       );
 
+    const behind = copiesBehind(dir, record, readRecord(app));
+    const said = `${rules ? rulesSaid(rules) : ""}${behind.map((line) => `${line}\n`).join("")}`;
     const dependencies: RuntimeDependencies = lstatSync(modules, { throwIfNoEntry: false })
       ? paths.some(resolvesAgain)
         ? "present"
@@ -234,7 +326,7 @@ export async function runtimePreflight(
       // Other writers can bypass the mutation lock. Stage only our recorded outputs, and also
       // refuse to advance a queued edit across unrelated changes made during publication.
       const published = writes.commit(
-        `smithable: Update app runtime\n\nSmithable-Runtime: ${base}`,
+        `smithable: Update app runtime\n\n${said ? `${said}\n` : ""}Smithable-Runtime: ${base}`,
       );
       if (!published.ok) throw new Error(`could not commit the runtime (${published.out}).`);
     } catch (error) {
@@ -248,7 +340,7 @@ export async function runtimePreflight(
       throw error;
     }
     const commit = git(dir, ["rev-parse", "HEAD"]).out;
-    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n`);
+    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n${said}`);
     try {
       finishRuntimeDependencies(dir, dependencies, true);
       endOp(dir);
@@ -313,14 +405,21 @@ function check(
     });
     let output = "";
     function keep(chunk: Buffer) {
-      output = (output + chunk.toString()).slice(-8192);
+      // Long enough that a line of the app's own code is not cut off before it is picked out.
+      output = (output + chunk.toString()).slice(-(1 << 20));
     }
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
     child.on("error", (error) => reject(new Error(`${phase} failed (${error.message}).`)));
     child.on("close", (status) => {
       if (status === 0) resolve();
-      else reject(new Error(`${phase} failed.\n${output.trim()}\n`));
+      else {
+        const custom = customLines(output);
+        const said = custom.length
+          ? `Your code in src/custom/ no longer fits what Smithable generates:\n${custom.map((l) => `  ${l.trim()}`).join("\n")}`
+          : output.slice(-8192).trim();
+        reject(new Error(`${phase} failed.\n${said}\n`));
+      }
     });
   });
 }

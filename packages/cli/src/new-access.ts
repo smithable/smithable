@@ -2,12 +2,14 @@ import {
   type Assumption,
   closestStarter,
   noticeMissing,
+  openButtons,
   ownWords,
   readDescription,
   readSharing,
   readsBothSharings,
   starterScore,
   visitorsMayLook,
+  visitorsReading,
 } from "@smithable/ai";
 import {
   type AuthIR,
@@ -388,8 +390,27 @@ export function keptPrivate(
   // The yes shows what the app is about, never what visitors themselves send in.
   const sent = visitorsMayLook(given) ? sentIn(ir, auth.public.create) : undefined;
   const read = auth.public.read.filter((m) => !sent || sent.has(m));
-  if (!read.length) return { files };
   const left = auth.public.read.filter((m) => !read.includes(m));
+  // Opened where the description does not sound public: said, with what opens, before the build.
+  const reading = visitorsReading(given);
+  const opened =
+    left.length && reading !== "read"
+      ? `Anyone may read the ${left.join(", ")} records, as you answered${reading ? ", though your description reads as private" : ""}. To close them: Who can, under No code.`
+      : undefined;
+  if (!read.length)
+    return {
+      files,
+      ...(opened
+        ? {
+            assumption: {
+              part: "visitors",
+              question: `Who may read the ${left.join(", ")} records without signing in?`,
+              chosen: opened,
+              options: ["Keep them private"],
+            },
+          }
+        : {}),
+    };
   const kinds = read.join(", ");
   const { pages, steps, untouched } = closedParts(
     ir,
@@ -438,10 +459,28 @@ export function keptPrivate(
     assumption: {
       part: "visitors",
       question: `Who may read the ${kinds} records without signing in?`,
-      chosen:
-        "Nobody: kept private until you choose to show them. To open them: Who can, under No code.",
+      chosen: `Nobody: kept private until you choose to show them. To open them: Who can, under No code.${opened ? ` ${opened}` : ""}`,
       options: [`Visitors may read the ${kinds} records`],
     },
+  };
+}
+
+/** A first build's files with no button of a public page to a page visitors cannot open (openButtons). */
+export function withOpenButtons(files: Record<string, string>): Record<string, string> {
+  const project = {
+    spec: files["smithable.yml"] ?? "",
+    auth: files["smithable.auth.yml"],
+    content: files["smithable.content.yml"],
+    ux: files["smithable.ux.yml"],
+  };
+  const led = openButtons(project, []);
+  if (led === project) return files;
+  return {
+    ...files,
+    "smithable.yml": led.spec,
+    ...(led.auth !== undefined ? { "smithable.auth.yml": led.auth } : {}),
+    ...(led.content !== undefined ? { "smithable.content.yml": led.content } : {}),
+    ...(led.ux !== undefined ? { "smithable.ux.yml": led.ux } : {}),
   };
 }
 

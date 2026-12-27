@@ -53,7 +53,7 @@ test("the routes inside are guarded by the data page's rule, titled by the model
   // No text marker points at the data page's own title from a model's list.
   expect(list).not.toContain('page="admin"');
   expect(list).toContain("orderData.list(viewer, where, 501)");
-  expect(list).toContain("The newest 500 are shown");
+  expect(list).toContain("{w.newestShown(500, ");
   expect(file("src/routes/admin/orders/$id.tsx")).toContain('pageAccess["admin"]');
   // A related record opens inside the data page, not on its crud page.
   expect(file("src/routes/admin/customers/$id.tsx")).toContain('"/admin/orders/$id"');
@@ -62,7 +62,9 @@ test("the routes inside are guarded by the data page's rule, titled by the model
 
 test("only the models a data page shows get a count; every list takes a limit, for an app's own code", () => {
   expect(file("src/generated/order.server.ts")).toContain("limit?: number");
-  expect(file("src/generated/order.server.ts")).toContain("count(viewer: Viewer | null)");
+  expect(file("src/generated/order.server.ts")).toContain(
+    "count(viewer: Viewer | null, where?: SQL)",
+  );
   const ordinary = generateApp(
     validateSpec({ path: "s", text: spec.replace("  admin: { data: all }\n", "") }).ir as SpecIR,
     { smithableVersion: "0.0.0", auth, content: emptyContent() },

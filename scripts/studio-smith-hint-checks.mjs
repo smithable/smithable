@@ -2,11 +2,14 @@
 // over, spent only by the person's own opening, kept across a reload, and kept for the page's life
 // when the browser refuses storage. Run from test-studio-look.mjs on its own fixture.
 import assert from "node:assert/strict";
+import { toolbarAction } from "./studio-form-checks.mjs";
+import { fakeDetector } from "./studio-speech-checks.mjs";
+import { fakeSpeech } from "./studio-voice-welcome-checks.mjs";
 
 const TEXT = "Need a hand? Ask Smith";
 const KEY = "smithable:smith-hint:";
 
-async function open(browser, base, name, { viewport, denied }) {
+async function open(browser, base, name, { viewport, denied, prepare }) {
   const context = await browser.newContext({ viewport });
   await context.addInitScript(
     ([project, refuse, prefix]) => {
@@ -22,6 +25,7 @@ async function open(browser, base, name, { viewport, denied }) {
     [name, denied === true, KEY],
   );
   const page = await context.newPage();
+  await prepare?.(page);
   await page.goto(`${base}/?guide=off`);
   await page
     .frameLocator('iframe[title="App preview"]')
@@ -35,11 +39,44 @@ const hint = (page) => page.getByRole("button", { name: TEXT, exact: true });
 const stored = (page) =>
   page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)), KEY);
 
+// The title is read again until he has stayed folded for a second: a Smith that opens just after
+// one read is folded too. One click for each time he is seen open, however slowly the title follows.
 async function fold(page) {
-  if ((await face(page).getAttribute("title")) === "Hide Smith") await face(page).click();
-  await page.waitForFunction(() =>
-    document.querySelector('button.smith-chip[aria-pressed][title="Show Smith"]'),
+  await page.waitForFunction(
+    () => {
+      const chip = document.querySelector("button.smith-chip[aria-pressed]");
+      window.folding ??= { clicked: false, held: 0 };
+      const state = window.folding;
+      if (chip?.title === "Hide Smith") {
+        if (!state.clicked) chip.click();
+        Object.assign(state, { clicked: true, held: 0 });
+        return false;
+      }
+      const folded = chip?.title === "Show Smith";
+      if (folded) state.clicked = false;
+      state.held = folded ? state.held + 1 : 0;
+      if (state.held < 5) return false;
+      delete window.folding;
+      return true;
+    },
+    null,
+    { polling: 250 },
   );
+}
+
+/**
+ * Folds Smith where the pointer to bring him back is due, and puts it away: it comes first, in the
+ * hint's own place, and the hint in the moment it goes. So once it has gone, a hint that is due is
+ * there (T5235).
+ */
+async function foldPastPointer(page) {
+  await fold(page);
+  const pointer = page.getByRole("button", {
+    name: "Tap or click Smith to bring him back.",
+    exact: true,
+  });
+  await pointer.click({ timeout: 30000 });
+  await pointer.waitFor({ state: "detached" });
 }
 
 async function inWindow(page, locator) {
@@ -70,14 +107,6 @@ async function givesWay(page, label, phone) {
     `${label}: nothing lies over the More menu's first control`,
   );
   await hint(page).waitFor({ state: "hidden" });
-  // T4754: the call shares the hint's place and stays; its layer is under the open menu's.
-  const layers = await item.evaluate((button) => {
-    const layer = (element) => Number(getComputedStyle(element).zIndex);
-    let menu = button;
-    while (menu && !layer(menu)) menu = menu.parentElement;
-    return [layer(document.querySelector("[data-smith-hint]").parentElement), layer(menu)];
-  });
-  assert.ok(layers[0] < layers[1], `${label}: the call under the folded Smith lies under the menu`);
   await page.keyboard.press("Escape");
   await back();
 
@@ -106,6 +135,58 @@ async function givesWay(page, label, phone) {
   await library.getByRole("button", { name: "Close", exact: true }).click();
   await library.waitFor({ state: "detached" });
   await back();
+}
+
+/**
+ * T4754: a call under the folded Smith shares the hint's place and stays. An open More menu lies
+ * over it where the two meet, and after Escape End call can be pressed (T5054).
+ */
+async function callUnderMenu(browser, base, name, label, viewport) {
+  const { context, page } = await open(browser, base, name, {
+    viewport,
+    prepare: async (page) => {
+      await fakeSpeech(page, { allowCall: true });
+      await fakeDetector(page);
+      await page.route("**/api/project", async (route) => {
+        const response = await route.fetch({ maxRetries: 1 });
+        const json = { ...(await response.json()), speech: [{ name: "browser" }] };
+        await route.fulfill({ response, json });
+      });
+    },
+  });
+  // A phone starts with Smith folded, and a call is started from his panel.
+  if ((await face(page).getAttribute("title")) === "Show Smith") await face(page).click();
+  await page.getByRole("button", { name: "Start call", exact: true }).click();
+  await page.getByRole("button", { name: "End call", exact: true }).waitFor();
+  await fold(page);
+  const end = page
+    .locator("[data-studio-header]")
+    .getByRole("button", { name: "End call", exact: true });
+  await end.waitFor();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const menu = page.getByRole("group", { name: "More Studio controls" });
+  await menu.waitFor();
+  const over = await menu.boundingBox();
+  const under = await end.locator("..").boundingBox();
+  const left = Math.max(over.x, under.x);
+  const right = Math.min(over.x + over.width, under.x + under.width);
+  const top = Math.max(over.y, under.y);
+  const bottom = Math.min(over.y + over.height, under.y + under.height);
+  assert.ok(left < right && top < bottom, `${label}: the open menu and the call overlap`);
+  assert.ok(
+    await menu.evaluate(
+      (node, [x, y]) => node.contains(document.elementFromPoint(x, y)),
+      [(left + right) / 2, (top + bottom) / 2],
+    ),
+    `${label}: where they overlap, the menu lies over the call`,
+  );
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  // A click waits until nothing else would take it, and fails when something stays over the button.
+  await end.click({ timeout: 10000 });
+  await end.waitFor({ state: "detached" });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await context.close();
 }
 
 export async function checkSmithHint(browser, base, name) {
@@ -140,19 +221,32 @@ export async function checkSmithHint(browser, base, name) {
     );
     assert.equal(await hint(page).count(), 0, `${label}: the hint goes once Smith opens`);
     assert.equal((await stored(page)).length, 1, `${label}: the opening is remembered`);
-    // Folded again, and after a reload: it does not come back.
-    await fold(page);
-    await page.waitForTimeout(1200);
+    // Folded again, and after a reload: it does not come back. The pointer is made due each time.
+    await (await toolbarAction(page, "Help")).click();
+    await page.getByRole("button", { name: "Show hints again", exact: true }).click();
+    await foldPastPointer(page);
     assert.equal(await hint(page).count(), 0, `${label}: spent, it stays gone`);
+    await page.evaluate(() => localStorage.removeItem("smithable:seen-hint:smith-hidden"));
     await page.reload();
     await page
       .frameLocator('iframe[title="App preview"]')
       .locator("body[data-hydrated=true]")
       .waitFor({ timeout: 90000 });
-    await fold(page);
-    await page.waitForTimeout(1200);
+    // A phone starts with him folded, and opening him there would spend the hint anew: he is
+    // folded in the wide window, where he is on screen.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await foldPastPointer(page);
+    await page.setViewportSize(viewport);
+    await page.waitForFunction((width) => innerWidth === width, viewport.width);
     assert.equal(await hint(page).count(), 0, `${label}: spent, it stays gone after a reload`);
     await context.close();
+    await callUnderMenu(
+      browser,
+      base,
+      name,
+      label,
+      label === "desktop" ? { width: 1440, height: 900 } : viewport,
+    );
   }
 
   // A browser that refuses storage: the hint goes for the life of the page, and is back after a

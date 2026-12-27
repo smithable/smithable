@@ -59,7 +59,11 @@ test("a label is the description's first sentence, or the key made readable", ()
   expect(
     labelOf("currency", { description: "ISO 4217 currency code, e.g. EUR. Used for money." }),
   ).toBe("ISO 4217 currency code, e.g. EUR");
-  expect(labelOf("defaultRole", {})).toBe("Default Role");
+  expect(labelOf("defaultRole", {})).toBe("Default role");
+  // A heading is in sentence case, also when the description is too long to serve (T4912).
+  expect(labelOf("secondButton", { description: "A long sentence, ".repeat(6) })).toBe(
+    "Second button",
+  );
 });
 
 test("a key with an operation of its own goes through it; the rest through editSpec", () => {
@@ -132,6 +136,17 @@ test("a role's grants go through grant", () => {
     "grant",
     { role: "sales", what: "delete", names: ["none"] },
   ]);
+  // No actions named is the key left out (editSpec); none only when it is what was chosen (T5767).
+  expect(operationFor(auth, ["roles", "sales", "actions"], undefined)).toBeUndefined();
+  expect(operationFor(auth, ["roles", "sales", "actions"], [])).toBeUndefined();
+  expect(operationFor(auth, ["roles", "sales", "actions"], "none")).toEqual([
+    "grant",
+    { role: "sales", what: "actions", names: ["none"] },
+  ]);
+  expect(operationFor(auth, ["roles", "sales", "actions"], ["close"])).toEqual([
+    "grant",
+    { role: "sales", what: "actions", names: ["close"] },
+  ]);
   expect(operationFor(auth, ["roles", "sales"], "all")).toEqual([
     "grant",
     { role: "sales", what: "all" },
@@ -140,8 +155,12 @@ test("a role's grants go through grant", () => {
 });
 
 test("a grant is all or a list of names, offering the app's pages, kinds of record or actions", () => {
-  const grant = [{ enum: ["all"] }, { type: "array", items: { type: "string" } }];
-  expect(wordOrList(grant)).toEqual({ word: "all", list: grant[1] });
+  const list = { type: "array", items: { type: "string" } };
+  expect(wordOrList([{ enum: ["all"] }, list])).toEqual({ words: [{ word: "all" }], list });
+  // A role's actions may be none too: a choice of its own that says what it is.
+  expect(
+    wordOrList([{ enum: ["all"] }, { enum: ["none"], description: "No action." }, list]),
+  ).toEqual({ words: [{ word: "all" }, { word: "none", says: "No action." }], list });
   expect(wordOrList([{ type: "string" }, { type: "object" }])).toBeUndefined();
   const spec = { models: { Customer: {} }, pages: { home: {} }, actions: { close: {} } };
   const auth = "smithable.auth.yml";
@@ -152,7 +171,7 @@ test("a grant is all or a list of names, offering the app's pages, kinds of reco
   expect(choicesFor("smithable.yml", ["models"], spec)).toEqual([]);
 });
 
-test("a field is renamed through renameField; other entries offer no rename", () => {
+test("an entry is renamed through its own operation; others offer no rename", () => {
   expect(renameFor("smithable.yml", ["models", "Customer", "fields", "phone"], "mobile")).toEqual([
     "renameField",
     { model: "Customer", from: "phone", to: "mobile" },
@@ -165,10 +184,19 @@ test("a field is renamed through renameField; other entries offer no rename", ()
     "renamePage",
     { from: "home", to: "start" },
   ]);
+  expect(renameFor("smithable.yml", ["actions", "merge"], "join")).toEqual([
+    "renameAction",
+    { from: "merge", to: "join" },
+  ]);
+  expect(renameFor("smithable.yml", ["queries", "churnRisk"], "atRisk")).toEqual([
+    "renameQuery",
+    { from: "churnRisk", to: "atRisk" },
+  ]);
   expect(renameFor("smithable.ux.yml", ["pages", "home"], "start")).toBeUndefined();
+  expect(renameFor("smithable.yml", ["timers", "remind"], "nudge")).toBeUndefined();
 });
 
-test("a page and an action are taken away through their own operations", () => {
+test("a page, an action and a query are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["pages", "team"], undefined)).toEqual([
     "removePage",
     { page: "team" },
@@ -176,6 +204,10 @@ test("a page and an action are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["actions", "merge"], undefined)).toEqual([
     "removeAction",
     { action: "merge" },
+  ]);
+  expect(operationFor("smithable.yml", ["queries", "atRisk"], undefined)).toEqual([
+    "removeQuery",
+    { query: "atRisk" },
   ]);
 });
 
@@ -196,6 +228,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "fields", "note"], undefined],
     ["smithable.yml", ["pages", "orders"], undefined],
     ["smithable.yml", ["actions", "ship"], undefined],
+    ["smithable.yml", ["queries", "atRisk"], undefined],
     ["smithable.ux.yml", ["pages", "orders", "icon"], "Box"],
     ["smithable.auth.yml", ["defaultAccess"], "private"],
     ["smithable.auth.yml", ["public", "read"], ["Order"]],
@@ -228,6 +261,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "schedule"], undefined],
     ["smithable.yml", ["models", "Order", "occupies"], undefined],
     ["smithable.yml", ["models", "Order", "unique"], [["customer", "number"]]],
+    ["smithable.yml", ["pages", "orders", "route"], "/sales"],
     ["smithable.yml", ["pages", "orders", "search"], ["name"]],
     ["smithable.yml", ["pages", "orders", "filters"], ["status"]],
     ["smithable.yml", ["pages", "orders", "export"], false],
@@ -250,6 +284,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.ux.yml", ["pages", "orders", "table", "totals"], ["total"]],
     ["smithable.ux.yml", ["pages", "orders", "table", "view"], "cards"],
     ["smithable.ux.yml", ["pages", "orders", "table", "sort"], "-total"],
+    ["smithable.ux.yml", ["pages", "orders", "table", "text"], "notes"],
     ["smithable.ux.yml", ["pages", "orders", "table", "actions"], "menu"],
     ["smithable.ux.yml", ["pages", "orders", "filters", "shown"], ["status"]],
     ["smithable.ux.yml", ["pages", "orders", "filters", "look"], "chips"],
@@ -272,6 +307,14 @@ test("every operation a control writes through is one core lists for its key", (
       `${file}:${path.join(".")}`,
     ).toContain(op);
   }
+});
+
+test("a card's text is a field, whatever its name, false for none, or left to the rule (T5736)", () => {
+  const set = (value: unknown) =>
+    operationFor("smithable.ux.yml", ["pages", "orders", "table", "text"], value);
+  expect(set("none")).toEqual(["setCardText", { page: "orders", field: "none" }]);
+  expect(set(false)).toEqual(["setCardText", { page: "orders", noText: true }]);
+  expect(set(undefined)).toEqual(["setCardText", { page: "orders" }]);
 });
 
 test("the Data keys go through their operations, a group's key written with the rest of it", () => {

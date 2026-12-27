@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -40,6 +40,7 @@ function run(
     biomeStatus = 0,
     envx = {},
     extra = [],
+    exec = [],
     node = String(process.versions.node.split(".")[0]),
     modules = "own",
   } = {},
@@ -109,7 +110,7 @@ fi
         0o755,
       );
     }
-    for (const [file, content] of extra) write(file, content);
+    for (const [file, content] of extra) write(file, content, exec.includes(file) ? 0o755 : 0o644);
     if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
@@ -183,15 +184,19 @@ test("kit templates select the generation snapshot and explain how to refresh it
   assert.ok(!failed.calls.includes("marked-tests"));
 });
 
-test("--lint builds for a Studio change and runs the starter tests for an example change", () => {
+test("--lint builds for a Studio or example change, and leaves the starter tests to CI by name (T5220)", () => {
   assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);
   assert.deepEqual(run("apps/studio/src/a.ts").calls, ["lint", "build", "marked"]);
-  assert.deepEqual(run("examples/barbers/smithable.yml").calls, [
-    "lint",
-    "build",
-    "exec vitest run packages/cli/src/from.test.ts",
-    "marked",
-  ]);
+  const example = run("examples/barbers/smithable.yml");
+  assert.deepEqual(example.calls, ["lint", "build", "marked"]);
+  assert.match(
+    example.out,
+    /starter are left to CI's units job: packages\/cli\/src\/from\.test\.ts\n/,
+  );
+  // CI's units job runs every test, with no path and no filter, so those too.
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const units = ci.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith("units:"));
+  assert.match(units, /\n {6}- run: pnpm test\n/);
 });
 
 test("--lint compares the committed schemas when core changed, with no build", () => {
@@ -222,7 +227,7 @@ test("--lint leaves the schemas to CI while Studio's walk runs, and still leaves
   assert.deepEqual(beside.calls, ["lint", "marked"]);
   assert.match(beside.out, /Studio's walk runs.*left to CI/);
   assert.equal(run("packages/core/src/ux.ts", guard("undefined")).calls.length, 3);
-  // A walk outside the queue: the gate says it is idle, and the starter tests would be refused.
+  // A walk outside the queue: the gate says it is idle.
   for (const changed of ["examples/barbers/smithable.yml", "apps/studio/src/a.ts"]) {
     const unqueued = run(changed, { ...guard('"a walk"'), gate: 0 });
     assert.equal(unqueued.status, 0, unqueued.err);
@@ -256,8 +261,8 @@ test("--lint sees committed changes, and runs both checks with no origin/main", 
   ]);
 });
 
-test("--lint gives no marker when a starter test or the idle check fails", () => {
-  for (const opts of [{ vitest: 1 }, { gate: 2 }]) {
+test("--lint gives no marker when an example's build or the idle check fails", () => {
+  for (const opts of [{ build: 2 }, { gate: 2 }]) {
     const failed = run("examples/a.yml", opts);
     assert.notEqual(failed.status, 0);
     assert.ok(!failed.calls.includes("marked"), failed.calls.join());
@@ -493,9 +498,42 @@ test("a full run waits for the load to fall below the cores, no longer than VERI
   }
 });
 
+test("verify.sh takes fnm's Node of CI's major when the shell has another (T5981)", () => {
+  const major = Number(process.versions.node.split(".")[0]);
+  const fnm = mkdtempSync(join(tmpdir(), "smithable-fnm-"));
+  try {
+    // A node that says it is the next major and otherwise is this one; the newest of two is taken.
+    for (const version of ["9.0", "10.0"]) {
+      const bin = join(fnm, "node-versions", `v${major + 1}.${version}`, "installation", "bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(
+        join(bin, "node"),
+        `#!/bin/sh\ncase "$2" in *versions.node*) echo ${major + 1} ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+        { mode: 0o755 },
+      );
+    }
+    // A newer one whose binary is gone is passed over.
+    const broken = join(fnm, "node-versions", `v${major + 1}.11.0`, "installation", "bin");
+    mkdirSync(broken, { recursive: true });
+    symlinkSync(join(fnm, "gone"), join(broken, "node"));
+    const r = run("packages/cli/src/a.ts", { node: String(major + 1), envx: { FNM_DIR: fnm } });
+    assert.equal(r.status, 0, r.err);
+    assert.match(
+      r.out,
+      new RegExp(`runs Node ${major}: using Node ${major + 1} from .*v${major + 1}\\.10\\.0`),
+    );
+  } finally {
+    rmSync(fnm, { recursive: true, force: true });
+  }
+});
+
 test("verify.sh asks first for CI's Node major and a worktree's own node_modules, and names the fix (T4195)", () => {
   const major = Number(process.versions.node.split(".")[0]);
-  const other = run("packages/cli/src/a.ts", { node: String(major + 1) });
+  // No fnm folder to take another Node from.
+  const other = run("packages/cli/src/a.ts", {
+    node: String(major + 1),
+    envx: { FNM_DIR: "/nonexistent" },
+  });
   assert.equal(other.status, 1);
   assert.match(
     other.err,
@@ -531,4 +569,155 @@ test("verify.sh never lets pnpm install: its own setting overrides an inherited 
     assert.equal(r.status, 0, r.err);
     assert.ok(r.deps.length > 0 && r.deps.every((d) => d === "false"), `${inherited}: ${r.deps}`);
   }
+});
+
+// T5033: three worktrees share one gate folder; `pnpm` stands in for a lint that runs until released.
+async function places(body) {
+  const root = mkdtempSync(join(tmpdir(), "smithable-places-"));
+  const write = (file, text, mode = 0o644) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text, { mode });
+  };
+  const clean = Object.fromEntries(Object.entries(env).filter(([k]) => k !== "CI"));
+  const runs = [];
+  const start = (name) => {
+    const dir = join(root, name);
+    write(`${name}/scripts/verify.sh`, verify, 0o755);
+    write(`${name}/scripts/gate.sh`, "#!/bin/sh\nexit 0\n", 0o755);
+    write(`${name}/scripts/mark-verified.sh`, "#!/bin/sh\necho tree\n", 0o755);
+    write(`${name}/scripts/embed.mjs`, "");
+    write(`${name}/node_modules/.bin/biome`, "", 0o755);
+    write(
+      `${name}/bin/pnpm`,
+      `#!/bin/sh\necho $$ > ${root}/${name}.stub\nwhile [ ! -e ${root}/${name}.release ] && [ -d ${root} ]; do sleep 0.2; done\n`,
+      0o755,
+    );
+    // A commit that origin/main names too: nothing is changed, so --lint is the lint alone.
+    for (const args of [
+      ["init", "-q"],
+      ["add", "-A"],
+      ["commit", "-qm", "main"],
+      ["update-ref", "refs/remotes/origin/main", "HEAD"],
+    ]) {
+      const git = ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args];
+      assert.equal(spawnSync("git", git, { env: clean }).status, 0, args.join(" "));
+    }
+    const child = spawn("bash", ["scripts/verify.sh", "--lint"], {
+      cwd: dir,
+      env: {
+        ...clean,
+        PATH: `${join(dir, "bin")}:${clean.PATH}`,
+        GATE_HOME: root,
+        SESSION: name,
+        VERIFY_LINT_POLL: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const run = { child, out: "", done: new Promise((ok) => child.on("exit", ok)) };
+    child.stdout.on("data", (d) => {
+      run.out += d;
+    });
+    child.stderr.on("data", (d) => {
+      run.out += d;
+    });
+    runs.push(run);
+    return run;
+  };
+  const until = async (what) => {
+    // Long: this runs beside everything else a machine does; it ends the moment the thing is there.
+    for (let i = 0; i < 1200 && !what(); i++) await new Promise((ok) => setTimeout(ok, 100));
+    assert.ok(what(), `not reached: ${runs.map((r) => r.out).join("|")}`);
+  };
+  // The stub's file is there before its number is in it.
+  const stub = (name) => join(root, `${name}.stub`);
+  const linting = (name) =>
+    existsSync(stub(name)) && readFileSync(stub(name), "utf8").endsWith("\n");
+  try {
+    const a = start("a");
+    const b = start("b");
+    await until(() => linting("a") && linting("b"));
+    const c = start("c");
+    await until(() => c.out.includes("waiting for one of the 2 lint places"));
+    assert.match(c.out, /held by: .*\ba in .*/);
+    assert.ok(!linting("c"), "the third run does not lint while both places are held");
+    await body({ a, b, c, root, write, until, linting });
+  } finally {
+    for (const name of ["a", "b", "c"]) write(`${name}.release`, "");
+    await Promise.all(runs.map((r) => r.done));
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Without flock (macOS) there is no queue to test.
+const skip = spawnSync("flock", ["--version"]).status !== 0;
+
+test("a third lint run waits its turn, says who holds the places, and finishes", { skip }, () =>
+  places(async ({ a, c, write, until, linting }) => {
+    write("a.release", "");
+    await a.done;
+    await until(() => linting("c"));
+    write("c.release", "");
+    assert.equal(await c.done, 0, c.out);
+  }),
+);
+
+test("a killed run frees its place though its child lives on", { skip }, () =>
+  places(async ({ a, root, until, linting }) => {
+    const stub = Number(readFileSync(join(root, "a.stub"), "utf8"));
+    a.child.kill("SIGKILL");
+    await until(() => linting("c"));
+    assert.doesNotThrow(() => process.kill(stub, 0), "the killed run's child is still there");
+  }),
+);
+
+test("lint runs the scripts' tests only for a change to scripts, workflows or the package", () => {
+  // The lint line's tests are written down, not run: a node of the test's own logs `--test`.
+  const slow = ["merge-green", "pre-push", "verify"].map((n) => `scripts/${n}.test.mjs`).join(" ");
+  const files = `scripts/a.test.mjs ${slow} scripts/z.test.mjs`;
+  const lint = `biome check . && echo checks >> calls && node --test ${files}`;
+  const node = `#!/bin/sh\n[ "$1" != --test ] || { echo "ran $*" >> calls; exit 0; }\nexec "${process.execPath}" "$@"\n`;
+  const ran = (changed) => {
+    const extra = [["bin/node", node]];
+    const r = run(changed, {
+      base: JSON.stringify({ scripts: { lint } }),
+      extra,
+      exec: ["bin/node"],
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.ok(r.calls.includes("checks"), String(changed));
+    return r.calls.find((c) => c.startsWith("ran "));
+  };
+  for (const changed of [
+    "packages/cli/src/thing.ts",
+    "docs/a.md",
+    "examples/barbers/smithable.yml",
+  ])
+    assert.equal(ran(changed), undefined, changed);
+  // Studio's walk, its checks and the fixtures are none of what the three drive (T5676).
+  for (const changed of [
+    "scripts/test-studio.mjs",
+    "scripts/studio-look-checks.mjs",
+    "scripts/fixtures/custom-code/smithable.yml",
+  ])
+    assert.equal(ran(changed), "ran --test scripts/a.test.mjs scripts/z.test.mjs", changed);
+  for (const changed of [
+    "scripts/thing.sh",
+    "scripts/new-thing.mjs",
+    "scripts/release-checks.mjs",
+    "scripts/test-studio-helper.mjs",
+    "scripts/merge-green.sh",
+    "scripts/verify.test.mjs",
+    ".github/workflows/x.yml",
+    ".githooks/pre-push",
+    "pnpm-lock.yaml",
+    // One script they drive beside the walk is enough.
+    ["scripts/test-studio.mjs", "scripts/merge-green.sh"],
+  ])
+    assert.equal(ran(changed), `ran --test ${files}`, String(changed));
+  // The tests are left out only as the lint line's one last part: another shape would run them always.
+  const real = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(
+    real.scripts.lint,
+    /^biome check \. && (?:(?!node --test).)+ && node --test [^&|;]*$/,
+  );
 });

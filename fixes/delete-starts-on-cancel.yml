@@ -1,0 +1,8 @@
+id: delete-starts-on-cancel
+title: The questions before emptying the trash and before deleting the chosen records opened on the deleting button.
+severity: fix
+exposure: Enter pressed twice could have deleted records without the question being read.
+introduced: unknown
+affects:
+  kit: [src/kit/SelectionBar.tsx, src/kit/Trash.tsx]
+migration: none

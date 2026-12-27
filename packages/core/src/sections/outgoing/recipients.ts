@@ -1,11 +1,13 @@
 // Whom an outgoing entry tells and how (../outgoing.ts): its recipient, its channels or target,
 // and whether the channels reach the recipient.
+
 import { isSeq } from "yaml";
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import type { YamlValue } from "../../edit.js";
 import type { Channel, ModelIR, RecipientIR } from "../../ir.js";
+import { listed } from "../../naming.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
-import { andList, capital } from "./shared.js";
+import { capital } from "./shared.js";
 
 /**
  * The recipient: owner, a role, an address on the record (an email or phone field, or a field that
@@ -170,7 +172,7 @@ export const renameHint = (c: Channel) =>
 /** An operation's refusal of channels without a recipient; a new entry's may be an old target's. */
 export const missingRecipient = (channels: Channel[], added = true) => {
   const alone = added && channels.length === 1 && channels[0] !== "mail" ? channels[0] : undefined;
-  return `${capital(andList([...channels]))} ${channels.length > 1 ? "need" : "needs"} a recipient: --recipient owner, a role, or a field with an address (email, customer.email).${alone ? ` ${renameHint(alone)}` : ""}`;
+  return `${capital(listed([...channels]))} ${channels.length > 1 ? "need" : "needs"} a recipient: --recipient owner, a role, or a field with an address (email, customer.email).${alone ? ` ${renameHint(alone)}` : ""}`;
 };
 
 /** A list mail goes by mail alone (reports.md §2.2, notifications.md §5). */

@@ -45,7 +45,7 @@ test.each(["crm", "booking", "restaurant"])(
     expect(changed.map(([path]) => path)).toEqual(["src/generated/site.ts"]);
     const lines = (changed[0]?.[1] ?? "").split("\n");
     const added = lines.filter((l) => l.includes("builtWith"));
-    expect(added).toHaveLength(1);
+    expect(added).toEqual(['  builtWith: { name: "Smithable", href: "https://smithable.ai" },']);
     expect(lines.filter((l) => !l.includes("builtWith")).join("\n")).toBe(
       unsaid.get("src/generated/site.ts"),
     );
@@ -54,13 +54,23 @@ test.each(["crm", "booking", "restaurant"])(
 
 test("the kit draws it only when the site says so, in both footers, as a plain link", () => {
   const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
-  expect(landing.match(/<BuiltWith \/>/g)).toHaveLength(2);
-  expect(landing.match(/\{site\?\.builtWith && <BuiltWith \/>\}/g)).toHaveLength(2);
-  const link = landing.slice(landing.indexOf("function BuiltWith()")).split("\n}\n")[0] ?? "";
-  expect(link).toContain('href="https://smithable.ai"');
+  expect(landing.match(/<BuiltWith by=\{site\?\.builtWith\} \/>/g)).toHaveLength(2);
+  const link = landing.slice(landing.indexOf("function BuiltWith(")).split("\n}\n")[0] ?? "";
+  expect(link).toContain("if (!by) return null;");
+  expect(link).toContain("href={by.href}");
   expect(link).toContain('rel="noopener"');
-  expect(link).toContain("{w.builtWith}");
+  expect(link).toContain("{w.builtWith(by.name)}");
   expect(link).not.toMatch(/<img|<script|onClick|ping=/);
-  expect(TEMPLATES["src/kit/words/en.ts"]).toContain('builtWith: "Built with Smithable"');
-  expect(TEMPLATES["src/kit/words/sv.ts"]).toContain('builtWith: "Byggd med Smithable"');
+  expect(TEMPLATES["src/kit/words/en.ts"]).toContain(
+    "builtWith: (name: string) => `Built with ${name}`",
+  );
+  expect(TEMPLATES["src/kit/words/sv.ts"]).toContain(
+    "builtWith: (name: string) => `Byggd med ${name}`",
+  );
+});
+
+test("the kit, the same in every app, names Smithable only where detaching takes it away", () => {
+  for (const [path, text] of Object.entries(TEMPLATES))
+    if (/^src\/kit\/(Landing\.tsx|words\/(en|sv)\.ts)$/.test(path))
+      expect(text.split("\n").slice(1).join("\n"), path).not.toMatch(/smithable/i);
 });

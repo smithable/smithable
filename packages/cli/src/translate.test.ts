@@ -15,7 +15,7 @@ vi.mock("@smithable/ai", async (original) => ({
 }));
 vi.mock("./generate.js", () => ({ generate: vi.fn(async () => 0) }));
 
-test("a draft leaves edited source and filled target texts alone", async () => {
+function project() {
   const dir = tempDir("smithable-translate-");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(
@@ -30,7 +30,11 @@ test("a draft leaves edited source and filled target texts alone", async () => {
   const target = join(dir, "smithable.content.sv.yml");
   writeFileSync(target, "smithableContent: 0.1\n");
   ensureRepository(dir);
-  const providers = vi.spyOn(ask, "providersFor").mockReturnValue([
+  return { dir, target };
+}
+
+function oneModel() {
+  return vi.spyOn(ask, "providersFor").mockReturnValue([
     {
       name: "test",
       tier: "local",
@@ -41,6 +45,11 @@ test("a draft leaves edited source and filled target texts alone", async () => {
       },
     },
   ]);
+}
+
+test("a draft leaves edited source and filled target texts alone", async () => {
+  const { dir, target } = project();
+  const providers = oneModel();
   const requested = Promise.withResolvers<void>();
   const draft = Promise.withResolvers<Awaited<ReturnType<typeof draftTranslation>>>();
   vi.mocked(draftTranslation).mockImplementationOnce(async ({ texts }) => {
@@ -73,6 +82,8 @@ test("a draft leaves edited source and filled target texts alone", async () => {
         "models.Item.pluralLabel": "Old plural",
         "models.Item.fields.name.label": "Namn",
       },
+      missing: {},
+      models: [],
       usage: [],
     });
     expect(await translating, io.stderr).toBe(0);
@@ -82,8 +93,51 @@ test("a draft leaves edited source and filled target texts alone", async () => {
     expect(saved).not.toContain("Old");
     expect(io.stdout).toContain("1 of ");
   } finally {
-    draft.resolve({ texts: {}, usage: [] });
+    draft.resolve({ texts: {}, missing: {}, models: [], usage: [] });
     await translating;
+    providers.mockRestore();
+  }
+});
+
+test("what a draft left empty is said with why, and a pause as a pause", async () => {
+  const { dir, target } = project();
+  const providers = oneModel();
+  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+  try {
+    vi.mocked(draftTranslation).mockResolvedValueOnce({
+      texts: {},
+      missing: { paused: ["models.Item.label", "models.Item.pluralLabel"] },
+      paused,
+      models: [],
+      usage: [],
+    });
+    const stopped = captureIo();
+    expect(await translate(dir, stopped, "sv")).toBe(1);
+    expect(stopped.stderr).toContain(
+      "nothing was changed. Still empty: 2 (free building is paused)",
+    );
+    expect(stopped.stderr).toContain("Your free building for this day is used up");
+
+    vi.mocked(draftTranslation).mockResolvedValueOnce({
+      texts: { "models.Item.label": "Vara" },
+      missing: {
+        "cut-off": ["models.Item.pluralLabel"],
+        unreachable: ["models.Item.fields.name.label"],
+      },
+      models: ["small", "large"],
+      usage: [],
+    });
+    const partly = captureIo();
+    expect(await translate(dir, partly, "sv"), partly.stderr).toBe(0);
+    expect(readFileSync(target, "utf8")).toContain("Vara");
+    expect(partly.stdout).toContain("the model's answer was cut off: models.Item.pluralLabel\n");
+    // Studio shows the last line only.
+    const last = partly.stdout.trim().split("\n").at(-1);
+    expect(last).toContain("drafted in sv by small and large");
+    expect(last).toContain(
+      "Still empty: 1 (the model's answer was cut off), 1 (the model could not be reached or did not answer in time).",
+    );
+  } finally {
     providers.mockRestore();
   }
 });

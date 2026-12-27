@@ -1,0 +1,8 @@
+id: timer-lost-claim
+title: A timer's run whose record moved just before its action wrote was counted as failed and tried again, with an error in the app's log, instead of being skipped.
+severity: fix
+exposure: none
+introduced: 365c50b07
+affects:
+  features: [section:timers]
+migration: none

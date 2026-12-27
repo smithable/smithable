@@ -1,14 +1,14 @@
 import type { ConceptInfo, RuleInfo } from "@smithable/index";
 import { exec, type Io } from "./io.js";
 import { projectIndex, STATUS_TEXT, TEST_RESULTS } from "./rules.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable inspect [concept] [--json]`: every rule and its status, or one concept: what it
  * means, its rules, and the files, symbols, routes, tables and tests that implement it.
  */
 export function inspect(dir: string, io: Io, concept: string | undefined, json = false): number {
-  const { ir, auth } = loadSpec(dir, io);
+  const { ir, auth } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const index = projectIndex(dir, ir, auth);
   if (concept === undefined) {

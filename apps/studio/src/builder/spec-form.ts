@@ -202,7 +202,7 @@ export function labelOf(key: string, schema: JsonSchema): string {
     // An example cut off with its braces leaves no "e.g" behind.
     .replace(/[,\s]*\b(e\.g|i\.e)$/, "");
   if (first && first.length <= 80) return first;
-  return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+  return humanize(key);
 }
 
 /**
@@ -331,16 +331,21 @@ export function semanticDraftReady(schema: JsonSchema, value: unknown, original:
 }
 
 /**
- * Alternatives that are one word or a list (a grant: all, or the names): the word and the list's
- * schema, so the form shows one check for the word and the list's chips otherwise.
+ * Alternatives that are a word or a list (a grant: all, or the names; a role's actions: none
+ * too): the words, each with what it says, and the list's schema, so the form shows a check for
+ * each word and the list's chips otherwise.
  */
-export function wordOrList(options: JsonSchema[]): { word: string; list: JsonSchema } | undefined {
+export function wordOrList(
+  options: JsonSchema[],
+): { words: { word: string; says?: string }[]; list: JsonSchema } | undefined {
   const rest = options.filter((o) => !(types(o).length === 1 && types(o)[0] === "null"));
   const list = rest.find((o) => types(o).includes("array"));
-  const word = (
-    rest.find((o) => Array.isArray(o.enum) && o.enum.length === 1)?.enum as unknown[]
-  )?.[0];
-  return rest.length === 2 && list && typeof word === "string" ? { word, list } : undefined;
+  const words = rest.flatMap((o) => {
+    const word: unknown = Array.isArray(o.enum) && o.enum.length === 1 ? o.enum[0] : undefined;
+    if (typeof word !== "string") return [];
+    return [{ word, ...(typeof o.description === "string" ? { says: o.description } : {}) }];
+  });
+  return list && words.length && rest.length === words.length + 1 ? { words, list } : undefined;
 }
 
 /** A new entry of a named map, as the form's Add writes it: an empty map. */
@@ -353,6 +358,7 @@ const UX_PAGE_KEYS: Record<string, [string, string, unknown, boolean?]> = {
   "table.totals": ["setTotals", "totals", undefined, true],
   "table.view": ["setView", "view", "table"],
   "table.sort": ["setSort", "field", "none"],
+  "table.text": ["setCardText", "field", undefined],
   "table.actions": ["setRowActions", "actions", "inherit"],
   "filters.shown": ["setFiltersShown", "fields", [], true],
   "filters.look": ["setFiltersLook", "look", "inherit"],
@@ -459,7 +465,7 @@ export function operationFor(
     if (typeof value === "string") return ["changeField", { model: name, field, type: value }];
     if (value === undefined) return ["removeField", { model: name, field }];
   }
-  // A page or an action taken away through its own operation, which follows its references.
+  // A page, an action or a query taken away through its own operation, which follows its references.
   if (
     file === "smithable.yml" &&
     path.length === 2 &&
@@ -468,7 +474,17 @@ export function operationFor(
   ) {
     if (first === "pages") return ["removePage", { page: key }];
     if (first === "actions") return ["removeAction", { action: key }];
+    if (first === "queries") return ["removeQuery", { query: key }];
   }
+  // A page's address: what links to it in the texts follows.
+  if (
+    file === "smithable.yml" &&
+    path.length === 3 &&
+    first === "pages" &&
+    third === "route" &&
+    (typeof value === "string" || value === undefined)
+  )
+    return ["setRoute", { page: name, ...(value ? { route: value } : {}) }];
   // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
   // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a
   // period or a series away, bar is the view unsaid; a by taken away is left to the file's edit.
@@ -506,6 +522,9 @@ export function operationFor(
   // (undefined: the argument left out)].
   if (file === "smithable.ux.yml" && first === "pages" && typeof key === "string") {
     const look = UX_PAGE_KEYS[path.slice(2).join(".")];
+    // A card without a text is said by its own argument, never by a word a field may be called.
+    if (look?.[0] === "setCardText" && value === false)
+      return ["setCardText", { page: key, noText: true }];
     if (look) {
       const [name, arg, away, list] = look;
       const fits =
@@ -685,7 +704,10 @@ export function operationFor(
       path.length === 3 &&
       typeof third === "string" &&
       ["pages", "read", "create", "write", "delete", "actions", "review"].includes(third) &&
-      (Array.isArray(value) || value === "all" || value === undefined)
+      (Array.isArray(value) || value === "all" || value === undefined) &&
+      // No actions named is the key left out, which grant cannot say: its none is no action at all,
+      // the role's own records included, and is written only when it is what was chosen (T5767).
+      !(third === "actions" && !(value as unknown[] | undefined)?.length)
     )
       return [
         "grant",
@@ -695,6 +717,8 @@ export function operationFor(
           names: value === "all" ? ["all"] : value?.length ? value : ["none"],
         },
       ];
+    if (path.length === 3 && third === "actions" && value === "none")
+      return ["grant", { role: key, what: third, names: ["none"] }];
   }
   if (file === "smithable.yml") {
     const model = typeof key === "string" ? key : "";
@@ -1130,7 +1154,8 @@ export function choicesFor(file: string, path: (string | number)[], spec: unknow
 
 /**
  * The operation that renames an entry of a named map, when there is one: a field, a kind of
- * record or a page through its rename, which keeps its data and follows every reference.
+ * record, a page, an action or a query through its rename, which keeps its data (an action's or a
+ * query's code) and follows every reference.
  * Undefined offers no rename (a plain edit would lose it).
  */
 export function renameFor(
@@ -1151,6 +1176,8 @@ export function renameFor(
   if (file === "smithable.yml" && path.length === 2 && typeof model === "string") {
     if (first === "models") return ["renameModel", { from: model, to }];
     if (first === "pages") return ["renamePage", { from: model, to }];
+    if (first === "actions") return ["renameAction", { from: model, to }];
+    if (first === "queries") return ["renameQuery", { from: model, to }];
   }
   return undefined;
 }

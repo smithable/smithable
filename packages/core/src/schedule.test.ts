@@ -99,6 +99,19 @@ test("what a schedule names is checked", () => {
   ).toEqual(["error invalid-schedule"]);
 });
 
+test("a length the app fills in needs a default, since the form cannot say it", () => {
+  const own = (minutes: string, startsAt = "datetime!") =>
+    problems(
+      spec(SCHEDULE, "occupies: { resource: barber, starts: startsAt, duration: minutes }")
+        .replace("startsAt: datetime!", `startsAt: ${startsAt}`)
+        .replace("      status:", `      minutes: ${minutes}\n      status:`),
+    ).map((d) => `${d.severity} ${d.code}`);
+  expect(own("{ type: int!, default: 120, by: app }")).toEqual([]);
+  expect(own("int! = 120")).toEqual([]);
+  expect(own("int!")).toEqual([]);
+  expect(own("{ type: int, by: app }")).toEqual(["error invalid-occupies"]);
+});
+
 test("what an occupies names is checked, and its Cancel's value", () => {
   const occupies = (rest: string) =>
     `occupies: { resource: barber, starts: startsAt, duration: service.minutes${rest} }`;
@@ -259,6 +272,22 @@ test("a renamed model of time away is followed, short and long", () => {
     expect(done.files.spec).toContain(away.replace("TimeOff", "Holiday"));
     expect(problems(done.files.spec)).toEqual([]);
   }
+});
+
+test("setSchedule keeps both spans of a day, or a range of days, given twice", () => {
+  const set = (hours: string) =>
+    applyOperation({ spec: spec("", "") }, "setSchedule", { model: "Barber", hours });
+  const done = set("mon-fri 09:00-12:00, sat 10:00-14:00, mon-fri 13:00-17:00");
+  if (!done.ok) throw new Error(done.message);
+  const hours = validateSpec({ path: "smithable.yml", text: done.files.spec }).ir?.models[1]
+    ?.schedule?.hours;
+  expect(hours?.fri).toEqual([
+    [540, 720],
+    [780, 1020],
+  ]);
+  expect(hours?.sat).toEqual([[600, 840]]);
+  // Two that overlap are refused, as they are in the file.
+  expect(set("sat 10:00-14:00, sat 13:00-16:00")).toMatchObject({ ok: false });
 });
 
 test("setSchedule takes time away in the long form too", () => {

@@ -24,7 +24,9 @@ models:
 actions:
   markPaid: { on: Invoice, set: { status: paid } }
   publish: { on: Post, set: { published: true } }
-  unattended: { custom: true }
+  unattended: { custom: true, input: { note: string } }
+  asksFirst: { custom: true, input: { note: string!, day: date! } }
+  onRows: { custom: true, input: { invoices: "Invoice[]" } }
   combine: { merge: Invoice }
   divide: { split: Invoice, move: lines }
   assigned: { on: Invoice, when: { assignee: ME() }, set: { status: paid } }
@@ -107,6 +109,18 @@ const cases: [string, Record<string, unknown>, string, string][] = [
     "person signed in",
   ],
   [
+    "custom action that asks for something",
+    { every: "day", at: "08:00", run: "asksFirst" },
+    "invalid-timer",
+    'without its "note" and "day"',
+  ],
+  [
+    "custom action on the rows picked",
+    { every: "day", at: "08:00", run: "onRows" },
+    "invalid-timer",
+    'without its "invoices"',
+  ],
+  [
     "recordless action with records",
     { on: "Invoice", every: "day", at: "08:00", run: "unattended" },
     "invalid-timer",
@@ -132,7 +146,7 @@ test.each(cases)("plain timer diagnostic: %s", (_name, timer, code, detail) => {
   );
   expect(diagnostic).toBeDefined();
   expect(diagnostic?.plain).toEqual({
-    message: expect.stringContaining("The timer markOverdue "),
+    message: expect.stringContaining("The timer “Mark overdue” "),
     path: ["timers", "markOverdue"],
   });
   expect(diagnostic?.plain?.message).not.toMatch(/\bevery\b|\bcron\b|\bat:|ME\(\)|["`{}]/i);
@@ -159,10 +173,10 @@ test("plain metadata survives JSON without replacing detailed CLI text", () => {
   expect(unrelated.every((d) => !("plain" in d))).toBe(true);
 });
 
-test("other timer diagnostic codes keep the detailed fallback", () => {
+test("a timer of a kind of record that is not there says so", () => {
   const diagnostic = read({ on: "Missing", at: "dueOn" }).diagnostics.find(
     (d) => d.code === "unknown-model",
   );
   expect(diagnostic?.message).toBe('There is no model named "Missing".');
-  expect(diagnostic).not.toHaveProperty("plain");
+  expect(diagnostic?.plain?.message).toContain("There is no kind of record called “Missing”.");
 });

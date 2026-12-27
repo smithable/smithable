@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { askedId, boxTakesAsked, readAsked } from "./asked";
+import { askedId, boxTakesAsked, nextWaiting, readAsked } from "./asked";
 
 test("the address names a request by id only: words in it are not taken", () => {
   expect(askedId("?ask=tidy-up-live")).toBe("tidy-up-live");
@@ -42,4 +42,21 @@ test("a box that already holds the offered words is no draft of the person's", (
   expect(boxTakesAsked("Tidy up.", "Tidy up.")).toBe(true);
   expect(boxTakesAsked(" ", "Tidy up.")).toBe(false);
   expect(boxTakesAsked("Tidy up. Now", "Tidy up.")).toBe(false);
+});
+
+test("a waiting request is taken in turn, and only when the box holds no words", () => {
+  const waiting = ["Add a phone number.", "Add a date."];
+  expect(nextWaiting(waiting, "")).toBe("Add a phone number.");
+  expect(nextWaiting(waiting, " \n")).toBe("Add a phone number.");
+  expect(nextWaiting(waiting, "Make the hea")).toBeUndefined();
+  // Also its own words, left there by a request that failed: the person sends or erases them.
+  expect(nextWaiting(waiting, "Add a phone number.")).toBeUndefined();
+  expect(nextWaiting([], "")).toBeUndefined();
+});
+
+test("a waiting request that could not be taken is not tried again by itself", () => {
+  const waiting = ["Add a phone number.", "Add a date."];
+  expect(nextWaiting(waiting, "", "Add a phone number.")).toBeUndefined();
+  // Taken back by the person, or taken by another page: the next one goes on.
+  expect(nextWaiting(waiting.slice(1), "", "Add a phone number.")).toBe("Add a date.");
 });

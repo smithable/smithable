@@ -1,0 +1,8 @@
+id: remove-member-required-now
+title: Removing a member emptied a reference to them that a record's state requires, such as a closed case's assignee.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:users]
+migration: none

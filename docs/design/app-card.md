@@ -72,8 +72,7 @@ content file's (or a language file's). An empty part is left out, never padded.
    without cookies. The app's own AI: whether Ask is on (`assistant` block), for which roles,
    reading or also changing; that the model, if any, is the one whoever runs the app sets, and
    that the card cannot say where that model runs. The models that help build the app: the
-   context file's `ai.policy` in words ("only models on this machine", "only EU-hosted models",
-   "the best model configured"). When the app has custom code or project plugins, one line: they
+   context file’s `ai.policy` in words, with a reminder that the host may be stricter. When the app has custom code or project plugins, one line: they
    may call services this card cannot see. A future spec section that talks outside (payments)
    adds its line here; the walk test (§5) makes sure it does.
 6. **What is generated and what is custom.** One sentence on the stack (the context file's
@@ -85,8 +84,8 @@ content file's (or a language file's). An empty part is left out, never padded.
    project facts: each custom file's path and size, the hook points it fills (export names, from
    the project index), generated files edited by hand (drift, ARCHITECTURE §6.5), the number of
    migrations, and how many changes a model proposed and a person confirmed (the `Smithable-AI`
-   commit trailer). A `touches` contract is said as what it is: a fence the type check holds the
-   code to, not a proof of what the code does.
+   commit trailer). A `touches` contract is said as what it is: the type check holds the code to it,
+   and a change it does not name is refused when the code runs; not a proof of what the code does.
 7. **What the person running it is responsible for.** Facts of what the app does not do itself,
    each present only when the spec makes it true: the mail server's settings when the app sends
    mail; each incoming entry's secret; the assistant's model settings; the API keys, made and

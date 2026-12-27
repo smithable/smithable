@@ -60,8 +60,7 @@ async function checkBuilder(page, phone) {
   await select.click();
   await showEditor();
   const settingsHint = hint("Here you change the app, part by part.");
-  assert.equal(await settingsHint.count(), 0, "the settings hint waits for the selection hint");
-  await selectionHint.click();
+  await selectionHint.waitFor({ state: "detached" });
   await settingsHint.click();
   await settingsHint.waitFor({ state: "detached" });
   // Without Code mode the No code view is the only one, with no tab of its own (T2072).
@@ -77,13 +76,13 @@ async function checkBuilder(page, phone) {
   const title = start.getByRole("textbox", { name: "Title", exact: true }).first();
   await title.fill("Edited in No code");
   await title.press("Tab");
+  const undoHint = hint("Undo in the top bar puts the app back.");
+  await undoHint.click();
   await showPreview();
   const overview = await openPreviewAddress(page);
   await overview.fill("/");
   await overview.press("Enter");
   await preview("Edited in No code");
-  const undoHint = hint("Undo in the top bar puts the app back.");
-  await undoHint.click();
   await undo();
   await preview("Overview");
 

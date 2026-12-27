@@ -1,0 +1,9 @@
+id: list-phone-contacts
+title: Initials and badges squeeze contact details on narrow list cards, causing emails and phone numbers to wrap early.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/ModelTable.tsx]
+  features: [page:crud]
+migration: none

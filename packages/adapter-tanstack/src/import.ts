@@ -1,8 +1,16 @@
 // How imported records are stored (importRecords, ARCHITECTURE §4): the SQL the host runs in one
 // transaction, in the columns the generated schema (schema.ts) has. Storage is this adapter's
 // knowledge, so the host only runs statements; pure, so the same input gives the same SQL.
-import { type AuthIR, type FieldIR, type ModelIR, plural, snake } from "@smithable/core";
+import {
+  type AuthIR,
+  type FieldIR,
+  type ModelIR,
+  plural,
+  snake,
+  uniqueScope,
+} from "@smithable/core";
 import { hasSignIn } from "./auth.js";
+import { instantOf } from "./moments.js";
 import { addressOwned, creatorOwned, dataKey, ownerKey } from "./shared.js";
 
 /** A value as importRecords converted it, with references already looked up (their ids). */
@@ -40,7 +48,7 @@ export function insertRecord(
     params.push(
       addressOwned(model) && name === model.ownedBy && typeof value === "string"
         ? value.trim().toLowerCase()
-        : stored(field, value, timeZone),
+        : storedValue(field, value, timeZone),
     );
   }
   // The importer owns what has no owner of its own: the creator's column, or a User owner left out;
@@ -61,42 +69,54 @@ export function insertRecord(
   };
 }
 
+/**
+ * The statements that give a new record's numbers counting up (`sequence: true`), by field: each
+ * moves the field's counter to one more than it, and at least one more than the records' highest,
+ * as the app's own create does (kit/sequence.server.ts). A number the record brings (`given`) is
+ * its own, and moves the counter to it at least: run those of every record first.
+ */
+export function nextNumbers(
+  model: ModelIR,
+  auth: AuthIR,
+  values: Record<string, StoredValue>,
+  owner: string | null,
+): { field: string; given: boolean; sql: string; params: (string | number | null)[] }[] {
+  return model.fields
+    .filter((f) => f.sequence)
+    .map((f) => {
+      const perOwner = uniqueScope(f.unique || true, model, auth) === "owner";
+      const own = addressOwned(model) ? (values[model.ownedBy as string] ?? null) : owner;
+      const whose = typeof own === "string" && addressOwned(model) ? own.trim().toLowerCase() : own;
+      const key = `${model.name}.${f.name}${perOwner ? `:${whose}` : ""}`;
+      const brought = values[f.name];
+      if (typeof brought === "number")
+        return {
+          field: f.name,
+          given: true,
+          sql: 'INSERT INTO "sequences" ("key", "last") VALUES (?, ?) ON CONFLICT ("key") DO UPDATE SET "last" = max("last", excluded."last") RETURNING ? AS "last"',
+          params: [key, brought, brought],
+        };
+      return {
+        field: f.name,
+        given: false,
+        sql: `INSERT INTO "sequences" ("key", "last") VALUES (?, (SELECT coalesce(max("${fieldColumn(f)}"), 0) + 1 FROM "${recordTable(model)}"${perOwner ? ` WHERE "${snake(ownerKey(model))}" IS ?` : ""})) ON CONFLICT ("key") DO UPDATE SET "last" = max("last" + 1, excluded."last") RETURNING "last"`,
+        params: perOwner ? [key, whose as string | number | null] : [key],
+      };
+    });
+}
+
 /** A value as its column keeps it: yes/no as 1/0, a date-time as milliseconds. */
-function stored(field: FieldIR, value: StoredValue, timeZone?: string): string | number | null {
+export function storedValue(
+  field: FieldIR,
+  value: StoredValue,
+  timeZone?: string,
+): string | number | null {
   if (value === null) return null;
   if (typeof value === "boolean") return value ? 1 : 0;
+  // One that names its zone (an app's export writes it so) is that moment.
   if (field.type.kind === "scalar" && field.type.name === "datetime" && typeof value === "string")
-    return instantOf(value, timeZone);
+    return /(Z|[+-]\d{2}:?\d{2})$/i.test(value.slice(16))
+      ? Date.parse(value)
+      : instantOf(value, timeZone);
   return value;
-}
-
-/** How far `timeZone`'s wall clock is ahead of UTC at an instant, in milliseconds. */
-function offsetAt(instant: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(new Date(instant));
-  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"));
-  return wall - Math.floor(instant / 60_000) * 60_000;
-}
-
-/**
- * The instant a wall time ("2026-10-05T08:00") is in `timeZone`, as the kit's zoned.ts reads a
- * form (the first of a doubled autumn hour); without a zone, UTC.
- */
-function instantOf(wall: string, timeZone?: string): number {
-  const asUtc = Date.parse(`${wall.slice(0, 16)}:00Z`);
-  if (!timeZone) return asUtc;
-  const candidates = [
-    asUtc - offsetAt(asUtc - 86_400_000, timeZone),
-    asUtc - offsetAt(asUtc + 86_400_000, timeZone),
-  ];
-  const fits = candidates.filter((t) => asUtc === t + offsetAt(t, timeZone)).sort((a, b) => a - b);
-  return fits[0] ?? (candidates[0] as number);
 }

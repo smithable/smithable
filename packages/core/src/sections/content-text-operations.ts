@@ -1,3 +1,4 @@
+import { notText } from "../content/texts.js";
 import {
   ASSISTANT_TEXTS,
   BUSINESS_TEXTS,
@@ -5,10 +6,42 @@ import {
   LANGUAGES,
   sectionItemTexts,
 } from "../content.js";
+import type { YamlEditor, YamlValue } from "../edit.js";
 import { humanize, plural } from "../naming.js";
-import { type Operation, OperationError, refTo } from "../operation.js";
+import { type Editors, type Note, type Operation, OperationError, refTo } from "../operation.js";
 import { pageModel } from "../patterns.js";
+import { noSection, noSuch } from "../plain.js";
 import { contentIn, put } from "./content-edit.js";
+
+/** A list's value with its texts empty: the places of a translation still to be made. */
+function emptied(value: unknown): YamlValue {
+  if (typeof value === "string") return "";
+  if (Array.isArray(value)) return value.map(emptied);
+  if (!value || typeof value !== "object") return value as YamlValue;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, inner]) =>
+      notText(key, inner) || typeof inner === "number" || typeof inner === "boolean"
+        ? []
+        : [[key, emptied(inner)]],
+    ),
+  );
+}
+
+/**
+ * A language matches a list's items by their place (languages.md §2): the list a text is in gets
+ * the places of the app's own first, its texts left empty, where the language has none yet.
+ */
+function placesFor(editors: Editors, content: YamlEditor, path: string[]) {
+  if (content === editors.content) return;
+  for (let end = 1; end < path.length; end++) {
+    const at = path.slice(0, end);
+    const own = editors.content.get(at);
+    if (!Array.isArray(own)) continue;
+    const said = content.get(at) ?? [];
+    if (!Array.isArray(said) || said.length >= own.length) continue;
+    content.put(at, [...said, ...own.slice(said.length).map(emptied)] as YamlValue);
+  }
+}
 
 /**
  * Sets one visible text in smithable.content.yml, e.g. a page's subtitle or a field's label,
@@ -32,7 +65,11 @@ export const setText: Operation<{ path: string[]; text: string; language?: strin
         minItems: 2,
         description: "Where in smithable.content.yml, e.g. [pages, customers, title].",
       },
-      text: { type: "string", description: 'The new text; "" restores the default.' },
+      text: {
+        type: "string",
+        description: 'The new text; "" restores the default.',
+        "x-may-be-empty": true,
+      },
       language: {
         enum: [...LANGUAGES],
         description:
@@ -46,6 +83,7 @@ export const setText: Operation<{ path: string[]; text: string; language?: strin
   destructive: () => false,
   apply(editors, { path, text, language }) {
     const content = contentIn(editors, language);
+    if (text) placesFor(editors, content, path);
     const parent = path.slice(0, -1);
     const before = content.get(path);
     // A stored file is not text, and a picture holding one changes only by choosing another file,
@@ -114,7 +152,11 @@ export const setTexts: Operation<{ texts: Record<string, string>; language?: str
         const section = ir.pages
           .find((page) => page.id === parts[1])
           ?.sections.find((entry) => entry.name === parts[2]);
-        if (section && sectionItemTexts(section.kind) && !content.has(item))
+        if (
+          section &&
+          sectionItemTexts(section.kind) &&
+          !(content.has(item) || editors.content.has(item))
+        )
           throw new OperationError(
             `There is no ${item.join(".")}. Use setItems to set the section's list first.`,
           );
@@ -172,7 +214,7 @@ export const setAssistantTexts: Operation<{
 export const setBusiness: Operation<BusinessTexts> = {
   name: "setBusiness",
   summary:
-    "Set the firm's own details in one place: name, address, phone, email, hours. Contact sections, a footer's line and the privacy page show them where they say none of their own; \"\" takes one away. It never changes who gets the app's mail.",
+    "Set the firm's own details in one place: name, address, phone, email, hours. Contact sections, a footer's line and the privacy page show them where they say none of their own (a section's own text, e.g. pages.home.contact.phone, wins: setText \"\" on it shows the firm's); \"\" takes one away. It never changes who gets the app's mail.",
   schema: {
     type: "object",
     additionalProperties: false,
@@ -190,7 +232,7 @@ export const setBusiness: Operation<BusinessTexts> = {
       .map((k) => (args[k]?.trim() ? `${k} "${args[k]?.trim()}"` : `no ${k}`))
       .join(", ")}`,
   destructive: () => false,
-  apply({ content }, args) {
+  apply({ content }, args, ir) {
     const given = BUSINESS_TEXTS.filter((k) => args[k] !== undefined);
     if (!given.length)
       throw new OperationError("Give one of name, address, phone, email or hours.");
@@ -199,7 +241,23 @@ export const setBusiness: Operation<BusinessTexts> = {
       if (text) put(content, ["business", key], text);
       else if (content.has(["business", key])) content.removeAndPrune(["business", key], 0);
     }
-    return [];
+    // A contact section's own text wins, so the new one is not shown there. Said, never cleared
+    // here: it may be another office's.
+    const kept = ir.pages.flatMap((page) =>
+      page.sections
+        .filter((section) => section.kind === "contact")
+        .flatMap(({ name }) =>
+          given.flatMap((key) => {
+            const path = ["pages", page.id, name, key];
+            const own = content.get(path);
+            const text = (args[key] as string).trim();
+            return typeof own === "string" && own.trim() && text && own.trim() !== text
+              ? [`${path.join(".")} keeps its own "${own.trim()}"`]
+              : [];
+          }),
+        ),
+    );
+    return kept.length ? [{ note: `not shown everywhere: ${kept.join(", ")}` }] : [];
   },
 };
 
@@ -232,7 +290,7 @@ export const nameRecords: Operation<{ model: string; one: string; several?: stri
   destructive: () => false,
   apply({ content }, { model, one, several }, ir) {
     if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no kind of record named "${model}".`);
+      throw noSuch("model", model, ir, `There is no kind of record named "${model}".`);
     const single = one.trim();
     if (!single) throw new OperationError("Give the name for one.");
     const many = several?.trim() || plural(single);
@@ -316,7 +374,7 @@ export const setItems: Operation<{
   destructive: () => false,
   apply(editors, { page, section, items, language }, ir) {
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found) throw noSection(page, section, ir);
     const keys = sectionItemTexts(found.kind);
     if (!keys)
       throw new OperationError(`A ${found.kind} section has no items of texts to set here.`);
@@ -331,7 +389,68 @@ export const setItems: Operation<{
     const content = contentIn(editors, language);
     const path = ["pages", page, section, "items"];
     const kept = items.filter((item) => Object.values(item).some((v) => v.trim()));
+    const before = content.get(path);
     content.put(path, kept.length ? kept : undefined, { prune: 0 });
-    return [];
+    return content === editors.content ? translationsFollow(editors, path, before, kept) : [];
   },
 };
+
+/**
+ * The other languages match a section's items by their place, so each language's list is written
+ * again in the new order (languages.md §2): a text that is as before keeps its translation, a new
+ * or changed one is left empty, to be filled in.
+ */
+function translationsFollow(
+  { content, translations }: Editors,
+  path: string[],
+  before: unknown,
+  items: Record<string, string>[],
+): Note[] {
+  const old: Record<string, unknown>[] = Array.isArray(before) ? before : [];
+  // For each new item, the places it may have had: the one with most of its texts first, then its own.
+  const from = items.map((item, i) => {
+    const alike = (at: number) =>
+      Object.entries(item).filter(([key, text]) => text.trim() && old[at]?.[key] === text).length;
+    return [...old.keys()]
+      .filter(alike)
+      .sort((a, b) => alike(b) - alike(a) || Number(b === i) - Number(a === i));
+  });
+  const texts = items.map((item) =>
+    Object.entries(item).filter(([key, text]) => text.trim() && !notText(key, text)),
+  );
+  const moved: string[] = [];
+  const written: string[] = [];
+  for (const language of (content.get(["languages"]) as string[] | undefined) ?? []) {
+    const file = translations.get(language);
+    if (!file) continue;
+    const now = file.get(path);
+    const said: Record<string, unknown>[] = Array.isArray(now) ? now : [];
+    // Written before the app's own list was: its places are all there is to go by.
+    if (!old.length && said.length) continue;
+    const next = texts.map((entries, i) =>
+      Object.fromEntries(
+        entries.map(([key, text]) => {
+          const at = from[i]?.find((j) => old[j]?.[key] === text && said[j]?.[key]);
+          const word = at === undefined ? "" : (said[at]?.[key] as string);
+          if (word && at !== i && !moved.includes(language)) moved.push(language);
+          return [key, word];
+        }),
+      ),
+    );
+    file.put(path, next.length ? next : undefined, { prune: 0 });
+    written.push(language);
+  }
+  const fresh = texts.flatMap((entries, i) =>
+    entries.filter(([key, text]) => !from[i]?.some((j) => old[j]?.[key] === text)),
+  ).length;
+  return [
+    ...(moved.length ? [{ note: `the texts in ${moved.join(", ")} moved with their items` }] : []),
+    ...(fresh && written.length
+      ? [
+          {
+            note: `${fresh} new ${fresh === 1 ? "text is" : "texts are"} left empty in ${written.join(", ")}, to be translated`,
+          },
+        ]
+      : []),
+  ];
+}

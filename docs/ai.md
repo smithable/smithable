@@ -26,6 +26,7 @@ Any OpenAI-compatible server on your machine works. With [Ollama](https://ollama
 ollama pull qwen2.5:7b
 export SMITHABLE_LOCAL_MODEL=qwen2.5:7b
 # export SMITHABLE_LOCAL_URL=http://localhost:11434/v1   # the default
+# export SMITHABLE_LOCAL_LOCATION=local  # or eu, elsewhere; needed when the address is neither this machine nor a private network
 ```
 
 Measured on a laptop without a GPU (WSL, 8 cores, 16 GB): `qwen2.5:7b` answers a request in one to two minutes and did 6 of the 7 benchmark tasks ([report](benchmarks/m12-report.md)), with nothing leaving the machine. With a GPU, or a smaller model such as `qwen2.5:3b`, it is much faster. To make sure no other model is used, set `SMITHABLE_AI_POLICY=local-only`.
@@ -34,15 +35,17 @@ A local model's answer is streamed, so a slow one is not cut off while it still 
 
 ## The Smithable model (tier 2)
 
-An open model on an EU-hosted, OpenAI-compatible endpoint, for example Mistral:
+An open model on an OpenAI-compatible endpoint, for example Mistral's in the EU:
 
 ```bash
 export SMITHABLE_MODEL=mistral-small-latest
-export SMITHABLE_MODEL_URL=https://api.mistral.ai/v1
+export SMITHABLE_MODEL_URL=https://api.eu.mistral.ai/v1
 export SMITHABLE_MODEL_KEY=…
 export SMITHABLE_MODEL_PRICE=0.1/0.3        # euros per million input/output tokens, for the change trace
-# export SMITHABLE_MODEL_LOCATION=elsewhere  # if the endpoint is not in the EU
+export SMITHABLE_MODEL_LOCATION=eu          # or elsewhere, if the endpoint is not in the EU
 ```
+
+`SMITHABLE_MODEL_LOCATION` is `eu` or `elsewhere`. Not set, or any other word, means unknown, and a model whose location is unknown is used only under `best-available` ([Policy](#policy)); otherwise the refusal names the setting. One address needs no word: `https://api.eu.mistral.ai`, Mistral's [regional endpoint](https://docs.mistral.ai/studio-api/regional-inference) for processing in the EU, at a somewhat higher price. For its global endpoint, `api.mistral.ai`, Mistral commits to no location, so that one is `elsewhere`.
 
 A gateway of your own may have a stronger model behind the same address: Smithable sends the header `X-Smithable-Repair: 1` when an answer could not be used. Say which model that is and where it runs, and a request the first model gives up on is asked there once more:
 
@@ -53,9 +56,13 @@ export SMITHABLE_MODEL_STRONGER_LOCATION=eu   # or elsewhere
 
 The AI policy is checked for that model by itself. Under any policy but `best-available`, a stronger model that is not named, or whose location is not said, is never asked: the header is not sent. An `allow:` list names that model too, beside the provider: `allow:smithable,mistral-large-latest`.
 
-Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other model costs nothing in the change trace. The trace shows the tokens in and out and their cost.
+Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other hosted model's cost is said as unknown, never as nothing. A local model costs nothing. The trace shows the tokens in and out and their cost.
 
 For the benchmarks and tests, `SMITHABLE_LLM_CACHE=<folder>` keeps each answer by its request (the model, the instructions, the text and the answer's schema) and answers the same request again from the folder, for nothing. It is never on unless set. A kept answer is not asked again when the model behind a name such as `mistral-medium-latest` changes: empty the folder after a model update. The folder also keeps what was asked (`requests/`, the long instructions once in `parts/`). `SMITHABLE_LLM_REPLAY=1` answers only from the folder and asks no model; `SMITHABLE_LLM_REPLAY=loose` also answers a request whose instructions changed since by the answer kept for the same model and text, which tests what runs after the model but never the model itself.
+
+## When a model is slow, busy or declines
+
+The same holds for every model asked over the network: Smithable's, Claude through Anthropic's API and Claude through Amazon Bedrock. A request is stopped after three minutes without a finished answer. A service that says it is busy (429 or 529; through Bedrock, a throttled or unavailable service) is asked again up to three times, and each try counts against a limit on model calls. When it asks for a wait of more than half a minute, the request ends at once and says until when the service is busy. A model that declines a request is said to have declined it, and what it used is counted. A local model may take half an hour, as long as it is never silent for five minutes.
 
 ## A frontier model through Claude Code (tier 3)
 
@@ -67,7 +74,7 @@ export SMITHABLE_FRONTIER_MODEL=sonnet     # optional; Claude Code's default oth
 # With SMITHABLE_AI_POLICY=eu-only Claude is never used: it is not EU-hosted.
 ```
 
-Smithable runs `claude -p` with no tools, no MCP servers and an empty working directory: it only answers, and cannot read or change the project. Its cost is reported in dollars.
+Smithable runs `claude -p` with no tools, no MCP servers and an empty working directory: it only answers, and cannot read or change the project. An answer that takes more than ten minutes is stopped. Its cost is reported in dollars.
 
 ## Claude through Amazon Bedrock (tier 3)
 
@@ -103,6 +110,7 @@ Some requests need code, not an operation: ranking customers by churn risk, a cu
 export SMITHABLE_CODER=claude-code         # Claude Code, headless in the project
 export SMITHABLE_CODER_MODEL=sonnet        # optional
 export SMITHABLE_AI_POLICY=allow:claude-code,smithable  # Claude runs outside the EU: allow it
+export SMITHABLE_MODEL_LOCATION=eu         # or elsewhere: a list, too, takes the Smithable model only when this is said
 smithable code query:churnRisk "rank by days since the last order"
 ```
 
@@ -112,7 +120,7 @@ What the coder writes may use only what your app's `README.md` lists under "What
 
 **Building the rest of a plan** is a yes of its own, in Studio and as `smithable ask "…" --build`. The plan says what it adds to the app beside the code (an action, a query and its tile, a page) and gives an estimate: the shortest and the longest of this app's earlier builds of the same kinds, never a model's guess. Fewer than three give no number, a coder that reports no cost leaves it unknown, and the time and cost it took are said when it is done. All of it is written in one copy and becomes one change, which one `smithable undo` takes back; when any of it fails, the app stays as it was.
 
-`smithable ask` runs the coder by itself when its proposal adds a query. `smithable code hooks "email the customer when an order ships"` has it write a hook in `src/custom/hooks.ts`, what happens after a record is created, changed or deleted, or once a day; `ask` points there when a request describes such behaviour. The coder is asked to read only the project, edit only `src/custom/`, and run only the type check (Claude Code runs with `--permission-mode dontAsk` and path-scoped rules). It never runs the tests: they execute the code it wrote, so Smithable runs them itself afterwards. Be clear about the boundary: the coder is a program running with your privileges, and those rules are its tool's settings, not a sandbox. What Smithable guarantees is what gets committed: every changed file, ignored file and Git hook is checked, and so are the installed packages, build output and dev database, before any test runs (except the caches the preview's dev server writes, and Smithable's own snapshots and token log). A change anywhere else undoes everything: Git's undo, the hooks put back, build output removed, packages installed again, and a changed dev database named so it can be restored. The type check runs in the coder's copy first: code that fails it there never reaches your app's folder, so an open preview does not show it. A project whose type check needs files outside the app's folder fails there. It runs once more in the app, where another file may have changed meanwhile. The tests run in the app only, because they run the code with your app's own settings and data; what fails there undoes everything. The result is one commit that `smithable undo` reverts. Measured: "Prioritise customers most likely to churn on the dashboard" became a query, a dashboard tile and tested code for $0.45 with Sonnet.
+`smithable ask` runs the coder by itself when its proposal adds a query. `smithable code hooks "email the customer when an order ships"` has it write a hook in `src/custom/hooks.ts`, what happens after a record is created, changed or deleted, or once a day; `ask` points there when a request describes such behaviour. The coder is asked to read only the project, edit only `src/custom/`, and run only the type check (Claude Code runs with `--permission-mode dontAsk` and path-scoped rules, and is stopped after half an hour). It never runs the tests: they execute the code it wrote, so Smithable runs them itself afterwards. Be clear about the boundary: the coder is a program running with your privileges, and those rules are its tool's settings, not a sandbox. What Smithable guarantees is what gets committed: every changed file, ignored file and Git hook is checked, and so are the installed packages, build output and dev database, before any test runs (except the caches the preview's dev server writes, and Smithable's own snapshots and token log). A change anywhere else undoes everything: Git's undo, the hooks put back, build output removed, packages installed again, and a changed dev database named so it can be restored. The type check runs in the coder's copy first: code that fails it there never reaches your app's folder, so an open preview does not show it. A project whose type check needs files outside the app's folder fails there. It runs once more in the app, where another file may have changed meanwhile. The tests run in the app only, because they run the code with your app's own settings and data; what fails there undoes everything. The result is one commit that `smithable undo` reverts. Measured: "Prioritise customers most likely to churn on the dashboard" became a query, a dashboard tile and tested code for $0.45 with Sonnet.
 
 ### Telling from your own code
 
@@ -125,11 +133,11 @@ await tell("crmFeed", { customer: id, merged: true }); // a target the spec's ou
 await tellMail("admin", "Customers merged", `#${keep} kept, #${duplicate} merged into it.`); // a role, or an address
 ```
 
-The target must be one the spec's `outgoing` section calls (`to: crmFeed`), so where the app may call stays the administrator's; its address and secret are the settings `OUTGOING_CRMFEED_URL` and `OUTGOING_CRMFEED_SECRET`. A target whose settings limit what it may be sent (`OUTGOING_CRMFEED_ONLY`, `_SINCE`; [Call another system](site/outgoing.md#limit-what-a-target-may-be-sent)) takes no call from code. A visitor's request (no one signed in) mails a role, never an address. For a call that needs its answer at once, use `fetch`. A custom action can also be told about without code: `outgoing: { customersMerged: { when: mergeCustomers, to: crmFeed } }` calls the target after the action returns, with its input and output.
+The target must be one the spec's `outgoing` section calls (`to: crmFeed`), so where the app may call stays the administrator's; its address and secret are the settings `OUTGOING_CRMFEED_URL` and `OUTGOING_CRMFEED_SECRET`. A target whose settings limit what it may be sent (`OUTGOING_CRMFEED_ONLY`, `_SINCE`; [Call another system](site/outgoing.md#limit-what-a-target-may-be-sent)) takes no call from code. A visitor's request (no one signed in) mails a role, never an address; a timer or a daily job may mail either. For a call that needs its answer at once, use `fetch`. A custom action can also be told about without code: `outgoing: { customersMerged: { when: mergeCustomers, to: crmFeed } }` calls the target after the action returns, with its input and output.
 
 ## A language's first draft
 
-`smithable translate sv` (and **Draft them with the model** under Languages in Studio's No code > Content) gives the texts still empty in one of the app's other languages to the configured model in one request, and saves what comes back as one change: read them after, since a model's words are a first draft, and `smithable undo` takes them all back. The policy (below) says which model may do it.
+`smithable translate sv` (and **Draft them with the model** under Languages in Studio's No code > Content) gives the texts still empty in one of the app's other languages to the configured model, 40 texts at a time, and saves what comes back as one change: read them after, since a model's words are a first draft, and `smithable undo` takes them all back. A part that fails goes to the next model the policy allows; the parts that arrived are kept, and the command names the texts still empty and why (the answer was cut off, the model could not be reached, free building is paused). A text whose placeholders, like `{name}`, are not the source's is left empty. Run it again for those that are left. The policy (below) says which model may do it.
 
 ## The app's assistant (Ask)
 
@@ -170,17 +178,23 @@ For a section of `smithable.yml` Smithable does not know, `smithable teach <sect
 
 ## Policy
 
-`SMITHABLE_AI_POLICY` decides which models may see the project:
+The host sets `SMITHABLE_AI_POLICY`. The project can narrow the choice for building the app with `ai.policy` in `smithable.context.yml`. Both settings must allow a model, including a coder or a stronger model used for a repair. With no file setting, the host decides. A setting that cannot be read allows no model: Studio still opens the project and says so in Smith's notice, and what would ask a model is refused with the same sentence. A staged replacement uses the current project’s policy. On the hosted service the project level supplies the host setting and the gateway also checks that level.
+
+The file can request `best-available`, `eu-only`, `local-only` or `custom`. For `custom`, `ai.allow` names providers. The host can restrict those providers by location or by its own list. If the file omits `ai.allow`, Smithable uses the host’s list or, without one, local models only. Studio disables speech for a named list or a local-only policy. The assistant inside a built app has its own host settings.
+
+The host settings are
 
 | Policy | Allowed |
 |---|---|
 | `best-available` (default) | Any configured model, the cheapest capable one first |
-| `eu-only` | Local models and EU-hosted ones |
-| `local-only` | Only models on this machine |
-| `allow:local,smithable` | Only the named providers |
+| `eu-only` | Local models and EU-hosted ones, each known to be so |
+| `local-only` | Only models on this machine or a private network |
+| `allow:local,smithable` | Only the named providers, wherever they run, once their location is said |
+
+Where a model runs is what its location setting says (`SMITHABLE_MODEL_LOCATION`, `SMITHABLE_LOCAL_LOCATION`). A local model counts as local without one when its address is this machine or a private network: `localhost`, a private number such as `192.168.1.20`, a name without a dot such as `ollama`, or one ending in `.local`, `.internal` or `.home.arpa`. Any other address needs its location said. A model whose location nobody said is unknown, and only `best-available` uses it: `eu-only`, `local-only` and an `allow:` list that names it refuse it until the setting is there, and say which one.
 
 A request worded like an everyday change ("Customers should have a phone number", "Only admins may delete customers", "Show orders first in the menu") becomes operations without any model, in milliseconds and offline; anything that does not resolve to exactly one model, field or page goes to the cheapest allowed tier first. A model gets four chances to repair an answer that does not apply; after that, or when it says no operation can do it while a stronger model is allowed, the request goes to the next tier. An unclear request gets a question back instead of a guess, and a request that needs custom code is said to need it.
 
 A question about the app ("who can delete orders?", "is the schedule public?", "what is a customer?") is answered rather than applied: the common shapes from the spec itself without a model, the rest by the cheapest allowed model in a few sentences.
 
-What each request used (tier, model, tokens, cost) is shown before you confirm, recorded in the change's commit and shown in Studio's change trace. Context sizes and usage are logged locally to `data/.smithable/token-log.jsonl`, never sent anywhere.
+What each request used (tier, model, tokens, cost, or that the cost is unknown) is shown before you confirm, recorded in the change's commit and shown in Studio's change trace. Context sizes and usage are logged locally to `data/.smithable/token-log.jsonl`, never sent anywhere.

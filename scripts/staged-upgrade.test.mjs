@@ -1,3 +1,4 @@
+// Run by hand: the CRM's walk runs the same flow, scripts/upgrade-flow.mjs (docs/ci.md).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

@@ -1,0 +1,9 @@
+id: api-no-finds-empty
+title: An app's API, its assistant and its own code left out the records where a yes/no field was empty when asked for those where it is no.
+severity: fix
+exposure: none
+owner_action: If other programs use the app's API, or the app has code of its own, look at where they ask for records with a yes/no field that is false, since they now get the records where it was left empty too.
+introduced: unknown
+affects:
+  kit: [src/kit/where.ts, src/kit/condition.ts]
+migration: none

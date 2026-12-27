@@ -7,6 +7,7 @@ import {
   hexOf,
   hexToRgb,
   pageLookUx,
+  paperWashStrength,
   primaryText,
   resolveLook,
   rgbToOklch,
@@ -320,9 +321,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
         }
       : {}),
     // A card's title and figures in their own face (fonts.cards); unsaid, they keep the headings'.
-    ...(style.cardsFont
-      ? { "font-cards": fontStack(style.cardsFont), "card-font-synthesis": "none" }
-      : {}),
+    ...(style.cardsFont ? { "font-cards": fontStack(style.cardsFont) } : {}),
   };
 }
 
@@ -331,7 +330,7 @@ const CARDS_RULE = `
 /* A card's title and its figures in the theme's cards face (fonts.cards); elsewhere the headings'. */
 [data-slot="card"] :is(h2, h3, .tabular-nums) {
   font-family: var(--font-cards, var(--font-heading, inherit));
-  font-synthesis-weight: var(--card-font-synthesis, auto);
+  font-synthesis-weight: none;
 }
 `;
 /** One of the name's widest words (src/kit/app-name.ts) set to the container's width in the brand face. */
@@ -456,6 +455,7 @@ ${block(look.tokens.light, "  ")}
 ${block(askColors(look.tokens.light, false), "  ")}
   --primary-text: ${primaryText(look.tokens.light)};
   --wash-strength: ${brandWashStrength(look.tokens.light, "light")};
+  --paper-strength: ${paperWashStrength(look.tokens.light)};
   --picture-filter: ${pictureFilter(theme, look.tokens.light.primary)};
   --radius: ${theme.radius};
   --font-body: ${fontStack(font)};
@@ -467,6 +467,7 @@ ${block(askColors(look.tokens.light, false), "  ")}
   --motion-slow: ${motion.slow};
   --motion-ease: ${motion.ease};
   --motion-distance: ${motion.distance};
+  --picture-grow: ${from.theme.motion === "none" ? "1" : "1.04"};
   --landing-motion: ${from.theme.motion === "lively" ? "kit-enter" : "none"};
   --landing-finish: ${from.theme.motion === "lively" ? "kit-finish-entry" : "none"};
   --hero-motion: ${from.theme.motion === "lively" ? "kit-settle" : "none"};
@@ -485,9 +486,7 @@ ${block(style, "  ")}${
     ? "\n  --font-brand: var(--font-heading);\n  --font-footer-brand: initial;\n  --brand-font-synthesis: auto;"
     : ""
 }${
-  named.cards && !theme.style.cardsFont
-    ? "\n  --font-cards: var(--font-heading);\n  --card-font-synthesis: auto;"
-    : ""
+  named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""
 }${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
 }
@@ -498,6 +497,7 @@ ${block(look.tokens.dark, "  ")}
 ${block(askColors(look.tokens.dark, true), "  ")}
   --primary-text: ${primaryText(look.tokens.dark)};
   --wash-strength: ${brandWashStrength(look.tokens.dark, "dark")};
+  --paper-strength: ${paperWashStrength(look.tokens.dark)};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
 ${HOVER.dark}
 }`,

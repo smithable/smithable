@@ -6,12 +6,15 @@ import {
   type Depth,
   findOperation,
   type OperationResult,
+  operationsFor,
   SPEC_VERSION,
   THEME_AREAS,
   type ThemeArea,
 } from "@smithable/core";
-import { ask } from "./ask.js";
+import { android } from "./android.js";
+import { ask, goBackFirst } from "./ask.js";
 import { backup, restore } from "./backup.js";
+import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
 import { card } from "./card.js";
 import { writeCode } from "./code.js";
@@ -25,17 +28,33 @@ import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { generateProject } from "./generate.js";
 import { uncommittedRefusal } from "./git.js";
-import { COMMANDS, commandHelp, help, operationHelp } from "./help.js";
+import {
+  COMMANDS,
+  commandHelp,
+  folderWord,
+  help,
+  OPTIONS,
+  operationHelp,
+  optionNotTaken,
+  seeHelp,
+  strayThemeWord,
+  unknownCommand,
+  unknownOperation,
+  unknownOption,
+  unknownThemeCommand,
+} from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
 import { checkKept } from "./kept-run.js";
 import { mediaInUseCommand } from "./media-cache.js";
+import { noProject } from "./needs-project.js";
 import { op } from "./op.js";
 import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { report } from "./report.js";
@@ -68,19 +87,22 @@ export {
 export { VERSION } from "./version.js";
 
 export async function run(argv: string[], io: Io = processIo): Promise<number> {
+  try {
+    return await commandLine(argv, io);
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  }
+}
+
+async function commandLine(argv: string[], io: Io): Promise<number> {
   // Studio's token and the model key leave the environment before anything runs (secrets.ts).
   holdSecrets();
   // Or they come on standard input, never in the environment (a hosted workspace's start).
-  const fromStdin = argv.indexOf("--secrets-stdin");
-  if (fromStdin >= 0) {
-    argv = argv.filter((_, i) => i !== fromStdin);
-    try {
-      holdSecretsFromJson(readFileSync(0, "utf8"));
-    } catch (error) {
-      io.err(`${(error as Error).message}\n`);
-      return 2;
-    }
-  }
+  // Not while a shell completes a line that holds the option: nothing comes, and it would wait.
+  const fromStdin = argv[0] === "__complete" ? -1 : argv.indexOf("--secrets-stdin");
+  if (fromStdin >= 0) argv = argv.filter((_, i) => i !== fromStdin);
   // Children may run under a configured uid (secrets.ts childOptions). A process given one must
   // hold exactly what starts and stops them as that user and pass nothing on, or it does not run:
   // a capability left inheritable or ambient would outlive a child's exec.
@@ -104,8 +126,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   // The shells' completion asks here; the words may hold options this parser does not know.
   if (argv[0] === "__complete") {
-    const at = argv.lastIndexOf("--");
-    const words = argv.slice(argv.indexOf("--") + 1, at);
+    // `__complete -- <words> -- <current>`: the current word is the last, and may be "--" itself.
+    // A shell that leaves an empty one out ends with the separator.
+    const at = argv.length > 3 && argv.at(-2) === "--" ? argv.length - 2 : argv.lastIndexOf("--");
+    const words = argv.slice(2, at);
     io.out(
       complete(words, argv[at + 1] ?? "", process.cwd())
         .map((c) => `${c}\n`)
@@ -113,11 +137,23 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     );
     return 0;
   }
+  // `help` and `help <command>` are --help, asked as a word.
+  // In front, where no "--" after it can turn it into a word and run the command.
+  if (argv[0] === "help") argv = ["--help", ...argv.slice(argv[1] === "help" ? 2 : 1)];
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(argv);
   } catch (error) {
-    io.err(`${(error as Error).message}\n\n${help()}`);
+    const command = parseArgs({ ...CONFIG, args: argv, strict: false }).positionals[0];
+    const message = (error as Error).message;
+    const option = /^Unknown option '(-[^']+)'/.exec(message)?.[1];
+    io.err(
+      command !== undefined && !COMMANDS.some((c) => c.name === command)
+        ? unknownCommand(command)
+        : option
+          ? unknownOption(option, command)
+          : `${message}\n${seeHelp(command)}`,
+    );
     return 2;
   }
   const { values, positionals } = parsed;
@@ -130,28 +166,56 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     io.out(help());
     return 0;
   }
+  const about = commandHelp(command);
+  if (about === undefined) {
+    io.err(unknownCommand(command));
+    return 2;
+  }
+  const folder = folderWord(command, args, values);
+  const dir = values.dir ?? folder ?? (command === "clarify" ? process.cwd() : ".");
   if (values.help) {
     // An operation's help comes from its schema; a command's from the command table.
     if (command === "op" && args[0]) {
       let plugins: ReturnType<typeof loadPlugins> = [];
       try {
-        plugins = loadPlugins(values.dir ?? ".");
+        plugins = loadPlugins(dir);
       } catch {}
       const operation = findOperation(args[0], plugins);
       if (!operation) {
-        io.err(`Unknown operation "${args[0]}". Run "smithable op" for the list.\n`);
+        io.err(unknownOperation(args[0], operationsFor(plugins)));
         return 2;
       }
       io.out(operationHelp(operation));
       return 0;
     }
-    const text = commandHelp(command);
-    if (text === undefined) {
-      io.err(`Unknown command: ${command}\n\n${help()}`);
+    io.out(about);
+    return 0;
+  }
+  // Before anything is read or written: an option the command would drop stops it.
+  const stray =
+    optionNotTaken(command, args, {
+      ...values,
+      ...(fromStdin >= 0 ? { "secrets-stdin": true } : {}),
+    }) ??
+    (values.dir === undefined || folder === undefined
+      ? undefined
+      : `${command} takes one folder: ${folder} or --dir ${values.dir}.\n${seeHelp(command)}`);
+  if (stray) {
+    io.err(stray);
+    return 2;
+  }
+  if (fromStdin >= 0)
+    try {
+      holdSecretsFromJson(readFileSync(0, "utf8"));
+    } catch (error) {
+      io.err(`${(error as Error).message}\n`);
       return 2;
     }
-    io.out(text);
-    return 0;
+  // Before anything is read or written: a folder that is no project is left as it is.
+  const missing = noProject(command, args, values, dir);
+  if (missing) {
+    io.err(missing);
+    return 1;
   }
   if (command === "completion") {
     const text = script(args[0] ?? "");
@@ -164,20 +228,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   // Records from a CSV file (A 238): the importRecords operation, as one would say it.
   if (command === "import") {
-    if (!args[0] || !args[1]) {
+    const { model, file, rest } = importWords(argv);
+    if (!model || !file) {
       io.err(
-        "import takes the kind of record and the file: smithable import Customer customers.csv\n",
+        "import takes the kind of record and the file: smithable import Customer data/customers.csv\n",
       );
       return 2;
     }
-    return op(
-      values.dir ?? ".",
-      io,
-      "importRecords",
-      // After "import <model> <file>", wherever --dir and the like stand.
-      [args[0], "--from", args[1], ...operationWords(argv.slice(argv.indexOf(args[1]) + 1))],
-      { yes: values.yes === true, verify: "change" },
-    );
+    return op(dir, io, "importRecords", [model, "--from", file, ...rest], {
+      yes: values.yes === true,
+      verify: "change",
+    });
   }
   if (command === "op") {
     const depth = values.verify ?? "change";
@@ -192,7 +253,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     // What a change said before it had a result (an unknown operation, uncommitted edits).
     const said: string[] = [];
     const code = await op(
-      values.dir ?? ".",
+      dir,
       json
         ? {
             out: io.err,
@@ -238,7 +299,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   if (command === "verify") {
     if (values.json === true) keepStdoutForProtocol();
     if (values.kept) {
-      const dir = values.dir ?? args[0] ?? ".";
       if (values.where && !["local", "studio", "hosted"].includes(values.where)) {
         io.err("--where is local, studio or hosted.\n");
         return 2;
@@ -253,33 +313,37 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.where ? { where: values.where as Where } : {}),
       });
     }
-    return verify(values.dir ?? args[0] ?? ".", io, {
+    return verify(dir, io, {
       ...(values.depth ? { depth: values.depth } : {}),
       ...(values.record ? { record: values.record } : {}),
       ...(values.out ? { out: values.out } : {}),
       json: values.json === true,
     });
   }
-  if (command === "affected")
-    return affectedCommand(values.dir ?? ".", io, args[0], values.json === true);
+  if (command === "affected") return affectedCommand(dir, io, args[0], values.json === true);
   if (command === "fixes") return fixesCommand(io, values.json === true);
-  if (command === "undo")
+  if (command === "undo") {
+    if (args[0] && values.change) {
+      io.err("undo takes a change's number or --change <id>, not both.\n");
+      return 2;
+    }
     return args[0]
-      ? undoNumbers(values.dir ?? ".", io, args[0], {
+      ? undoNumbers(dir, io, args[0], {
           check: values.check === true,
           yes: values.yes === true,
         })
       : values.change
-        ? undoChange(values.dir ?? ".", io, values.change, {
+        ? undoChange(dir, io, values.change, {
             check: values.check === true,
             yes: values.yes === true,
           })
-        : undoLatest(values.dir ?? ".", io, {
+        : undoLatest(dir, io, {
             check: values.check === true,
             yes: values.yes === true,
           });
+  }
   if (command === "redo")
-    return redo(values.dir ?? ".", io, {
+    return redo(dir, io, {
       yes: values.yes === true,
       ...(values.plan !== undefined ? { plan: values.plan } : {}),
     });
@@ -290,79 +354,101 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       );
       return 1;
     }
-    return applyVersion(values.dir ?? ".", io, args[0], {
+    return applyVersion(dir, io, args[0], {
       check: values.check === true,
       yes: values.yes === true,
       ...(values.plan !== undefined ? { plan: values.plan } : {}),
     });
   }
   if (command === "report")
-    return report(values.dir ?? ".", io, {
+    return report(dir, io, {
       send: values.send === true,
       never: values.never === true,
       ask: values.ask === true,
     });
-  if (command === "teach") return teach(values.dir ?? ".", io, args[0]);
-  if (command === "code")
-    return writeCode(values.dir ?? ".", io, args[0] ?? "", args.slice(1).join(" "));
+  if (command === "teach") {
+    const back = await goBackFirst(dir, io, { yes: values.yes === true });
+    return back === true ? teach(dir, io, args[0]) : back;
+  }
+  if (command === "code") {
+    const back = await goBackFirst(dir, io, { yes: values.yes === true });
+    if (back !== true) return back;
+    return writeCode(dir, io, args[0] ?? "", args.slice(1).join(" "));
+  }
   if (command === "ask")
-    return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
+    return ask(dir, io, args.join(" ") || undefined, {
       yes: values.yes === true,
       part: values.part === true,
       build: values.build === true,
     });
-  if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
-  if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
-  if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
+  if (command === "translate") return translate(dir, io, args[0], { yes: values.yes === true });
+  if (command === "timers") return timers(dir, io, args, values.at);
+  if (command === "inspect") return inspect(dir, io, args[0], values.json === true);
   if (command === "own")
-    return own(values.dir ?? ".", io, args[0], {
+    return own(dir, io, args[0], {
       back: values.back === true,
       yes: values.yes === true,
     });
-  if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
+  if (command === "customize")
+    return customize(dir, io, args[0], undefined, undefined, {
+      yes: values.yes === true,
+    });
   if (command === "style")
-    return styleRules(values.dir ?? ".", io, args, {
+    return styleRules(dir, io, args, {
+      ...(values.yes ? { yes: true } : {}),
       ...(values.hash !== undefined ? { hash: values.hash } : {}),
       ...(values.revision !== undefined ? { revision: values.revision } : {}),
       ...(values.words !== undefined ? { words: values.words } : {}),
       ...(values.ai !== undefined ? { ai: values.ai } : {}),
     });
-  if (command === "media" && args[0] === "in-use")
-    return mediaInUseCommand(args[1] ?? values.dir ?? ".", io);
-  if (command === "themes") return themes(args[0] ?? values.dir ?? ".", io);
+  if (command === "media") {
+    if (args[0] === "in-use") return mediaInUseCommand(dir, io);
+    io.err("media takes in-use: smithable media in-use --json [<dir>]\n");
+    return 2;
+  }
+  if (command === "themes") return themes(dir, io);
   if (command === "theme" && args[0] === "revision") {
-    io.out(`${projectRevision(values.dir ?? ".")}\n`);
+    io.out(`${projectRevision(dir)}\n`);
     return 0;
   }
-  if (command === "theme" && args[0] === "lab")
-    return (await import("./theme-lab.js")).themeLab(io, Number(values.port ?? 4330), {
+  if (command === "theme" && args[0] === "lab") {
+    // The app it shows runs on the port after its own.
+    const port = portOf(values.port, 4330, io, 65534);
+    if (port === undefined) return 2;
+    return (await import("./theme-lab.js")).themeLab(io, port, {
       ...(values.project ? { project: values.project } : {}),
       ...(values.app ? { app: values.app } : {}),
       ...(values.starter ? { starter: values.starter } : {}),
     });
+  }
   if (command === "theme") {
-    if (!values.from) {
-      io.err("theme needs a site to read, like: smithable theme --from https://example.com\n");
+    if (args[0] && strayThemeWord(args[0], values.from)) {
+      io.err(unknownThemeCommand(args[0]));
       return 2;
     }
-    return (await import("./theme-from.js")).themeFrom(values.dir ?? ".", io, values.from, {
+    if (!values.from) {
+      io.err(
+        "theme needs a site to read, like: smithable theme --from https://example.com (or smithable theme lab, to try themes).\n",
+      );
+      return 2;
+    }
+    return (await import("./theme-from.js")).themeFrom(dir, io, values.from, {
       ...(values.name ? { name: values.name } : {}),
       use: values.use === true,
     });
   }
   if (command === "context")
-    return context(values.dir ?? ".", io, args.join(" ") || undefined, {
+    return context(dir, io, args.join(" ") || undefined, {
       implementation: values.implementation === true,
       json: values.json === true,
     });
   // content alone takes two: the description, then the directory.
   if (args.length > (command === "content" ? 2 : 1)) {
     io.err(
-      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n\n${help()}`,
+      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n${seeHelp(command)}`,
     );
     return 2;
   }
-  const dir = args[0] ?? ".";
   switch (command) {
     case "validate":
       return validate(
@@ -422,17 +508,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ? approveAssetReviewCommand(dir, values.approve, io)
         : readWebsiteAssetReviewCommand(dir, io);
     case "content": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "content")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for content: --${unused}. Run "smithable content --help" for its options.\n`,
-        );
-        return 2;
-      }
-      if (values.restyle) return restyleDraft(args[0] ?? ".", values.restyle, io);
+      if (values.restyle) return restyleDraft(dir, values.restyle, io);
       const { create } = await import("./new.js");
       if (values.from) {
         if (!args[0]) {
@@ -441,7 +517,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           );
           return 2;
         }
-        const code = await create(args[0], io, undefined, {
+        const code = await create(dir, io, undefined, {
           from: values.from,
           stopAt: "content",
           sampleData: values["sample-data"] !== false,
@@ -450,7 +526,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           ...(values.timezone ? { timezone: values.timezone } : {}),
           yes: values.yes === true,
         });
-        return code === 0 && values.style ? restyleDraft(args[0], values.style, io) : code;
+        return code === 0 && values.style ? restyleDraft(dir, values.style, io) : code;
       }
       if (!args[0] || !args[1]) {
         io.err(
@@ -458,7 +534,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         );
         return 2;
       }
-      const code = await create(args[1], io, undefined, {
+      const code = await create(dir, io, undefined, {
         describe: args[0],
         stopAt: "content",
         sampleData: values["sample-data"] !== false,
@@ -467,19 +543,9 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.timezone ? { timezone: values.timezone } : {}),
         yes: values.yes === true,
       });
-      return code === 0 && values.style ? restyleDraft(args[1], values.style, io) : code;
+      return code === 0 && values.style ? restyleDraft(dir, values.style, io) : code;
     }
     case "new": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "new")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for new: --${unused}. Run "smithable new --help" for its options.\n`,
-        );
-        return 2;
-      }
       if (values.content === "full" && hostedLevel()) {
         io.err(
           "Full website content on the hosted service needs the owner's recorded instruction. Use the service form when available.\n",
@@ -561,7 +627,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         );
         return 2;
       }
-      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true);
+      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true, dir);
     case "starters": {
       // Each starter with its own description (packages/ai starter-descriptions.ts): the text a
       // start page shows for it, and that builds it without a model.
@@ -580,11 +646,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return runDev(dir, io, values.open !== false);
     case "preview": {
       const minutes = Number(values.for ?? 60);
-      const port = Number(values.port ?? 3000);
-      if (!(minutes > 0 && minutes <= 24 * 60) || !Number.isInteger(port)) {
-        io.err("--for is a number of minutes (at most a day), --port a port number.\n");
+      if (!(minutes > 0 && minutes <= 24 * 60)) {
+        io.err("--for is a number of minutes (at most a day).\n");
         return 2;
       }
+      const port = portOf(values.port, 3000, io);
+      if (port === undefined) return 2;
       return preview(dir, io, {
         live: values.live === true,
         fast: values.fast === true,
@@ -596,24 +663,34 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     case "build":
       return build(dir, io);
     case "test":
-      return test(values.dir ?? dir);
+      return test(dir);
     case "security": {
       const level = values.level ?? "normal";
       if (!["fast", "normal", "release"].includes(level)) {
         io.err(`--level is fast, normal or release.\n`);
         return 2;
       }
-      return security(values.dir ?? dir, io, level as Level);
+      return security(dir, io, level as Level);
     }
-    case "deploy":
-      return deploy(values.dir ?? dir, io, {
+    case "deploy": {
+      const port = portOf(values.port, 3000, io);
+      if (port === undefined) return 2;
+      return deploy(dir, io, {
         target: values.target ?? "docker",
-        port: Number(values.port ?? 3000),
+        port,
         ...(values.url ? { url: values.url } : {}),
       });
+    }
+    case "android":
+      return android(dir, io, {
+        ...(values.url ? { url: values.url } : {}),
+        ...(values.package ? { id: values.package } : {}),
+        ...(values.fingerprint ? { fingerprints: values.fingerprint } : {}),
+      });
     case "backup":
+      if (refused(backupMisuse(values), io)) return 2;
       if (values.continuous && values.to)
-        return backupContinuous(values.dir ?? dir, io, {
+        return backupContinuous(dir, io, {
           to: values.to,
           ...(values.data ? { data: values.data } : {}),
         });
@@ -621,26 +698,21 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         io.err("backup needs --to <folder or s3://bucket/prefix>\n");
         return 2;
       }
-      return backup(values.dir ?? dir, io, {
+      return backup(dir, io, {
         to: values.to,
         ...(values.container ? { container: values.container } : {}),
+        ...(values.data ? { data: values.data } : {}),
       });
     case "restore":
+      if (refused(restoreMisuse(values), io)) return 2;
       if (!values.from) {
         io.err("restore needs --from <folder or s3://bucket/prefix>\n");
         return 2;
       }
       if (values.at) {
-        const list = (v?: string) =>
-          v
-            ? v
-                .split(",")
-                .map((m) => m.trim())
-                .filter(Boolean)
-            : undefined;
-        const bringBack = list(values["bring-back"]);
-        const undoChanges = list(values["undo-changes"]);
-        return restoreAt(values.dir ?? dir, io, {
+        const bringBack = namesIn(values["bring-back"]);
+        const undoChanges = namesIn(values["undo-changes"]);
+        return restoreAt(dir, io, {
           at: values.at,
           from: values.from,
           ...(values.data ? { data: values.data } : {}),
@@ -649,44 +721,43 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           ...(values.yes ? { yes: true } : {}),
         });
       }
-      return restore(values.dir ?? dir, io, {
+      return restore(dir, io, {
         from: values.from,
         ...(values.backup ? { backup: values.backup } : {}),
         ...(values.container ? { container: values.container } : {}),
       });
     case "upgrade":
-      return upgrade(values.dir ?? dir, io);
+      return upgrade(dir, io, { yes: values.yes === true });
     case "update":
       if (values.security !== true) {
         io.err("update takes --security: smithable update --security [dir]\n");
         return 2;
       }
-      return updateSecurity(values.dir ?? dir, io);
+      return updateSecurity(dir, io, { yes: values.yes === true });
     case "detach":
-      return detach(values.dir ?? dir, io);
+      return detach(dir, io);
     case "mcp":
-      return (await import("./mcp.js")).mcp(values.dir ?? dir);
+      return (await import("./mcp.js")).mcp(dir);
     case "static":
-      return staticPages(args[0] ?? values.dir ?? dir, io, {
+      return staticPages(dir, io, {
         ...(values.out ? { out: values.out } : {}),
         ...(values.as ? { as: values.as } : {}),
         ...(values.states ? { states: true } : {}),
       });
-    case "studio":
-      return (await import("./studio.js")).studio(
-        values.dir ?? dir,
-        io,
-        Number(values.port ?? 4321),
-        {
-          ...(values.host ? { host: values.host } : {}),
-          ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
-          ...(values.home ? { home: values.home } : {}),
-          ...(values.insecure ? { insecure: true } : {}),
-          ...(values.replaceable ? { replaceable: true } : {}),
-        },
-      );
+    case "studio": {
+      // The app's preview runs on the port after Studio's.
+      const port = portOf(values.port, 4321, io, 65534);
+      if (port === undefined) return 2;
+      return (await import("./studio.js")).studio(dir, io, port, {
+        ...(values.host ? { host: values.host } : {}),
+        ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
+        ...(values.home ? { home: values.home } : {}),
+        ...(values.insecure ? { insecure: true } : {}),
+        ...(values.replaceable ? { replaceable: true } : {}),
+      });
+    }
     default:
-      io.err(`Unknown command: ${command}\n\n${help()}`);
+      io.err(unknownCommand(command));
       return 2;
   }
 }
@@ -695,96 +766,28 @@ const CONFIG = {
   allowPositionals: true,
   // parseArgs returns the positive key with false for a negated boolean.
   allowNegative: true,
-  options: {
-    help: { type: "boolean", short: "h" },
-    version: { type: "boolean", short: "v" },
-    force: { type: "boolean" },
-    "sample-data": { type: "boolean" },
-    name: { type: "string" },
-    admin: { type: "string" },
-    timezone: { type: "string" },
-    use: { type: "boolean" },
-    "with-pictures": { type: "boolean" },
-    pictures: { type: "boolean" },
-    plugins: { type: "boolean" },
-    own: { type: "boolean" },
-    back: { type: "boolean" },
-    "from-draft": { type: "boolean" },
-    restyle: { type: "string" },
-    style: { type: "string" },
-    open: { type: "boolean" },
-    starter: { type: "string" },
-    area: { type: "string" },
-    seed: { type: "string" },
-    describe: { type: "string" },
-    answers: { type: "string" },
-    plugin: { type: "string" },
-    level: { type: "string" },
-    security: { type: "boolean" },
-    target: { type: "string" },
-    to: { type: "string" },
-    from: { type: "string" },
-    content: { type: "string" },
-    "max-calls": { type: "string" },
-    "max-tokens": { type: "string" },
-    backup: { type: "string" },
-    continuous: { type: "boolean" },
-    at: { type: "string" },
-    data: { type: "string" },
-    "bring-back": { type: "string" },
-    "undo-changes": { type: "string" },
-    container: { type: "string" },
-    url: { type: "string" },
-    yes: { type: "boolean" },
-    part: { type: "boolean" },
-    build: { type: "boolean" },
-    setup: { type: "boolean" },
-    change: { type: "string" },
-    plan: { type: "string" },
-    check: { type: "boolean" },
-    dir: { type: "string" },
-    json: { type: "boolean" },
-    facts: { type: "boolean" },
-    bundle: { type: "boolean" },
-    generation: { type: "string" },
-    sha256: { type: "string" },
-    approve: { type: "string" },
-    "interpret-site-images": { type: "boolean" },
-    explain: { type: "boolean" },
-    write: { type: "boolean" },
-    implementation: { type: "boolean" },
-    port: { type: "string" },
-    project: { type: "string" },
-    out: { type: "string" },
-    format: { type: "string" },
-    language: { type: "string" },
-    as: { type: "string" },
-    states: { type: "boolean" },
-    /** The app the theme lab shows instead of making its own (the tests' app). */
-    app: { type: "string" },
-    host: { type: "string" },
-    "preview-url": { type: "string" },
-    insecure: { type: "boolean" },
-    replaceable: { type: "boolean" },
-    home: { type: "string" },
-    send: { type: "boolean" },
-    never: { type: "boolean" },
-    ask: { type: "boolean" },
-    live: { type: "boolean" },
-    fast: { type: "boolean" },
-    everything: { type: "boolean" },
-    for: { type: "string" },
-    verify: { type: "string" },
-    depth: { type: "string" },
-    kept: { type: "boolean" },
-    where: { type: "string" },
-    record: { type: "string" },
-    hash: { type: "string" },
-    revision: { type: "string" },
-    words: { type: "string" },
-    ai: { type: "string" },
-  },
+  options: OPTIONS,
 } as const;
+
+/** The port `--port` names, or the command's own without it; says so when it names none. */
+function portOf(
+  said: string | undefined,
+  own: number,
+  io: Io,
+  highest = 65535,
+): number | undefined {
+  if (said === undefined) return own;
+  const port = /^\d+$/.test(said) ? Number(said) : 0;
+  if (port >= 1 && port <= highest) return port;
+  io.err(`--port is a port number from 1 to ${highest}, not "${said}".\n`);
+  return undefined;
+}
+
+/** Says why a command is not run as written, if it is not. */
+function refused(why: string | undefined, io: Io): boolean {
+  if (why) io.err(`${why}\n`);
+  return why !== undefined;
+}
 
 function parse(argv: string[]) {
   // An operation's own arguments may be given by name (--output, --intent): `op` (and `import`,
@@ -798,11 +801,53 @@ function parse(argv: string[]) {
   ) as ReturnType<typeof parseArgs<typeof CONFIG>>;
 }
 
-/** The words after `op`, without the options every command has (--yes, --setup, --dir, --help). */
+/** The words after `op`, without the options every command has. */
 function operationWords(argv: string[]): string[] {
+  return withoutCommon(argv.slice(argv.indexOf("op") + 1));
+}
+
+/**
+ * What `import` was given: the kind of record, the file, and everything else as the operation
+ * takes it. Its options may stand anywhere, also before the names (`import --dry-run Customer
+ * c.csv`), so they are told from the names here, and none is dropped: the operation refuses one it
+ * does not know. They go last, where one without a value cannot take a name for its value.
+ */
+function importWords(argv: string[]): { model?: string; file?: string; rest: string[] } {
+  const words = withoutCommon(argv);
+  const names: string[] = [];
+  const options: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] as string;
+    if (word === "--") {
+      names.push(...words.slice(i + 1));
+      break;
+    }
+    if (!word.startsWith("--")) {
+      names.push(word);
+      continue;
+    }
+    options.push(word);
+    const next = words[i + 1];
+    if (next === undefined || next.startsWith("--")) continue;
+    if (
+      ["--map", "--from", "--text"].includes(word) ||
+      (word === "--dry-run" && ["true", "false"].includes(next))
+    ) {
+      options.push(next);
+      i++;
+    }
+  }
+  // The first name is the command itself.
+  const [, model, file, ...more] = names;
+  return { model, file, rest: [...more, ...options] };
+}
+
+/** Words without the options every command has (--yes, --setup, --dir, --help); after "--" all are words. */
+function withoutCommon(argv: string[]): string[] {
   const words: string[] = [];
-  for (let i = argv.indexOf("op") + 1; i < argv.length; i++) {
+  for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
+    if (word === "--") return [...words, ...argv.slice(i)];
     if (word === "--dir" || word === "--verify") i++;
     else if (!/^(--yes|--setup|--json|--help|-h|--dir=.*|--verify=.*)$/.test(word))
       words.push(word);

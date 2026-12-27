@@ -1,4 +1,5 @@
 import { useContext, useId, useRef } from "react";
+import { cx } from "../ui";
 import {
   type BoxText,
   begin,
@@ -33,6 +34,8 @@ export function TextBox({
   value,
   numeric,
   lines,
+  rows = 2,
+  className,
   placeholder,
   suggestions,
   onCommit,
@@ -42,6 +45,9 @@ export function TextBox({
   numeric: boolean;
   /** Several lines: Enter makes a new one, and leaving the box (or Ctrl+Enter) writes. */
   lines?: boolean;
+  /** The fewest lines shown of a text of several. */
+  rows?: number;
+  className?: string;
   /** Values offered as it is typed in (the browser filters them). */
   suggestions?: string[];
   /** An example from the schema, else "Not set". */
@@ -81,8 +87,8 @@ export function TextBox({
     return (
       <textarea
         aria-label={label}
-        className={`${box} h-auto py-1`}
-        rows={Math.max(2, state.text.split("\n").length)}
+        className={cx(box, "h-auto py-1", className)}
+        rows={Math.max(rows, state.text.split("\n").length)}
         value={state.text}
         placeholder={placeholder ?? "Not set"}
         onChange={(e) => {
@@ -99,7 +105,7 @@ export function TextBox({
     <>
       <input
         aria-label={label}
-        className={box}
+        className={cx(box, className)}
         value={state.text}
         placeholder={placeholder ?? "Not set"}
         inputMode={numeric ? "numeric" : undefined}

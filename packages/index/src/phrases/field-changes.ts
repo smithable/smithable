@@ -1,7 +1,7 @@
-import { type FieldIR, identifier, type ModelIR, USER_MODEL } from "@smithable/core";
+import { type FieldIR, identifier, type ModelIR, plural, USER_MODEL } from "@smithable/core";
 import { fieldAnywhere, fieldFor, modelFor } from "./concepts.js";
 import type { Rule, Scope } from "./rule.js";
-import { dropArticles, plural, sentence, singular } from "./words.js";
+import { dropArticles, sentence, singular } from "./words.js";
 
 /** The field's type as the spec writes it, or undefined for a field shorthand cannot express. */
 function shorthand(

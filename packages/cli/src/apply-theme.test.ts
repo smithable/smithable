@@ -103,7 +103,7 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
   ).toBe(0);
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: modern");
   const redoIo = captureIo();
@@ -152,20 +152,25 @@ test("generation failure restores source/theme selection and the database togeth
   db.close();
   vi.mocked(generate).mockImplementationOnce(async () => {
     const current = new DatabaseSync(path);
-    current.exec("INSERT INTO items VALUES ('during')");
+    // A migration is in: without one the database is as people left it, and stays (T5824).
+    current.exec("ALTER TABLE items ADD COLUMN note TEXT; INSERT INTO items VALUES ('during', '')");
     current.close();
     return 1;
   });
   const io = captureIo();
   const outcome: Outcome = {};
   expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
-  expect(io.stderr).toContain("Nothing was changed");
+  expect(io.stderr).toContain("Regenerating the app failed. The project's files were restored.");
+  expect(io.stderr).toContain(
+    "Anything added or changed in the running app while the change ran is gone",
+  );
+  expect(io.stderr).not.toContain("Nothing was changed");
   expect(outcome).toEqual({ rolledBack: true, failed: true });
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const restored = new DatabaseSync(path);
-  expect(restored.prepare("SELECT name FROM items").all()).toEqual([{ name: "before" }]);
+  expect(restored.prepare("SELECT * FROM items").all()).toEqual([{ name: "before" }]);
   restored.close();
 });
 
@@ -257,7 +262,7 @@ test("a fresh generated project initializes history only for a real Apply", asyn
   expect(projectRevision(dir)).not.toBe(before);
   expect(git(dir, ["rev-list", "--count", "HEAD"]).out).toBe("2");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: paper");
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes/paper.yml"))).toBe(false);
 });
 
@@ -374,7 +379,7 @@ test("a look's guarded undo goes through after a sign-in, and keeps the records 
   signedIn.close();
   const io = captureIo();
   const guard = { change: head(dir), revision: projectRevision(dir) };
-  expect(undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
+  expect(await undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const kept = new DatabaseSync(path);
   expect(kept.prepare("SELECT id FROM sessions").all()).toEqual([

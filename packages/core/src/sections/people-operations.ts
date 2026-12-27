@@ -1,11 +1,13 @@
 // The sample users' operations (docs/design/sample-users.md §5): samples/people.yml is written
 // only this way, by a person's command, Studio's "Add sample users" or Smith's reading of "add
 // three customers who book over the week". The file is a list; the editor keeps its comments.
+
 import { type AuthIR, validateAuth } from "../auth.js";
 import type { Editors } from "../operation.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
 import { PACE_DEFAULT, PACE_MAX, PACE_MIN, PEOPLE_MAX, type PersonIR } from "../people.js";
-import { didYouMean } from "../suggest.js";
+import { plainMissing } from "../plain.js";
+import { nearOrNames } from "../suggest.js";
 
 /** The people the file lists now, as written (the file is checked after the operation). */
 function listed(editor: { get(path: string[]): unknown }): Partial<PersonIR>[] {
@@ -75,7 +77,8 @@ const addSampleUser: Operation<{ name: string; role: string; persona?: string; p
     const roles = sampleRoles(auth);
     if (!roles.includes(role))
       throw new OperationError(
-        `There is no role "${role}". ${didYouMean(role, roles) ?? `The roles: ${roles.join(", ")}.`}`,
+        `There is no role "${role}". ${nearOrNames(role, roles, "roles") ?? ""}`.trim(),
+        { plain: plainMissing("role", role, roles) },
       );
     const people = editors.people;
     if (!people) throw new OperationError("This project cannot have sample users.");
@@ -83,7 +86,10 @@ const addSampleUser: Operation<{ name: string; role: string; persona?: string; p
     const same = (other: unknown) =>
       typeof other === "string" && other.toLowerCase() === name.toLowerCase();
     if (have.some((p) => same(p.name)))
-      throw new OperationError(`There is already a sample user called "${name}".`);
+      throw new OperationError(`There is already a sample user called "${name}".`, {
+        hint: "Choose another name.",
+        plain: `There is already a sample user called “${name}”. Choose another name.`,
+      });
     if (have.length >= PEOPLE_MAX)
       throw new OperationError(
         `At most ${PEOPLE_MAX} sample users act in a project; remove one first (removeSampleUser).`,
@@ -119,7 +125,10 @@ const removeSampleUser: Operation<{ name: string }> = {
     if (!people || at < 0) {
       const names = have.map((p) => p.name).filter((n): n is string => typeof n === "string");
       throw new OperationError(
-        `There is no sample user called "${name}". ${didYouMean(name, names) ?? (names.length ? `The sample users: ${names.join(", ")}.` : "There are none.")}`,
+        `There is no sample user called "${name}". ${nearOrNames(name, names, "sample users") ?? "There are none."}`,
+        {
+          plain: `There is no sample user called “${name}”. It may have been removed already.`,
+        },
       );
     }
     people.removeItem([], at);
