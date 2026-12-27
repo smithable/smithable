@@ -33,7 +33,7 @@ const LINES: Record<string, number> = {
   "Film.tsx": 150,
   "Filters.tsx": 942,
   "ImportDialog.tsx": 285,
-  "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
+  "InlineRows.tsx": 384, // A row another record closes: read only, with why under it. A control gets what the form gives it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
   "Landing.tsx": 3545,
@@ -65,7 +65,7 @@ const LINES: Record<string, number> = {
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
   "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
-  "Slots.tsx": 352,
+  "Slots.tsx": 363, // The strip scrolls to its chosen day on a phone.
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
   "SoundInput.tsx": 83,

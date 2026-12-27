@@ -68,6 +68,16 @@ export function asksBooked(
 /** The days the strip shows at a time. */
 const DAYS = 14;
 
+/** Scrolls the strip, never the page, to its chosen day when a narrow screen hides it. */
+function reveal(day: HTMLElement | null) {
+  const strip = day?.parentElement;
+  if (!day || !strip) return;
+  const at = day.getBoundingClientRect();
+  const seen = strip.getBoundingClientRect();
+  if (at.left < seen.left || at.right > seen.right)
+    strip.scrollLeft += at.left - seen.left - (seen.width - at.width) / 2;
+}
+
 function Slots({
   id,
   value,
@@ -183,6 +193,7 @@ function Slots({
         {days.map((date) => (
           <button
             key={date}
+            ref={date === shown ? reveal : undefined}
             type="button"
             aria-pressed={date === shown}
             onClick={() => setDay(date)}

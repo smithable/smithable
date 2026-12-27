@@ -427,3 +427,47 @@ test("leaving the page waits for a line being saved, and saves it once", async (
   expect(await held).toBe(false);
   expect(page.save).toHaveBeenCalledTimes(1);
 });
+
+test("a row's control gets what the form's gets, a refused save's error too", async () => {
+  const path: string = "../templates/src/kit/InlineRows.tsx";
+  const { InlineRows } = await import(path);
+  const given: Props[] = [];
+  const input = (props: Props) => {
+    given.push(props);
+    return null;
+  };
+  const refusal = new Error("not-free:");
+  const update = vi.fn(async () => {
+    throw refusal;
+  });
+  const startsAt = {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "datetime",
+    input,
+    get: get("startsAt"),
+  };
+  const list = element(InlineRows, {
+    ui: { fields: [quantity, startsAt] },
+    app: { timeZone: "UTC" },
+    rows: [{ id: 7, quantity: 1, barberId: 3, updatedAt: "then" }],
+    fields: ["quantity", "startsAt"],
+    label: "visit",
+    update,
+  });
+  const draw = () => {
+    given.length = 0;
+    drawInto({ type: "main", props: {}, children: [] }, list, "page");
+    return given[0] as Props;
+  };
+  const row = draw();
+  // The barber is not a column of this list, and the picker still knows who is booked.
+  expect([row.record, (row.values as Props).barberId, row.refused]).toEqual([7, 3, undefined]);
+  (row.set as (name: string, value: string) => void)("quantity", "2");
+  expect((draw().values as Props).quantity).toBe("2");
+  (draw().onChange as (value: string) => void)("2026-10-05T09:00");
+  const shown: Drawn = { type: "main", props: {}, children: [] };
+  drawInto(shown, list, "page");
+  pressEnter(one(shown, (d) => d.props["data-field"] === "quantity" && d.type === "td"));
+  await vi.waitFor(() => expect(draw().refused).toBe(refusal));
+});

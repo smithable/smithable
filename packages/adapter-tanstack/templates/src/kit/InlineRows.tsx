@@ -184,6 +184,8 @@ function InlineRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const first = fields.find((f) => !f.computed)?.name ?? "";
+  // The refusal itself, for a field's control that asks the server again (the free times).
+  const [refused, setRefused] = useState<unknown>();
   /** The fields the last save found wrong. */
   const [wrong, setWrong] = useState<string[]>([]);
   // The empty row adds a record once something is written in it.
@@ -231,6 +233,7 @@ function InlineRow({
       else setInputs(start());
     } catch (e) {
       const names = Object.keys(wrongFields(fields, e, label));
+      setRefused(e);
       setError(
         refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone, changes: true }),
       );
@@ -301,7 +304,12 @@ function InlineRow({
                   value={inputs[f.name] ?? ""}
                   invalid={wrong.includes(f.name)}
                   options={options}
+                  record={row?.id}
                   currency={app.currency}
+                  // What a control reads of the record's other fields, those the row does not show too.
+                  values={{ ...(row as Inputs | undefined), ...inputs }}
+                  set={(name, value) => setInputs((now) => ({ ...now, [name]: value }))}
+                  refused={refused}
                   timeZone={app.timeZone}
                   onChange={(value) => {
                     unanswered.current = false;
