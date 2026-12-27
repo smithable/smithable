@@ -6090,7 +6090,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
-import { listsClosed, openOnly } from "./closed.server";
+import { listsClosed, staysWhole, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -6266,18 +6266,18 @@ export const getInvoice = createServerFn()
       row,
       trashed: null,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !(shut.lines && row.lines.length),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !staysWhole("Invoice", id),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
 export const invoiceOptions = createServerFn()
   // For a new record in a list that its record closes: only those that are open now.
-  .validator(z.string().optional())
+  .validator(z.enum(["InvoiceLine.invoiceId"]).optional())
   .handler(async ({ data: list }) =>
     asPerson(async () => {
       const all = await invoiceData.options(await currentViewer());
-      return list ? openOnly(list, all) : all;
+      return list ? openOnly("Invoice", list, all) : all;
     }),
   );
 
@@ -7035,7 +7035,7 @@ export const getInvoiceLine = createServerFn()
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
     // In a list its record has closed: its page can only be read, and says why.
-    const closedIn = whyClosed("InvoiceLine", id);
+    const closedIn = whyClosed(viewer, "InvoiceLine", id);
     return {
       row,
       canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,

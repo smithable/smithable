@@ -76944,13 +76944,14 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { inArray } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import { Conflict } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { formatValue } from "#/kit/format";
 import { type Condition, fits, type ModelUi } from "#/kit/model";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { app } from "./app";
 import { invoiceUi } from "./invoice";
+import { invoiceData } from "./invoice.server";
 
 /** The database or a transaction in it. */
 type Tx = Pick<typeof db, "select" | "query">;
@@ -76966,6 +76967,8 @@ interface Closing {
   said(): string;
   /** What a page says where the list would have its button. */
   why(): string;
+  /** Whether the viewer may read this record that closes the list, and so what closes it. */
+  reads(viewer: Viewer | null, id: number): boolean;
   /** Which of these records are closed now. */
   closed(tx: Tx, ids: number[]): number[];
   /** The list's records by their ids. */
@@ -76995,6 +76998,7 @@ const CLOSINGS: Closing[] = [
     key: "invoiceId",
     said: () => w.listClosed("Lines", invoiceUi.label),
     why: () => why(invoiceUi, { status: ["sent", "paid", "overdue"] }),
+    reads: (viewer, id) => invoiceData.canRead(viewer, id),
     closed: (tx, ids) =>
       tx.query.invoices.findMany({ where: (t, { inArray }) => inArray(t.id, ids) }).sync()
         .filter((r) => fits({ status: ["sent", "paid", "overdue"] }, r))
@@ -77048,12 +77052,22 @@ export function keepListed(tx: Tx, model: string, ids: number[]): void {
   if (closed) throw new BadInput(closed.said());
 }
 
+/** The closed list that keeps one of these records from being deleted: one it is in, or its own with records in it, whoever may read those. */
+function keeping(tx: Tx, model: string, ids: number[]): Closing | undefined {
+  return (
+    closedList(tx, model, rowsOf(tx, model, ids)) ??
+    CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0)
+  );
+}
+
 /** Refuses the records' delete, or their way to the trash, while they are in a closed list or have one with records in it. */
 export function keepWhole(tx: Tx, model: string, ids: number[]): void {
-  keepListed(tx, model, ids);
-  const closed = CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0);
+  const closed = keeping(tx, model, ids);
   if (closed) throw new BadInput(closed.said());
 }
+
+/** Whether keepWhole would refuse this record's delete now, for its page to offer none; it says no more than that. */
+export const staysWhole = (model: string, id: number): boolean => keeping(db, model, [id]) !== undefined;
 
 /** Refuses a merge, a split or their undo that takes a record out of a closed list, puts one into it, or changes one there. */
 export function keepMoves(
@@ -77077,14 +77091,19 @@ export function listsClosed(model: string, id: number): Record<string, string | 
   );
 }
 
-/** What a record's own page says when the list it is in is closed now, and it can only be read. */
-export function closedIn(model: string, id: number): string | undefined {
-  return closedList(db, model, rowsOf(db, model, [id]))?.why();
+/**
+ * What a record's own page says when the list it is in is closed now, and it can only be read: while
+ * what, to who may read the record that closes it; to anyone else no more than the refusal says.
+ */
+export function closedIn(viewer: Viewer | null, model: string, id: number): string | undefined {
+  const [row] = rowsOf(db, model, [id]);
+  const closed = row && closedList(db, model, [row]);
+  return closed && (closed.reads(viewer, row[closed.key] as number) ? closed.why() : closed.said());
 }
 
-/** The choices for a list's reference ("InvoiceLine.invoiceId") without the records that are closed now. */
-export function openOnly<T extends { value: number }>(list: string, choices: T[]): T[] {
-  const its = CLOSINGS.filter((c) => \`\${c.child}.\${c.key}\` === list);
+/** A model's own choices for the reference of a list it closes ("InvoiceLine.invoiceId"), without the records that are closed now. */
+export function openOnly<T extends { value: number }>(model: string, list: string, choices: T[]): T[] {
+  const its = CLOSINGS.filter((c) => c.parent === model && \`\${c.child}.\${c.key}\` === list);
   const shut = new Set(its.flatMap((c) => inParts(choices.map((o) => o.value), (part) => c.closed(db, part))));
   return choices.filter((o) => !shut.has(o.value));
 }
@@ -78927,7 +78946,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
-import { listsClosed, openOnly } from "./closed.server";
+import { listsClosed, staysWhole, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -79096,18 +79115,18 @@ export const getInvoice = createServerFn()
     return {
       row,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !(shut.lines && row.lines.length),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !staysWhole("Invoice", id),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
 export const invoiceOptions = createServerFn()
   // For a new record in a list that its record closes: only those that are open now.
-  .validator(z.string().optional())
+  .validator(z.enum(["InvoiceLine.invoiceId"]).optional())
   .handler(async ({ data: list }) =>
     asPerson(async () => {
       const all = await invoiceData.options(await currentViewer());
-      return list ? openOnly(list, all) : all;
+      return list ? openOnly("Invoice", list, all) : all;
     }),
   );
 
@@ -79887,7 +79906,7 @@ export const getInvoiceLine = createServerFn()
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
     // In a list its record has closed: its page can only be read, and says why.
-    const closedIn = whyClosed("InvoiceLine", id);
+    const closedIn = whyClosed(viewer, "InvoiceLine", id);
     return {
       row,
       canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,
@@ -84209,7 +84228,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.server.ts": "84e78b69 generated",
   "src/generated/client.ts": "b54244c1 generated",
   "src/generated/clocks.server.ts": "86f2820d generated",
-  "src/generated/closed.server.ts": "ffe3f423 generated",
+  "src/generated/closed.server.ts": "6904dcd4 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c150aebe generated",
   "src/generated/hooks.ts": "40fa70dd generated",
@@ -84218,14 +84237,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
   "src/generated/invoice-line.server.ts": "a697bad3 generated",
-  "src/generated/invoice-line.ts": "59f51847 generated",
+  "src/generated/invoice-line.ts": "14ea9989 generated",
   "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "6c2fd40e generated",
   "src/generated/invoice.import.server.ts": "3b3b723a generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "e85557d4 generated",
   "src/generated/invoice.server.ts": "ef23657f generated",
-  "src/generated/invoice.ts": "e6fb0c68 generated",
+  "src/generated/invoice.ts": "1c318b4e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "a202e0d4 generated",
   "src/generated/pages.ts": "97850e87 generated",
