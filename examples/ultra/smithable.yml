@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
 smithable: 0.1
 
 app:
@@ -53,7 +54,7 @@ models:
     namedBy: session
     fields:
       session: { type: Session!, unique: owner, locked: true }
-      status: { type: confirmed | canceled, default: confirmed, by: app }
+      status: { type: confirmed | cancelled, default: confirmed, by: app }
     capacity:
       per: session
       max: session.seats
@@ -96,7 +97,7 @@ models:
       estimate: { type: money, min: 0, required: { status: ready } }
       paid: { type: bool, default: false, by: app }
       hours: { type: decimal, min: 0 }
-      receivedOn: { type: date, default: TODAY() }
+      receivedOn: date = TODAY()
       assignee: { type: User, default: ME() }
       assessment: file
       attachments: files
@@ -135,7 +136,7 @@ models:
       bench: { type: Bench!, locked: true }
       startsAt: datetime!
       minutes: { type: int!, default: 60, min: 30, max: 120 }
-      status: { type: booked | canceled, default: booked, by: app }
+      status: { type: booked | cancelled, default: booked, by: app }
       project: { type: string, required: { status: booked } }
     occupies:
       resource: bench
@@ -143,7 +144,7 @@ models:
       duration: minutes
       while: { status: booked }
       cancelUntil: 12h
-      cancelTo: canceled
+      cancelTo: cancelled
 
   RepairKit:
     fields:

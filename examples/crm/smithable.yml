@@ -31,7 +31,7 @@ models:
     fields:
       number: string! unique
       customer: Customer!
-      status: draft | placed | shipped | canceled
+      status: draft | placed | shipped | cancelled
       total: money!
       shippingMethod: standard | express
       shippingCost:
@@ -72,7 +72,7 @@ queries:
     returns: Customer[]
     intent: Customers worth a call, with no order in the last 90 days.
     rules:
-      - An order that was canceled does not count.
+      - An order that was cancelled does not count.
       - A customer who has never ordered is quiet too.
 
 timers:

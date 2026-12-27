@@ -140,11 +140,13 @@ const namesGone = (effects: Effect[]): string[] =>
 /**
  * What a change does beside its loss, for a caller who may not read the app's texts: that there is
  * more, never the words. A removed field's own line only says the loss again, and a changed one's
- * holds its choices and a count, so it is said.
+ * holds its choices and a count, so it is said. A new field's default is no such line, also where
+ * the same list of changes changes that field after.
  */
 function besides(consequences: Consequence[], effects: Effect[]): string[] {
   const field = (kind: "remove-field" | "change-field", c: Consequence) =>
     c.about === "records" &&
+    !c.fills &&
     effects.some((e) => e.kind === kind && e.model === c.model && e.field === c.field);
   const more = consequences.some(
     (c) =>

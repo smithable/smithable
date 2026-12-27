@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { LOSS_NO, type Proposal, partOf, searchPhrases } from "@smithable/ai";
-import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
+import {
+  applyProposal,
+  goBackFirst,
+  proposalOutcome,
+  proposeFor,
+  providersFor,
+  usageLine,
+} from "./ask.js";
 import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
@@ -230,7 +237,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // What it took, or why it was not made: not the lines about files a terminal wants.
     let output = "";
     try {
-      const built = await capture((io) => {
+      const built = await capture(async (io) => {
+        const back = await goBackFirst(dir, io, { outcome, cutOffApart: true });
+        if (back !== true) return back;
         const err = (line: string) => {
           output += line;
           io.err(line);
@@ -250,6 +259,12 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     } finally {
       clearInterval(alive);
     }
+    // Asked about an interrupted change first: nothing was built, and the plan stays.
+    if (outcome.cutOff) {
+      if (!pending[slot]) pending[slot] = current;
+      x.res.end(JSON.stringify({ ok, output, cutOff: outcome.cutOff }));
+      return true;
+    }
     proposalOutcome(dir, current.id, ok ? "applied" : "failed");
     // An update made first is there also when the build itself stopped.
     if (outcome.runtime) ctx.restored(packages);
@@ -267,6 +282,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       JSON.stringify({
         ok,
         output,
+        ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
         ...(!ok && smithReportOffered(failed) ? { report: "offer" } : {}),
       }),
     );

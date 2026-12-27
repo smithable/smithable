@@ -11,7 +11,7 @@ import {
   textsToTranslate,
 } from "@smithable/core";
 import { useMemo, useState } from "react";
-import { api } from "../api";
+import { api, type Result } from "../api";
 import type { Spec } from "../engine";
 import { Button, cx, Label, Select } from "../ui";
 import type { Run } from "./ChangeForms";
@@ -147,10 +147,12 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
                   setDrafted(undefined);
                   const result = await api
                     .translate(shown)
-                    .catch((error: Error) => ({ ok: false, output: error.message }));
+                    .catch((error: Error): Result => ({ ok: false, output: error.message }));
                   setDrafted({
                     ok: result.ok,
-                    text: result.output.trim().split("\n").at(-1) ?? "",
+                    text: [result.output.trim().split("\n").at(-1), result.recovered]
+                      .filter(Boolean)
+                      .join(" "),
                   });
                   setDrafting(false);
                 }}

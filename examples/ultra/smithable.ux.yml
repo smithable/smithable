@@ -11,7 +11,7 @@ assistant: { voice: friendly }
 tones:
   Message.status: { new: warning, answered: success }
   Repair.status: { received: neutral, working: warning, ready: success, collected: neutral }
-  Booking.status: { confirmed: success, canceled: danger }
+  Booking.status: { confirmed: success, cancelled: danger }
 
 pages:
   home:

@@ -1094,7 +1094,7 @@ function ExportCsv<R extends Row>({
       );
     } catch (error) {
       setCut(undefined);
-      setFailure(refusalText(error, w.somethingWentWrong));
+      setFailure(refusalText(error, w.tryAgain));
     } finally {
       setBusy(false);
     }

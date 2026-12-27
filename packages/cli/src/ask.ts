@@ -31,8 +31,9 @@ import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
-import { cutOffQuestion } from "./op-recovery.js";
+import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
+import { projectCommand } from "./project-command.js";
 import { projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
@@ -585,6 +586,27 @@ export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promi
   return confirm(io, "Go back and continue?", yes);
 }
 
+/**
+ * An interrupted change goes back before a model or a coder writes for the next one: asked after,
+ * a yes would be paid for twice, and the draft made from files half changed. True to go on,
+ * otherwise the exit code; Studio puts the question itself (`cutOffApart`).
+ */
+export async function goBackFirst(
+  dir: string,
+  io: Io,
+  { yes = false, cutOffApart, outcome }: Partial<Pick<OpFlags, "yes" | "cutOffApart" | "outcome">>,
+): Promise<true | number> {
+  if (!cutOffApart) {
+    const agreed = await confirmGoingBack(dir, io, yes);
+    if (agreed !== true) return agreed;
+  }
+  const flags = { yes: !cutOffApart, cutOffApart, outcome };
+  const code = await projectCommand(dir, io, async (root) =>
+    recoverOrAsk(root, io, flags) === "stop" || stillCutOff(root) ? 1 : 0,
+  );
+  return code === 0 || code;
+}
+
 /** Shows a change with what to know of it, and applies it on its yes. */
 async function applyShown(
   dir: string,
@@ -683,6 +705,11 @@ async function takePlan(
   const lines = rest && buildLines(rest).join("\n");
   if (lines && lines !== told) io.out(`${lines}\n`);
   if (rest && (flags.build || (asks && (await confirm(io, "Build the rest?", false)) === true))) {
+    const back = await goBackFirst(dir, io, { yes: flags.yes });
+    if (back !== true) {
+      if (!took) proposalOutcome(dir, id, "declined");
+      return back;
+    }
     const built = await buildRest(dir, io, request, plan.work, now);
     if (!took) proposalOutcome(dir, id, built === 0 ? "applied" : "failed");
     return built;

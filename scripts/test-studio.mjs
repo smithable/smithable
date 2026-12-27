@@ -1647,7 +1647,7 @@ try {
       await op("addAction", {
         action: "cancelOrder",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         when: { status: "placed" },
       });
       await last
@@ -1662,7 +1662,7 @@ try {
       for (let attempt = 1; ; attempt++) {
         await row.getByRole("button", { name: "Cancel order" }).click({ timeout: 60000 * P });
         try {
-          await row.getByText("Canceled").waitFor({ timeout: 10000 * P });
+          await row.getByText("Cancelled").waitFor({ timeout: 10000 * P });
           break;
         } catch (error) {
           if (attempt === 3) throw error;
@@ -5310,11 +5310,26 @@ try {
         "smithable: upgrade (held: src/custom/ does not fit)",
       );
       g("update-ref", "refs/smithable/fix/demo", held);
+      // The welcome presentation can cover the tabs this step checks.
+      const fixUrl = `${base}/?guide=off&fix=demo`;
       try {
-        await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page
-          .getByText("You are on the fix demo (the branch fix/demo)")
-          .waitFor({ timeout: 30000 * P });
+        await page.goto(fixUrl);
+        await firstWindow("nocode");
+        const repair = page.getByText(
+          "The fix is open. Make your repair in Code, then publish it.",
+          {
+            exact: true,
+          },
+        );
+        const details = page.getByText(
+          "You are on the fix demo (the branch fix/demo): repair src/custom/ until the app works, then publish.",
+          { exact: true },
+        );
+        await repair.waitFor({ timeout: 30000 * P });
+        await details.waitFor({ state: "hidden" });
+        await firstWindow("code");
+        await details.waitFor({ timeout: 30000 * P });
+        await firstWindow("nocode");
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error(
             `the project is on ${g("rev-parse", "--abbrev-ref", "HEAD")}, not fix/demo`,
@@ -5330,8 +5345,15 @@ try {
         // Replaced by a newer rebuild: the ref goes, the owner's branch opens as they left it (A 247).
         g("checkout", start);
         g("update-ref", "-d", "refs/smithable/fix/demo");
-        await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page.getByText("Its held version is no longer kept").waitFor({ timeout: 30000 * P });
+        await page.goto(fixUrl);
+        await page
+          .getByText(
+            "The saved fix has been replaced. You can finish and publish the repair you opened.",
+            {
+              exact: true,
+            },
+          )
+          .waitFor({ timeout: 30000 * P });
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error("the owner's branch did not open after its ref was gone");
       } finally {

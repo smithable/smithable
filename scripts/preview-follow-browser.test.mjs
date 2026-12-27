@@ -35,7 +35,7 @@ test("No code follows real preview navigation without losing edits or opening hi
       action: "cancelOrder",
       on: "Order",
       when: { status: "draft" },
-      set: { status: "canceled" },
+      set: { status: "cancelled" },
     });
     const project = await (await fetch(`${base}/api/project`)).json();
     browser = await chromium.launch();

@@ -8,9 +8,9 @@ import { quietCustomers } from "./quiet-customers";
 const admin = caller("admin");
 const names = async () => (await quietCustomers(admin)).map((c) => c.name);
 
-test("a customer is quiet until they order, and a canceled order does not count", async () => {
+test("a customer is quiet until they order, and a cancelled order does not count", async () => {
   const { id } = await customers.create(admin, { name: "Quiet Oy" });
-  await orders.create(admin, { number: "Q-1", customerId: id, total: 10, status: "canceled" });
+  await orders.create(admin, { number: "Q-1", customerId: id, total: 10, status: "cancelled" });
   expect(await names()).toContain("Quiet Oy");
   await orders.create(admin, { number: "Q-2", customerId: id, total: 10, status: "placed" });
   expect(await names()).not.toContain("Quiet Oy");

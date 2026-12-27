@@ -11750,7 +11750,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings, and sees everything the team does.",
+          description: "The owner. Runs the team and sees everything the team does.",
           models: [
             {
               model: "Project",
@@ -14497,7 +14497,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings, and sees everything the team does.",
+    description: "The owner. Runs the team and sees everything the team does.",
   },
   {
     value: "member",
@@ -15256,7 +15256,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "96b9d7be generated",
   "src/generated/users.test.ts": "09ab57a5 generated",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -15272,9 +15272,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Keys.tsx": "021e7481 kit",
+  "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -15310,7 +15310,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -15327,7 +15327,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -15346,9 +15346,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "9b4d94be generated",
+  "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "f9308eba generated",
@@ -15403,7 +15403,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "b27b4055 generated",
   "src/routes/team/activity.tsx": "4c8ebca2 generated",
-  "src/routes/team/index.tsx": "c1b1e9fc generated",
+  "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -21953,7 +21953,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The shop's owner. Runs the team and the settings, the services and the barbers.",
+          description: "The shop's owner. Runs the team, the services and the barbers.",
           models: [
             {
               model: "Service",
@@ -24347,7 +24347,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The shop's owner. Runs the team and the settings, the services and the barbers.",
+    description: "The shop's owner. Runs the team, the services and the barbers.",
   },
   {
     value: "staff",
@@ -25370,8 +25370,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "ed353d31 generated",
   "src/generated/users.server.ts": "22dcb255 generated",
   "src/generated/users.test.ts": "1fd87369 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -25390,7 +25390,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -25424,7 +25424,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -25443,7 +25443,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -25458,9 +25458,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "fc73bb90 generated",
+  "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "8d954a86 generated",
@@ -25498,7 +25498,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "6abfb526 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/team/activity.tsx": "c2e92d1b generated",
-  "src/routes/team/index.tsx": "bc42f154 generated",
+  "src/routes/team/index.tsx": "9decebc7 generated",
   "src/routes/time-off/$id.tsx": "3ab68b31 generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
@@ -37222,7 +37222,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The studio's owner. Runs the team and the settings, the classes, the teachers and the website.",
+          description: "The studio's owner. Runs the team, the classes, the teachers and the website.",
           models: [
             {
               model: "ClassType",
@@ -42880,7 +42880,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The studio's owner. Runs the team and the settings, the classes, the teachers and the website.",
+    description: "The studio's owner. Runs the team, the classes, the teachers and the website.",
   },
   {
     value: "staff",
@@ -43769,8 +43769,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "80e200b1 generated",
   "src/generated/users.test.ts": "c504f29b generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -43796,7 +43796,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -43837,7 +43837,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -43856,7 +43856,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
@@ -43878,9 +43878,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "e3cb4abc generated",
+  "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "464e0939 generated",
@@ -43955,7 +43955,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "6abfb526 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/routes/team/activity.tsx": "4b480688 generated",
-  "src/routes/team/index.tsx": "6872c17a generated",
+  "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -50087,7 +50087,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The builder. Runs the team and the settings.",
+          description: "The builder. Runs the team.",
           models: [
             {
               model: "Service",
@@ -52576,7 +52576,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The builder. Runs the team and the settings.",
+    description: "The builder. Runs the team.",
   },
   {
     value: "crew",
@@ -53312,8 +53312,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "ce45fa14 generated",
   "src/generated/users.test.ts": "ff856b96 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -53332,7 +53332,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -53369,7 +53369,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -53387,7 +53387,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -53400,9 +53400,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "f5223564 generated",
+  "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "981e23da generated",
@@ -53439,7 +53439,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
   "src/routes/team/activity.tsx": "f5835b50 generated",
-  "src/routes/team/index.tsx": "66862ce0 generated",
+  "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -57494,7 +57494,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings.",
+          description: "The owner. Runs the team.",
           models: [
             {
               model: "Employee",
@@ -59488,7 +59488,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings.",
+    description: "The owner. Runs the team.",
   },
   {
     value: "staff",
@@ -60182,8 +60182,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "fd82cd48 generated",
   "src/generated/users.test.ts": "1617b3ba generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -60201,7 +60201,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -60234,7 +60234,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -60253,7 +60253,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
@@ -60269,9 +60269,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "6cf18fda generated",
+  "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "f0d086c5 generated",
@@ -60307,7 +60307,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
   "src/routes/team/activity.tsx": "35c2ed5b generated",
-  "src/routes/team/index.tsx": "19a15a14 generated",
+  "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -60803,7 +60803,7 @@ export const orders = sqliteTable(
     id: integer().primaryKey({ autoIncrement: true }),
     number: text().notNull(),
     customerId: integer().notNull().references(() => customers.id, { onDelete: "restrict" }),
-    status: text({ enum: ["draft", "placed", "shipped", "canceled"] }).notNull().default("draft"),
+    status: text({ enum: ["draft", "placed", "shipped", "cancelled"] }).notNull().default("draft"),
     total: integer().notNull(),
     shippingMethod: text({ enum: ["standard", "express"] }).notNull().default("standard"),
     shippingCost: integer(),
@@ -60891,11 +60891,11 @@ if (db.select().from(schema.orders).limit(1).all().length === 0) {
     { number: "ORD-1001", customerId: 1, status: "draft", total: 12000, shippingMethod: "standard", placedAt: instantOf("2026-09-01T08:00", app.timeZone) },
     { number: "ORD-1002", customerId: 2, status: "placed", total: 48000, shippingMethod: "express", placedAt: instantOf("2026-09-02T10:00", app.timeZone) },
     { number: "ORD-1003", customerId: 3, status: "shipped", total: 125000, shippingMethod: "standard", placedAt: instantOf("2026-09-03T12:00", app.timeZone) },
-    { number: "ORD-1004", customerId: 4, status: "canceled", total: 230000, shippingMethod: "express", placedAt: instantOf("2026-09-04T08:00", app.timeZone) },
+    { number: "ORD-1004", customerId: 4, status: "cancelled", total: 230000, shippingMethod: "express", placedAt: instantOf("2026-09-04T08:00", app.timeZone) },
     { number: "ORD-1005", customerId: 5, status: "draft", total: 7500, shippingMethod: "standard", placedAt: instantOf("2026-09-05T10:00", app.timeZone) },
     { number: "ORD-1006", customerId: 6, status: "placed", total: 96000, shippingMethod: "express", placedAt: instantOf("2026-09-06T12:00", app.timeZone) },
     { number: "ORD-1007", customerId: 7, status: "shipped", total: 340000, shippingMethod: "standard", placedAt: instantOf("2026-09-07T08:00", app.timeZone) },
-    { number: "ORD-1008", customerId: 8, status: "canceled", total: 64000, shippingMethod: "express", placedAt: instantOf("2026-09-08T10:00", app.timeZone) },
+    { number: "ORD-1008", customerId: 8, status: "cancelled", total: 64000, shippingMethod: "express", placedAt: instantOf("2026-09-08T10:00", app.timeZone) },
     ])
     .run();
 }
@@ -62139,7 +62139,7 @@ export function followUpFromApi(body: unknown, current?: Record<string, unknown>
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Acme CRM: Lightweight CRM for a small B2B sales team.\\nCustomer (customers): name*, email, phone, segment* (smb | enterprise | government), creditLimit (money), notes, accountManager -> User. Title: name.\\nOrder (orders): number*, customer* -> Customer, status* (draft | placed | shipped | canceled), total* (money), shippingMethod* (standard | express), shippingCost (money, computed), placedAt (datetime). Title: number.\\nFollowUp (follow ups): customer* -> Customer, dueOn* (date), done (yes/no), note. Title: note.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Acme CRM: Lightweight CRM for a small B2B sales team.\\nCustomer (customers): name*, email, phone, segment* (smb | enterprise | government), creditLimit (money), notes, accountManager -> User. Title: name.\\nOrder (orders): number*, customer* -> Customer, status* (draft | placed | shipped | cancelled), total* (money), shippingMethod* (standard | express), shippingCost (money, computed), placedAt (datetime). Title: number.\\nFollowUp (follow ups): customer* -> Customer, dueOn* (date), done (yes/no), note. Title: note.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -62288,12 +62288,12 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Customer": "Customer: A company we have a commercial relationship with.\\nFields:\\n- name*: Name.\\n- email: Email. Unique.\\n- phone: Phone.\\n- segment* (smb | enterprise | government): Segment. Starts as smb.\\n- creditLimit (money): Credit limit. Maximum outstanding balance before new orders are held.\\n- notes: Notes.\\n- accountManager -> User: Account manager.\\nA record belongs to its accountManager.",
-      "Order": "Order\\nFields:\\n- number*: Number. Unique.\\n- customer* -> Customer: Customer.\\n- status* (draft | placed | shipped | canceled): Status. Starts as draft.\\n- total* (money): Total.\\n- shippingMethod* (standard | express): Shipping method. Starts as standard.\\n- shippingCost (money, computed): Shipping cost. Standard shipping is free above 100 EUR, otherwise 5 EUR. Express always costs 15 EUR.\\n- placedAt (datetime): Placed at.",
+      "Order": "Order\\nFields:\\n- number*: Number. Unique.\\n- customer* -> Customer: Customer.\\n- status* (draft | placed | shipped | cancelled): Status. Starts as draft.\\n- total* (money): Total.\\n- shippingMethod* (standard | express): Shipping method. Starts as standard.\\n- shippingCost (money, computed): Shipping cost. Standard shipping is free above 100 EUR, otherwise 5 EUR. Express always costs 15 EUR.\\n- placedAt (datetime): Placed at.",
       "FollowUp": "FollowUp\\nFields:\\n- customer* -> Customer: Customer.\\n- dueOn* (date): Due on.\\n- done (yes/no): Done.\\n- note: Note."
     }
   },
   "sales": {
-    "summary": "Acme CRM: Lightweight CRM for a small B2B sales team.\\nCustomer (customers): name*, email, phone, segment* (smb | enterprise | government), creditLimit (money), notes, accountManager -> User. Title: name.\\nOrder (orders): number*, customer* -> Customer, status* (draft | placed | shipped | canceled), total* (money), shippingMethod* (standard | express), shippingCost (money, computed), placedAt (datetime). Title: number.\\nFollowUp (follow ups): customer* -> Customer, dueOn* (date), done (yes/no), note. Title: note.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role sales.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Acme CRM: Lightweight CRM for a small B2B sales team.\\nCustomer (customers): name*, email, phone, segment* (smb | enterprise | government), creditLimit (money), notes, accountManager -> User. Title: name.\\nOrder (orders): number*, customer* -> Customer, status* (draft | placed | shipped | cancelled), total* (money), shippingMethod* (standard | express), shippingCost (money, computed), placedAt (datetime). Title: number.\\nFollowUp (follow ups): customer* -> Customer, dueOn* (date), done (yes/no), note. Title: note.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role sales.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -62442,7 +62442,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Customer": "Customer: A company we have a commercial relationship with.\\nFields:\\n- name*: Name.\\n- email: Email. Unique.\\n- phone: Phone.\\n- segment* (smb | enterprise | government): Segment. Starts as smb.\\n- creditLimit (money): Credit limit. Maximum outstanding balance before new orders are held.\\n- notes: Notes.\\n- accountManager -> User: Account manager.\\nA record belongs to its accountManager.",
-      "Order": "Order\\nFields:\\n- number*: Number. Unique.\\n- customer* -> Customer: Customer.\\n- status* (draft | placed | shipped | canceled): Status. Starts as draft.\\n- total* (money): Total.\\n- shippingMethod* (standard | express): Shipping method. Starts as standard.\\n- shippingCost (money, computed): Shipping cost. Standard shipping is free above 100 EUR, otherwise 5 EUR. Express always costs 15 EUR.\\n- placedAt (datetime): Placed at.",
+      "Order": "Order\\nFields:\\n- number*: Number. Unique.\\n- customer* -> Customer: Customer.\\n- status* (draft | placed | shipped | cancelled): Status. Starts as draft.\\n- total* (money): Total.\\n- shippingMethod* (standard | express): Shipping method. Starts as standard.\\n- shippingCost (money, computed): Shipping cost. Standard shipping is free above 100 EUR, otherwise 5 EUR. Express always costs 15 EUR.\\n- placedAt (datetime): Placed at.",
       "FollowUp": "FollowUp\\nFields:\\n- customer* -> Customer: Customer.\\n- dueOn* (date): Due on.\\n- done (yes/no): Done.\\n- note: Note."
     }
   }
@@ -62697,12 +62697,12 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
     kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers", true),
-    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
+    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","cancelled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
     kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups", true),
   ],
   "sales": () => [
     kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers", true),
-    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
+    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","cancelled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
     kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups", true),
   ],
 };
@@ -64081,7 +64081,7 @@ const MOVES: Record<string, DoorMove[]> = {
           field: "status",
           required: true,
           kind: "choice",
-          values: ["draft", "placed", "shipped", "canceled"],
+          values: ["draft", "placed", "shipped", "cancelled"],
         },
         { field: "total", required: true, kind: "money" },
         {
@@ -64104,7 +64104,7 @@ const MOVES: Record<string, DoorMove[]> = {
           field: "status",
           required: true,
           kind: "choice",
-          values: ["draft", "placed", "shipped", "canceled"],
+          values: ["draft", "placed", "shipped", "cancelled"],
         },
         { field: "total", required: true, kind: "money" },
         {
@@ -64213,7 +64213,7 @@ const MOVES: Record<string, DoorMove[]> = {
           field: "status",
           required: true,
           kind: "choice",
-          values: ["draft", "placed", "shipped", "canceled"],
+          values: ["draft", "placed", "shipped", "cancelled"],
         },
         { field: "total", required: true, kind: "money" },
         {
@@ -64236,7 +64236,7 @@ const MOVES: Record<string, DoorMove[]> = {
           field: "status",
           required: true,
           kind: "choice",
-          values: ["draft", "placed", "shipped", "canceled"],
+          values: ["draft", "placed", "shipped", "cancelled"],
         },
         { field: "total", required: true, kind: "money" },
         {
@@ -66039,7 +66039,7 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 const FILTERABLE: Record<string, Filterable> = {
   number: { kind: "text", column: schema.orders.number },
   customer: { kind: "reference", column: schema.orders.customerId },
-  status: { kind: "choice", column: schema.orders.status, values: ["draft","placed","shipped","canceled"] },
+  status: { kind: "choice", column: schema.orders.status, values: ["draft","placed","shipped","cancelled"] },
   total: { kind: "money", column: schema.orders.total },
   shippingMethod: { kind: "choice", column: schema.orders.shippingMethod, values: ["standard","express"] },
   placedAt: { kind: "instant", column: schema.orders.placedAt },
@@ -66832,7 +66832,7 @@ export const orderUi: RecordUi<OrderRow> = {
         { value: "draft", label: "Draft" },
         { value: "placed", label: "Placed" },
         { value: "shipped", label: "Shipped" },
-        { value: "canceled", label: "Canceled" },
+        { value: "cancelled", label: "Cancelled" },
       ],
       default: "draft",
       get: (row) => row.status,
@@ -67811,7 +67811,7 @@ export interface OrderWhere {
   id?: Is<number>;
   number?: Is<string>;
   customer?: Is<number>;
-  status?: Is<"draft" | "placed" | "shipped" | "canceled">;
+  status?: Is<"draft" | "placed" | "shipped" | "cancelled">;
   total?: Within<number>;
   shippingMethod?: Is<"standard" | "express">;
   placedAt?: Within<Date> | null;
@@ -68493,7 +68493,7 @@ export const CARDS: Record<string, CardFacts> = {
               label: "Status",
               kind: "choice",
               required: true,
-              choices: ["Draft", "Placed", "Shipped", "Canceled"],
+              choices: ["Draft", "Placed", "Shipped", "Cancelled"],
             },
             { name: "total", label: "Total", kind: "money", required: true },
             {
@@ -68601,7 +68601,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings, and sees everything sales does.",
+          description: "The owner. Runs the team and sees everything sales does.",
           models: [
             {
               model: "Customer",
@@ -70592,7 +70592,7 @@ const searchOrders = createServerFn()
     const viewer = await currentViewer();
     const where = and(
       data.q ? or(contains([schema.orders.number], data.q), inArray(schema.orders.customerId, customerData.titled(viewer, data.q))) : undefined,
-      data.f?.status ? inArray(schema.orders.status, data.f?.status.split(",").filter((v) => ["draft", "placed", "shipped", "canceled"].includes(v)) as ("draft" | "placed" | "shipped" | "canceled")[]) : undefined,
+      data.f?.status ? inArray(schema.orders.status, data.f?.status.split(",").filter((v) => ["draft", "placed", "shipped", "cancelled"].includes(v)) as ("draft" | "placed" | "shipped" | "cancelled")[]) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else the newest first.
     const order = orderOf({ placedAt: schema.orders.placedAt, total: schema.orders.total, number: schema.orders.number }, data.sort);
@@ -71174,7 +71174,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings, and sees everything sales does.",
+    description: "The owner. Runs the team and sees everything sales does.",
   },
   {
     value: "sales",
@@ -71965,11 +71965,11 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/actions/schedule-follow-ups.ts": "fef29671 custom",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/queries/quiet-customers.ts": "d3a126ed custom",
+  "src/custom/queries/quiet-customers.ts": "d30f84d5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "3e791a2d generated",
-  "src/db/seed.ts": "e89f9b47 generated",
+  "src/db/schema.ts": "fe1ae7c9 generated",
+  "src/db/seed.ts": "fb8dddd9 generated",
   "src/generated/access.test.ts": "01f38674 generated",
   "src/generated/actions/merge-customers.server.ts": "ed719e49 generated",
   "src/generated/actions/merge-customers.ts": "b43c5fc2 generated",
@@ -71978,7 +71978,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "e9ae5f6d generated",
   "src/generated/activity.server.ts": "65621299 generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "b9837c32 generated",
+  "src/generated/ask.server.ts": "22c960a6 generated",
   "src/generated/clocks.server.ts": "ddb1123c generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/customer.import.server.ts": "43419307 generated",
@@ -71986,7 +71986,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
   "src/generated/customer.server.ts": "d30661ca generated",
   "src/generated/customer.ts": "44483d3e generated",
-  "src/generated/dev-door.server.ts": "83276a54 generated",
+  "src/generated/dev-door.server.ts": "72e51e44 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "f66ba8f8 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
@@ -72001,8 +72001,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "21e422c9 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "1835710c generated",
-  "src/generated/order.ts": "d675dabc generated",
+  "src/generated/order.server.ts": "32edcde6 generated",
+  "src/generated/order.ts": "d9005bfe generated",
   "src/generated/outgoing.server.ts": "81d6235f generated",
   "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
@@ -72013,13 +72013,13 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/customer.server.ts": "15a9bba9 generated",
   "src/generated/use/follow-up.server.ts": "5c55a6ec generated",
-  "src/generated/use/order.server.ts": "a48e1617 generated",
+  "src/generated/use/order.server.ts": "231eaf6d generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "d73875c5 generated",
   "src/generated/users.test.ts": "ad189aa9 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -72038,9 +72038,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/MergeDialog.tsx": "b776451b kit",
+  "src/kit/MergeDialog.tsx": "fe1ef82d kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -72050,7 +72050,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/SignIn.tsx": "073ae8c5 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
-  "src/kit/Trash.tsx": "46c42240 kit",
+  "src/kit/Trash.tsx": "5a036f4c kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -72081,7 +72081,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -72098,7 +72098,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -72117,9 +72117,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "bef04d94 generated",
+  "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "74b960ee generated",
@@ -72150,14 +72150,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "5f3f6b90 generated",
   "src/routes/orders/$id.tsx": "c78c5053 generated",
-  "src/routes/orders/index.tsx": "343d6209 generated",
+  "src/routes/orders/index.tsx": "6b4ec735 generated",
   "src/routes/orders/new.tsx": "9248ba2c generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/privacy/index.tsx": "626454a9 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "3e35c1d4 generated",
   "src/routes/team/activity.tsx": "93e8d99b generated",
-  "src/routes/team/index.tsx": "6349287f generated",
+  "src/routes/team/index.tsx": "6c6d8142 generated",
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
@@ -72735,6 +72735,8 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 // Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
 import { db } from "./index";
 import * as schema from "./schema";
+import { app } from "#/generated/app";
+import { instantOf } from "#/kit/zoned";
 
 if (db.select().from(schema.businessProfiles).limit(1).all().length === 0) {
   db.insert(schema.businessProfiles)
@@ -72769,14 +72771,14 @@ if (db.select().from(schema.clients).limit(1).all().length === 0) {
 if (db.select().from(schema.invoices).limit(1).all().length === 0) {
   db.insert(schema.invoices)
     .values([
-    { number: "INV-1001", clientId: 1, issuedOn: "2026-04-15", dueOn: "2026-05-15", deliveryDate: "2026-06-14", status: "draft", sentAt: new Date("2026-09-01T08:00:00.000Z"), vatNote: "A short description of INV-1001.", contract: null },
-    { number: "INV-1002", clientId: 2, issuedOn: "2026-05-08", dueOn: "2026-06-07", deliveryDate: "2026-07-07", status: "sent", sentAt: new Date("2026-09-02T10:00:00.000Z"), vatNote: "A short description of INV-1002.", contract: null },
-    { number: "INV-1003", clientId: 3, issuedOn: "2026-05-31", dueOn: "2026-06-30", deliveryDate: "2026-07-30", status: "paid", sentAt: new Date("2026-09-03T12:00:00.000Z"), vatNote: "A short description of INV-1003.", contract: null },
-    { number: "INV-1004", clientId: 4, issuedOn: "2026-06-23", dueOn: "2026-07-23", deliveryDate: "2026-08-22", status: "overdue", sentAt: new Date("2026-09-04T08:00:00.000Z"), vatNote: "A short description of INV-1004.", contract: null },
-    { number: "INV-1005", clientId: 5, issuedOn: "2026-07-16", dueOn: "2026-08-15", deliveryDate: "2026-09-14", status: "draft", sentAt: new Date("2026-09-05T10:00:00.000Z"), vatNote: "A short description of INV-1005.", contract: null },
-    { number: "INV-1006", clientId: 6, issuedOn: "2026-08-08", dueOn: "2026-09-07", deliveryDate: "2026-10-07", status: "sent", sentAt: new Date("2026-09-06T12:00:00.000Z"), vatNote: "A short description of INV-1006.", contract: null },
-    { number: "INV-1007", clientId: 7, issuedOn: "2026-08-31", dueOn: "2026-09-30", deliveryDate: "2026-10-30", status: "paid", sentAt: new Date("2026-09-07T08:00:00.000Z"), vatNote: "A short description of INV-1007.", contract: null },
-    { number: "INV-1008", clientId: 8, issuedOn: "2026-09-23", dueOn: "2026-10-23", deliveryDate: "2026-11-22", status: "overdue", sentAt: new Date("2026-09-08T10:00:00.000Z"), vatNote: "A short description of INV-1008.", contract: null },
+    { number: "INV-1001", clientId: 1, issuedOn: "2026-04-15", dueOn: "2026-05-15", deliveryDate: "2026-06-14", status: "draft", sentAt: instantOf("2026-09-01T08:00", app.timeZone), vatNote: "A short description of INV-1001.", contract: null },
+    { number: "INV-1002", clientId: 2, issuedOn: "2026-05-08", dueOn: "2026-06-07", deliveryDate: "2026-07-07", status: "sent", sentAt: instantOf("2026-09-02T10:00", app.timeZone), vatNote: "A short description of INV-1002.", contract: null },
+    { number: "INV-1003", clientId: 3, issuedOn: "2026-05-31", dueOn: "2026-06-30", deliveryDate: "2026-07-30", status: "paid", sentAt: instantOf("2026-09-03T12:00", app.timeZone), vatNote: "A short description of INV-1003.", contract: null },
+    { number: "INV-1004", clientId: 4, issuedOn: "2026-06-23", dueOn: "2026-07-23", deliveryDate: "2026-08-22", status: "overdue", sentAt: instantOf("2026-09-04T08:00", app.timeZone), vatNote: "A short description of INV-1004.", contract: null },
+    { number: "INV-1005", clientId: 5, issuedOn: "2026-07-16", dueOn: "2026-08-15", deliveryDate: "2026-09-14", status: "draft", sentAt: instantOf("2026-09-05T10:00", app.timeZone), vatNote: "A short description of INV-1005.", contract: null },
+    { number: "INV-1006", clientId: 6, issuedOn: "2026-08-08", dueOn: "2026-09-07", deliveryDate: "2026-10-07", status: "sent", sentAt: instantOf("2026-09-06T12:00", app.timeZone), vatNote: "A short description of INV-1006.", contract: null },
+    { number: "INV-1007", clientId: 7, issuedOn: "2026-08-31", dueOn: "2026-09-30", deliveryDate: "2026-10-30", status: "paid", sentAt: instantOf("2026-09-07T08:00", app.timeZone), vatNote: "A short description of INV-1007.", contract: null },
+    { number: "INV-1008", clientId: 8, issuedOn: "2026-09-23", dueOn: "2026-10-23", deliveryDate: "2026-11-22", status: "overdue", sentAt: instantOf("2026-09-08T10:00", app.timeZone), vatNote: "A short description of INV-1008.", contract: null },
     ])
     .run();
 }
@@ -74398,7 +74400,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import type { AppUi } from "#/kit/model";
 
-export const app: AppUi = { name: "Invoicely", currency: "EUR" };
+export const app: AppUi = { name: "Invoicely", currency: "EUR", timeZone: "Europe/Mariehamn" };
 "
 `;
 
@@ -74434,11 +74436,19 @@ import { runMarkPaid } from "./actions/mark-paid.server";
 import { runMarkOverdue } from "./actions/mark-overdue.server";
 import { runDuplicate } from "./actions/duplicate.server";
 import { duplicate_asks } from "./actions/duplicate";
+import { isoIn } from "#/kit/zoned";
 import { businessProfileSchema } from "#/generated/business-profile.schema";
 import { clientSchema } from "#/generated/client.schema";
 import { invoiceSchema } from "#/generated/invoice.schema";
 import { invoiceLineSchema } from "#/generated/invoice-line.schema";
 
+/** A stored moment as the API gives it: with Europe/Mariehamn's offset, and its milliseconds when it has any. */
+export function momentOut(v: unknown): string | null {
+  if (!(v instanceof Date)) return (v as string | null) ?? null;
+  const text = isoIn(v, "Europe/Mariehamn");
+  const ms = v.getUTCMilliseconds();
+  return ms ? \`\${text.slice(0, -6)}.\${String(ms).padStart(3, "0")}\${text.slice(-6)}\` : text;
+}
 const whole = (v: unknown, field: string) => {
   if (Number.isInteger(v)) return v as number;
   throw new BadInput(\`"\${field}" must be a record's id, a whole number.\`);
@@ -74482,8 +74492,8 @@ export function businessProfileToApi(row: Record<string, any>) {
     iban: row.iban ?? null,
     paymentTermDays: row.paymentTermDays ?? null,
     invoiceFooter: row.invoiceFooter ?? null,
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt: momentOut(row.createdAt),
+    updatedAt: momentOut(row.updatedAt),
   };
 }
 
@@ -74544,8 +74554,8 @@ export function clientToApi(row: Record<string, any>) {
     email: row.email ?? null,
     address: row.address ?? null,
     vatNumber: row.vatNumber ?? null,
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt: momentOut(row.createdAt),
+    updatedAt: momentOut(row.updatedAt),
   };
 }
 
@@ -74587,14 +74597,14 @@ export function invoiceToApi(row: Record<string, any>) {
     dueOn: row.dueOn ?? null,
     deliveryDate: row.deliveryDate ?? null,
     status: row.status ?? null,
-    sentAt: row.sentAt instanceof Date ? row.sentAt.toISOString() : (row.sentAt ?? null),
+    sentAt: momentOut(row.sentAt),
     vatNote: row.vatNote ?? null,
     total: row.total === undefined ? undefined : row.total == null ? null : (Number(row.total) / 100).toFixed(2),
     netTotal: row.netTotal === undefined ? undefined : row.netTotal == null ? null : (Number(row.netTotal) / 100).toFixed(2),
     daysOverdue: row.daysOverdue === undefined ? undefined : row.daysOverdue ?? null,
     vatTotal: row.vatTotal === undefined ? undefined : row.vatTotal == null ? null : (Number(row.vatTotal) / 100).toFixed(2),
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt: momentOut(row.createdAt),
+    updatedAt: momentOut(row.updatedAt),
   };
 }
 
@@ -74643,8 +74653,8 @@ export function invoiceLineToApi(row: Record<string, any>) {
     amount: row.amount === undefined ? undefined : row.amount == null ? null : (Number(row.amount) / 100).toFixed(2),
     vatRate: row.vatRate ?? null,
     vatAmount: row.vatAmount === undefined ? undefined : row.vatAmount == null ? null : (Number(row.vatAmount) / 100).toFixed(2),
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt: momentOut(row.createdAt),
+    updatedAt: momentOut(row.updatedAt),
   };
 }
 
@@ -74685,7 +74695,7 @@ export function invoiceLineFromApi(body: unknown, current?: Record<string, unkno
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -74839,12 +74849,12 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "BusinessProfile": "BusinessProfile: The freelancer's own business details, printed on their invoices.\\nFields:\\n- businessName*: Business name.\\n- businessId: Business id.\\n- registeredOffice: Registered office.\\n- address: Address.\\n- vatNumber: Vat number.\\n- iban: Iban.\\n- paymentTermDays* (number): Payment term days. Starts as 30.\\n- invoiceFooter: Invoice footer.",
       "Client": "Client\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- address: Address.\\n- vatNumber: Vat number.",
-      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
+      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited.",
       "InvoiceLine": "InvoiceLine\\nFields:\\n- invoice* -> Invoice: Invoice.\\n- description*: Description.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- amount (money, computed): Amount.\\n- vatRate* (number): Vat rate. Starts as 0.\\n- vatAmount (money, computed): Vat amount."
     }
   },
   "member": {
-    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -74998,7 +75008,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "BusinessProfile": "BusinessProfile: The freelancer's own business details, printed on their invoices.\\nFields:\\n- businessName*: Business name.\\n- businessId: Business id.\\n- registeredOffice: Registered office.\\n- address: Address.\\n- vatNumber: Vat number.\\n- iban: Iban.\\n- paymentTermDays* (number): Payment term days. Starts as 30.\\n- invoiceFooter: Invoice footer.",
       "Client": "Client\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- address: Address.\\n- vatNumber: Vat number.",
-      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
+      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited.",
       "InvoiceLine": "InvoiceLine\\nFields:\\n- invoice* -> Invoice: Invoice.\\n- description*: Description.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- amount (money, computed): Amount.\\n- vatRate* (number): Vat rate. Starts as 0.\\n- vatAmount (money, computed): Vat amount."
     }
   }
@@ -75285,6 +75295,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
     call: (tool, args) => callTool(viewer, tool, args),
     turns,
     dictated,
+    timeZone: "Europe/Mariehamn",
     model: viewer && ASKS[caller] === "model" ? hostModel(viewer.id) : undefined,
     // A visitor is never answered by a model; a person signed in is told in the kit's words.
     unread: viewer
@@ -80996,7 +81007,7 @@ export const CARDS: Record<string, CardFacts> = {
           unique: [],
           rules: [
             "Invoice numbers are sequential per user, like 2026-001, 2026-002.",
-            "A sent or paid invoice can no longer be edited, only credited.",
+            "A sent or paid invoice can no longer be edited.",
           ],
         },
         {
@@ -82897,7 +82908,7 @@ const getOverview = createServerFn()
     outstanding: sum(invoicesWithin.filter((row) => row.status === "sent"), (row) => row.total),
     overdue: sum(invoicesWithin.filter((row) => row.status === "overdue"), (row) => row.total),
     paid: sum(invoicesWithin.filter((row) => row.status === "paid"), (row) => row.total),
-    invoiced: aggregate(invoicesWithin, "sum", (row) => row.total, { by: "period", date: (row) => row.issuedOn, period: "month", timeZone: "UTC", inside: Boolean(data.period) }),
+    invoiced: aggregate(invoicesWithin, "sum", (row) => row.total, { by: "period", date: (row) => row.issuedOn, period: "month", timeZone: "Europe/Mariehamn", inside: Boolean(data.period) }),
     latest: await invoiceData.list(viewer, invoicesIn, undefined, 5),
     empty: invoices.length === 0,
   };
@@ -83969,7 +83980,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "bdee32e3 generated",
-  "src/db/seed.ts": "f2caa039 generated",
+  "src/db/seed.ts": "460fe8e6 generated",
   "src/generated/access.test.ts": "8722c2a6 generated",
   "src/generated/actions/duplicate.server.ts": "cb637767 generated",
   "src/generated/actions/duplicate.ts": "94a83ab5 generated",
@@ -83982,8 +83993,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.server.ts": "d9a00ac5 generated",
   "src/generated/actions/send-invoice.ts": "cc790134 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
-  "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "577bafdc generated",
+  "src/generated/app.ts": "db99fe6c generated",
+  "src/generated/ask.server.ts": "09b40ef7 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "db8d0a80 generated",
   "src/generated/business-profile.ts": "3522a469 generated",
@@ -84023,8 +84034,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice-line.server.ts": "fa2149c0 generated",
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -84047,7 +84058,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "702e1508 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -84088,7 +84099,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -84107,7 +84118,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -84127,9 +84138,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "1e94b5dc generated",
+  "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "03e49be2 generated",
@@ -84160,7 +84171,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "8d6c845c generated",
   "src/routes/invoices/new.tsx": "f9252689 generated",
-  "src/routes/overview/index.tsx": "35894b43 generated",
+  "src/routes/overview/index.tsx": "0cd91e64 generated",
   "src/routes/privacy/index.tsx": "96f36609 generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
   "src/routes/settings/index.tsx": "a62e8eee generated",
@@ -93386,7 +93397,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings, and sees everything the staff does.",
+          description: "The owner. Runs the team and sees everything the staff does.",
           models: [
             {
               model: "Dish",
@@ -96446,7 +96457,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings, and sees everything the staff does.",
+    description: "The owner. Runs the team and sees everything the staff does.",
   },
   {
     value: "staff",
@@ -97294,8 +97305,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "54c7e96c generated",
   "src/generated/users.test.ts": "b1630110 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -97313,7 +97324,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "23754654 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -97349,7 +97360,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/hours.ts": "f719b43a kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -97372,7 +97383,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "272a9ea1 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
@@ -97389,9 +97400,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "d8d9e058 generated",
+  "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "1b45e282 generated",
@@ -97432,7 +97443,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
   "src/routes/team/activity.tsx": "7d4c6419 generated",
-  "src/routes/team/index.tsx": "d0aa5bca generated",
+  "src/routes/team/index.tsx": "4acad767 generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
@@ -98205,7 +98216,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import type { AppUi } from "#/kit/model";
 
-export const app: AppUi = { name: "Torget", currency: "EUR" };
+export const app: AppUi = { name: "Torget", currency: "EUR", timeZone: "Europe/Mariehamn" };
 "
 `;
 
@@ -98230,8 +98241,16 @@ import type { Offer, ToolKind } from "#/kit/tools";
 import { itemData } from "./item.server";
 import { itemUi } from "./item";
 
+import { isoIn } from "#/kit/zoned";
 import { itemSchema } from "#/generated/item.schema";
 
+/** A stored moment as the API gives it: with Europe/Mariehamn's offset, and its milliseconds when it has any. */
+export function momentOut(v: unknown): string | null {
+  if (!(v instanceof Date)) return (v as string | null) ?? null;
+  const text = isoIn(v, "Europe/Mariehamn");
+  const ms = v.getUTCMilliseconds();
+  return ms ? \`\${text.slice(0, -6)}.\${String(ms).padStart(3, "0")}\${text.slice(-6)}\` : text;
+}
 const amount = (v: unknown, field: string) => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.trim()) : Number.NaN;
   if (Number.isFinite(n)) return n;
@@ -98268,8 +98287,8 @@ export function itemToApi(row: Record<string, any>) {
     condition: row.condition ?? null,
     place: row.place ?? null,
     available: row.available ?? null,
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
+    createdAt: momentOut(row.createdAt),
+    updatedAt: momentOut(row.updatedAt),
   };
 }
 
@@ -98852,6 +98871,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
     call: (tool, args) => callTool(viewer, tool, args),
     turns,
     dictated,
+    timeZone: "Europe/Mariehamn",
     model: viewer && ASKS[caller] === "model" ? hostModel(viewer.id) : undefined,
     // A visitor is never answered by a model; a person signed in is told in the kit's words.
     unread: viewer
@@ -103442,8 +103462,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/db/seed.ts": "c3d62db3 generated",
   "src/generated/access.test.ts": "cff2a74e generated",
   "src/generated/activity.server.ts": "68da8048 generated",
-  "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "73315eef generated",
+  "src/generated/app.ts": "258fe0b9 generated",
+  "src/generated/ask.server.ts": "ef1e0c9c generated",
   "src/generated/clocks.server.ts": "10633648 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "24587f7f generated",
@@ -103464,8 +103484,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -103486,7 +103506,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -103526,7 +103546,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -103542,7 +103562,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -103562,7 +103582,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -108886,7 +108906,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The painter. Runs the team and the settings.",
+          description: "The painter. Runs the team.",
           models: [
             {
               model: "Job",
@@ -111123,7 +111143,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The painter. Runs the team and the settings.",
+    description: "The painter. Runs the team.",
   },
   {
     value: "crew",
@@ -111843,8 +111863,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "269468a2 generated",
   "src/generated/users.test.ts": "2f8230c6 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -111864,7 +111884,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -111900,7 +111920,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -111919,7 +111939,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/search.ts": "42cc1f05 kit",
@@ -111935,9 +111955,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "894dd5ff generated",
+  "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "d09b3fae generated",
@@ -111972,7 +111992,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
   "src/routes/team/activity.tsx": "cd9b615a generated",
-  "src/routes/team/index.tsx": "a6bc2c30 generated",
+  "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -112283,7 +112303,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import type { AppUi } from "#/kit/model";
 
-export const app: AppUi = { name: "Foldmark", currency: "EUR" };
+export const app: AppUi = { name: "Foldmark", currency: "EUR", timeZone: "Europe/Mariehamn" };
 "
 `;
 
@@ -113287,7 +113307,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
-  "src/generated/app.ts": "98498b9c generated",
+  "src/generated/app.ts": "2caf5e98 generated",
   "src/generated/clocks.server.ts": "a9eb1e65 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58ef487f generated",
@@ -113295,7 +113315,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "6455d46a generated",
   "src/generated/site.ts": "58b54dbf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -113309,7 +113329,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -113335,7 +113355,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -113350,7 +113370,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -113361,7 +113381,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -118145,8 +118165,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -118166,7 +118186,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -118203,7 +118223,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -118219,7 +118239,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -118238,7 +118258,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126737,8 +126757,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "7f0da8f4 generated",
   "src/generated/venue.ts": "8df1923a generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -126754,7 +126774,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -126785,7 +126805,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/format.ts": "0aad69c0 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -126800,7 +126820,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -126812,7 +126832,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -139082,7 +139102,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings, and keeps the components.",
+          description: "The owner. Runs the team and keeps the components.",
           models: [
             {
               model: "Component",
@@ -142366,7 +142386,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings, and keeps the components.",
+    description: "The owner. Runs the team and keeps the components.",
   },
   {
     value: "staff",
@@ -143453,8 +143473,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "5b2b201c generated",
   "src/generated/users.test.ts": "9447efe3 generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -143472,13 +143492,13 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Keys.tsx": "021e7481 kit",
+  "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -143519,7 +143539,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -143537,7 +143557,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -143556,9 +143576,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "3aa86862 generated",
+  "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "f328ce58 generated",
@@ -143607,7 +143627,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/sign-in.tsx": "c58ae2c5 generated",
   "src/routes/sitemap[.]xml.ts": "b7bd55db generated",
   "src/routes/team/activity.tsx": "7e6ef95f generated",
-  "src/routes/team/index.tsx": "dafa2829 generated",
+  "src/routes/team/index.tsx": "152b4c8e generated",
   "src/routes/updates/$id.tsx": "b0c9361f generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "e0612017 generated",
@@ -149977,7 +149997,7 @@ export const CARDS: Record<string, CardFacts> = {
       rows: [
         {
           role: "admin",
-          description: "The owner. Runs the team and the settings, and sees everything the agents do.",
+          description: "The owner. Runs the team and sees everything the agents do.",
           models: [
             {
               model: "SupportCase",
@@ -152101,7 +152121,7 @@ const ROLE_OPTIONS = [
   {
     value: "admin",
     label: ROLE_LABELS["admin"],
-    description: "The owner. Runs the team and the settings, and sees everything the agents do.",
+    description: "The owner. Runs the team and sees everything the agents do.",
   },
   {
     value: "agent",
@@ -152809,8 +152829,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "b46cd4a2 generated",
   "src/generated/users.test.ts": "e6444a3e generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -152830,7 +152850,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -152869,7 +152889,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -152888,7 +152908,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -152908,9 +152928,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "e75e955b generated",
+  "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "22576a1b generated",
@@ -152942,7 +152962,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "333e34a0 generated",
   "src/routes/team/activity.tsx": "39cef141 generated",
-  "src/routes/team/index.tsx": "b9305ec9 generated",
+  "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f515081e kit",
   "src/theme.css": "c22a1459 generated",
@@ -153609,7 +153629,7 @@ export const bookings = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     sessionId: integer().notNull().references(() => sessions.id, { onDelete: "restrict" }),
-    status: text({ enum: ["confirmed", "canceled"] }).notNull().default("confirmed"),
+    status: text({ enum: ["confirmed", "cancelled"] }).notNull().default("confirmed"),
     ownerId: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer({ mode: "timestamp_ms" })
@@ -153749,7 +153769,7 @@ export const appointments = sqliteTable(
     benchId: integer().notNull().references(() => benches.id, { onDelete: "restrict" }),
     startsAt: integer({ mode: "timestamp_ms" }).notNull(),
     minutes: integer().notNull().default(60),
-    status: text({ enum: ["booked", "canceled"] }).notNull().default("booked"),
+    status: text({ enum: ["booked", "cancelled"] }).notNull().default("booked"),
     project: text(),
     ownerId: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
@@ -159867,7 +159887,7 @@ const FILTERABLE: Record<string, Filterable> = {
   bench: { kind: "reference", column: schema.appointments.benchId },
   startsAt: { kind: "instant", column: schema.appointments.startsAt },
   minutes: { kind: "number", column: schema.appointments.minutes },
-  status: { kind: "choice", column: schema.appointments.status, values: ["booked","canceled"] },
+  status: { kind: "choice", column: schema.appointments.status, values: ["booked","cancelled"] },
   project: { kind: "text", column: schema.appointments.project },
 };
 
@@ -160301,10 +160321,10 @@ export const appointmentData = {
     return { can: Date.now() < closes, late: Date.now() >= closes };
   },
 
-  /** Cancels the viewer's own appointment while they may: Appointment.status becomes canceled. */
+  /** Cancels the viewer's own appointment while they may: Appointment.status becomes cancelled. */
   async cancelOwn(viewer: Viewer | null, id: number) {
     if (!appointmentData.cancelState(viewer, id)?.can) throw new AccessDenied(viewer !== null);
-    return appointmentData.update(viewer, id, { status: "canceled" }, "cancelled");
+    return appointmentData.update(viewer, id, { status: "cancelled" }, "cancelled");
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -160571,7 +160591,10 @@ export const appointmentUi: RecordUi<AppointmentRow> = {
       kind: "choice",
       required: true,
       byApp: true,
-      choices: [{ value: "booked", label: "Booked" }, { value: "canceled", label: "Canceled" }],
+      choices: [
+        { value: "booked", label: "Booked" },
+        { value: "cancelled", label: "Cancelled" },
+      ],
       default: "booked",
       get: (row) => row.status,
     },
@@ -161378,7 +161401,7 @@ export function kitLineFromApi(body: unknown, current?: Record<string, unknown>)
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | cancelled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | cancelled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -161573,21 +161596,21 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | cancelled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
       "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | cancelled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
       "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "staff": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | cancelled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | cancelled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -161782,21 +161805,21 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | cancelled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
       "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | cancelled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
       "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "mentor": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | cancelled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | cancelled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -161991,21 +162014,21 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | cancelled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
       "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | cancelled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
       "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "member": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | cancelled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | cancelled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -162200,14 +162223,14 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | cancelled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
       "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | cancelled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
       "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
@@ -162495,14 +162518,14 @@ const WORDS: Record<string, () => AskKind[]> = {
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
     kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","cancelled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
     kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
     kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance", true),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","cancelled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
     kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders", true),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
@@ -162511,14 +162534,14 @@ const WORDS: Record<string, () => AskKind[]> = {
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
     kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","cancelled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
     kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
     kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance", true),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","cancelled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
     kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders", true),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
@@ -162527,14 +162550,14 @@ const WORDS: Record<string, () => AskKind[]> = {
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
     kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","cancelled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
     kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs"),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
     kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","cancelled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
     kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
@@ -162543,14 +162566,14 @@ const WORDS: Record<string, () => AskKind[]> = {
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
     kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","cancelled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
     kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
     kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","cancelled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
     kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
@@ -164539,7 +164562,7 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 /** What \`where\` may name, and how: the stored fields, by kind. */
 const FILTERABLE: Record<string, Filterable> = {
   session: { kind: "reference", column: schema.bookings.sessionId },
-  status: { kind: "choice", column: schema.bookings.status, values: ["confirmed","canceled"] },
+  status: { kind: "choice", column: schema.bookings.status, values: ["confirmed","cancelled"] },
 };
 
 /** What the records can be sorted by. */
@@ -165178,7 +165201,7 @@ export const bookingUi: RecordUi<BookingRow> = {
       byApp: true,
       choices: [
         { value: "confirmed", label: "Confirmed" },
-        { value: "canceled", label: "Canceled" },
+        { value: "cancelled", label: "Cancelled" },
       ],
       default: "confirmed",
       get: (row) => row.status,
@@ -174224,7 +174247,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
   required: false,
   choices: [
     { value: "confirmed", label: "Confirmed" },
-    { value: "canceled", label: "Canceled" },
+    { value: "cancelled", label: "Cancelled" },
   ],
 }, r.status, app),
       },
@@ -179525,7 +179548,7 @@ export interface AppointmentWhere {
   bench?: Is<number>;
   startsAt?: Within<Date>;
   minutes?: Within<number>;
-  status?: Is<"booked" | "canceled">;
+  status?: Is<"booked" | "cancelled">;
   project?: Is<string> | null;
   createdAt?: Within<Date>;
   /** The caller's own only. */
@@ -179806,7 +179829,7 @@ export type BookingValues = Given<BookingSettable>;
 export interface BookingWhere {
   id?: Is<number>;
   session?: Is<number>;
-  status?: Is<"confirmed" | "canceled">;
+  status?: Is<"confirmed" | "cancelled">;
   createdAt?: Within<Date>;
   /** The caller's own only. */
   mine?: true;
@@ -181643,7 +181666,7 @@ export const CARDS: Record<string, CardFacts> = {
               label: "Status",
               kind: "choice",
               required: true,
-              choices: ["Confirmed", "Canceled"],
+              choices: ["Confirmed", "Cancelled"],
             },
           ],
           unique: [],
@@ -181818,7 +181841,7 @@ export const CARDS: Record<string, CardFacts> = {
               label: "Status",
               kind: "choice",
               required: true,
-              choices: ["Booked", "Canceled"],
+              choices: ["Booked", "Cancelled"],
             },
             { name: "project", label: "Project", kind: "string", required: false },
           ],
@@ -184260,7 +184283,7 @@ const searchAppointments = createServerFn()
       undefined,
       eq(schema.appointments.ownerId, viewer?.id ?? ""),
       pickBenchMany ? (pickBenchChosen.length ? inArray(schema.appointments.benchId, pickBenchChosen.map((r) => Number(r.value))) : undefined) : data.f?.bench ? inArray(schema.appointments.benchId, data.f?.bench.split(",").map(Number).filter(Number.isInteger)) : undefined,
-      data.f?.status ? inArray(schema.appointments.status, data.f?.status.split(",").filter((v) => ["booked", "canceled"].includes(v)) as ("booked" | "canceled")[]) : undefined,
+      data.f?.status ? inArray(schema.appointments.status, data.f?.status.split(",").filter((v) => ["booked", "cancelled"].includes(v)) as ("booked" | "cancelled")[]) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else the newest first.
     const order = orderOf({ startsAt: schema.appointments.startsAt }, data.sort);
@@ -184455,7 +184478,7 @@ const getRange = createServerFn()
     const viewer = await currentViewer();
     const pickBenchMany = benchData.pickCount(viewer) >= 200;
     const pickBenchChosen = pickBenchMany && data.f?.bench ? benchData.pick(viewer, "", data.f?.bench.split(",").map(Number).filter(Number.isInteger)) : [];
-    const rows = await appointmentData.list(viewer, and(and(gte(schema.appointments.startsAt, new Date(data.from)), lt(schema.appointments.startsAt, new Date(data.to))), pickBenchMany ? (pickBenchChosen.length ? inArray(schema.appointments.benchId, pickBenchChosen.map((r) => Number(r.value))) : undefined) : data.f?.bench ? inArray(schema.appointments.benchId, data.f?.bench.split(",").map(Number).filter(Number.isInteger)) : undefined, data.f?.status ? inArray(schema.appointments.status, data.f?.status.split(",").filter((v) => ["booked", "canceled"].includes(v)) as ("booked" | "canceled")[]) : undefined));
+    const rows = await appointmentData.list(viewer, and(and(gte(schema.appointments.startsAt, new Date(data.from)), lt(schema.appointments.startsAt, new Date(data.to))), pickBenchMany ? (pickBenchChosen.length ? inArray(schema.appointments.benchId, pickBenchChosen.map((r) => Number(r.value))) : undefined) : data.f?.bench ? inArray(schema.appointments.benchId, data.f?.bench.split(",").map(Number).filter(Number.isInteger)) : undefined, data.f?.status ? inArray(schema.appointments.status, data.f?.status.split(",").filter((v) => ["booked", "cancelled"].includes(v)) as ("booked" | "cancelled")[]) : undefined));
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -185290,7 +185313,7 @@ const searchBookings = createServerFn()
     const where = and(
       undefined,
       eq(schema.bookings.ownerId, viewer?.id ?? ""),
-      data.f?.status ? inArray(schema.bookings.status, data.f?.status.split(",").filter((v) => ["confirmed", "canceled"].includes(v)) as ("confirmed" | "canceled")[]) : undefined,
+      data.f?.status ? inArray(schema.bookings.status, data.f?.status.split(",").filter((v) => ["confirmed", "cancelled"].includes(v)) as ("confirmed" | "cancelled")[]) : undefined,
       data.f?.["session.startsAt"] && inRange(schema.sessions.startsAt, data.f?.["session.startsAt"], "instant", 1, personZone(app.timeZone)) ? inArray(schema.bookings.sessionId, db.select({ id: schema.sessions.id }).from(schema.sessions).where(and(inRange(schema.sessions.startsAt, data.f?.["session.startsAt"], "instant", 1, personZone(app.timeZone)), sessionData.readable(viewer)))) : undefined,
     );
     return {
@@ -194575,7 +194598,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "0808811b generated",
+  "src/db/schema.ts": "51504245 generated",
   "src/db/seed.ts": "9dcfa27b generated",
   "src/generated/access.test.ts": "795feecd generated",
   "src/generated/actions/answered.server.ts": "24b7ef88 generated",
@@ -194597,9 +194620,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "5b204c6b generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "0277b108 generated",
-  "src/generated/appointment.ts": "c15a5441 generated",
-  "src/generated/ask.server.ts": "38a0e5bd generated",
+  "src/generated/appointment.server.ts": "96e65536 generated",
+  "src/generated/appointment.ts": "e2f9ab75 generated",
+  "src/generated/ask.server.ts": "73d59bf5 generated",
   "src/generated/bench-maintenance.import.server.ts": "317cca07 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -194614,8 +194637,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "f8864157 generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "a2c86e5b generated",
-  "src/generated/booking.ts": "b5141cac generated",
+  "src/generated/booking.server.ts": "13a2a9d3 generated",
+  "src/generated/booking.ts": "f9256166 generated",
   "src/generated/clocks.server.ts": "a35f0ca2 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "8f4a9357 generated",
@@ -194657,7 +194680,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/message.server.ts": "ab006721 generated",
   "src/generated/message.ts": "7592e377 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "a0b777ae generated",
+  "src/generated/outgoing.server.ts": "b904b170 generated",
   "src/generated/pages.ts": "73637ae5 generated",
   "src/generated/payments.server.ts": "44994539 generated",
   "src/generated/payments.text.server.ts": "c65ced2b generated",
@@ -194695,10 +194718,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
-  "src/generated/use/appointment.server.ts": "39806e8a generated",
+  "src/generated/use/appointment.server.ts": "12d270e2 generated",
   "src/generated/use/bench-maintenance.server.ts": "98105b1c generated",
   "src/generated/use/bench.server.ts": "d8fce84c generated",
-  "src/generated/use/booking.server.ts": "5dd4f421 generated",
+  "src/generated/use/booking.server.ts": "a33a95cf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/employee.server.ts": "dac6162f generated",
   "src/generated/use/guide.server.ts": "314463eb generated",
@@ -194714,8 +194737,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "87476166 generated",
   "src/generated/users.test.ts": "3e7800ac generated",
-  "src/kit/ActionButton.tsx": "252e98f7 kit",
-  "src/kit/ActivityLog.tsx": "e07150aa kit",
+  "src/kit/ActionButton.tsx": "e583a3e3 kit",
+  "src/kit/ActivityLog.tsx": "762cb27a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -194738,14 +194761,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Keys.tsx": "021e7481 kit",
+  "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "03223b01 kit",
-  "src/kit/ModelTable.tsx": "455779b6 kit",
+  "src/kit/ModelTable.tsx": "55d55702 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "702e1508 kit",
   "src/kit/OrderPage.tsx": "23754654 kit",
@@ -194765,7 +194788,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
-  "src/kit/Trash.tsx": "46c42240 kit",
+  "src/kit/Trash.tsx": "5a036f4c kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -194798,7 +194821,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/hours.ts": "f719b43a kit",
-  "src/kit/import.server.ts": "699f9c9c kit",
+  "src/kit/import.server.ts": "c0d61255 kit",
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
@@ -194820,7 +194843,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "944b702c kit",
+  "src/kit/refusal.ts": "73a93979 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "d3840fd6 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
@@ -194845,9 +194868,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e9726ee3 kit",
+  "src/kit/words/en.ts": "c80a36b2 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "66bca93a generated",
+  "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "250a6bac generated",
@@ -194872,9 +194895,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/appointments/$id.tsx": "a643ac34 generated",
-  "src/routes/appointments/index.tsx": "7439adeb generated",
+  "src/routes/appointments/index.tsx": "2e89df1d generated",
   "src/routes/appointments/new.tsx": "b261904b generated",
-  "src/routes/bench-calendar/index.tsx": "b7d7f2ea generated",
+  "src/routes/bench-calendar/index.tsx": "f60f7f40 generated",
   "src/routes/bench-maintenance/$id.tsx": "22b5c4bb generated",
   "src/routes/bench-maintenance/index.tsx": "30a8bcc5 generated",
   "src/routes/bench-maintenance/new.tsx": "b3c5ab00 generated",
@@ -194882,7 +194905,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/benches/index.tsx": "786641e9 generated",
   "src/routes/benches/new.tsx": "641c207b generated",
   "src/routes/bookings/$id.tsx": "2e050a76 generated",
-  "src/routes/bookings/index.tsx": "e51ebec0 generated",
+  "src/routes/bookings/index.tsx": "bec16330 generated",
   "src/routes/bookings/new.tsx": "8c61079b generated",
   "src/routes/calendar/index.tsx": "c75796a5 generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",

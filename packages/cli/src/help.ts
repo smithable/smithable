@@ -222,8 +222,9 @@ export const COMMANDS: Command[] = [
       'e.g. code query:churnRisk "rank by days since the last order" or code hooks',
       '"email the customer when an order ships"; only src/custom/ may change, and the',
       "type check and tests must pass",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "teach",
@@ -231,8 +232,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model write a project plugin for a section of smithable.yml Smithable",
       "does not know (e.g. newsletter:); afterwards it is generated without AI",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "customize",
@@ -249,8 +251,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model draft the texts still empty in one of the app's other languages,",
       "e.g. translate sv after op addLanguage sv; one change, which undo takes back",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "theme",

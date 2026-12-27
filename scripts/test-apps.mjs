@@ -2539,7 +2539,11 @@ async function importFlow(dir, base) {
       .waitFor({ timeout: 20000 * P });
     if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
     // A calculated field's column, as the list's own export has it: left out, and said.
-    await dialog.getByText("Left out, as the app works them out itself: Shipping cost.").waitFor();
+    await dialog
+      .getByText("The app calculates these values, so the import skipped Shipping cost.", {
+        exact: true,
+      })
+      .waitFor();
     await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
@@ -10273,7 +10277,9 @@ async function periodFlow(dir, base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/overview`);
-    const rows = page.locator("main tbody tr");
+    const rows = page
+      .getByRole("region", { name: "Latest invoices", exact: true })
+      .locator("tbody tr");
     await rows.first().waitFor({ timeout: 10000 * P });
     const all = await rows.count();
     if (all < 2) throw new Error(`the overview lists ${all} invoices, too few to tell`);
@@ -12696,6 +12702,17 @@ async function workshopAccessFlow(base) {
     const denied = await member.goto(`${base}/upload-review`);
     if (specFailed("staff-reviews", !reviews || denied?.status() !== 403))
       throw new Error("staff must reach upload review and a member must be refused");
+    const admin = await browser.newPage();
+    await signInAs(admin, base, "admin");
+    await open(admin, `${base}/app-card`);
+    const card = await admin.locator('[data-kit="app-card"]').innerText();
+    if (!card.includes("Built with tanstack "))
+      throw new Error("the app card must name the configured adapter");
+    if (!card.includes(" on sqlite (the context file)."))
+      throw new Error("the app card must name the configured database");
+    // This describes the declared policy. Model routing is a separate decision.
+    if (!card.includes("only models on the maker's own machine"))
+      throw new Error("the card must describe the workshop's local policy");
   } finally {
     await browser.close();
   }
@@ -13762,7 +13779,7 @@ for (const [index, example] of examples.entries()) {
           for (const args of [
             ["addField", "Order", "trackingCode", "string"],
             ["setFieldRules", "Order", "trackingCode", "--required", "status=shipped"],
-            ["setFieldRules", "Order", "total", "--locked", "status=shipped | canceled"],
+            ["setFieldRules", "Order", "total", "--locked", "status=shipped | cancelled"],
             ["addField", "Order", "handledBy", "User = ME()"],
             ["setFieldRules", "Order", "handledBy", "--by", "app"],
             ["addField", "Order", "packedBy", "User"],
@@ -14886,7 +14903,7 @@ test("the session cookie's name and attributes", async () => {
       if (!out.includes("(0 changed, 0 removed)")) throw new Error(out);
     });
     if (example === "marketplace") await renamedFlow(dir, port);
-    if (example === "booking") await teachFlow(dir);
+    if (example === "booking") await teachFlow(dir, port);
     if (example === "crm") {
       await mcpFlow(dir);
       await askFlow(dir);
@@ -14896,7 +14913,10 @@ test("the session cookie's name and attributes", async () => {
       await detachFlow(dir, port);
     }
     if (example === "records") await publicAskFlow(dir, port);
-    if (example === "ultra") await reviewAndAskFlow(dir, port);
+    if (example === "ultra") {
+      await reviewAndAskFlow(dir, port);
+      await paymentRoutingFlow(dir);
+    }
     if (example === "api") await apiAuthFlow(dir, port);
     specResults.set(example, checks.finish());
   } catch (error) {
@@ -14964,6 +14984,77 @@ function undoneBeforePublished(dir) {
   for (const _ of ["the import", "the model"]) ok(smithable(dir, "undo", "--yes"));
 }
 
+// Run the generated app's checkout code with fetch replaced before loading the
+// payment module. Only the requested URL and the checkout destination leave the test.
+async function paymentRoutingFlow(dir) {
+  const checkout = (key) => {
+    const test = join(dir, "src/context-checkout.test.ts");
+    const result = join(dir, "data/context-checkout.json");
+    writeFileSync(
+      test,
+      `import { writeFileSync } from "node:fs";
+import { test, vi } from "vitest";
+
+test("checkout routing", async () => {
+  vi.stubEnv("BETTER_AUTH_URL", "https://shop.example");
+  vi.stubEnv("PAYMENTS_SECRET_KEY", ${JSON.stringify(key)});
+  vi.stubEnv("PAYMENTS_WEBHOOK_SECRET", "fixture");
+  vi.stubEnv("PAYMENTS_FAKE", "");
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    calls.push(init.method + " " + url);
+    return Response.json({ id: "fixture", url: "https://stripe.example/pay",
+      _links: { checkout: { href: "https://mollie.example/pay" } } });
+  });
+  const { provider } = await import("./kit/payments.server");
+  const chosen = provider();
+  if (!chosen) throw new Error("checkout unavailable");
+  const { url } = await chosen.createCheckout({
+    payment: 17, app: "fixture", amount: 1250, currency: "EUR", description: "Repair",
+    back: "https://shop.example/back", createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 3600000), idempotencyKey: "checkout",
+  });
+  writeFileSync("data/context-checkout.json", JSON.stringify({ calls, url }));
+});
+`,
+    );
+    try {
+      run("pnpm", ["exec", "vitest", "run", "src/context-checkout.test.ts"], dir);
+      return JSON.parse(readFileSync(result, "utf8"));
+    } finally {
+      rmSync(test, { force: true });
+      rmSync(result, { force: true });
+    }
+  };
+  const select = (provider) => {
+    const changed = smithable(dir, "op", "setPaymentProvider", provider);
+    if (changed.code !== 0) throw new Error(changed.out);
+  };
+  const local = checkout("");
+  if (specFailed("fake-checkout", local.calls.length !== 0 || local.url !== "/payments/fake/17"))
+    throw new Error("fake checkout must stay in the app");
+  select("stripe");
+  const stripe = checkout("sk_test_fixture");
+  if (
+    specFailed(
+      "stripe-checkout",
+      stripe.calls.join() !== "POST https://api.stripe.com/v1/checkout/sessions" ||
+        stripe.url !== "https://stripe.example/pay",
+    )
+  )
+    throw new Error("Stripe checkout must use the session endpoint and its returned URL");
+  select("mollie");
+  const mollie = checkout("test_fixture");
+  if (
+    specFailed(
+      "mollie-checkout",
+      mollie.calls.join() !== "POST https://api.mollie.com/v2/payments" ||
+        mollie.url !== "https://mollie.example/pay",
+    )
+  )
+    throw new Error("Mollie checkout must use the payments endpoint and its returned link");
+}
+
 /**
  * A counter of visits (docs/design/analytics.md), in a production build: Plausible's script is in
  * the page and allowed by the policy, with no bar; Google's waits for Accept in the consent bar,
@@ -14992,12 +15083,38 @@ async function analyticsFlow(dir, port) {
   const page = async (context) => {
     const asked = [];
     const tab = await context.newPage();
-    await tab.route(/plausible\.io|googletagmanager\.com|google-analytics\.com/, (route) => {
+    await tab.route("**/*", (route) => {
+      if (new URL(route.request().url()).hostname === "localhost") return route.continue();
       asked.push(route.request().url());
       return route.fulfill({ contentType: "text/javascript", body: "" });
     });
     return { tab, asked };
   };
+  const counter = async (base, browser, src, attribute) => {
+    const { tab, asked } = await page(await browser.newContext());
+    await Promise.all([tab.waitForResponse(src), tab.goto(`${base}/sign-in`)]);
+    await tab.waitForSelector("body[data-hydrated]");
+    const script = tab.locator(`script[src="${src}"]`);
+    await script.waitFor({ state: "attached" });
+    if (!asked.includes(src) || (await tab.locator('[data-part="consent"]').count()))
+      throw new Error("expected the cookie-free counter to load without a consent bar");
+    return script.getAttribute(attribute);
+  };
+  await withCounter("umami", "12345678-1234-4321-8765-123456789abc", async (base, browser) => {
+    const website = await counter(
+      base,
+      browser,
+      "https://cloud.umami.is/script.js",
+      "data-website-id",
+    );
+    if (specFailed("umami-counter", website !== "12345678-1234-4321-8765-123456789abc"))
+      throw new Error("the Umami script must name the configured website");
+  });
+  await withCounter("fathom", "TEST1234", async (base, browser) => {
+    const site = await counter(base, browser, "https://cdn.usefathom.com/script.js", "data-site");
+    if (specFailed("fathom-counter", site !== "TEST1234"))
+      throw new Error("the Fathom script must name the configured site");
+  });
   await asyncStep(
     "Plausible in a production build: its script is in the page and allowed, and no consent bar",
     () =>
@@ -15013,7 +15130,7 @@ async function analyticsFlow(dir, port) {
           'script[src="https://plausible.io/js/script.js"][data-domain="status.example.com"]',
           { state: "attached" },
         );
-        if (!asked.some((u) => u.includes("plausible.io/js/script.js")))
+        if (specFailed("plausible-counter", !asked.includes("https://plausible.io/js/script.js")))
           throw new Error("the script was not loaded");
         // The bar would lie on every page, drawn by the root with the page itself: once another
         // page has come by a click, a bar that anything asked for is there.
@@ -15076,15 +15193,21 @@ async function analyticsFlow(dir, port) {
         await other.tab.waitForTimeout(300);
         if (await other.tab.locator('[data-part="consent"]').count())
           throw new Error("asked again after a no");
-        if (other.asked.length)
-          throw new Error(`asked Google after a no: ${other.asked.join(", ")}`);
+        if (
+          specFailed(
+            "google-counter",
+            other.asked.length !== 0 ||
+              !asked.includes("https://www.googletagmanager.com/gtag/js?id=G-TEST1234"),
+          )
+        )
+          throw new Error("Google must load with the configured ID only after consent");
       }),
   );
 }
 
 /** Upgrading across a stack profile (ARCHITECTURE §14): checked, reported, undoable. */
 /** Teach Smithable (ARCHITECTURE §5.1): an unknown section gets a project plugin, once. */
-async function teachFlow(dir) {
+async function teachFlow(dir, port) {
   const specPath = join(dir, "smithable.yml");
   writeFileSync(
     specPath,
@@ -15132,6 +15255,20 @@ async function teachFlow(dir) {
   await asyncStep("after teaching, regenerating uses no AI and changes nothing", async () => {
     const out = run("node", [cli, "generate", dir], repo);
     if (!out.includes("(0 changed, 0 removed)")) throw new Error(out);
+  });
+  await authPreview(dir, port, [], {}, async (browser, base) => {
+    const page = await browser.newPage();
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/subscribers/new`);
+    const form = page.locator("main form").first();
+    if (
+      specFailed(
+        "subscriber-form",
+        !(await form.locator('input[type="email"]').isVisible()) ||
+          !(await form.getByText("List", { exact: false }).first().isVisible()),
+      )
+    )
+      throw new Error("the newsletter plugin must give the subscriber form an email and list");
   });
 }
 
