@@ -6,6 +6,7 @@ app:
   name: Torget
   description: Buy and sell second-hand things in your neighborhood.
   currency: EUR
+  timezone: Europe/Mariehamn
 
 models:
   Item:
@@ -29,7 +30,7 @@ pages:
       story:
         button: catalog
         mediaText:
-      footer: {}
+      footer:
   catalog:
     route: /
     crud: Item

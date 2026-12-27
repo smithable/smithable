@@ -1194,7 +1194,7 @@ describe("standard actions", () => {
       action: "cancelOrder",
       on: "Order",
       when: { status: "placed | shipped" },
-      set: { status: "canceled", total: "0" },
+      set: { status: "cancelled", total: "0" },
     });
 
   test("addAction with on and set adds a standard action and puts it on the model's crud page", () => {
@@ -1202,7 +1202,7 @@ describe("standard actions", () => {
     if (!result.ok) throw new Error(result.message);
     expect(result.description).toBe("Add the standard action cancelOrder");
     expect(result.files.spec).toContain(
-      "  cancelOrder:\n    on: Order\n    when:\n      status: [placed, shipped]\n    set:\n      status: canceled\n      total: 0\n",
+      "  cancelOrder:\n    on: Order\n    when:\n      status: [placed, shipped]\n    set:\n      status: cancelled\n      total: 0\n",
     );
     expect(result.files.spec).toMatch(
       / {2}orders:\n {4}crud: Order\n {4}search: \[number, customer\]\n {4}filters: \[status\]\n {4}sortable: \[placedAt, total, number\]\n {4}actions: \[cancelOrder\]/,
@@ -1213,8 +1213,8 @@ describe("standard actions", () => {
     const op = findOperation("addAction");
     if (!op) throw new Error("addAction");
     expect(
-      parseOperationArgs(op, ["archive", "--on", "Order", "--set", "status=canceled"]),
-    ).toMatchObject({ action: "archive", on: "Order", set: { status: "canceled" } });
+      parseOperationArgs(op, ["archive", "--on", "Order", "--set", "status=cancelled"]),
+    ).toMatchObject({ action: "archive", on: "Order", set: { status: "cancelled" } });
     // Repeated pairs add up, and a formula's commas stay in the formula.
     expect(
       parseOperationArgs(op, [
@@ -1234,12 +1234,12 @@ describe("standard actions", () => {
       applyOperation(files, "addAction", {
         action: "x",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         input: { why: "text" },
       }),
     ).toMatchObject({ ok: false, message: expect.stringContaining("no input") });
     expect(
-      applyOperation(files, "addAction", { action: "x", on: "Ordr", set: { status: "canceled" } }),
+      applyOperation(files, "addAction", { action: "x", on: "Ordr", set: { status: "cancelled" } }),
     ).toMatchObject({ ok: false, message: 'There is no model named "Ordr".' });
     expect(
       applyOperation(files, "addAction", { action: "x", on: "Order", set: { status: "lost" } }),
@@ -1261,7 +1261,7 @@ describe("standard actions", () => {
       to: "amount",
     });
     if (!renamed.ok) throw new Error(renamed.message);
-    expect(renamed.files.spec).toContain("    set:\n      status: canceled\n      amount: 0\n");
+    expect(renamed.files.spec).toContain("    set:\n      status: cancelled\n      amount: 0\n");
     expect(renamed.files.spec).toContain("      amount: (amount * 0.5)\n");
   });
 
@@ -1276,7 +1276,7 @@ describe("standard actions", () => {
       applyOperation(project, "changeField", {
         model: "Order",
         field: "status",
-        type: "draft | placed | canceled",
+        type: "draft | placed | cancelled",
       }),
     ).toMatchObject({ ok: false, message: expect.stringContaining('The action "cancelOrder"') });
   });
@@ -1613,7 +1613,7 @@ test("changeField says what records holding a choice value that goes get instead
   const result = applyOperation(files, "changeField", {
     model: "Order",
     field: "status",
-    type: "draft | placed | onItsWay | canceled",
+    type: "draft | placed | onItsWay | cancelled",
     renames: ["shipped=onItsWay"],
   });
   if (!result.ok) throw new Error(result.message);
@@ -1625,7 +1625,7 @@ test("changeField says what records holding a choice value that goes get instead
     applyOperation(files, "changeField", {
       model: "Order",
       field: "status",
-      type: "draft | placed | canceled",
+      type: "draft | placed | cancelled",
       renames: ["lost=placed"],
     }),
   ).toMatchObject({ ok: false, message: expect.stringContaining('has no value "lost"') });
@@ -1633,7 +1633,7 @@ test("changeField says what records holding a choice value that goes get instead
     applyOperation(files, "changeField", {
       model: "Order",
       field: "status",
-      type: "draft | placed | canceled",
+      type: "draft | placed | cancelled",
       renames: ["shipped=gone"],
     }),
   ).toMatchObject({
@@ -1644,13 +1644,13 @@ test("changeField says what records holding a choice value that goes get instead
 
 test("changeField mapping three values onto one: the look and the texts have that value once, the first's (T3262)", () => {
   const ux =
-    "smithableUx: 0.1\ntones:\n  Order.status:\n    draft: neutral\n    placed: warning\n    shipped: success\n    canceled: danger\n";
+    "smithableUx: 0.1\ntones:\n  Order.status:\n    draft: neutral\n    placed: warning\n    shipped: success\n    cancelled: danger\n";
   const content =
-    "smithableContent: 0.1\nmodels:\n  Order:\n    fields:\n      status:\n        values:\n          draft: Draft\n          placed: Placed\n          shipped: Shipped\n          canceled: Canceled\n";
+    "smithableContent: 0.1\nmodels:\n  Order:\n    fields:\n      status:\n        values:\n          draft: Draft\n          placed: Placed\n          shipped: Shipped\n          cancelled: Canceled\n";
   const result = applyOperation({ ...files, ux, content }, "changeField", {
     model: "Order",
     field: "status",
-    type: "open | canceled",
+    type: "open | cancelled",
     // Listed in the other order: the file's order decides, not the renames'.
     renames: ["shipped=open", "placed=open", "draft=open"],
   });
@@ -1658,11 +1658,11 @@ test("changeField mapping three values onto one: the look and the texts have tha
   // Each parses (duplicate keys throw) with the new value once, keeping the first mapped value's.
   expect(parse(result.files.ux ?? "").tones["Order.status"]).toEqual({
     open: "neutral",
-    canceled: "danger",
+    cancelled: "danger",
   });
   expect(parse(result.files.content ?? "").models.Order.fields.status.values).toEqual({
     open: "Draft",
-    canceled: "Canceled",
+    cancelled: "Canceled",
   });
 });
 
@@ -1670,17 +1670,17 @@ test("changeField refuses renames that cannot be done as written", () => {
   const change = (type: string, renames: string[]) =>
     applyOperation(files, "changeField", { model: "Order", field: "status", type, renames });
   // A field that must have a value: its records cannot be left empty.
-  expect(change("draft | placed | canceled", ["shipped="])).toMatchObject({
+  expect(change("draft | placed | cancelled", ["shipped="])).toMatchObject({
     ok: false,
     message: expect.stringContaining("must have a value"),
   });
   // No "=": not read as leaving them empty.
-  expect(change("draft | placed | canceled", ["shipped"])).toMatchObject({
+  expect(change("draft | placed | cancelled", ["shipped"])).toMatchObject({
     ok: false,
     message: expect.stringContaining("write it as old=new"),
   });
   // A value that stays keeps its records.
-  expect(change("draft | placed | shipped | canceled", ["draft=placed"])).toMatchObject({
+  expect(change("draft | placed | shipped | cancelled", ["draft=placed"])).toMatchObject({
     ok: false,
     message: expect.stringContaining("stays one of"),
   });

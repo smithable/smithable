@@ -3303,7 +3303,7 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
               "draft",
               "placed",
               "shipped",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -3735,7 +3735,7 @@ exports[`valid specs > ../../../examples/crm/smithable.yml 1`] = `
       "returns": "Customer",
       "rules": [
         {
-          "text": "An order that was canceled does not count.",
+          "text": "An order that was cancelled does not count.",
         },
         {
           "text": "A customer who has never ordered is quiet too.",
@@ -3904,6 +3904,7 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
     "currency": "EUR",
     "description": "Simple invoicing for freelancers. Each user manages their own clients and invoices.",
     "name": "Invoicely",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -4309,7 +4310,7 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
           "text": "Invoice numbers are sequential per user, like 2026-001, 2026-002.",
         },
         {
-          "text": "A sent or paid invoice can no longer be edited, only credited.",
+          "text": "A sent or paid invoice can no longer be edited.",
         },
       ],
     },
@@ -5827,6 +5828,7 @@ exports[`valid specs > ../../../examples/marketplace/smithable.yml 1`] = `
     "currency": "EUR",
     "description": "Buy and sell second-hand things in your neighborhood.",
     "name": "Torget",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -6748,6 +6750,7 @@ exports[`valid specs > ../../../examples/product/smithable.yml 1`] = `
   "app": {
     "description": "Plan a software release from scope to handoff to release note.",
     "name": "Foldmark",
+    "timezone": "Europe/Mariehamn",
   },
   "extensions": {},
   "incoming": [],
@@ -9422,7 +9425,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "kind": "choice",
             "values": [
               "confirmed",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -9949,7 +9952,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "kind": "choice",
             "values": [
               "booked",
-              "canceled",
+              "cancelled",
             ],
           },
           "unique": false,
@@ -9979,7 +9982,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
       "occupies": {
         "cancel": {
           "field": "status",
-          "to": "canceled",
+          "to": "cancelled",
         },
         "cancelUntil": "12h",
         "duration": "minutes",
