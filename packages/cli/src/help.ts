@@ -799,18 +799,18 @@ export function optionNotTaken(
   return other && `${mode.name} does not take ${typed(other)}.\n${seeHelp(command)}`;
 }
 
-/** What to say of a project's folder given both as a word and as --dir: neither is dropped. */
-export function folderTwice(command: string, args: string[], dir?: string): string | undefined {
-  const about = COMMANDS.find((c) => c.name === command);
-  const word =
-    command === "media" && args[0] === "in-use"
-      ? args[1]
-      : command === "verify" || /\[(dir|path)\]/.test(about?.usage ?? "")
-        ? args[0]
-        : undefined;
-  return dir === undefined || word === undefined
-    ? undefined
-    : `${command} takes one folder: ${word} or --dir ${dir}.\n${seeHelp(command)}`;
+/** Which word, if any, names the project or the folder to create. */
+export function folderWord(
+  command: string,
+  args: string[],
+  values: { from?: string; restyle?: string },
+): string | undefined {
+  if (command === "content") return args[values.from || values.restyle ? 0 : 1];
+  if (command === "media") return args[0] === "in-use" ? args[1] : undefined;
+  const usage = COMMANDS.find((c) => c.name === command)?.usage ?? "";
+  return command === "verify" || command === "new" || /\[(dir|path)\]/.test(usage)
+    ? args[0]
+    : undefined;
 }
 
 export const unknownOperation = (name: string, operations: AnyOperation[]) =>

@@ -28,7 +28,7 @@ test("each option the command line reads for a command is in that command's list
   const read = readInCli();
   // Every command is found there, so none is passed over unseen.
   expect([...read.keys()].sort()).toEqual(COMMANDS.map((c) => c.name).sort());
-  expect([...(read.get("undo") ?? [])].sort()).toEqual(["change", "check", "dir", "yes"]);
+  expect([...(read.get("undo") ?? [])].sort()).toEqual(["change", "check", "yes"]);
   const missing = [...read].flatMap(([name, options]) =>
     [...options]
       .filter((o) => !listed(name).includes(o) && !listed(name).includes(`no-${o}`))
