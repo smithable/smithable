@@ -79,7 +79,7 @@ export function ActivityLog({
       const text = await run();
       if (typeof text === "string") setSaid({ id, text });
     } catch (error) {
-      setSaid({ id, text: refusalText(error, w.somethingWentWrong), refused: true });
+      setSaid({ id, text: refusalText(error, w.tryAgain), refused: true });
     }
   };
   const set = (key: keyof ActivityFilters, value: string) =>

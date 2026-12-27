@@ -70,8 +70,7 @@ export function AddTheme({ run }: { run: Run }) {
           </button>
         </div>
         <p className="text-xs text-quiet">
-          A theme is a file of colors and a font (see the spec, Themes); it is checked before it is
-          added, and saved as themes/&lt;name&gt;.yml.
+          A theme sets the app's colors and font. Studio checks the theme file before applying it.
         </p>
       </form>
     </details>

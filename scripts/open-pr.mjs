@@ -2,8 +2,13 @@
 // only when the run before it is under way (T5848). `gh pr create --label` starts two runs in the
 // same second, and GitHub can cancel the one made second: its cancelled `check` is then the newest,
 // and the merge stays blocked although the other run passed.
+// Before a label that orders a full run it asks for the turn on the files that one change at a time may be on its way
+// with (T5984), as scripts/merge-green.sh does before a merge: told to wait, it adds no such label and says so.
 //   node scripts/open-pr.mjs --label full-ci [--label all-apps] <arguments of gh pr create>
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const STARTED = ["in_progress", "completed"];
@@ -11,6 +16,8 @@ const STARTED = ["in_progress", "completed"];
 const EVERY = 15;
 const APPEARS = 180;
 const STARTS = 1200;
+/** The labels that order a full run. */
+const FULL = ["full-ci", "all-apps"];
 
 /** The labels apart from what `gh pr create` gets; `--repo` is read too, for the later questions. */
 export function split(args) {
@@ -36,8 +43,11 @@ export function split(args) {
   return { labels, create, repo };
 }
 
-/** `gh` takes arguments and gives its output; `wait` sleeps the given seconds. */
-export async function openPr(args, { gh, wait, say }) {
+/**
+ * `gh` takes arguments and gives its output; `wait` sleeps the given seconds; `turn` says of an address
+ * whether its full run may start.
+ */
+export async function openPr(args, { gh, wait, say, turn }) {
   const { labels, create, repo } = split(args);
   const there = repo ? ["--repo", repo] : [];
   const url = gh(["pr", "create", ...create])
@@ -64,8 +74,15 @@ export async function openPr(args, { gh, wait, say }) {
       ]),
     );
   const seen = new Set();
+  let asked = false;
   for (const [at, label] of labels.entries()) {
     const left = labels.slice(at).join(", ");
+    if (!asked && FULL.includes(label)) {
+      const { ok, text } = turn(url);
+      if (!ok) throw new Error(`${url} is open, without ${left}: ${text}`);
+      if (text) say(text);
+      asked = true;
+    }
     for (let waited = 0; ; waited += EVERY) {
       const fresh = runs().filter((run) => !seen.has(run.databaseId));
       if (fresh.some((run) => STARTED.includes(run.status))) {
@@ -85,12 +102,27 @@ export async function openPr(args, { gh, wait, say }) {
   return url;
 }
 
+/** The maintainers' own script that keeps the turn; without it nothing is asked. */
+export function askTurn(
+  url,
+  script = process.env.MERGE_TURN ?? join(homedir(), "repos/.session-scripts/merge-queue.sh"),
+) {
+  if (!existsSync(script)) return { ok: true, text: "" };
+  const { status, stdout, stderr } = spawnSync(script, ["turn", url], {
+    encoding: "utf8",
+    timeout: 180_000,
+  });
+  const text = `${stdout ?? ""}${stderr ?? ""}`.trim();
+  return { ok: status === 0, text: text || (status === 0 ? "" : "its turn could not be asked") };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
     await openPr(process.argv.slice(2), {
       gh: (args) => execFileSync("gh", args, { encoding: "utf8" }),
       wait: (seconds) => new Promise((done) => setTimeout(done, seconds * 1000)),
       say: (line) => console.log(line),
+      turn: askTurn,
     });
   } catch (error) {
     console.error(`open-pr: ${error.message}`);

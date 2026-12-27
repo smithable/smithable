@@ -40,6 +40,23 @@ test("the invoicing starter's behaviour: actions with when and set, the timer, t
   expect(nodes.filter((n) => n.kind === "model").map((n) => n.title)).toEqual(["Invoice"]);
 });
 
+test.each([
+  ["0 6 * * 1", "at 06:00 on Mondays"],
+  ["*/15 * * * *", "on a custom schedule"],
+])(
+  "the timer schedule %s uses words in Builder and shows its expression in Code",
+  (cron, words) => {
+    const timer = ir.timers[0];
+    if (!timer) throw new Error("The invoicing example must include a timer.");
+    const timed: SpecIR = { ...ir, timers: [{ ...timer, schedule: { kind: "cron", cron } }] };
+    const timerId = `timer:${timer.name}`;
+    expect(behaviourOf(timed, false).nodes.find((n) => n.id === timerId)?.lines[0]).toBe(words);
+    expect(behaviourOf(timed, true).nodes.find((n) => n.id === timerId)?.lines[0]).toBe(
+      `cron ${cron}`,
+    );
+  },
+);
+
 test("a custom action is a box of its own, its code not read; Mermaid draws it as a subroutine", () => {
   const custom = validateSpec({
     path: "smithable.yml",
