@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import {
   FigureChoice,
   type FigureState,
+  figureAnswered,
   figureChoice,
   figurePick,
   figureTyped,
@@ -63,19 +64,23 @@ test("the choice shown is what the file says, with a text box for a unit only", 
   }
 });
 
+type Event = ["pick", "number" | "unit" | "none"] | ["leave", string] | ["answer", boolean];
+
 // A save takes a while: the file still says the old thing when the next event comes.
-/** The control's events in order, none of their saves in yet, on a file that says `figure`. */
-function events(
-  figure: string | false | undefined,
-  ...steps: (["pick", "number" | "unit" | "none"] | ["leave", string])[]
-) {
+/** The control's events in order on a file that says `figure`; "answer" answers the last save. */
+function events(figure: string | false | undefined, ...steps: Event[]) {
   let state: FigureState = {};
   const sent: string[] = [];
   for (const [kind, what] of steps) {
+    if (kind === "answer") {
+      state = figureAnswered(state, sent.at(-1) as string, what);
+      // Saved: the file says it now.
+      if (what) figure = sent.at(-1) === "false" ? false : sent.at(-1);
+      if (figure === "default") figure = undefined;
+      continue;
+    }
     const step =
-      kind === "pick"
-        ? figurePick(state, figure, what as "number")
-        : figureTyped(state, figure, what);
+      kind === "pick" ? figurePick(state, figure, what) : figureTyped(state, figure, what);
     state = step.state;
     if (step.send !== undefined) sent.push(step.send);
   }
@@ -114,4 +119,29 @@ test("a unit asked for stays asked while the choice before it lands, and ends wi
   // An undo brings the unit back: what was asked over "hidden" is over.
   expect(figureView({ asked: asked.asked }, "min")).toEqual({ choice: "unit", unit: "min" });
   expect(figureView({ asked: asked.asked }, undefined).choice).toBe("number");
+});
+
+test("a refused unit stays in the box, and leaving the box again sends it again", () => {
+  for (const figure of [false, undefined, "min"] as const) {
+    const typed: Event[] = [
+      ["pick", "unit"],
+      ["leave", "h"],
+      ["answer", false],
+    ];
+    expect(events(figure, ...typed)).toEqual({ sent: ["h"], choice: "unit", unit: "h" });
+    expect(events(figure, ...typed, ["leave", "h"]).sent).toEqual(["h", "h"]);
+  }
+  const given = events(
+    false,
+    ["pick", "unit"],
+    ["leave", "h"],
+    ["answer", false],
+    ["pick", "none"],
+  );
+  expect(given).toEqual({ sent: ["h"], choice: "none", unit: "" });
+});
+
+test("the empty box stays open when the save before it is in", () => {
+  const open = events("min", ["pick", "none"], ["pick", "unit"], ["answer", true]);
+  expect(open).toEqual({ sent: ["false"], choice: "unit", unit: "" });
 });

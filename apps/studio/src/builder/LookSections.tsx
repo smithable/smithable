@@ -4,7 +4,7 @@ import { HERO_ACROSS, humanize, type PageUx, SECTION_LOOKS } from "@smithable/co
 import { useId, useRef, useState } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
-import { PendingInput } from "./pending-edit";
+import { PendingInput, usePendingEdit } from "./pending-edit";
 import { useUxSource } from "./UxSource";
 
 /** A page's sections in the order written: each moves past its neighbour (page-sections.md §2). */
@@ -221,10 +221,11 @@ export const figureValue = (choice: Figure, unit = ""): string =>
   choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
 
 /**
- * What the control knows beyond the file: a value on its way there, and, for "with a unit"
- * picked before one is typed, what the file was to say when it was picked.
+ * What the control knows beyond the file: a value on its way there; for "with a unit" picked
+ * before one is typed, what the file was to say when it was picked; and a unit whose save was
+ * refused, which stays in the box.
  */
-export type FigureState = { sent?: string; asked?: string };
+export type FigureState = { sent?: string; asked?: string; draft?: string };
 type Step = { state: FigureState; send?: string };
 
 /** What the file will say once the save on its way is in, as setSectionLook's value. */
@@ -234,6 +235,8 @@ const said = (value: string) =>
   value === "false" ? false : value === "default" ? undefined : value;
 
 export function figureView(state: FigureState, figure: string | false | undefined) {
+  if (state.sent === undefined && state.draft !== undefined)
+    return { choice: "unit" as const, unit: state.draft };
   const value = coming(state, figure);
   const shown = figureChoice(said(value));
   return {
@@ -258,6 +261,11 @@ export function figurePick(
   return { state: { sent: value }, send: value };
 }
 
+/** The last save sent is answered: saved and read again, or refused. */
+export function figureAnswered({ asked }: FigureState, value: string, ok: boolean): FigureState {
+  return !ok && figureChoice(said(value)) === "unit" ? { draft: value } : { asked };
+}
+
 /** The unit box left. Empty, it takes a unit away and touches nothing else. */
 export function figureTyped(
   state: FigureState,
@@ -267,7 +275,7 @@ export function figureTyped(
   const will = coming(state, figure);
   const value = figureValue("unit", text);
   if (value === will || (value === "default" && figureChoice(said(will)) !== "unit"))
-    return { state };
+    return figurePick({ sent: state.sent }, figure, "unit");
   return { state: { sent: value }, send: value };
 }
 
@@ -286,16 +294,20 @@ export function FigureChoice({
   const [state, setState] = useState<FigureState>({});
   const sends = useRef(0);
   const { choice, unit } = figureView(state, figure);
+  // The box takes a refused unit as its saved text; it is not saved.
+  usePendingEdit(state.draft !== undefined);
   const label = `Figure of ${section}`;
   const apply = ({ state: next, send: value }: Step) => {
     setState(next);
     if (value === undefined) return;
     const mine = ++sends.current;
-    // Saved and read again, or refused: the file says it, unless a later save is on its way.
-    const answered = () => {
-      if (mine === sends.current) setState(({ asked }) => ({ asked }));
+    const answered = (ok: boolean) => {
+      if (mine === sends.current) setState((now) => figureAnswered(now, value, ok));
     };
-    void Promise.resolve(set(value)).then(answered, answered);
+    void Promise.resolve(set(value)).then(
+      (ok) => answered(ok !== false),
+      () => answered(false),
+    );
   };
   return (
     <div className="space-y-1">
