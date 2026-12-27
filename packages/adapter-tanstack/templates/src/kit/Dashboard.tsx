@@ -1,5 +1,7 @@
 // Smithable app kit: dashboard tiles. A number, and a bar chart with one bar per month.
 // To change one, copy this file into src/custom/components/ and edit the copy.
+
+import { useEffect, useRef, useState } from "react";
 import { Card } from "#/components/ui/card";
 import { AppLink } from "./AppLink";
 import type { Bucket } from "./aggregate";
@@ -131,6 +133,21 @@ export function BarChart({
   const dense = named.length > 5;
   const currency = dense && kind === "money" ? (app.currency ?? "EUR") : undefined;
   const figureClass = `whitespace-nowrap font-semibold tabular-nums ${dense ? "text-[10px]" : "text-xs"}`;
+  const hasBars = bars.length > 0;
+  const plot = useRef<HTMLDivElement>(null);
+  const [canScroll, setCanScroll] = useState(false);
+  useEffect(() => {
+    if (!hasBars) return;
+    const viewport = plot.current;
+    const columns = viewport?.firstElementChild;
+    if (!viewport || !columns) return;
+    const measure = () => setCanScroll(viewport.scrollWidth > viewport.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(columns);
+    measure();
+    return () => observer.disconnect();
+  }, [hasBars]);
   return (
     <Card data-kit="tile" className="p-card">
       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -139,12 +156,16 @@ export function BarChart({
         </h2>
         {currency && <span className="text-xs text-muted-foreground">{currency}</span>}
       </div>
-      {bars.length === 0 ? (
+      {!hasBars ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
         <>
-          <div className="mt-6 overflow-x-auto">
-            <ol className="flex h-56 items-end">
+          {/* Start time charts at their right edge while keeping the bars in chronological order. */}
+          <div ref={plot} dir={period ? "rtl" : undefined} className="mt-6 overflow-x-auto">
+            <ol
+              dir={period ? "ltr" : undefined}
+              className={`flex h-56 items-end ${period ? "w-max min-w-full" : ""}`}
+            >
               {named.map((bar) => {
                 const value = bar.value ?? 0;
                 const negative = value < 0;
@@ -158,7 +179,10 @@ export function BarChart({
                     className={`flex h-full flex-1 flex-col pt-5 ${dense ? "px-px" : "px-1 sm:px-2"}`}
                   >
                     {/* Reserve the figure's width even though its visible copy sits above or below the bar. */}
-                    <span aria-hidden className={`invisible h-0 ${figureClass}`}>
+                    <span
+                      aria-hidden
+                      className={`invisible h-0 ${figureClass} ${period === "month" ? "min-w-8" : ""}`}
+                    >
                       {figure}
                     </span>
                     <span className={`relative flex-1 ${low < 0 ? "mb-5" : ""}`}>
@@ -204,6 +228,11 @@ export function BarChart({
               })}
             </ol>
           </div>
+          {canScroll && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {period ? w.chartEarlier : w.chartMore}
+            </p>
+          )}
           <ChartValues rows={named} shown={shown} />
         </>
       )}

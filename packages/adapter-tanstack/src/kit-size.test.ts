@@ -25,7 +25,7 @@ const LINES: Record<string, number> = {
   "ConfirmDialog.tsx": 61,
   "Consent.tsx": 70,
   "ContactOwner.tsx": 144,
-  "Dashboard.tsx": 328, // Signed bars, the values table and room for whole figures in dense charts.
+  "Dashboard.tsx": 357, // Signed bars, the values table and the time chart's overflow cue.
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
   "FieldInput.tsx": 345,

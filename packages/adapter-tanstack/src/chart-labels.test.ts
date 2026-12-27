@@ -4,6 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 type El = { type: string; props: Record<string, unknown> };
 const jsx = (type: unknown, props: Record<string, unknown>): unknown =>
   typeof type === "function" ? type(props) : { type, props };
+vi.mock("react", () => ({
+  useEffect: () => undefined,
+  useRef: () => ({ current: null }),
+  useState: (initial: unknown) => [initial, () => undefined],
+}));
 vi.mock("react/jsx-runtime", () => ({ jsx, jsxs: jsx, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: jsx, Fragment: "fragment" }));
 vi.mock("@tanstack/react-router", () => ({ Link: () => null }));
@@ -455,6 +460,9 @@ test("a twelve-month money chart uses whole compact labels and keeps exact amoun
     (span) => span.props["aria-hidden"] && String(span.props.className).includes("invisible"),
   );
   expect(widths.map(text)).toEqual([...short, ...short]);
+  expect(widths.every((span) => String(span.props.className).includes("min-w-8"))).toBe(true);
+  expect(all(drawn, "div").find((div) => div.props.dir === "rtl")).toBeDefined();
+  expect(all(drawn, "ol")[0]?.props.dir).toBe("ltr");
   expect(figures.every((figure) => !String(figure.props.className).includes("truncate"))).toBe(
     true,
   );

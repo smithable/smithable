@@ -596,6 +596,8 @@ export const w = {
   no: "No",
   noActivityInPeriod: "No activity in this period.",
   showValues: "Show the numbers",
+  chartEarlier: "Scroll left to see earlier periods.",
+  chartMore: "Scroll to see more values.",
   noShares: "These numbers are not shares of a whole, so they are not drawn.",
   tooManySlices: "There are too many categories to draw as slices.",
   nobodyLeaveEmpty: "Nobody (leave them empty)",

@@ -591,6 +591,8 @@ export const w = {
   no: "Nej",
   noActivityInPeriod: "Ingen aktivitet under perioden.",
   showValues: "Visa siffrorna",
+  chartEarlier: "Rulla åt vänster för att se tidigare perioder.",
+  chartMore: "Rulla för att se fler värden.",
   noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
   tooManySlices: "Det finns för många kategorier för att visa dem som sektorer.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
