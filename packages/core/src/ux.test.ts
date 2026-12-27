@@ -207,7 +207,7 @@ pages:
     table: { columns: [name, segment, email] }
     form: { fieldOrder: [name, email] }
 tones:
-  Order.status: { shipped: success, canceled: danger }
+  Order.status: { shipped: success, cancelled: danger }
 `,
       },
       ir,
@@ -224,7 +224,7 @@ tones:
         customers: { columns: ["name", "segment", "email"], fieldOrder: ["name", "email"] },
       },
       assistant: { voice: "plain", dictation: false },
-      tones: { "Order.status": { shipped: "success", canceled: "danger" } },
+      tones: { "Order.status": { shipped: "success", cancelled: "danger" } },
     });
   });
 
@@ -256,7 +256,7 @@ pages:
 tones:
   Order.stat: { shipped: success }
   Order.number: { a: success }
-  Order.status: { shiped: success, canceled: red }
+  Order.status: { shiped: success, cancelled: red }
 `),
     ).toEqual([
       "unknown-preset",

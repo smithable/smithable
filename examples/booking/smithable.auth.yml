@@ -8,7 +8,7 @@ defaultAccess: private             # members only see their own records
 
 roles:                             # what each role may do, beyond their own records
   admin:
-    description: The studio's owner. Runs the team and the settings, the classes, the teachers and the website.
+    description: The studio's owner. Runs the team, the classes, the teachers and the website.
   staff:
     description: Reception. Runs the day, the sessions and who comes to them, and reads the messages.
     pages: [sessions, bookings, messages]
@@ -34,7 +34,7 @@ public:
     - Instructor
     - Session
     - Post: { where: { status: published } }   # visitors read published posts, not drafts
-  create: [Message]                # the contact form; only admins read the messages
+  create: [Message]                # the contact form; the staff and admins read the messages
 
 # Ask, the assistant in the app, for everyone who signs in (setAssistant).
 assistant:
