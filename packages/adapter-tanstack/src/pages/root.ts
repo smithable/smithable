@@ -469,6 +469,8 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
         <HeadContent />${t.translated ? "\n        <Alternates path={pathname} />" : ""}
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}

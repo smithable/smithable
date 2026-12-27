@@ -8,12 +8,13 @@ import { TEMPLATES } from "./templates.gen.js";
  * with what the app can say.
  */
 const LINES: Record<string, number> = {
+  "announce.ts": 27,
   "ActionButton.tsx": 214,
   "ActivityLog.tsx": 282,
   "AiMark.tsx": 204,
   "AppCard.tsx": 440,
   "AppLink.tsx": 22,
-  "AppShell.tsx": 699,
+  "AppShell.tsx": 721, // The skip link, and groups and counts told in words.
   "AppearancePicker.tsx": 69,
   "Articles.tsx": 174,
   "Ask.tsx": 669,
@@ -36,7 +37,7 @@ const LINES: Record<string, number> = {
   "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
-  "Landing.tsx": 3545,
+  "Landing.tsx": 3548, // The skip link and its main.
   "Languages.tsx": 68,
   "LegalPage.tsx": 256,
   "Live.tsx": 181,
@@ -45,7 +46,7 @@ const LINES: Record<string, number> = {
   "MergeDialog.tsx": 433,
   "ModelForm.tsx": 1265,
   "ModelTable.tsx": 1144,
-  "MoreOnScroll.tsx": 56,
+  "MoreOnScroll.tsx": 63, // Says how many are shown once more have come.
   "Onboarding.tsx": 48,
   "OrderPage.tsx": 305,
   "Overflow.tsx": 59,
@@ -66,11 +67,12 @@ const LINES: Record<string, number> = {
   "ShowWindow.tsx": 175,
   "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
   "Slots.tsx": 352,
+  "SkipLink.tsx": 18,
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
   "SoundInput.tsx": 83,
   "SplitDialog.tsx": 196,
-  "Thread.tsx": 162,
+  "Thread.tsx": 168, // Says whose a message is, and that one was sent.
   "Together.tsx": 90,
   "Trash.tsx": 347,
   "Users.tsx": 465,

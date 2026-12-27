@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { MAIN, SkipLink } from "./SkipLink";
 import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
@@ -178,7 +179,8 @@ function SiteMenu({
       // Over a field the header's own color, which core checks there; underlined instead.
       activeProps={{
         "aria-current": "page",
-        className: onField ? "underline" : "text-primary-text",
+        // Underlined too: a colour alone does not say which page is open.
+        className: onField ? "underline" : "text-primary-text underline",
       }}
     >
       {m.label}
@@ -728,6 +730,7 @@ function LandingLayoutView({
         sticky && "[&_[id]]:scroll-mt-[var(--landing-anchor-margin,5rem)]",
       )}
     >
+      <SkipLink />
       {!noBar && (
         <header
           ref={headerRef}
@@ -916,7 +919,7 @@ function LandingLayoutView({
           )}
         </header>
       )}
-      <main className="relative flex-1">
+      <main id={MAIN} tabIndex={-1} className="relative flex-1">
         {home && (
           <div className="mx-auto max-w-(--landing-width) px-5 pt-4">
             <Link

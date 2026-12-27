@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { announce } from "./announce";
 import { displayValue, formatValue, instantText } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
 import { newOnce, type Once } from "./once";
@@ -82,6 +83,10 @@ export function Thread<R extends Row>({
                 >
                   <header className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
                     {by && <span className="font-medium text-foreground">{by}</span>}
+                    {/* With no writer, only the side and the colour would say whose it is. */}
+                    {side && !by && (
+                      <span className="sr-only">{ours ? w.fromYou : w.fromThem}</span>
+                    )}
                     <time>
                       <InTextZone app={app}>{(app) => when(row, app.timeZone)}</InTextZone>
                     </time>
@@ -133,6 +138,7 @@ function ReplyBox({ reply }: { reply: (text: string, once: Once) => Promise<unkn
         try {
           once.current ??= newOnce();
           await reply(text.trim(), once.current);
+          announce(w.messageSent);
           once.current = undefined;
           setText("");
         } catch (error) {

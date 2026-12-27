@@ -14,6 +14,7 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { MAIN, SkipLink } from "./SkipLink";
 import { useTextApp } from "./text-zone";
 import { type Person, personNow } from "./time-text";
 import { tx, w } from "./words";
@@ -122,6 +123,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
       data-menu-tone={rule.tone && rule.tone !== "match" ? rule.tone : undefined}
       className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}
     >
+      <SkipLink />
       {/* Desktop: a sidebar, unless the menu sits in the bar across the top. */}
       {!top && (
         <aside
@@ -198,7 +200,9 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         </div>
         <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
-      <main className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">{children}</main>
+      <main id={MAIN} tabIndex={-1} className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">
+        {children}
+      </main>
     </div>
   );
 }
@@ -246,12 +250,16 @@ function TopLinks({
               tx(item.label)
             )}
             {(counts?.[String(item.to)] ?? 0) > 0 && (
-              <span
-                data-part="count"
-                className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
-              >
-                {counts?.[String(item.to)]}
-              </span>
+              <>
+                <span
+                  aria-hidden
+                  data-part="count"
+                  className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                >
+                  {counts?.[String(item.to)]}
+                </span>
+                <span className="sr-only">{w.countWaiting(counts?.[String(item.to)] ?? 0)}</span>
+              </>
             )}
           </Link>
         ))}
@@ -338,6 +346,7 @@ function Navigation({
   const routes = menus.flatMap((menu) => menu.items.map((item) => String(item.to)));
   const hasBelow = (to: string) =>
     routes.some((other) => other !== to && other.startsWith(to.endsWith("/") ? to : `${to}/`));
+  const groupId = useId();
   return (
     <>
       <nav
@@ -352,37 +361,50 @@ function Navigation({
             <div key={menu.name} className="flex flex-col gap-1">
               {menu.label && (
                 <p
+                  id={`${groupId}-${menu.name}`}
                   className="px-3 pb-1 text-xs font-semibold label-text"
                   {...textMarker(`menus.${menu.name}.label`)}
                 >
                   {tx(menu.label)}
                 </p>
               )}
-              {items.map((item) => (
-                <Link
-                  key={String(item.to)}
-                  to={item.to}
-                  onClick={onNavigate}
-                  className={sidebarItem}
-                  activeOptions={{ exact: hasBelow(String(item.to)) }}
-                  activeProps={{ className: ACTIVE[active ?? "filled"].side }}
-                >
-                  {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
-                  {import.meta.env.DEV && item.page ? (
-                    <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
-                  ) : (
-                    tx(item.label)
-                  )}
-                  {(counts?.[String(item.to)] ?? 0) > 0 && (
-                    <span
-                      data-part="count"
-                      className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+              <ul
+                aria-labelledby={menu.label ? `${groupId}-${menu.name}` : undefined}
+                className="flex flex-col gap-1"
+              >
+                {items.map((item) => (
+                  <li key={String(item.to)} className="flex flex-col">
+                    <Link
+                      to={item.to}
+                      onClick={onNavigate}
+                      className={sidebarItem}
+                      activeOptions={{ exact: hasBelow(String(item.to)) }}
+                      activeProps={{ className: ACTIVE[active ?? "filled"].side }}
                     >
-                      {counts?.[String(item.to)]}
-                    </span>
-                  )}
-                </Link>
-              ))}
+                      {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
+                      {import.meta.env.DEV && item.page ? (
+                        <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
+                      ) : (
+                        tx(item.label)
+                      )}
+                      {(counts?.[String(item.to)] ?? 0) > 0 && (
+                        <>
+                          <span
+                            aria-hidden
+                            data-part="count"
+                            className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                          >
+                            {counts?.[String(item.to)]}
+                          </span>
+                          <span className="sr-only">
+                            {w.countWaiting(counts?.[String(item.to)] ?? 0)}
+                          </span>
+                        </>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
           );
         })}
