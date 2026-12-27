@@ -101,7 +101,7 @@ test("the samples of a dated section are in the weeks to come, each end as long 
     const { ux } = validateUx(
       {
         path: "smithable.ux.yml",
-        text: `smithableUx: 0.1\npages: { home: { sections: { next: { layout: list }, fairs: { layout: ${layout} } } } }\n`,
+        text: `smithableUx: 0.1\npages: { home: { sections: { next: { layout: ${layout}, line: [begins, over] }, fairs: { layout: ${layout} } } } }\n`,
       },
       ir,
       [],
@@ -119,6 +119,10 @@ test("the samples of a dated section are in the weeks to come, each end as long 
       )?.content ?? ""
     );
   };
+  // The start is said with its zone, so the machine that seeds has no say in the end.
+  expect(seed("dates")).toContain(
+    'over: new Date(instantOf(aroundToday(new Date("2026-10-12T22:00:00Z"), 0), app.timeZone).getTime() + 60 * 60_000)',
+  );
   // A date alone, in no calendar: next week and the one after, never this week's days gone by.
   expect(seed("dates")).toContain(
     'on: aroundToday(new Date("2026-10-12T00:00:00Z"), 1).slice(0, 10)',

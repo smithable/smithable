@@ -2342,7 +2342,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door && !children) return null;
+  if (cards.length === 0 && (!door || layout === "dates") && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
