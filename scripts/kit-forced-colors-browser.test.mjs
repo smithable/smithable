@@ -28,7 +28,10 @@ createRoot(document.getElementById("root")).render(
       <a href="#here" aria-current="page">Here</a>
       <a href="#there">There</a>
     </nav>
-    <label data-on>Chosen chip</label>
+    <label data-on className="relative">
+      <input type="radio" defaultChecked aria-label="Chip" className="absolute inset-0 appearance-none focus-visible:outline-hidden" />
+      Chosen chip
+    </label>
     <label>Other chip</label>
     <Combobox id="who" value="" required={false} invalid={false} onChange={() => {}}
       options={[{ value: 1, label: "Ada" }, { value: 2, label: "Bo" }]} />
@@ -43,6 +46,7 @@ const look = (locator) =>
       outline: s.outlineStyle === "none" ? 0 : Number.parseFloat(s.outlineWidth),
       fill: s.backgroundColor,
       text: s.color,
+      line: s.outlineColor,
       bar: Number.parseFloat(s.borderInlineStartWidth),
     };
   });
@@ -115,6 +119,21 @@ test("the focus and what is chosen are seen in a contrast theme", {
         (await look(other)).fill,
         await chosen.innerText(),
       );
+
+    // What is chosen keeps its own colours, and still shows the focus.
+    await save.focus();
+    for (const [name, control, ringed] of [
+      ["the chosen day", page.getByRole("button", { name: "Chosen day" })],
+      ["the current link", page.getByRole("link", { name: "Here", exact: true })],
+      ["the chosen chip", page.getByRole("radio", { name: "Chip" }), page.getByText("Chosen chip")],
+    ]) {
+      // the keyboard's focus, not a script's: Tab until it is there
+      for (let n = 0; n < 20 && !(await control.evaluate((e) => e === document.activeElement)); n++)
+        await page.keyboard.press("Tab");
+      const seen = await look(ringed ?? control);
+      assert.ok(seen.outline >= 2, `${name} with the focus`);
+      assert.doesNotMatch(seen.line, /rgba\([^)]*, 0\)|transparent/, `${name}: ${seen.line}`);
+    }
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();

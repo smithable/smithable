@@ -1059,15 +1059,32 @@
   }
 }
 
-/* A contrast theme paints its own colours: what a fill alone tells as chosen takes the theme's highlight. */
+/* A contrast theme paints its own colours: what a fill alone tells as chosen takes the theme's highlight.
+   The app's name, a link to the start page, is not a choice. */
 @media (forced-colors: active) {
-  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]),
-  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]) *:not(input) {
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *)),
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *))
+    *:not(input) {
     forced-color-adjust: none;
     background-color: Highlight;
     color: HighlightText;
   }
+  /* a chosen picture: a frame drawn inside it, so nothing moves */
   [aria-pressed="true"]:has(img) {
-    border: 3px solid Highlight;
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+  /* what keeps its own colours keeps its own outline too: the see-through one would stay see-through */
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]):focus-visible,
+  [data-on]:has(:focus-visible) {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+  /* the top menu scrolls sideways and would cut an outline outside its links */
+  [data-kit="nav-top"] a:focus-visible {
+    outline-offset: -2px;
+  }
+  [data-kit="nav-top"] a[aria-current="page"]:focus-visible {
+    outline-color: HighlightText;
   }
 }
