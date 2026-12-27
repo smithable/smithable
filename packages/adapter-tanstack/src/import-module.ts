@@ -95,7 +95,7 @@ export function importModule(ir: SpecIR, model: ModelIR, t: Texts, auth: AuthIR)
     .filter((m) => m !== model.name)
     .map((m) => modelNamed(ir, m));
   return `${HEADER}// Importing ${inert(n.pluralLabel.toLowerCase())} from a file or a JSON list (the kit's import with this model's parts).
-import { and, inArray${keys.length ? ", eq" : ""}${model.trash ? ", isNull" : ""} } from "drizzle-orm";
+import { and, count, inArray${keys.length ? ", eq" : ""}${model.trash ? ", isNull" : ""} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { app } from "#/generated/app";
@@ -209,18 +209,23 @@ export function ${i.undoRows}(viewer: Viewer | null, id: number) {
     remove: ${n.access}.delete,
     id,
     trash: ${Boolean(model.trash)},
-    rows: (ids) =>
-      db
+    rows: (ids) => {
+      const live = ${model.trash ? `and(inArray(${n.table}.id, ids), isNull(${n.table}.deletedAt))` : `inArray(${n.table}.id, ids)`};
+      const rows = db
         .select()
         .from(${n.table})
-        .where(and(inArray(${n.table}.id, ids), ${n.data}.readable(viewer)${model.trash ? `, isNull(${n.table}.deletedAt)` : ""}))
-        .all()
-        .map((r) => ({
+        .where(and(live, ${n.data}.readable(viewer)))
+        .all();
+      // Check completeness without selecting the titles or other values of hidden records.
+      if (rows.length !== db.select({ n: count() }).from(${n.table}).where(live).get()?.n)
+        return undefined;
+      return rows.map((r) => ({
           id: r.id,
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
           title: String((r as Record<string, unknown>)[${n.ui}.titleField] ?? \`#\${r.id}\`),
-        })),
+      }));
+    },
 ${closes ? `    closed: (ids) => inClosedList(db, ${JSON.stringify(model.name)}, ids),\n` : ""}    removeMany: (who, ids) => ${n.data}.removeMany(who, ids),
   });
 }

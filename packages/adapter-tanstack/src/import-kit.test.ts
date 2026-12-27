@@ -267,6 +267,71 @@ test("undo retries a blocked batch by record and writes one summary", async () =
   expect(activity.audit).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+  ["key:1", "key:1", "admin", true],
+  ["key:1", "key:2", "admin", false],
+  ["key:1", "u1", "admin", false],
+  ["u1", "key:1", "admin", false],
+  ["u2", "u1", "admin", true],
+  ["u2", "u1", "staff", false],
+  ["u2", "u2", "staff", true],
+] as const)(
+  "undo from %s by %s (%s) follows the import identity",
+  async (who, id, role, allowed) => {
+    const now = new Date();
+    activity.get.mockReturnValueOnce({ model: "Order", who, at: now, details: { ids: [1] } });
+    const rows = vi.fn(() => [{ id: 1, title: "Order 1", createdAt: now, updatedAt: now }]);
+    const result = undoImport({
+      viewer: { id, role },
+      ui: { model: "Order", label: "Order", ...order },
+      remove: { roles: ["admin"], owner: true },
+      id: 22,
+      trash: true,
+      rows,
+      removeMany: async () => ({ deleted: 1, skipped: 0 }),
+    });
+    if (allowed) await expect(result).resolves.toMatchObject({ undone: 1 });
+    else {
+      await expect(result).rejects.toThrow("There is no such import.");
+      expect(rows).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test.each([{ visible: [] }, { visible: [1] }])(
+  "an incomplete view ($visible) preserves the entire undo for a reader",
+  async ({ visible }) => {
+    const now = new Date();
+    const line = { model: "Order", who: "u2", at: now, details: { ids: [1, 2] } };
+    activity.audit.mockClear();
+    const removeMany = vi.fn(async (_who, ids: number[]) => ({ deleted: ids.length, skipped: 0 }));
+    const rows = (ids: number[], readable: number[]) => {
+      const records = ids.filter((id) => readable.includes(id));
+      if (records.length !== ids.length) return undefined;
+      return records.map((id) => ({ id, title: `Order ${id}`, createdAt: now, updatedAt: now }));
+    };
+    const options = {
+      viewer: admin,
+      ui: { model: "Order", label: "Order", ...order },
+      remove: { roles: ["admin"], owner: true },
+      id: 23,
+      trash: true,
+      removeMany,
+    };
+    activity.get.mockReturnValueOnce(line);
+    await expect(
+      undoImport({ ...options, rows: (ids: number[]) => rows(ids, visible) }),
+    ).rejects.toThrow("There is no such import.");
+    expect(removeMany).not.toHaveBeenCalled();
+    expect(activity.audit).not.toHaveBeenCalled();
+
+    activity.get.mockReturnValueOnce(line);
+    const result = await undoImport({ ...options, rows: (ids: number[]) => rows(ids, [1, 2]) });
+    expect(result).toMatchObject({ undone: 2 });
+    expect(activity.audit).toHaveBeenCalledTimes(1);
+  },
+);
+
 const run = (made: unknown[], o: Record<string, unknown>) =>
   importRows({
     viewer: admin,

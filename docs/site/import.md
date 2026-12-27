@@ -23,7 +23,7 @@ The preview shows how many rows it can read and lists problems by line and colum
 
 ## Take it back
 
-For a day, **Undo the import** takes the records back. The importer can use it in the panel and can take back records they have permission to delete. On the activity page, an administrator with permission to delete every record of that kind can also undo another person's import. Where there is a trash, the records go there. Without a trash, the app keeps records that have changed since the import. The result names those and any records kept because they are in use. An import is undone once.
+For a day, **Undo the import** takes the records back. The importer can use it in the panel and can take back records they have permission to delete. On the activity page, an administrator with permission to delete every record of that kind can also undo another person's spreadsheet import. The person undoing the import must have read access to all its records still present. Where there is a trash, the records go there. Without a trash, the app keeps records that have changed since the import. The result names those and any records kept because they are in use. An import is undone once.
 
 Each record goes on the import's line together with the record itself. So when an import stops on the way (the app was restarted, say), what went in can be taken back as well: choose the same file again, and the panel says after how many of its rows the import stopped and offers **Undo the import**. Do that before you import the file again, or those records are added twice. An import that is still going on can be taken back once it has ended.
 

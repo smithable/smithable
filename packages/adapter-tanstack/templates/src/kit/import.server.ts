@@ -12,7 +12,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { AccessDenied, allows, Conflict, type Rule, type Viewer } from "./access";
+import { AccessDenied, allows, Conflict, personOf, type Rule, type Viewer } from "./access";
 import { audit } from "./audit.server";
 import { convertCell, type ImportRefusal, type Lookup, otherOrder, planImport } from "./import";
 import { log } from "./log.server";
@@ -67,9 +67,15 @@ function rowRefusal(error: unknown, ui: ModelUi, column: (field: string) => stri
 }
 
 export function mayUndoImport(rule: Rule, viewer: Viewer | null, importer: string | null) {
+  if (!viewer || viewer.system || !importer) return false;
+  if (importer === viewer.id) return allows(rule, viewer, personOf(viewer));
   return (
-    viewer !== null &&
-    (allows(rule, viewer) || (importer === viewer.id && allows(rule, viewer, viewer.id)))
+    personOf(viewer) !== null &&
+    !importer.startsWith("key:") &&
+    !importer.startsWith("timer:") &&
+    importer !== "the app" &&
+    importer !== "visitor" &&
+    allows(rule, viewer)
   );
 }
 
@@ -167,6 +173,7 @@ const undoneBy = (id: number) =>
       and(
         eq(auditLog.action, "import undone"),
         sql`json_extract(${auditLog.details}, '$.import') = ${id}`,
+        sql`coalesce(json_extract(${auditLog.details}, '$.partial'), 0) = 0`,
       ),
     )
     .get();
@@ -338,8 +345,10 @@ export async function undoImport(o: {
   /** The activity line of the import. */
   id: number;
   trash: boolean;
-  /** The import's records still there (not in the trash): when made and last changed, the title. */
-  rows: (ids: number[]) => { id: number; createdAt: Date; updatedAt: Date; title: string }[];
+  /** The live imported records, or undefined if any of them are outside the viewer's read scope. */
+  rows: (
+    ids: number[],
+  ) => { id: number; createdAt: Date; updatedAt: Date; title: string }[] | undefined;
   /** Which of the records are in a list their record has closed; left out when no list closes. */
   closed?: (ids: number[]) => number[];
   removeMany: (
@@ -352,24 +361,27 @@ export async function undoImport(o: {
     .from(auditLog)
     .where(and(eq(auditLog.id, o.id), eq(auditLog.action, "imported")))
     .get();
-  // Someone else's import, or none: the same answer, so nothing is learned of others' imports.
+  // Give the same answer when there is no such import or it is outside the viewer's reach.
   if (!o.viewer) throw new AccessDenied(false);
   if (!line || line.model !== o.ui.model || !mayUndoImport(o.remove, o.viewer, line.who))
     throw new BadInput(w.importUndoGone);
-  if (Date.now() - line.at.getTime() > DAY) throw new BadInput(w.importUndoLate);
-  // One still going on would add more after its undo.
-  if (going.has(o.id) || undoing.has(o.id)) throw new BadInput(w.importGoing);
-  // Once: what was restored after an undo is not taken again by a second one.
-  if (undoneBy(o.id)) throw new BadInput(w.importUndoneAlready);
   const details = (line.details ?? {}) as { ids?: Ids; file?: string };
   // In parts, within SQLite's limit on a statement's values.
   const parts = <T>(items: T[]) =>
     Array.from({ length: Math.ceil(items.length / PART) }, (_, i) =>
       items.slice(i * PART, (i + 1) * PART),
     );
-  const rows = parts(Array.isArray(details.ids) ? everyId(details.ids) : []).flatMap((ids) =>
-    o.rows(ids),
-  );
+  const readableRows = (ids: number[]) => {
+    const rows = o.rows(ids);
+    if (!rows) throw new BadInput(w.importUndoGone);
+    return rows;
+  };
+  const rows = parts(Array.isArray(details.ids) ? everyId(details.ids) : []).flatMap(readableRows);
+  if (Date.now() - line.at.getTime() > DAY) throw new BadInput(w.importUndoLate);
+  // One still going on would add more after its undo.
+  if (going.has(o.id) || undoing.has(o.id)) throw new BadInput(w.importGoing);
+  // Once: what was restored after an undo is not taken again by a second one.
+  if (undoneBy(o.id)) throw new BadInput(w.importUndoneAlready);
   // Changed since it was imported: a second after it was made, or later.
   const changed = rows.filter((r) => r.updatedAt.getTime() - r.createdAt.getTime() > 1000);
   const gone = o.trash ? rows : rows.filter((r) => !changed.includes(r));
@@ -389,39 +401,40 @@ export async function undoImport(o: {
   undoing.add(o.id);
   try {
     for (const group of parts(gone)) {
+      const ids = group.map((r) => r.id);
+      // Earlier deletes can run hooks, so check the scope again before the next batch.
+      readableRows(ids);
       try {
-        const { deleted, skipped } = await o.removeMany(
-          o.viewer,
-          group.map((r) => r.id),
-        );
+        const { deleted, skipped } = await o.removeMany(o.viewer, ids);
         undone += deleted;
-        if (skipped) {
-          blockedCount += skipped;
-          blocked.push(w.importUndoSkipped(skipped));
-        }
-        continue;
+        if (!skipped) continue;
+        blockedCount += skipped;
+        blocked.push(w.importUndoSkipped(skipped));
       } catch (error) {
         if (!expected(error)) throw error;
-      }
-      for (const row of group) {
-        try {
-          const { deleted, skipped } = await o.removeMany(o.viewer, [row.id]);
-          undone += deleted;
-          if (skipped) {
+        for (const row of group) {
+          const current = readableRows([row.id])[0];
+          if (!current) continue;
+          try {
+            const { deleted, skipped } = await o.removeMany(o.viewer, [row.id]);
+            undone += deleted;
+            if (!skipped) continue;
             blockedCount++;
-            blocked.push(w.noRightToDelete(row.title));
+            blocked.push(w.noRightToDelete(current.title));
+          } catch (error) {
+            if (!expected(error)) throw error;
+            readableRows([row.id]);
+            blockedCount++;
+            blocked.push(
+              error instanceof Conflict &&
+                (/^in-use(:\d+)?$/.test(error.message) || inUseFacts(error))
+                ? w.importUndoInUse(current.title)
+                : `${current.title}: ${refusalText(error, w.tryAgain, { label: o.ui.label })}`,
+            );
           }
-        } catch (error) {
-          if (!expected(error)) throw error;
-          blockedCount++;
-          blocked.push(
-            error instanceof Conflict &&
-              (/^in-use(:\d+)?$/.test(error.message) || inUseFacts(error))
-              ? w.importUndoInUse(row.title)
-              : `${row.title}: ${refusalText(error, w.tryAgain, { label: o.ui.label })}`,
-          );
         }
       }
+      readableRows(ids);
     }
     finished = true;
     return { undone, changed: changed.length, kept, blocked };
@@ -437,6 +450,7 @@ export async function undoImport(o: {
           undone,
           kept: kept.length,
           blocked: blockedCount,
+          ...(!finished ? { partial: true } : {}),
         },
       });
   }
