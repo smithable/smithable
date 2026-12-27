@@ -23,7 +23,7 @@ export const HELP = {
   },
   condition: {
     title: "For records with",
-    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a link can want nobody, anybody, or for a reference to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
+    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a link can want nobody, anybody, or for a link to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
     links: [["Conditions on an action", `${DOCS}/spec.html#standard-actions`]],
   },
   merge: {
