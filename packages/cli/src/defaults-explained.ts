@@ -23,7 +23,22 @@ export interface DefaultSources {
   themes?: readonly ThemeIR[];
 }
 
-type Say = (text: string, inferred: boolean) => void;
+type Say = (text: string, inferred: boolean | string) => void;
+
+/** A full explanation and, separately, the choices that still follow a rule. */
+function sayChoices(
+  say: Say,
+  label: string,
+  choices: readonly (readonly [text: string, inferred: boolean])[],
+  suffix = "",
+) {
+  const all = choices.map(([text]) => text).join(", ");
+  const remaining = choices
+    .filter(([, inferred]) => inferred)
+    .map(([text]) => text)
+    .join(", ");
+  say(`${label}: ${all}${suffix}`, remaining ? `${label}: ${remaining}` : false);
+}
 
 export function explainSignUp(auth: AuthIR, source: YamlEditor | undefined, say: Say) {
   if (auth.signIn === "none") {
@@ -69,19 +84,29 @@ export function explainThemes(ux: UxIR | undefined, source: DefaultSources, say:
   for (const page of [undefined, ...pages]) {
     const { theme, settings, font, provenance } = resolveLook(app, source.themes, page, authorship);
     const from = (key: keyof typeof provenance) => origin(provenance[key]);
+    const followsRule = (key: keyof typeof provenance) =>
+      provenance[key].kind === "default" || provenance[key].kind === "theme";
     const selected =
       provenance.preset.kind === "default" ? "platform theme modern" : `theme ${theme.name}`;
     const heading = theme.style.headingFont;
-    say(
-      `${page ?? "app"} theme: preset ${theme.name} (${from("preset")}), body font ${font} (${from("font")}), heading font ${heading ?? font} (${heading ? selected : from("font")}), density ${settings.density} (${from("density")}), motion ${settings.motion} (${from("motion")}), modes ${theme.modes} (${selected})`,
-      true,
-    );
+    sayChoices(say, `${page ?? "app"} theme`, [
+      [`preset ${theme.name} (${from("preset")})`, followsRule("preset")],
+      [`body font ${font} (${from("font")})`, followsRule("font")],
+      [
+        `heading font ${heading ?? font} (${heading ? selected : from("font")})`,
+        followsRule(heading ? "preset" : "font"),
+      ],
+      [`density ${settings.density} (${from("density")})`, followsRule("density")],
+      [`motion ${settings.motion} (${from("motion")})`, followsRule("motion")],
+      [`modes ${theme.modes} (${selected})`, followsRule("preset")],
+    ]);
   }
 }
 
 export function explainPageDefaults(
   page: PageIR,
   ir: SpecIR,
+  auth: AuthIR,
   ux: UxIR | undefined,
   source: DefaultSources,
   say: Say,
@@ -145,10 +170,22 @@ export function explainPageDefaults(
       look?.looks?.[section.name],
       titled,
     );
+    // The landing renderer omits this choice badge on cards with the one value visitors may see.
+    const filter = choice && auth.public.readWhere[record.name]?.[choice.name];
+    const [value, another] = Array.isArray(filter) ? filter : [filter];
+    const hidden = typeof value === "string" && value.length > 0 && another === undefined;
+    const badge = `${choice?.name ?? "none"}${hidden ? ` (hidden for ${value}, the only value allowed by the public filter)` : ""}`;
     const amount = figure === false ? "hidden (figure: false)" : ((money ?? count)?.name ?? "none");
-    say(
-      `${page.id} ${section.name} cards of ${record.name}: badge ${choice?.name ?? "none"}, amount ${amount}, text ${summary?.name ?? "none"}, picture ${picture?.name ?? "none"} (by rule where unsaid)`,
-      true,
+    sayChoices(
+      say,
+      `${page.id} ${section.name} cards of ${record.name}`,
+      [
+        [`badge ${badge}`, Boolean(choice)],
+        [`amount ${amount}`, Boolean(money ?? count)],
+        [`text ${summary?.name ?? "none"}`, Boolean(summary)],
+        [`picture ${picture?.name ?? "none"}`, Boolean(picture)],
+      ],
+      " (by rule where unsaid)",
     );
   }
 }

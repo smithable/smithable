@@ -491,6 +491,22 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
   });
 }
 
+/**
+ * In an app in another language than English, each model without a `pluralLabel`: what the app
+ * calls several of them, made by the English rule (the warning plural-in-english asks for the word).
+ */
+function pluralsExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content || content.language === "en") return [];
+  return ir.models.flatMap(({ name }) => {
+    const { label, pluralLabel } = content.models[name] ?? {};
+    if (pluralLabel) return [];
+    const made = label ? plural(label) : humanize(plural(name));
+    return [
+      `${name}: several are called "${made}" (by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)`,
+    ];
+  });
+}
+
 /** Where each detail of the firm that a page shows comes from: the part's own text, or `business`. */
 function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
   if (!content?.business) return [];
@@ -546,9 +562,9 @@ function specExplanation(
 ) {
   const lines: string[] = [];
   const rules: string[] = [];
-  const say = (text: string, inferred: boolean) => {
+  const say = (text: string, inferred: boolean | string) => {
     lines.push(text);
-    if (inferred) rules.push(text.trimStart());
+    if (inferred) rules.push((typeof inferred === "string" ? inferred : text).trimStart());
   };
   const paths = requiredPaths(ir, auth);
   if (paths.length) {
@@ -597,7 +613,7 @@ function specExplanation(
       : `initials: ${initialsOf(ir.app.name) || "none"} (by rule: the first letters of the name's first two words; initials in smithable.content.yml says otherwise)`,
     !initials,
   );
-  for (const page of ir.pages) explainPageDefaults(page, ir, ux, source, say);
+  for (const page of ir.pages) explainPageDefaults(page, ir, auth, ux, source, say);
   const scope = (s: UniqueScope | undefined) => (s === "owner" ? "per owner" : "in the whole app");
   for (const model of ir.models) {
     say(
@@ -984,5 +1000,6 @@ function specExplanation(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
       !ir.siteNavigation,
     );
+  for (const line of pluralsExplained(ir, source.content)) say(line, true);
   return { lines, rules };
 }
