@@ -6,6 +6,7 @@ import {
   type ColumnFill,
   convertColumns,
   copyKeptColumns,
+  customPageSource,
   dropTakenColumn,
   dropTakenTablesSql,
   emptyTrashSql,
@@ -27,6 +28,7 @@ import {
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
+import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
@@ -53,6 +55,8 @@ import { loadSpec } from "./validate.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
+/** A line stands alone in these, so what one lacks can be said line by line. */
+const IGNORE_FILES = new Set([".gitignore", ".dockerignore"]);
 // These stubs import a per-concept generated contract. Incoming stubs use the
 // app's database and shared kit; custom pages and sections use shared props.
 const CONTRACT_STUB = /^src\/custom\/(actions|queries)\/[a-z][a-z0-9-]*\.ts$/;
@@ -62,6 +66,8 @@ interface FileRecord {
   files: Record<string, string>;
   /** Stubs actually created by the generator and their original content hashes. */
   contractStubs?: Record<string, string>;
+  /** Customized pages: each copy's file and the hash of the page Smithable would write there now. */
+  copies?: Record<string, string>;
 }
 
 export interface GenerateFlags {
@@ -276,6 +282,15 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
         contractStubs[file.path] = hash(file.content);
         changes.push({ path, data: file.content, fresh: true });
       } else {
+        // The project's own since it was made: an upgrade says what a new app's has that it lacks.
+        if (flags.upgrade && IGNORE_FILES.has(file.path)) {
+          const own = ownFile(path)?.text;
+          const lacking = own === undefined ? [] : linesLacking(own, file.content);
+          if (lacking.length)
+            io.out(
+              `${file.path} is yours and was not changed. A new app's also has: ${lacking.join(", ")}\n`,
+            );
+        }
         if (existsSync(path)) continue;
         changes.push({ path, data: file.content });
       }
@@ -330,6 +345,25 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     return 1;
   }
   next.contractStubs = contractStubs;
+  const customized = new Set(customPages(dir));
+  next.copies = Object.fromEntries(
+    ir.pages
+      .filter(
+        (p) =>
+          customized.has(p.id) && (p.pattern.kind === "crud" || p.pattern.kind === "dashboard"),
+      )
+      .map((p) => [
+        `src/custom/pages/${p.id}.tsx`,
+        hash(
+          customPageSource(ir, p.id, {
+            smithableVersion: "",
+            auth,
+            ...(content ? { content } : {}),
+            ...(ux ? { ux } : {}),
+          }),
+        ),
+      ]),
+  );
   for (const path of removed) changes.push({ path: join(dir, path), data: null });
   for (const [path, sha256] of removedStubs) {
     changes.push({ path: join(dir, path), data: null, removeIf: { root: dir, sha256 } });
@@ -882,8 +916,10 @@ function savedRecord(dir: string): FileRecord | undefined {
     const saved = JSON.parse(treeText(join(dir, RECORD)));
     const files = hashes(saved?.files);
     const contractStubs = saved?.contractStubs && hashes(saved.contractStubs);
+    const copies = saved?.copies && hashes(saved.copies);
     if (!files || (saved.contractStubs !== undefined && !contractStubs)) return undefined;
-    return { files, ...(contractStubs ? { contractStubs } : {}) };
+    if (saved.copies !== undefined && !copies) return undefined;
+    return { files, ...(contractStubs ? { contractStubs } : {}), ...(copies ? { copies } : {}) };
   } catch {
     return undefined;
   }
@@ -913,12 +949,16 @@ function hashes(saved: unknown): Record<string, string> | undefined {
  * like an API key to secret scanners, and a finding must be avoided, not suppressed.
  */
 function serializeRecord(record: FileRecord): string {
-  const files = Object.entries(record.files).map(([path, sha256]) => ({ path, sha256 }));
-  const contractStubs = Object.entries(record.contractStubs ?? {}).map(([path, sha256]) => ({
-    path,
-    sha256,
-  }));
-  return `${JSON.stringify(contractStubs.length ? { files, contractStubs } : { files }, null, 2)}\n`;
+  const entries = (map: Record<string, string> = {}) =>
+    Object.entries(map).map(([path, sha256]) => ({ path, sha256 }));
+  const contractStubs = entries(record.contractStubs);
+  const copies = entries(record.copies);
+  const saved = {
+    files: entries(record.files),
+    ...(contractStubs.length ? { contractStubs } : {}),
+    ...(copies.length ? { copies } : {}),
+  };
+  return `${JSON.stringify(saved, null, 2)}\n`;
 }
 
 function hash(text: string | Buffer): string {
