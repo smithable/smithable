@@ -14042,7 +14042,7 @@ test("what an action asks for is checked when it is proposed", async () => {
     // reaches tables through the schema namespace, so nothing shadows them.
     if (example === "status")
       step(
-        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; undo takes them back",
+        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; a reference added later is cleared when its record goes; undo takes them back",
         () => {
           const ops = [
             ["addModel", "Row", "label=string!", "amount=money"],
@@ -14052,7 +14052,7 @@ test("what an action asks for is checked when it is proposed", async () => {
             // A model with no text to search, offered to programs like the rest (a first build's).
             ["addModel", "Tally", "count=int!"],
             // A reference added to an existing table, to one named like an SQL word (values):
-            // its migration names the table quoted (quoteReferences).
+            // its migration names the table quoted and says what a delete does (wholeReferences).
             ["addField", "Row", "group", "Value"],
             // A list on Value, which read gives with the record (ask-checks.md §2).
             ["addField", "Value", "rows", "Row[]"],
@@ -14070,7 +14070,8 @@ test("what an action asks for is checked when it is proposed", async () => {
           const check = join(dir, "src/measure-check.test.ts");
           writeFileSync(
             check,
-            `import { expect, test } from "vitest";
+            `import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { callTool } from "./generated/mcp.server";
@@ -14116,6 +14117,9 @@ test("measure sums, averages and sums per value", async () => {
   for (let i = 0; i < bulk.length; i += 500) db.insert(schema.rows).values(bulk.slice(i, i + 500)).run();
   await expect(callTool(key, "measure", { kind: "Row", of: "sum twice" })).rejects.toThrow("narrow them with where");
   expect(await callTool(key, "measure", { kind: "Row", of: "sum twice", where: { size: "large" } })).toEqual({ sum: 101 });
+  // The reference added later is cleared when its record goes, as one there from the start (T5993).
+  db.delete(schema.values).where(eq(schema.values.id, groups.North as number)).run();
+  expect(db.select().from(schema.rows).all().filter((r) => ["c", "d"].includes(r.label)).map((r) => r.groupId)).toEqual([null, null]);
 });
 `,
           );
