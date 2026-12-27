@@ -16,7 +16,7 @@ import {
   type Verification,
   verificationBefore,
 } from "@smithable/core";
-import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
+import { aiState, providersFor } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
 import {
   type ChangeTiming,
@@ -786,9 +786,9 @@ export async function studio(
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
       ...((found) => (found ? { beta: found } : {}))(beta.read()),
-      // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
-      ai: aiDestinations(process.env, dir),
-      ...(aiInEu(process.env, dir) ? { aiEu: true as const } : {}),
+      // Where Smith's requests may go, for his AI notice (legal-1.0 U6), and where he may hear and
+      // speak, from the same policy (smith-speech.md §3).
+      ...aiState(process.env, dir),
       // Smithable's privacy page speaks for the hosted service's model only; a self-hosted Studio
       // sends to its own provider, so it links none.
       ...(hostedLevel() ? { aiPrivacy: "https://smithable.ai/legal/privacy" } : {}),
@@ -797,8 +797,6 @@ export async function studio(
       ...(hostedLevel() ? { servicePays: true as const } : {}),
       // Where no kept rule is tried yet (keep-checking.md §8), as the release review says it.
       ...(options.home || hostedLevel() ? { hosted: true as const } : {}),
-      // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
-      speech: speechProviders(process.env, dir),
       ...(notice ? { notice, noticeId } : {}),
       ...(described() ? { described: described() } : {}),
       ...(fallback ? { fallback } : {}),

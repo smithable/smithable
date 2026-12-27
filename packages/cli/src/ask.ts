@@ -35,7 +35,7 @@ import type { GoBack } from "./op-flags.js";
 import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
-import { projectPolicy } from "./project-policy.js";
+import { PolicyError, projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
@@ -279,6 +279,24 @@ export function speechProviders(
     { name: "browser", ...(policy === "eu-only" ? { onDeviceOnly: true as const } : {}) },
     ...(env.SMITHABLE_SPEECH_SERVICE ? [{ name: "service" as const }] : []),
   ];
+}
+
+/**
+ * What Studio says of the models in use. A setting that cannot be read is said in its own sentence
+ * and allows none: the project opens to be seen and mended, and a route that picks a model reads the
+ * setting itself and refuses with the same sentence (T6046).
+ */
+export function aiState(env: NodeJS.ProcessEnv = process.env, dir: string) {
+  try {
+    return {
+      ai: aiDestinations(env, dir),
+      ...(aiInEu(env, dir) ? { aiEu: true as const } : {}),
+      speech: speechProviders(env, dir),
+    };
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    return { ai: [], aiUnread: error.message, speech: [] };
+  }
 }
 
 /** A response store in a folder, which can also answer loosely (by model and user text). */
