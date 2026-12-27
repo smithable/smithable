@@ -2539,7 +2539,11 @@ async function importFlow(dir, base) {
       .waitFor({ timeout: 20000 * P });
     if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
     // A calculated field's column, as the list's own export has it: left out, and said.
-    await dialog.getByText("Left out, as the app works them out itself: Shipping cost.").waitFor();
+    await dialog
+      .getByText("The app calculates these values, so the import skipped Shipping cost.", {
+        exact: true,
+      })
+      .waitFor();
     await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
