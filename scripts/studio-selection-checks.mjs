@@ -371,7 +371,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await frame.locator("html[data-sm-selecting]").waitFor();
     // The page moves between the press and the release, as when its scroll is put back after a load
     // or a bar above the preview goes away (T6115): what was pressed is picked, not the section
-    // around it. A pointer that itself moves off what it pressed does not pick that.
+    // around it. On a page that stays, or with a pointer that itself moves off, it is not.
     const pressed = async (target, move) => {
       const box = await target.boundingBox();
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -407,17 +407,33 @@ export async function checkStudioSelection(browser, base, shot) {
       await form.getByRole("button", { name: "Close selection", exact: true }).click();
       await form.waitFor({ state: "hidden" });
     }
-    // The heading, not the button: a link that is pressed and moved is dragged, with no click at all.
+    // A link that is pressed and moved further is dragged, with no click at all: so the button's
+    // edge, let go two pixels below it on a page that stays, and then the heading.
     const heading = hero.getByRole("heading", { level: 1 });
-    await pressed(heading, ({ x, y }, height) => page.mouse.move(x, y + height));
-    await frame.locator("[data-hero][data-sm-selected]").waitFor();
-    assert.equal(await heading.evaluate((node) => node.isContentEditable), false);
-    await page
-      .getByRole("dialog")
-      .and(overlay)
-      .getByRole("button", { name: "Cancel", exact: true })
-      .click();
-    await frame.locator("[data-hero][data-sm-selected]").waitFor({ state: "hidden" });
+    for (const leave of [
+      async () => {
+        const { x, y, width, height } = await link.boundingBox();
+        await page.mouse.move(x + width / 2, y + height - 1);
+        await page.mouse.down();
+        await page.mouse.move(x + width / 2, y + height + 1);
+        await page.mouse.up();
+      },
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await scrolled(20);
+          await page.mouse.move(x, y + height);
+        }),
+    ]) {
+      await leave();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor();
+      assert.equal(await heading.evaluate((node) => node.isContentEditable), false);
+      await page
+        .getByRole("dialog")
+        .and(overlay)
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor({ state: "hidden" });
+    }
     await scrolled(-10000);
     assert.equal(await select.getAttribute("aria-pressed"), "true");
     await link.click();

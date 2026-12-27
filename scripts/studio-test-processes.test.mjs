@@ -39,15 +39,27 @@ test("one that runs and is not ready in time is said to run, and to have said no
   });
 });
 
-test("a secret it was given is not in the failure", async () => {
+test("a secret it was given is not in the failure, in its environment, its input or cut short", async () => {
   const env = { ...process.env, SMITHABLE_STUDIO_TOKEN: "a-token-of-the-test" };
-  await assert.rejects(
-    studioReady(
-      node('console.log("it has " + process.env.SMITHABLE_STUDIO_TOKEN); process.exit(3)', { env }),
-      never,
-    ),
-    ({ message }) => message.includes("it has ***") && !message.includes("a-token-of-the-test"),
+  const failure = (code, options) =>
+    studioReady(node(code, options), never).catch((error) => error.message);
+  const given = await failure(
+    'console.log("it has " + process.env.SMITHABLE_STUDIO_TOKEN); process.exit(3)',
+    { env },
   );
+  assert.match(given, /it has \*\*\*$/);
+  const input = JSON.stringify({ studioToken: "a-token-of-the-input" });
+  const echoed = await failure('process.stdin.on("data", (d) => console.log("read " + d))', {
+    input,
+  });
+  assert.match(echoed, /read /);
+  assert.doesNotMatch(echoed, /a-token/);
+  // 4000 characters are kept: the cut falls inside the token.
+  const cut = await failure(
+    'console.log(process.env.SMITHABLE_STUDIO_TOKEN + "x".repeat(3990)); process.exit(3)',
+    { env },
+  );
+  assert.doesNotMatch(cut, /of-the-test|the-test/);
 });
 
 // Linux keeps such a port for a minute; other systems give it at once.

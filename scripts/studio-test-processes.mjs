@@ -102,8 +102,8 @@ const SECRET = /TOKEN|SECRET|PASSWORD|KEY/i;
 const told = new WeakMap();
 
 /**
- * Starts a fixture's Studio (`args` after node), in a process group of its own, and keeps the end of
- * what it says for studioReady. `input` is written to its standard input.
+ * Starts a fixture's Studio (`args` after node), in a process group of its own, and keeps what it
+ * says for studioReady. `input` is written to its standard input.
  */
 export function startStudioFixture(args, { env = process.env, input, ...options } = {}) {
   const studio = spawn(process.execPath, args, {
@@ -117,7 +117,7 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
   let said = "";
   for (const stream of [studio.stdout, studio.stderr])
     stream.setEncoding("utf8").on("data", (text) => {
-      said = (said + text).slice(-4000);
+      said += text;
     });
   let ended;
   studio.once("error", (error) => {
@@ -129,11 +129,17 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
   });
   told.set(studio, {
     ended: () => ended,
-    // A secret the fixture was given is never in a test's log.
+    // A secret the fixture was given, in its environment or its input, is never in a test's log: it
+    // is taken out first, and the end is cut after, so no part of one is left.
     said: () =>
-      Object.entries(env)
-        .filter(([name, value]) => value && value.length > 5 && SECRET.test(name))
-        .reduce((text, [, value]) => text.replaceAll(value, "***"), said)
+      [
+        ...Object.entries(env).flatMap(([name, value]) => (SECRET.test(name) ? [value ?? ""] : [])),
+        ...[...(input ?? "").matchAll(/"([^"]+)"/g)].map(([, text]) => text),
+      ]
+        .filter((secret) => secret.length > 5)
+        .sort((a, b) => b.length - a.length)
+        .reduce((text, secret) => text.replaceAll(secret, "***"), said)
+        .slice(-4000)
         .trim(),
   });
   return studio;
