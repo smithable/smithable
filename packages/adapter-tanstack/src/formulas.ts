@@ -324,24 +324,43 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
   const stored = (field: FieldIR, code: string) =>
     isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
-  /** What a formula on `row` gives a field of a record, as code: as the field stores it. */
-  const given = (field: FieldIR, formula: Expr, row: string): string => {
+  /** Whether a formula that gives a date or a text may give none, or an empty one. */
+  const mayBeNone = (e: Expr, unmade: boolean): boolean => {
+    const may = (x: Expr) => mayBeNone(x, unmade);
+    if (e.kind === "field") {
+      const read = model.fields.find((f) => f.name === e.name);
+      return unmade || !read?.required || Boolean(read.formula);
+    }
+    if (e.kind === "text") return e.value === "";
+    if (e.kind !== "call") return true;
+    if (e.name === "IF") return e.args.slice(1).some(may);
+    return e.name === "DATEADD" ? may(e.args[0] as Expr) : !["NOW", "TODAY"].includes(e.name);
+  };
+
+  /**
+   * What a formula on `row` gives a field of a record, as code: as the field stores it. `unmade`:
+   * the row is an empty one, of a record not made yet, where a required field is empty too.
+   */
+  const given = (field: FieldIR, formula: Expr, row: string, unmade = false): string => {
     const code = stored(field, compile(formula, model, row));
-    // A date and time is stored as a Date; a formula gives its ISO text.
-    if (field.type.kind === "scalar" && field.type.name === "datetime") return `new Date(${code})`;
-    return emptyAddress(field, code.startsWith("F.t(") ? code : `F.t(${code})`) ?? code;
+    const moment = field.type.kind === "scalar" && field.type.name === "datetime";
+    // A date and time is stored as a Date; a formula gives its ISO text, or an empty one.
+    if (!mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
+    const text = /^F\.(t|d|DATEADD)\(/.test(code) ? code : `F.t(${code})`;
+    if (moment) return field.required ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
+    return emptyAsNone(field, text) ?? code;
   };
 
   return { compile, stored, given, imports };
 }
 
 /**
- * An address may be left out, and an empty text is none: the field's check would refuse it. The
- * code that gives an optional address, with an empty one as nothing; undefined for other fields.
+ * An address, a date or a choice may be left out, and an empty text is none: the field's check
+ * would refuse it. The code that gives an optional one, empty as nothing; undefined for others.
  */
-export const emptyAddress = (field: FieldIR, code: string): string | undefined =>
+export const emptyAsNone = (field: FieldIR, code: string): string | undefined =>
   !field.required &&
-  field.type.kind === "scalar" &&
-  ["email", "url", "phone"].includes(field.type.name)
+  (field.type.kind === "choice" ||
+    (field.type.kind === "scalar" && ["email", "url", "phone", "date"].includes(field.type.name)))
     ? `${code} || null`
     : undefined;

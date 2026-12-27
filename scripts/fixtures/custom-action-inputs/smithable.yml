@@ -24,19 +24,19 @@ models:
     namedBy: [parcel, day]
     fields: { parcel: Parcel!, day: date!, amount: { type: money!, min: 1, max: 10000 } }
   # Addresses a formula, a call or a payment may leave empty (T5811).
-  Card: { fields: { name: string!, second: email, reply: email, site: url, tel: phone, fee: money } }
+  Card: { fields: { name: string!, second: email, reply: email, site: url, tel: phone, fee: money, due: datetime, sent: datetime, day: date, other: date, at: datetime!, size: int, kind: { type: a | b, default: none } } }
   Fee: { fields: { name: string!, amount: { type: money!, min: 1, max: 10000 } } }
 # What the payer reads: a name of parts, a reference's reference, a text with no placeholder.
 payments:
   giftPaid: { on: Gift, when: created, amount: amount, description: "{title}: {parcel.contact}, {parcel}" }
   feePaid: { on: Fee, when: created, amount: amount, description: One fee }
-  cardPaid: { on: Card, when: created, amount: fee, description: One card, paid: { set: { reply: (second) } } }
+  cardPaid: { on: Card, when: created, amount: fee, description: One card, paid: { set: { reply: (second), sent: (due), other: (day) } } }
 incoming:
-  cardCame: { create: Card, set: { name: "{name}", reply: "{email}", site: "{site}" }, id: "{id}" }
+  cardCame: { create: Card, set: { name: "{name}", reply: "{email}", site: "{site}", due: "{due}", day: "{day}", at: "{at}", size: "{size}", kind: "{kind}" }, id: "{id}" }
 actions:
   useSecond:
     on: Card
-    set: { reply: (second), tel: (tel), site: 'IF(name = "x", "https://x.example", "https://y.example")' }
+    set: { reply: (second), sent: (due), at: (day), other: (day), tel: (tel), site: 'IF(name = "x", "https://x.example", "https://y.example")' }
   sendOrder: { on: Order, when: { status: open }, set: { status: sent }, confirm: true }
   mergeContacts: { merge: Contact }
   sendNotice: { on: Notice, when: { status: draft }, set: { status: sent } }

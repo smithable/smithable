@@ -11,7 +11,7 @@ import {
   type ModelIR,
   type SpecIR,
 } from "@smithable/core";
-import { emptyAddress, formulaCompiler } from "./formulas.js";
+import { emptyAsNone, formulaCompiler } from "./formulas.js";
 import {
   dataKey,
   HEADER,
@@ -69,32 +69,44 @@ export const MAIL_THREADS_TABLE = `export const mailThreads = sqliteTable(
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
 );`;
 
+/** What makes a template's text a stored value, by name: a route holds those it uses. */
+const COERCES = {
+  number: "Number(text)",
+  whole: "Math.trunc(Number(text))",
+  cents: "Math.round(Number(text) * 100)",
+  moment: "new Date(text)",
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
-function coerced(field: FieldIR, text: string): string {
-  if (field.type.kind !== "scalar") return text;
+function coerced(field: FieldIR, text: string, used: Set<string>): string {
+  const by = (name: keyof typeof COERCES) => {
+    used.add(name);
+    return `${name}(${text})`;
+  };
+  if (field.type.kind !== "scalar") return emptyAsNone(field, text) ?? text;
   switch (field.type.name) {
     case "int":
-      return `whole(${text})`;
+      return by("whole");
     case "decimal":
-      return `number(${text})`;
+      return by("number");
     case "money":
-      return `cents(${text})`;
+      return by("cents");
     case "bool":
       return `${text} === "true"`;
     case "datetime":
-      return `new Date(${text})`;
+      return by("moment");
     default:
-      return emptyAddress(field, text) ?? text;
+      return emptyAsNone(field, text) ?? text;
   }
 }
 
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
-function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
+function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR, used: Set<string>): string {
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
   if ("template" in v)
-    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
+    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`, used)},`;
   if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row")},`;
+  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row", true)},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
@@ -154,11 +166,6 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
-  const usesNumbers = incoming.set.some((v) => {
-    if (!("template" in v)) return false;
-    const field = model?.fields.find((f) => f.name === v.field);
-    return field?.type.kind === "scalar" && ["int", "decimal", "money"].includes(field.type.name);
-  });
   // A mail's parts go to the fields "fields" names; attachments are saved as uploads are.
   const mailFields = incoming.mail ?? {};
   const attachmentsField = mailFields.attachments
@@ -167,9 +174,14 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
   const given = [...incoming.set.map((v) => v.field), ...Object.values(mailFields)];
   const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
-  const lines = [...incoming.set.map((v) => valueCode(model as ModelIR, ir, v)), ...mailLines];
+  // The parts a template's text is made a value with (COERCES), in the entry and in a reply.
+  const used = new Set<string>();
+  const lines = [
+    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used)),
+    ...mailLines,
+  ];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
-  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
+  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t, used) : undefined;
   const replyMail = incoming.reply?.mail ?? {};
   const saves = Boolean(attachmentsField || reply?.files);
   const usesFill =
@@ -355,14 +367,13 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
       : ""
   }${reply?.helpers ?? ""}`
     : ""
-}${
-  usesNumbers
-    ? `
-const number = (text: string) => (text.trim() === "" ? null : Number(text));
-const whole = (text: string) => (text.trim() === "" ? null : Math.trunc(Number(text)));
-const cents = (text: string) => (text.trim() === "" ? null : Math.round(Number(text) * 100));`
-    : ""
-}
+}${Object.entries(COERCES)
+  .filter(([name]) => used.has(name))
+  .map(
+    ([name, value]) =>
+      `\nconst ${name} = (text: string) => (text.trim() === "" ? null : ${value});`,
+  )
+  .join("")}
 
 export const Route = createFileRoute("/incoming/${incoming.name}")({
   server: {
@@ -545,7 +556,7 @@ ${
  * referring to it, what `then` changes on it, and the mail's id kept in the thread. An automatic
  * mail joins but tells nobody and changes nothing.
  */
-function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) {
+function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, used: Set<string>) {
   const reply = incoming.reply as NonNullable<IncomingIR["reply"]>;
   const model = modelNamed(ir, reply.create);
   const on = names(owner, t);
@@ -556,10 +567,10 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
     : undefined;
   const lines = [
     `${dataKey(ref)}: thread,`,
-    ...reply.set.map((v) => valueCode(model, ir, v)),
+    ...reply.set.map((v) => valueCode(model, ir, v, used)),
     ...mailLinesOf(reply.mail, model),
   ];
-  const update = reply.update.map((v) => valueCode(owner, ir, v));
+  const update = reply.update.map((v) => valueCode(owner, ir, v, used));
   const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
   const joins = fillsApp(model, given) ? rn.settable : rn.schema;
   const updatesApp = fillsApp(

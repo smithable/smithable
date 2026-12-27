@@ -28,6 +28,17 @@ test("an optional address, web address or phone number is stored as empty", asyn
   expect(now(id)).toMatchObject({ second: null, site: null, tel: null, reply: owner });
 });
 
+test("an optional date, date and time or choice is stored as empty, and a given one as it is (T6143)", async () => {
+  const old = new Date("2026-01-01T08:00:00Z");
+  const none = letter({ sent: old, other: "2026-01-01", mood: "plain" });
+  await runTidy(caller("admin"), none);
+  expect(now(none)).toMatchObject({ sent: null, other: null, mood: null });
+  const due = new Date("2026-03-01T10:30:00Z");
+  const both = letter({ due, day: "2026-03-31", tone: "warm" });
+  await runTidy(caller("admin"), both);
+  expect(now(both)).toMatchObject({ sent: due, other: "2026-04-01", mood: "warm" });
+});
+
 test("a required address refuses it, and nothing changes", async () => {
   const [none, one] = [letter({ name: "None" }), letter()];
   await expect(runKeepMain(caller("admin"), none)).rejects.toThrow(w.enterValidEmail);
