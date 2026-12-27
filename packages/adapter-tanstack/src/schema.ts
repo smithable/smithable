@@ -3,6 +3,7 @@
 import {
   type AuthIR,
   type ContentIR,
+  datesBy,
   emptyUx,
   type FieldIR,
   humanize,
@@ -789,7 +790,7 @@ function numbersOf(model: ModelIR, auth?: AuthIR) {
 export function seedModule(
   ir: SpecIR,
   options: Pick<GenerateOptions, "samples" | "people"> &
-    Partial<Pick<GenerateOptions, "auth" | "content">> = {},
+    Partial<Pick<GenerateOptions, "auth" | "content" | "ux">> = {},
 ): string {
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's
@@ -828,8 +829,22 @@ export function seedModule(
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
-    const [start] = calendarStarts(model, ir);
-    const rows = seedRows(model, options).map((row, i) => {
+    const [inCalendar] = calendarStarts(model, ir);
+    // So are those a section shows as dates, all in the weeks to come where no calendar has them.
+    const dates = ir.pages
+      .flatMap((p) =>
+        p.sections.map((s) => ({ s, look: options.ux?.pages[p.id]?.looks?.[s.name] })),
+      )
+      .flatMap(({ s, look }) =>
+        s.kind === "records" && s.model === model.name && look?.layout === "dates"
+          ? (datesBy(model, look) ?? [])
+          : [],
+      )[0];
+    const start = inCalendar ?? dates?.starts;
+    const ends = dates?.starts === start ? dates?.ends : undefined;
+    const seeded = seedRows(model, options);
+    const rows = seeded.map((row, i) => {
+      const week = (i % 2) + (inCalendar ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
@@ -883,13 +898,29 @@ export function seedModule(
         // Several pictures: one to three of the starter's, in turn.
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
+        // An end moves with its start, as long after it as the sample says.
+        const length =
+          field === ends && start
+            ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
+            : Number.NaN;
+        if (start && length >= 0) {
+          helpers.add("wallTime");
+          const dated = field.type.kind === "scalar" && field.type.name === "date";
+          const began = `new Date(${JSON.stringify(dated ? `${row[start.name]}T00:00:00Z` : row[start.name])})`;
+          if (dated) {
+            helpers.add("dayAfter");
+            return `${dataKey(field)}: dayAfter(aroundToday(${began}, ${week}).slice(0, 10), ${length / 86_400_000})`;
+          }
+          helpers.add("instantOf");
+          return `${dataKey(field)}: new Date(instantOf(aroundToday(${began}, ${week}), app.timeZone).getTime() + ${length / 60_000} * 60_000)`;
+        }
         if (field !== start || value === "null") return `${dataKey(field)}: ${value}`;
         helpers.add("wallTime");
         if (field.type.kind === "scalar" && field.type.name === "datetime")
           helpers.add("instantOf");
         return field.type.kind === "scalar" && field.type.name === "date"
-          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${i % 2}).slice(0, 10)`
-          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${i % 2}), app.timeZone)`;
+          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${week}).slice(0, 10)`
+          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${week}), app.timeZone)`;
       });
       if (owner && creatorOwned(model)) entries.push(`ownerId: ${owner}`);
       return held
@@ -982,7 +1013,7 @@ import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";
   helpers.has("wallTime")
     ? `
 /**
- * A sample moved to this week (0) or the next (1) in the app's time zone, as a wall time
+ * A sample moved to this week (0), the next (1) or the one after, in the app's time zone, as a wall time
  * ("2026-09-30T09:00"): the same weekday, and the clock time the sample is written with.
  */
 function aroundToday(sample: Date, week: number): string {

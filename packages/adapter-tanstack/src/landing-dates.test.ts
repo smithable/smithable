@@ -90,3 +90,36 @@ test("dates show a number only with its unit", () => {
   expect(home("{ layout: dates }")).not.toContain("amount:");
   expect(home("{ layout: dates, figure: min }")).toContain('numberText(row.minutes) + " min"');
 });
+
+test("the samples of a dated section are in the weeks to come, each end as long after its start", () => {
+  const seed = (layout: string) => {
+    const { ux } = validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages: { home: { sections: { next: { layout: list }, fairs: { layout: ${layout} } } } }\n`,
+      },
+      ir,
+      [],
+    );
+    const samples = {
+      Class: [{ kind: 1, begins: "2026-10-12T22:00:00Z", over: "2026-10-12T23:00:00Z" }],
+      Fair: [
+        { title: "Spring", on: "2026-10-12" },
+        { title: "Autumn", on: "2026-10-13" },
+      ],
+    };
+    return (
+      generateApp(ir, { smithableVersion: "0.0.0", auth, ux, samples }).find(
+        (f) => f.path === "src/db/seed.ts",
+      )?.content ?? ""
+    );
+  };
+  // A date alone, in no calendar: next week and the one after, never this week's days gone by.
+  expect(seed("dates")).toContain(
+    'on: aroundToday(new Date("2026-10-12T00:00:00Z"), 1).slice(0, 10)',
+  );
+  expect(seed("dates")).toContain(
+    'on: aroundToday(new Date("2026-10-13T00:00:00Z"), 2).slice(0, 10)',
+  );
+  expect(seed("list")).toContain('on: "2026-10-12"');
+});

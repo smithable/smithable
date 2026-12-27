@@ -395,6 +395,7 @@ export {
   cardText,
   cardTexts,
   controlUnfit,
+  datesBy,
   emptyUx,
   FONTS,
   fieldReads,
@@ -420,7 +421,6 @@ export {
   THEME_PRESETS,
   type ThemeArea,
   validateUx,
-  datesBy,
   weekBy,
 } from "./ux.js";
 export {

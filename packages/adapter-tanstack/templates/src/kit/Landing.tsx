@@ -2244,7 +2244,10 @@ function DayMark({ day }: { day: string }) {
       className="w-12 shrink-0 text-center leading-none"
     >
       <span className="sr-only">{longDate(day)}</span>
-      <span aria-hidden className="block text-4xl font-(--heading-weight) tabular-nums [font-family:var(--font-heading,inherit)]">
+      <span
+        aria-hidden
+        className="block text-4xl font-(--heading-weight) tabular-nums [font-family:var(--font-heading,inherit)]"
+      >
         {number}
       </span>
       <span aria-hidden className="mt-1.5 block text-sm text-muted-foreground">
