@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -13,7 +13,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { fixturePids, stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  fixturePids,
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 import {
   PREVIEW_TOKEN_DIGEST,
   PREVIEW_TOKEN_HEADER,
@@ -47,14 +53,6 @@ createServer((req, res) => {
 }).listen(port, host);
 `;
 
-async function until(check: () => boolean, ms = 30_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("timed out");
-    await new Promise((done) => setTimeout(done, 200));
-  }
-}
-
 interface Seen {
   env?: Record<string, string>;
   url?: string;
@@ -63,8 +61,7 @@ interface Seen {
 
 /** Studio on the fake project, given its token on standard input or in its environment. */
 function hosted(given: "stdin" | "env") {
-  // Off the gates' port ranges (smithable/CLAUDE.md), and new each run.
-  const port = 20000 + Math.floor(Math.random() * 9000) * 2;
+  let port = 0;
   let dir = "";
   let studio: ChildProcess | undefined;
   const seen = (): Seen[] => {
@@ -77,6 +74,7 @@ function hosted(given: "stdin" | "env") {
   };
 
   beforeAll(async () => {
+    port = await studioPort();
     dir = realpathSync(mkdtempSync(join(tmpdir(), "studio-host-")));
     for (const name of [
       "smithable.yml",
@@ -92,14 +90,12 @@ function hosted(given: "stdin" | "env") {
     mkdirSync(join(dir, "data/.smithable"), { recursive: true });
     writeFileSync(join(dir, "data/.smithable/notice.txt"), `${FELL_BACK}\n`);
     const args = [bin, "studio", dir, "--host", "127.0.0.1", "--port", String(port)];
-    studio = spawn(process.execPath, given === "stdin" ? [...args, "--secrets-stdin"] : args, {
+    studio = startStudioFixture(given === "stdin" ? [...args, "--secrets-stdin"] : args, {
       env: given === "env" ? { ...process.env, SMITHABLE_STUDIO_TOKEN: TOKEN } : process.env,
-      stdio: ["pipe", "ignore", "ignore"],
-      detached: true,
+      input: given === "stdin" ? JSON.stringify({ studioToken: TOKEN }) : "",
     });
-    studio.stdin?.end(given === "stdin" ? JSON.stringify({ studioToken: TOKEN }) : "");
     // Studio's own first request to the preview (its warm-up) has come in.
-    await until(() => seen().some((line) => line.url));
+    await studioReady(studio, () => seen().some((line) => line.url), 30_000);
     expect(fixturePids(dir).length).toBeGreaterThan(0);
   }, 60_000);
 
@@ -202,8 +198,7 @@ describe("the token in Studio's environment", () => hosted("env"));
  * bring it back.
  */
 describe("the fallback to the starter, across restarts and a replacement", () => {
-  // Studio and its preview (port + 1), in a range apart from the suites above.
-  const port = 40000 + Math.floor(Math.random() * 9000) * 2;
+  let port = 0;
   let dir = "";
   let from = "";
   let studio: ChildProcess | undefined;
@@ -234,30 +229,26 @@ describe("the fallback to the starter, across restarts and a replacement", () =>
     // The warm-up below is this start's own, not the last one's.
     rmSync(join(dir, "seen.jsonl"), { force: true });
     const args = [bin, "studio", dir, "--host", "127.0.0.1", "--port", String(port)];
-    studio = spawn(
-      process.execPath,
+    studio = startStudioFixture(
       [...args, "--secrets-stdin", ...(replaceable ? ["--replaceable"] : [])],
-      { stdio: ["pipe", "ignore", "ignore"], detached: true },
+      { input: JSON.stringify({ studioToken: TOKEN }) },
     );
-    studio.stdin?.end(JSON.stringify({ studioToken: TOKEN }));
     // Studio's warm-up has reached the preview: stopped before that, it is not yet settled.
-    await until(
+    await studioReady(
+      studio,
       () =>
         existsSync(join(dir, "seen.jsonl")) &&
         readFileSync(join(dir, "seen.jsonl"), "utf8").includes('"url"'),
+      30_000,
     );
     // Ready when it refuses a read without the token, which reads nothing; then the test's read
     // is the first, the one the one-time notice goes to.
-    const end = Date.now() + 30_000;
     const refuses = () =>
       fetch(`http://127.0.0.1:${port}/api/project`, { signal: AbortSignal.timeout(5000) }).then(
         (answer) => answer.status === 401,
         () => false,
       );
-    while (!(await refuses())) {
-      if (Date.now() > end) throw new Error("Studio did not answer");
-      await new Promise((done) => setTimeout(done, 200));
-    }
+    await studioReady(studio, refuses, 30_000);
     return project();
   };
   const stop = async () => {
@@ -267,7 +258,8 @@ describe("the fallback to the starter, across restarts and a replacement", () =>
     rmSync(join(dir, "seen.jsonl"), { force: true });
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    port = await studioPort();
     dir = realpathSync(mkdtempSync(join(tmpdir(), "studio-fallback-")));
     from = realpathSync(mkdtempSync(join(tmpdir(), "studio-fallback-from-")));
     for (const name of files) {

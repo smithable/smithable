@@ -738,6 +738,14 @@ async function calendarFlow(base) {
     const slot = page.getByRole("button", { name: /^New session, .* at \d\d:00$/ }).first();
     const label = await slot.getAttribute("aria-label");
     const hour = /at (\d\d:00)$/.exec(label ?? "")?.[1];
+    // A day's free hours are one tab stop: the arrow moves among them, and Tab leaves them.
+    await slot.focus();
+    await page.keyboard.press("ArrowDown");
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    if ((await focused()) === label) throw new Error("the arrow does not move to the next hour");
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.matches('[data-hour][tabindex="-1"]')))
+      throw new Error("Tab stops at each of a day's hours");
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
     const begins = await page.getByLabel("Starts at").inputValue();
@@ -9493,6 +9501,39 @@ async function filmFlow(dir, base) {
       writeFileSync(content, before);
       build();
     }
+
+    // A hero only as high as its content keeps picture and film in one band below lg (T5925).
+    change("setSectionLook", "home", "hero", "height", "auto");
+    for (const overlay of ["brand", "paper"]) {
+      change("setSectionLook", "home", "hero", "overlay", overlay);
+      for (const [width, height] of [
+        [390, 256],
+        [768, 336],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () =>
+            (await hero.getAttribute("data-height")) === "auto" &&
+            (await hero.locator(`[data-wash="${overlay}"]`).count()) === 1 &&
+            (await plays()),
+          `the ${overlay} hero's film does not play at ${width}`,
+        );
+        const [picture, frame] = await hero.evaluate((section) =>
+          [":scope > img", ":scope > video"].map((part) => {
+            const box = section.querySelector(part).getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height].map(Math.round);
+          }),
+        );
+        if (picture.join() !== frame.join() || picture[3] !== height)
+          throw new Error(
+            `the ${overlay} hero at ${width}: picture ${picture}, film ${frame}, not ${height} high`,
+          );
+      }
+    }
+    console.log(
+      "  ✓ browser: under the brand's and the paper wash a film keeps to its picture's box on a phone and a tablet",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -12958,6 +12999,7 @@ async function browserFlow(dir, base) {
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
 
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.locator("main h1:focus").waitFor();
     await page.getByRole("textbox", { name: "Credit limit" }).fill("2750.50");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);

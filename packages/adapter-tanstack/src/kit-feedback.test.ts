@@ -648,6 +648,12 @@ const twoRows = [
   { id: 1, name: "Ada" },
   { id: 2, name: "Bo" },
 ];
+const usersProps = (onRemove: () => unknown) => ({
+  roles: [{ value: "staff", label: "Staff" }],
+  users: [{ id: "u1", name: "Ada", email: "ada@example.com", role: "staff" }],
+  invitations: [],
+  onRemove,
+});
 
 test.each([
   {
@@ -701,12 +707,7 @@ test.each([
     component: "Users",
     action: "Remove user",
     opens: "Remove",
-    props: (erase: () => unknown) => ({
-      roles: [{ value: "staff", label: "Staff" }],
-      users: [{ id: "u1", name: "Ada", email: "ada@example.com", role: "staff" }],
-      invitations: [],
-      onRemove: erase,
-    }),
+    props: usersProps,
   },
 ])(
   "$component asks before it deletes, on Cancel (T5166)",
@@ -777,6 +778,71 @@ const press = (node: unknown, label: string) => {
   return (button.props.onClick as () => unknown)();
 };
 const said = (node: Element, role = "alert") => byRole(node, role).map((e) => e.props.children);
+
+test.each(["success", "failure"])(
+  "reopening Remove for the same person ignores an earlier check's %s (T4569)",
+  async (earlierOutcome) => {
+    const { Users } = await kitFile("Users");
+    const { ConfirmDialog } = await kitFile("ConfirmDialog");
+    if (!Users || !ConfirmDialog) throw new Error("the Remove dialog components are missing");
+    const currentUses = [{ field: "assignee", noun: ["case", "cases"], count: 1, required: true }];
+    const earlier = Promise.withResolvers<typeof currentUses>();
+    const current = Promise.withResolvers<typeof currentUses>();
+    const usesOf = vi
+      .fn()
+      .mockReturnValueOnce(earlier.promise)
+      .mockReturnValueOnce(current.promise);
+    const props = { ...usersProps(vi.fn()), usesOf };
+    const draw = () => render(Users, props);
+    const dialog = () => {
+      const [confirm] = childrenMatching(draw(), (e) => e.type === ConfirmDialog);
+      if (!confirm) throw new Error("the Remove dialog is missing");
+      return ConfirmDialog(confirm.props);
+    };
+    const state = () => {
+      const node = dialog();
+      const [action] = childrenMatching(
+        node,
+        (e) => e.type === "button" && e.props.children === "Remove user",
+      );
+      if (!action) throw new Error("the Remove user button is missing");
+      const reasonId = action.props["aria-describedby"];
+      const [reason] = childrenMatching(
+        node,
+        (e) => reasonId !== undefined && e.props.id === reasonId,
+      );
+      return {
+        records: childrenMatching(node, (e) => e.type === "li").map((e) => e.props.children),
+        reason: reason?.props.children,
+        disabled: action.props.disabled,
+      };
+    };
+    const native = { showModal: vi.fn(), close: vi.fn() };
+    (dialog().props.ref as { current: unknown }).current = native;
+
+    press(draw(), "Remove");
+    press(dialog(), "Cancel");
+    expect(native.close).toHaveBeenCalledOnce();
+    press(draw(), "Remove");
+    expect(native.showModal).toHaveBeenCalledTimes(2);
+    expect(usesOf.mock.calls).toEqual([["u1"], ["u1"]]);
+    expect(state()).toEqual({ records: [], reason: "Checking what is theirs…", disabled: true });
+
+    current.resolve(currentUses);
+    await current.promise;
+    const checked = {
+      records: ["1 case has Ada as assignee."],
+      reason: "Choose who takes these over, then remove.",
+      disabled: true,
+    };
+    expect(state()).toEqual(checked);
+
+    if (earlierOutcome === "success") earlier.resolve([]);
+    else earlier.reject(new Error("Offline"));
+    await earlier.promise.catch(() => {});
+    expect(state()).toEqual(checked);
+  },
+);
 
 test("free times that could not be read are said so, not as none, and can be looked for again (T5168)", async () => {
   const { bindSlots } = (await kitFile("Slots")) as unknown as {
