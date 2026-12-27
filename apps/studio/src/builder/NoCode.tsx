@@ -44,7 +44,7 @@ const ActionPicture = lazy(() =>
 const pictureWaiting = (
   <div className="space-y-1">
     <p className="invisible text-xs">
-      What it takes, reads, writes and may send, as its contract says. A name opens it.
+      What it has said it takes, reads, writes and may send. A name opens it.
     </p>
     <div className="h-64 rounded border border-line p-3 text-sm text-quiet">Reading…</div>
   </div>

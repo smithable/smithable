@@ -87,7 +87,7 @@ export function WhoCan({
     return (
       <p className="p-3 text-sm text-quiet">
         {ir
-          ? "This app has no sign-in yet."
+          ? "This app has no sign-in yet. Ask Smith to add it."
           : "The app's description has a mistake; ask Smith to fix it."}
       </p>
     );

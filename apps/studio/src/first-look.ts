@@ -119,7 +119,7 @@ export function triedThemeCss(
   /** The landing page the draft is for (T4296); none is the whole app. */
   page?: string,
 ): string {
-  if (!spec.ir) throw new Error("The app's spec could not be read.");
+  if (!spec.ir) throw new Error("The app's description could not be read.");
   const draft = typeof tried === "string" ? { preset: tried } : tried;
   const { ux } = stageThemeSelection(
     {

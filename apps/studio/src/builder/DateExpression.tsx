@@ -120,7 +120,7 @@ export function DateSetting({
     return (
       <div className="space-y-2">
         <p className="text-xs text-muted">
-          This list has a query, and the query chooses its records, so it takes no date.
+          This list already has rules for which records it shows. Change those instead.
         </p>
         {value !== undefined && (
           <button type="button" className="text-sm underline" onClick={() => emit(undefined)}>

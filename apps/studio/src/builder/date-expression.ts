@@ -128,7 +128,7 @@ export function replacedDateHint(control: DateControl, value: unknown): string |
     return "Set what capacity counts per first, then choose one of its dates here.";
   return control.options.length
     ? `Capacity now counts per ${control.from}, so the date comes from it: choose one of its dates below.`
-    : `Capacity counts per ${control.from}, which has no dates to choose: count per a reference with a date.`;
+    : `Capacity counts per ${control.from}, which has no dates to choose: count per a link with a date.`;
 }
 /** All incomplete strings stay in the existing local parent draft until every date is valid. */
 export function dateTreeReady(

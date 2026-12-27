@@ -445,7 +445,7 @@ export function Preview({
         throw new Error("Only an app path is allowed.");
       target = new URL(input.startsWith("/") ? input : `/${input}`, window.location.origin);
     } catch {
-      setAddressError("Enter a local page or record address.");
+      setAddressError("Write an address in this app, such as /orders.");
       return;
     }
     const bare = target.pathname.replace(/\/$/, "") || "/";
