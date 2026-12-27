@@ -24,17 +24,18 @@ Alternatives at the same path share entries. The number and text spellings of th
 
 The CRM checks compare delivery to the local outbox for an invited address outside the allowed domain, an uninvited address inside it and the owner. The Records example compares Ask on the same public list before and after signing in. The API example compares a member's and an assistant's ability to delete the same task. Where a parent setting and its selected value share a check, the assertion observes the selected child directly.
 
-The following paths in `smithable.auth.yml` remain on the outstanding list under T5946.
+The final steps of three walks change only disposable projects through CLI operations.
 
-| Paths | Evidence still needed |
+| Walk | Expected result |
 | --- | --- |
-| `admins`, `defaultRole` | First sign-in as a verified owner and as a new ordinary account. The preview buttons choose the role explicitly. |
-| `smithableAuth`, `smithableAuth=0.1` | A format version is a parser input. Starting the app alone cannot distinguish the accepted versions. |
-| `api.except`, `api.assistants.delete` | An example with an explicit exclusion and one with a delete tool enabled. The current allowlist and default tool list exercise different settings. |
-| `assistant.for=anyone` | An anonymous visitor asking a question in the in-app assistant. Anonymous API calls use a different interface. |
-| `assistant.may`, `assistant.may=read`, `assistant.may=change` | Compare the same proposed change in read-only and change-enabled modes. Opening Ask alone cannot distinguish them. |
-| `roles.*=all` | A non-admin role with this setting. Admins already have full access. |
-| `roles.*.actions`, `roles.*.actions=all` | An action that the role cannot already run through its write permission. |
-| `roles.*.actions=none` | A member facing an otherwise available action on a record they can change. A hidden page would not isolate this rule. |
-| `roles.*.review=all` | A non-admin reviewer with this explicit setting. Workshop staff have a list of models. |
-| `signIn.providers[]=facebook`, `signIn.providers[]=google` | A fixture offering the two provider buttons without contacting the providers. The examples use email or omit sign-in. |
+| Records | A visitor can ask for the card count after public Ask is enabled. A member previously refused the new card form can open it with full access. |
+| Ultra | A member previously refused the upload queue can open it with review access to all models. For the same request to start a task as in API, staff's read-only Ask offers the local model a read tool and no changes. |
+| API | A new account gets the member role and the listed owner becomes an administrator after each enters a code from the local outbox. The two provider buttons appear only when configured. |
+| API | Tasks remain available when notes are excluded. The assistant advertises the delete tool when enabled. An assistant key can edit a task but cannot complete it. A member key can complete that same task but cannot edit it. |
+
+The `confirm-change` check covers both `assistant.may` and its `change` value by observing the task change after confirmation. The `all-actions` check covers both `roles.*.actions` and its `all` value by completing a task without write access.
+
+### Outstanding auth checks
+
+- T5946 keeps `smithableAuth` and `smithableAuth=0.1` on the inventory list. Starting an app cannot distinguish which format versions the parser accepts.
+- T5967 covers only the Google and Facebook **buttons**. Signing in through either provider remains untested. The walk uses placeholders, has no live credentials and never contacts the providers.
