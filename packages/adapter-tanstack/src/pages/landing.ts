@@ -593,13 +593,14 @@ ${values.join("\n")}
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
       // A hero's facts and its line from the contact section are props of their own (below);
-      // a records section's by and line shape its records, never the component's props.
+      // a records section's by, figure and line shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
           key !== "eyebrow" &&
           key !== "stage" &&
           key !== "by" &&
+          key !== "figure" &&
           key !== "line" &&
           key !== "rhythm" &&
           key !== "measure" &&
@@ -751,7 +752,11 @@ ${values.join("\n")}
         // Every record visitors read has this value: said of the others only, which roles may see.
         const usual = choice && onlyValue(auth.public.readWhere[model.name], choice.name);
         // Its first amount of money, stored or computed: for a thing for sale, its price.
-        const money = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "money");
+        const figure = given.layout === "ledger" ? given.figure : undefined;
+        const money =
+          figure === false
+            ? undefined
+            : model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "money");
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
@@ -764,9 +769,9 @@ ${values.join("\n")}
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
-        // A ledger without money figures its first number, by type (look-breadth §3); none, no figure.
+        // A ledger without money figures its first number, by type (look-breadth §3).
         const count =
-          !money && given.layout === "ledger"
+          !money && given.layout === "ledger" && figure !== false
             ? model.fields.find(
                 (f) =>
                   f.type.kind === "scalar" && (f.type.name === "int" || f.type.name === "decimal"),
@@ -859,7 +864,7 @@ ${values.join("\n")}
             amount: row.${money.name} == null ? undefined : moneyText(row.${money.name}, app.currency),`
                 : count
                   ? `
-            amount: row.${count.name} == null ? undefined : numberText(row.${count.name}),`
+            amount: row.${count.name} == null ? undefined : numberText(row.${count.name})${figure ? ` + ${JSON.stringify(` ${figure}`)}` : ""},`
                   : ""
             }${
               dayField
