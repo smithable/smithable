@@ -597,6 +597,7 @@ export const w = {
   noActivityInPeriod: "No activity in this period.",
   showValues: "Show the numbers",
   noShares: "These numbers are not shares of a whole, so they are not drawn.",
+  tooManySlices: "There are too many categories to draw as slices.",
   nobodyLeaveEmpty: "Nobody (leave them empty)",
   noStart: "No start",
   noEnd: "No end",

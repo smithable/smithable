@@ -4,7 +4,7 @@
 
 import { Card } from "#/components/ui/card";
 import { type Bucket, stack } from "./aggregate";
-import { bucketName, chartTitle, formatNumber } from "./Dashboard";
+import { bucketName, ChartValues, chartTitle, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
@@ -189,6 +189,8 @@ export function Chart({
   // A pie draws shares of a positive whole: a negative number, or nothing at all, has none.
   const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
   const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
+  const slices = shares && view !== "line" ? rows.filter((r) => (r.value ?? 0) > 0) : [];
+  const crowded = slices.length > 5;
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
       {title}
@@ -198,26 +200,12 @@ export function Chart({
         <>
           {view === "line" ? (
             <LineMarks rows={rows} shown={shown} />
-          ) : shares ? (
-            <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          ) : shares && !crowded ? (
+            <Shares rows={slices} total={total} donut={view === "donut"} shown={shown} />
           ) : (
-            <p className="mt-4 text-muted-foreground">{w.noShares}</p>
+            <p className="mt-4 text-muted-foreground">{crowded ? w.tooManySlices : w.noShares}</p>
           )}
-          <details className="mt-4 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
-            <table className="mt-2 w-full">
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <th scope="row" className="py-1 text-left font-normal">
-                      {r.name}
-                    </th>
-                    <td className="py-1 text-right tabular-nums">{shown(r.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
+          <ChartValues rows={rows} shown={shown} open={crowded} />
         </>
       )}
     </Card>

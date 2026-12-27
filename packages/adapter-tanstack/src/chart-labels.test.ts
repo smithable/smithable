@@ -345,6 +345,69 @@ test("a line beside a very small slice leaves the slice to be seen", () => {
   }
 });
 
+test.each(["pie", "donut"])(
+  "a %s uses the full table when more than five slices would show",
+  (view) => {
+    const chart = (values: (number | null)[]) =>
+      kit.Chart({
+        view,
+        label: "By method",
+        kind: "int",
+        app,
+        buckets: values.map((value, i) => ({ key: `m${i}`, value })),
+      });
+    const five = chart([1, 0, 2, 3, 4, 5, null]);
+    expect(all(five, "circle").map((mark) => mark.props.stroke)).toEqual(
+      [1, 2, 3, 4, 5].map((i) => `var(--chart-${i})`),
+    );
+    const crowded = chart([1, 2, 3, 4, 5, 6, 0, null]);
+    expect(all(crowded, "svg")).toEqual([]);
+    expect(all(crowded, "p").map(text)).toEqual([
+      "There are too many categories to draw as slices.",
+    ]);
+    expect(all(crowded, "details")[0]?.props.open).toBe(true);
+    expect(all(crowded, "th").map(text)).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7"]);
+    expect(all(crowded, "td").map(text)).toEqual(["1", "2", "3", "4", "5", "6", "0", "—"]);
+    for (const values of [
+      [0, 0],
+      [1, 2, 3, 4, 5, 6, -1],
+    ]) {
+      const unavailable = chart(values);
+      expect(all(unavailable, "svg")).toEqual([]);
+      expect(all(unavailable, "p").map(text)).toEqual([
+        "These numbers are not shares of a whole, so they are not drawn.",
+      ]);
+    }
+  },
+);
+
+test.each([
+  {
+    values: [-10_000, -5_000, 10_000, 0, null],
+    bottom: ["0%", "25%", "50%", "50%", "50%"],
+    heights: ["50%", "25%", "50%", "0%", "0%"],
+  },
+  { values: [-10_000, -5_000], bottom: ["0%", "50%"], heights: ["100%", "50%"] },
+])("plain bars use a common zero baseline for $values", ({ values, bottom, heights }) => {
+  const drawn = BarChart({
+    label: "Volumes",
+    kind: "int",
+    app,
+    bars: values.map((value, i) => ({ key: `m${i}`, value })),
+  });
+  const marks = all(drawn, "span").filter(
+    (mark) => (mark.props.style as { height?: string } | undefined)?.height,
+  );
+  expect(marks.map((mark) => mark.props.style)).toEqual(
+    heights.map((height, i) => ({ height, bottom: bottom[i] })),
+  );
+  const expected = values.map((value) =>
+    value === null ? "—" : new Intl.NumberFormat("en-US").format(value).replace("-", "−"),
+  );
+  expect(marks.map(text)).toEqual(expected);
+  expect(all(drawn, "td").map(text)).toEqual(expected);
+});
+
 test("a week or a month of another year says its year, on a line of its own under the marks", () => {
   const months = ["2025-11", "2025-12", "2026-01"].map((key, i) => ({ key, value: i + 1 }));
   const line = kit.Chart({

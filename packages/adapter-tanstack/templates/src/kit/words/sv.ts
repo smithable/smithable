@@ -592,6 +592,7 @@ export const w = {
   noActivityInPeriod: "Ingen aktivitet under perioden.",
   showValues: "Visa siffrorna",
   noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
+  tooManySlices: "Det finns för många kategorier för att visa dem som sektorer.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
   noStart: "Ingen start",
   noEnd: "Inget slut",

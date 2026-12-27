@@ -62,11 +62,39 @@ export function bucketName(
   return { name, short: name };
 }
 
-/** Bars with their values written on them, so the chart reads without a pointer or color. */
 /** A chart section's title, marked as its text (the preview picks the section by it). */
 export const chartTitle = (texts: string | undefined) =>
   texts ? textMarker(`${texts}.title`) : {};
 
+export function ChartValues({
+  rows,
+  shown,
+  open,
+}: {
+  rows: { key: string; name: string; value: number | null }[];
+  shown: (value: number | null) => string;
+  open?: boolean;
+}) {
+  return (
+    <details open={open} className="mt-4 text-sm">
+      <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
+      <table className="mt-2 w-full">
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key}>
+              <th scope="row" className="py-1 text-left font-normal">
+                {row.name}
+              </th>
+              <td className="py-1 text-right tabular-nums">{shown(row.value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/** Bars around a shared zero line, with their values written on them. */
 export function BarChart({
   label,
   kind,
@@ -89,7 +117,12 @@ export function BarChart({
   /** A chart section's: where its texts are kept, so its title is marked as one. */
   texts?: string;
 }) {
-  const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
+  const values = bars.map((bar) => bar.value ?? 0);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const span = high - low || 1;
+  const percent = (value: number) => `${(value / span) * 100}%`;
+  const shown = (value: number | null) => formatNumber(kind, value, app);
   const named = bars.map((bar) => ({
     ...bar,
     ...bucketName(bar.key, period, labels, app.timeZone),
@@ -103,32 +136,50 @@ export function BarChart({
       {bars.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
-        <ol className="mt-6 flex h-56 items-end gap-2 sm:gap-4">
-          {named.map((bar) => (
-            <li
-              key={bar.key}
-              className="flex h-full min-w-0 flex-1 flex-col items-center gap-1 pt-5"
-            >
-              {/* A box of the bar's own, so its height is a part of that and never squeezed. */}
-              <span className="flex min-h-0 w-full max-w-16 flex-1 items-end">
-                <span
-                  className="relative w-full rounded-t-md bg-chart-1"
-                  style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
-                >
-                  <span className="absolute bottom-full left-1/2 -translate-x-1/2 pb-1 text-xs font-semibold whitespace-nowrap tabular-nums">
-                    {formatNumber(kind, bar.value, app, true)}
+        <>
+          <ol className="mt-6 flex h-56 items-end gap-2 sm:gap-4">
+            {named.map((bar) => {
+              const value = bar.value ?? 0;
+              const negative = value < 0;
+              return (
+                <li key={bar.key} className="flex h-full min-w-0 flex-1 flex-col pt-5">
+                  <span className={`relative flex-1 ${low < 0 ? "mb-5" : ""}`}>
+                    {low < 0 && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-x-0 border-t border-border"
+                        style={{ bottom: percent(-low) }}
+                      />
+                    )}
+                    <span
+                      className="absolute inset-x-0"
+                      style={{
+                        height: percent(Math.abs(value)),
+                        bottom: percent(Math.min(value, 0) - low),
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        className={`mx-auto block h-full w-full max-w-16 bg-chart-1 ${negative ? "rounded-b-md" : "rounded-t-md"}`}
+                      />
+                      <span
+                        className={`absolute inset-x-0 truncate text-center text-xs font-semibold tabular-nums ${negative ? "top-full pt-1" : "bottom-full pb-1"}`}
+                      >
+                        {shown(bar.value)}
+                      </span>
+                    </span>
                   </span>
-                </span>
-              </span>
-              {/* A long name is cut to its bar's width; the whole name on hover. */}
-              <span className="w-full text-center text-xs text-muted-foreground" title={bar.name}>
-                <span className="block truncate">{bar.short}</span>
-                {/* Every bar has the line when one does, so all stand on the same height. */}
-                {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
-              </span>
-            </li>
-          ))}
-        </ol>
+                  <span className="mt-1 text-center text-xs text-muted-foreground" title={bar.name}>
+                    <span className="block truncate">{bar.short}</span>
+                    {/* Every bar has the line when one does, so the baselines stay aligned. */}
+                    {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <ChartValues rows={named} shown={shown} />
+        </>
       )}
     </Card>
   );

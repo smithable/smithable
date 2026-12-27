@@ -25,7 +25,7 @@ const LINES: Record<string, number> = {
   "ConfirmDialog.tsx": 61,
   "Consent.tsx": 70,
   "ContactOwner.tsx": 144,
-  "Dashboard.tsx": 251,
+  "Dashboard.tsx": 302, // Signed bar geometry and the values table shared with Chart.tsx.
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
   "FieldInput.tsx": 345,
