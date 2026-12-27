@@ -4606,6 +4606,215 @@ async function productionFormFlow(dir, port) {
   }
 }
 
+/**
+ * What a person enters before the page is ready stays in view and is saved, for each kind of field
+ * (T5662): the form comes from the server, its scripts are held back until it is filled in, and a
+ * hook draws it again as soon as React has it, which empties the fields. What cannot be kept (a
+ * search for a record, a picture) cannot be used until then. In a copy with a model of every kind.
+ */
+async function earlyInputFlow(dir, port) {
+  const copy = `${dir}-early`;
+  let stop, browser;
+  try {
+    cpSync(dir, copy, {
+      recursive: true,
+      filter: (path) => !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
+    });
+    // Its own modules, not a link to the app's: on GitHub pnpm installs before it runs anything,
+    // through the link, and the app's own would point into this copy after it is gone.
+    run("pnpm", ["install", "--prefer-offline"], copy);
+    const change = (file, from, to) => {
+      const text = readFileSync(join(copy, file), "utf8");
+      if (!from.test(text)) throw new Error(`${file} has no ${from}`);
+      writeFileSync(
+        join(copy, file),
+        text.replace(from, () => to),
+      );
+    };
+    change(
+      "smithable.yml",
+      /^models:\n/m,
+      `models:
+  Place: { fields: { name: string! } }
+  Entry:
+    fields:
+      title: string!
+      notes: text
+      seats: int
+      price: decimal
+      day: date
+      startsAt: datetime
+      size: small | medium | large
+      color: red | green | blue
+      done: bool
+      level: { type: int, min: 0, max: 10 }
+      place: Place
+      room: Place
+      photo: picture
+`,
+    );
+    change(
+      "smithable.yml",
+      /^pages:\n/m,
+      "pages:\n  places: { crud: Place }\n  entries: { crud: Entry }\n",
+    );
+    change(
+      "smithable.ux.yml",
+      /^pages:\n/m,
+      "pages:\n  entries: { form: { control: { color: radio, level: slider, room: select } } }\n",
+    );
+    run("node", [cli, "generate", copy], repo);
+    // The hook: a value of the browser's own, known only once React has the page.
+    change(
+      "src/kit/ModelForm.tsx",
+      /^ {2}const \[inputs, setInputs\] = useState\(/m,
+      "  useSyncExternalStore(\n    () => () => {},\n    () => true,\n    () => false,\n  );\n  const [inputs, setInputs] = useState(",
+    );
+    change(
+      "src/kit/ModelForm.tsx",
+      /useRef, useState \} from "react"/,
+      'useRef, useState, useSyncExternalStore } from "react"',
+    );
+    run("pnpm", ["build"], copy);
+    stop = await serve(copy, port, "production", { DEMO_SIGN_IN: "1" });
+    browser = await chromium.launch();
+    const base = `http://localhost:${port}`;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1400 } });
+    await signInAs(page, base, "admin");
+    write(
+      copy,
+      "insert into places (name, created_at, updated_at) values ('Harbour', 1, 1), ('Museum', 1, 1)",
+    );
+    const held = [];
+    let holding = true;
+    await page.route(
+      (url) => url.pathname.endsWith(".js"),
+      (route) => (holding ? void held.push(route) : route.continue()),
+    );
+    await page.goto(`${base}/entries/new`, { waitUntil: "commit" });
+    const form = page.locator('[data-kit="model-form"]');
+    const field = (name) => form.locator(`[name="${name}"]`);
+    const search = form.getByRole("combobox", { name: /^Place/ });
+    await search.waitFor({ timeout: 30_000 * P });
+    const typed = {
+      title: "Entered early",
+      notes: "Two lines\nof notes",
+      seats: "12",
+      price: "7.5",
+      day: "2027-03-04",
+      startsAt: "2027-03-04T10:30",
+      level: "7",
+    };
+    for (const [name, value] of Object.entries(typed)) await field(name).fill(value);
+    await field("size").selectOption("large");
+    const room = form.getByLabel(/^Room/);
+    await room.selectOption({ label: "Museum" });
+    const green = form.locator('[name="color"][value="green"]');
+    await green.check();
+    await field("done").check();
+    if (await search.isEditable())
+      throw new Error("a record can be searched for before the page is ready");
+    const save = form.locator('[data-part="actions"] button[type="submit"]');
+    if (!(await save.isDisabled()))
+      throw new Error("the form can be sent before the page is ready");
+    if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
+      throw new Error("the page was ready before the fields were filled in");
+    // Somebody is about to replace the title's first word.
+    await field("title").evaluate((e) => {
+      e.focus();
+      e.setSelectionRange(0, 7);
+    });
+    holding = false;
+    for (const route of held) await route.continue();
+    await hydrated(page);
+    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
+    const seen = Object.fromEntries(
+      await Promise.all(
+        [...Object.keys(typed), "size"].map(async (n) => [n, await field(n).inputValue()]),
+      ),
+    );
+    if (JSON.stringify(seen) !== JSON.stringify({ ...typed, size: "large" }))
+      throw new Error(`the form shows ${JSON.stringify(seen)}`);
+    const place = await field("title").evaluate((e) => [e.selectionStart, e.selectionEnd].join());
+    if (place !== "0,7") throw new Error(`the title's selected word is now ${place}`);
+    const shown = await room.evaluate((e) => e.selectedOptions[0].textContent);
+    if (shown !== "Museum" || !(await green.isChecked()) || !(await field("done").isChecked()))
+      throw new Error(`the form shows ${shown}, and a choice or a tick is gone`);
+    // The search works from here on.
+    await search.fill("Harb");
+    await form.getByRole("listbox").getByRole("option", { name: "Harbour" }).click();
+    await save.click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/new"), { timeout: 15_000 * P });
+    const [row] = query(
+      copy,
+      "select e.*, p.name as place, r.name as room from entries e left join places p on p.id = e.place_id left join places r on r.id = e.room_id",
+    );
+    const kept = [
+      row?.title,
+      row?.notes,
+      row?.seats,
+      Number(row?.price),
+      row?.size,
+      row?.color,
+      Number(row?.done),
+      Number(row?.level),
+      row?.place,
+      row?.room,
+    ];
+    const asked = [typed.title, typed.notes, 12, 7.5, "large", "green", 1, 7, "Harbour", "Museum"];
+    if (JSON.stringify(kept) !== JSON.stringify(asked) || !row.day || !row.starts_at)
+      throw new Error(`the record holds ${JSON.stringify(row)}`);
+    // A record's own values are in the fields of the page: what is changed in them early stays too.
+    // React writes a text area's own text back as it takes over.
+    // The hand-over's timer waits here, so that somebody can type on before it.
+    held.length = 0;
+    holding = true;
+    await page.addInitScript(() => {
+      const later = window.setTimeout.bind(window);
+      const waiting = [];
+      window.setTimeout = (run, after, ...rest) =>
+        after === undefined ? waiting.push(run) : later(run, after, ...rest);
+      window.letGo = () => waiting.splice(0).map((run) => run()).length;
+    });
+    await page.goto(`${base}/entries/${row.id}`, { waitUntil: "commit" });
+    await search.waitFor({ timeout: 30_000 * P });
+    const changed = { title: "Changed early", notes: "Other notes", seats: "", level: "3" };
+    for (const [name, value] of Object.entries(changed)) await field(name).fill(value);
+    await field("size").selectOption("small");
+    await field("done").uncheck();
+    if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
+      throw new Error("the page was ready before the fields were changed");
+    holding = false;
+    for (const route of held) await route.continue();
+    await hydrated(page);
+    // The first letter draws the form again, the second lands in a field that was emptied by it.
+    await field("title").press("!");
+    await field("notes").press("!");
+    if (!(await save.isDisabled()) || !(await page.evaluate(() => window.letGo())))
+      throw new Error("the hand-over did not wait for the typing");
+    changed.title += "!";
+    changed.notes += "!";
+    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
+    const after = Object.fromEntries(
+      await Promise.all(Object.keys(changed).map(async (n) => [n, await field(n).inputValue()])),
+    );
+    if (JSON.stringify(after) !== JSON.stringify(changed))
+      throw new Error(`the form for a change shows ${JSON.stringify(after)}`);
+    await save.click();
+    await page.waitForURL((url) => url.pathname === "/entries", { timeout: 15_000 * P });
+    const [now] = query(copy, `select * from entries where id = ${row.id}`);
+    const holds = [now.title, now.notes, now.seats, now.size, Number(now.done), Number(now.level)];
+    if (
+      JSON.stringify(holds) !== JSON.stringify([changed.title, changed.notes, null, "small", 0, 3])
+    )
+      throw new Error(`the changed record holds ${JSON.stringify(now)}`);
+  } finally {
+    await browser?.close();
+    stop?.();
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 /** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
 async function codeWithoutMailFlow(dir, port) {
   const codes = () => query(dir, "select count(*) as n from verification")[0].n;
@@ -6412,8 +6621,11 @@ async function statusFlow(base) {
 async function renamedFilesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const op = (...args) => {
-    const done = smithable(dir, "op", ...args);
+  // The test keeps running beside an operation: a connection the app closes meanwhile is seen as
+  // closed, and the next request does not go out on it (T5891).
+  const op = async (...args) => {
+    ownEdits(dir);
+    const done = await smithableAsync(dir, {}, "op", ...args);
     if (done.code !== 0) throw new Error(`${args.join(" ")}: ${done.out}`);
   };
   const undo = [];
@@ -6446,9 +6658,12 @@ async function renamedFilesFlow(dir, base) {
         throw new Error(`${path} gave ${answer.status}: ${await answer.text()}`);
       return answer.json();
     };
-    op("addField", "Note", "photo", "picture");
+    // No page of the app is open while it changes: the dev server reloads one late, over the step's
+    // own way to the next page (T5891).
+    await page.goto("about:blank");
+    await op("addField", "Note", "photo", "picture");
     undo.unshift(["removeField", "Note", "photo", "--yes"]);
-    op("addField", "Project", "brief", "file");
+    await op("addField", "Project", "brief", "file");
     undo.unshift(["removeField", "Project", "brief", "--yes"]);
     const { id, project } = (await (await api("/notes")).json()).items[0];
     const pdf = (text) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`);
@@ -6466,7 +6681,7 @@ async function renamedFilesFlow(dir, base) {
     const attachment = await send(`/notes/${id}/attachment`, "application/pdf", pdf("a note's"));
     const brief = await send(`/projects/${project}/brief`, "application/pdf", pdf("a project's"));
 
-    op("renameModel", "Note", "Memo");
+    await op("renameModel", "Note", "Memo");
     undo.unshift(["renameModel", "Memo", "Note"]);
     const kept = () => {
       const [row] = query(dir, `select title, photo, attachment from memos where id = ${id}`);
@@ -6480,6 +6695,20 @@ async function renamedFilesFlow(dir, base) {
       body: JSON.stringify({ title: "Saved by a program" }),
     });
     if (kept() !== "Saved by a program") throw new Error(`a program's change left "${kept()}"`);
+
+    // The dev server reloads the first page opened after a change once more. This visit is there to
+    // take that reload, also in the middle of its own load; save opens the page anew, and checks it,
+    // when no reload has come for two seconds (T5891).
+    let moved = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) moved = Date.now();
+    });
+    await page.goto(`${base}/admin/memos/${id}`).catch(() => {});
+    moved = Date.now();
+    for (let i = 0; Date.now() - moved < 2000 * P; i++) {
+      if (i > 600 * P) throw new Error("the renamed record's page is reloaded again and again");
+      await new Promise((r) => setTimeout(r, 100));
+    }
 
     const save = async (title) => {
       await open(page, `${base}/admin/memos/${id}`);
@@ -13771,7 +14000,7 @@ import { postingData } from "./generated/posting.server";
 
 test("a key adding a posting names its poster, or is told to", async () => {
   const key = { id: "key:1", name: "A key", email: "", role: "admin" };
-  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("A key owns nothing: name the poster");
+  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("An API key cannot own a record. Fill in “poster” to name the owner.");
   db.insert(user).values({ id: "poster-1", name: "Poster", email: "poster@example.com", role: "admin" }).run();
   const made = await postingData.create(key, { title: "By a key, named", posterId: "poster-1" } as never);
   expect(made.posterId).toBe("poster-1");
@@ -13825,6 +14054,11 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
+    if (example === "records")
+      await asyncStep(
+        "what is entered before the page is ready stays in view and is saved, for every kind of field",
+        () => earlyInputFlow(dir, port + APP_PORT.demoFlows),
+      ).catch(() => {});
     if (example === "records")
       step("an API in an app without a users page type-checks", () => {
         const done = smithable(dir, "op", "setApi", "all");

@@ -140,7 +140,7 @@ export function occupiesHelpers(
   const away = tx.select({ from: ${tableRef(awayModel)}.${key(awayModel, away.from)}, until: ${tableRef(awayModel)}.${key(awayModel, away.until)} }).from(${tableRef(awayModel)}).where(and(eq(${tableRef(awayModel)}.${key(awayModel, away.resource)}, ${o.resourceKey}), lt(${tableRef(awayModel)}.${key(awayModel, away.from)}, until), gt(${tableRef(awayModel)}.${key(awayModel, away.until)}, from)${awayModel.trash ? `, isNull(${tableRef(awayModel)}.deletedAt)` : ""})).all();`
       : "";
   return `
-/** The time a ${o.occupies.resource} is booked by (smithable.yml, models.${o.resource.name}.schedule). */
+/** The time a ${o.occupies.resource} is booked by (the spec's models.${o.resource.name}.schedule). */
 const SCHEDULE: Schedule = ${literal({ hours: schedule.hours, breaks: schedule.breaks, gap: schedule.gap })};
 
 ${back ? '/** The same with no closed hours: only what others hold is in the way. */\nconst ANY_TIME: Schedule = { hours: Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [[0, 2880]]])), breaks: [], gap: SCHEDULE.gap };\n\n' : ""}/** Whether a record takes its ${o.occupies.resource}'s time${o.occupies.while ? " (while it fits occupies.while)" : ""}. */
@@ -321,7 +321,7 @@ export function closesModule(model: ModelIR, c: Closing): string {
   const { o } = c;
   const holds = holdsCode(o);
   return `${HEADER}// From ${o.occupies.cancelUntil} before its start, a record that holds its ${o.occupies.resource}'s time is closed to its
-// owner (smithable.yml, models.${model.name}.occupies.closesChanges): not moved, released or deleted.
+// owner (the spec's models.${model.name}.occupies.closesChanges): not moved, released or deleted.
 // Roles with a grant of their own go on. The server asks this in each write's transaction; pages
 // read the same answer.
 import type { Rule } from "#/kit/access";

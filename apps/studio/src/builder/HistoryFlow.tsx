@@ -390,6 +390,7 @@ export function useHistoryFlow({
       return reply(c.request, { text: result.ok ? `Moved "${c.move.name}" here.` : result.output });
     }
     const undid: string[] = [];
+    const warnings = new Set<string>();
     let refused = "";
     let gone = 0;
     for (const [at, id] of c.ids.entries()) {
@@ -401,11 +402,15 @@ export function useHistoryFlow({
           needsConfirm: false,
           undoPreview: undefined,
           signInsGone: undefined,
+          undoWarning: undefined,
         }));
       if (result.needsConfirm && result.undoPreview) {
         setConfirm({
           ...c,
-          text: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+          text: [
+            ...warnings,
+            `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+          ].join(" "),
           ids: c.ids.slice(at),
           undoConfirmation: result.undoPreview.confirmation,
           head: "",
@@ -420,6 +425,7 @@ export function useHistoryFlow({
       }
       const e = entries.find((x) => x.id === id);
       if (e) undid.push(label([e]));
+      if (result.undoWarning) warnings.add(result.undoWarning);
       gone += result.signInsGone ?? 0;
     }
     setBusy(false);
@@ -427,7 +433,13 @@ export function useHistoryFlow({
     reply(
       c.request,
       {
-        text: `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${signInsGoneText(gone)}${refused ? ` Not undone: ${refused}` : ""}`.trim(),
+        text: [
+          `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${signInsGoneText(gone)}`.trim(),
+          ...warnings,
+          refused ? `Not undone: ${refused}` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       },
       c.after,
     );

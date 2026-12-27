@@ -23,6 +23,6 @@ pages:
         - { name: who, fields: [name, phone, note] }
       control: { barber: select }        # two barbers need no search
   services:
-    table: { view: cards, sort: name }   # the menu reads as a menu
+    table: { view: cards, sort: name, text: summary }   # the menu reads as a menu
   barbers:
     table: { view: cards, sort: name }   # people as cards, with their portraits

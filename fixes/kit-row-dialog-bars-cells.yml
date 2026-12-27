@@ -1,0 +1,8 @@
+id: kit-row-dialog-bars-cells
+title: An action's window opened from a list on a wide screen could be cut at its edge, a chart's tallest bars were drawn too short beside the others, and on a printed document a number could stand against the text after it.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/ActionButton.tsx, src/kit/Dashboard.tsx, src/kit/Document.tsx]
+migration: none

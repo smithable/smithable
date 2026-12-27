@@ -8,7 +8,14 @@ import { generate, readRecord } from "./generate.js";
 import { git, gitRead, indexRefusal, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
-import { hasOlderRules, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
+import {
+  hasOlderRules,
+  RULE_PATHS,
+  ruleChanges,
+  rulesSaid,
+  ruleTexts,
+  writeRules,
+} from "./older-rules.js";
 import type { OpFlags, RuntimeStage } from "./op-flags.js";
 import {
   beginOp,
@@ -68,13 +75,13 @@ export function runtimeContinues(dir: string, revision: string): boolean {
   return parent.ok && revisionAt(dir, parent.out, writtenByUpdate(dir)) === revision;
 }
 
-/** The project's own files that the update at HEAD wrote its rules in, as they were before it. */
-export function writtenByUpdate(dir: string): Record<string, string> {
+/** The project's own files that the update at HEAD wrote its rules in, as they were before it; undefined for one it made. */
+export function writtenByUpdate(dir: string): Record<string, string | undefined> {
   return Object.fromEntries(
-    ["smithable.yml", "smithable.auth.yml"].flatMap((name) => {
+    RULE_PATHS.flatMap((name) => {
       if (!git(dir, ["diff", "--name-only", "HEAD^", "HEAD", "--", name]).out) return [];
       const before = gitRead(dir, ["show", `HEAD^:./${name}`]);
-      return before.ok ? [[name, before.out]] : [];
+      return [[name, before.ok ? before.out : undefined]];
     }),
   );
 }
@@ -195,20 +202,15 @@ export async function runtimePreflight(
       !prepare && hasOlderRules(dir)
         ? writeRules(dir, texts, loadSpec(app, { out() {}, err() {} }))
         : undefined;
-    if (rules)
-      staged.change([
-        { path: join(app, "smithable.yml"), data: rules.spec },
-        ...(rules.auth === undefined
-          ? []
-          : [{ path: join(app, "smithable.auth.yml"), data: rules.auth }]),
-      ]);
+    const ruled = rules ? ruleChanges(app, texts, rules) : [];
+    if (ruled.length) staged.change(ruled);
     if (await generate(app, io, { tools: false, force: false, keep, writes: staged }))
       throw new Error("generation failed.");
     const allowed = new Set([
       ...Object.keys(previous ?? {}),
       ...Object.keys(readRecord(app).files ?? {}),
       ...PACKAGE_INPUTS,
-      ...(rules ? ["smithable.yml", "smithable.auth.yml"] : []),
+      ...(rules ? RULE_PATHS : []),
       ".smithable/files.json",
       ".smithable/custom-code.json",
       "src/routeTree.gen.ts",

@@ -361,6 +361,8 @@ export interface Result {
   summary?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
+  /** The undo finished. The app still needs attention before its preview runs. */
+  undoWarning?: string;
   /** It has not begun: an interrupted change goes back first, and this is asked before. */
   cutOff?: { digest: string; question: string };
   /** A change cut off earlier went back first: said beside what this one did. */
@@ -539,8 +541,11 @@ export const onCutOff = (ask: (question: string) => Promise<boolean>) => {
  * Sends a change. Where an earlier one was interrupted and going back takes records with it, nothing
  * has begun: the person is asked, and on a yes it goes back and the same change is sent again.
  */
-async function sendChange(path: "/api/op" | "/api/undo" | "/api/redo", body: object) {
-  let result = await call<Result>(path, body);
+async function sendChange<R extends Result = Result>(
+  path: "/api/op" | "/api/undo" | "/api/redo" | "/api/ask/apply",
+  body: object,
+): Promise<R> {
+  let result = await call<R>(path, body);
   while (result.cutOff && askCutOff) {
     if (!(await askCutOff(result.cutOff.question)))
       return {
@@ -549,8 +554,8 @@ async function sendChange(path: "/api/op" | "/api/undo" | "/api/redo", body: obj
       };
     const back = await call<Result>("/api/recover", { digest: result.cutOff.digest });
     if (back.cutOff) result = { ...result, cutOff: back.cutOff };
-    else if (!back.ok) return back;
-    else result = { recovered: back.recovered, ...(await call<Result>(path, body)) };
+    else if (!back.ok) return { ...result, cutOff: undefined, output: back.output };
+    else result = { recovered: back.recovered, ...(await call<R>(path, body)) };
   }
   return result;
 }
@@ -943,7 +948,7 @@ export const api = {
     call<Proposal>("/api/ask/part", { id, scope }),
   /** `rest`: what is left of the plan this was a part of, when it can be built now. */
   applyProposal: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+    changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
     changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
