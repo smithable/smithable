@@ -22,7 +22,7 @@ import {
   type SectionKind,
   type SpecIR,
 } from "../ir.js";
-import { capitalize } from "../naming.js";
+import { capitalize, listed } from "../naming.js";
 import type { Effect, Note, Refusal } from "../operation.js";
 // patterns.ts imports this file: PATTERN_KINDS is read only when a page is parsed, never at load.
 import { PATTERN_KINDS, type PagePattern } from "../patterns.js";
@@ -432,8 +432,8 @@ export function readSections(
   const named = SECTION_KINDS.filter(
     (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text" && k !== "chart",
   );
-  const listed = own ? `the sections of ${where}` : `the landing of ${where}`;
-  for (const { key: name, keyNode, value } of mapEntries(ctx, node, listed) ?? []) {
+  const holder = own ? `the sections of ${where}` : `the landing of ${where}`;
+  for (const { key: name, keyNode, value } of mapEntries(ctx, node, holder) ?? []) {
     const sectionWhere = `section "${name}" of ${where}`;
     const empty = value === null || (isScalarNode(value) && value.value === null);
     if (own?.kind && name === own.kind) {
@@ -442,7 +442,7 @@ export function readSections(
         ctx.error(
           value,
           "invalid-value",
-          `"${name}" in ${listed} places the page's own ${own.label ?? own.kind} and takes no value.`,
+          `"${name}" in ${holder} places the page's own ${own.label ?? own.kind} and takes no value.`,
         );
       sections.push({ name, kind: own.kind as PageSection["kind"], own: true });
       continue;
@@ -668,7 +668,7 @@ export function readSections(
           ctx.error(
             optionKey,
             "invalid-key",
-            `Only a ${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)} section has a button.`,
+            `Only a ${listed(kinds, "or")} section has a button.`,
           );
         }
       } else {
