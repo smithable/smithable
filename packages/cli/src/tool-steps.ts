@@ -124,6 +124,7 @@ export async function warmTools(dir: string): Promise<void> {
 
 export async function createMigration(
   dir: string,
+  say: Say,
   migration?: MigrationPlan,
 ): Promise<boolean | undefined> {
   const root = resolve(dir);
@@ -245,7 +246,11 @@ export async function createMigration(
       throw error;
     }
     return true;
-  } catch {
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    say.err(
+      `The migration could not be made here (${why}); drizzle-kit's own command is run instead.\n`,
+    );
     return undefined;
   }
 }

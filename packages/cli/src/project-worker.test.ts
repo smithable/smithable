@@ -229,6 +229,29 @@ test("holding a secret, the app's tools run in the worker, which sees neither se
   }
 });
 
+test.each(["here", "in the worker"])(
+  "a migration that cannot be made says why, %s",
+  async (where) => {
+    const dir = project();
+    tampered(dir);
+    write(
+      dir,
+      "node_modules/drizzle-kit/api.js",
+      'module.exports = { generateSQLiteDrizzleJson: async () => { throw new Error("no such column: phone"); } };',
+    );
+    // Read by this process itself, where project code may run in it, the probe has nothing to find.
+    write(dir, "src/db/schema.ts", "export {};");
+    if (where === "in the worker") holdSecretsFromJson(JSON.stringify({ studioToken: TOKEN }));
+    const said: string[] = [];
+    const steps = stepsFor(dir, { err: (text) => void said.push(text) });
+    const plan = { name: "x", renames: [], apply: false };
+    expect((await steps.createMigration(plan)) ?? undefined).toBeUndefined();
+    expect(said).toEqual([
+      "The migration could not be made here (no such column: phone); drizzle-kit's own command is run instead.\n",
+    ]);
+  },
+);
+
 /** A project whose drizzle-kit/api writes the loading process's pid to loaded.txt. */
 function marked(): { dir: string; loads: () => number[] } {
   const dir = project();

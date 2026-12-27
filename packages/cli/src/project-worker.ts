@@ -210,7 +210,7 @@ export function stopWorkers(): void {
 export function stepsFor(dir: string, say: local.Say): Steps {
   if (!loadsNoProjectCode())
     return {
-      createMigration: (migration) => local.createMigration(dir, migration),
+      createMigration: (migration) => local.createMigration(dir, say, migration),
       routeTree: () => local.routeTree(dir, say),
       applyMigrations: async (migration) => local.applyMigrations(dir, say, migration),
       verifyMigrations: async () => local.verifyMigrations(dir, say),

@@ -223,6 +223,24 @@ test("what the holder of the Git lock staged meanwhile stays staged", async () =
   expect(status()).toEqual(["MM smithable.yml"]);
 });
 
+test("a version staged during the change, of a file it writes too, stays staged", async () => {
+  during.run = (at, flags) => {
+    flags.writes?.change([{ path: join(at, "src/made.ts"), data: "generated\n" }]);
+    write("theirs", "staged meanwhile\n");
+    const blob = out("hash-object", "-w", "theirs");
+    rmSync(join(dir, "theirs"));
+    git(dir, ["update-index", "--cacheinfo", `100644,${blob},smithable.yml`]);
+    return 0;
+  };
+  const io = captureIo();
+  expect(await addPhone(io), io.stderr).toBe(0);
+  expect(out("show", ":smithable.yml")).toBe("staged meanwhile");
+  expect(out("show", "HEAD:smithable.yml")).toContain("phone");
+  expect(read("smithable.yml")).toContain("phone");
+  // The other files of the change did follow.
+  expect(status()).toEqual(["MM smithable.yml"]);
+});
+
 test("killed between the commit and the index: the next change brings the index along", async () => {
   const base = out("rev-parse", "HEAD");
   const branch = out("symbolic-ref", "HEAD");

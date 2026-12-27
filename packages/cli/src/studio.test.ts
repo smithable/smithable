@@ -148,18 +148,26 @@ test("where its port is taken, Studio ends with nothing of the app's started", a
   writeFileSync(vite, `#!/bin/sh\n: > "${started}"\n`, { mode: 0o755 });
   const other = createServer();
   await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+  const beside = createServer();
   try {
     const { port } = other.address() as AddressInfo;
     const options = { host: "127.0.0.1", insecure: true };
+    const next = port + 1;
+    await new Promise<void>((done) => beside.listen(next, "127.0.0.1", done));
     const io = captureIo();
     expect(await studio(dir, io, port, options)).toBe(1);
+    // The preview's port stops nothing there, and is said; Studio's own does.
+    expect(io.stderr).toContain(
+      `Port ${next} is taken by another program. Stop it, or give another --port. Studio starts without the app's preview, which keeps trying.\n`,
+    );
     expect(io.stderr).toContain(`Port ${port} is taken by another program.`);
     await new Promise((done) => setTimeout(done, 1000));
     expect(existsSync(started)).toBe(false);
   } finally {
     other.close();
+    beside.close();
   }
-});
+}, 20_000);
 
 test("a crashed preview restarts at once a few times, then with a growing pause, never giving up", async () => {
   const { previewRestartDelay } = await import("./preview-process.js");

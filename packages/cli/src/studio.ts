@@ -271,10 +271,13 @@ export async function studio(
   const folder = resolve(dir);
   const previewPort = port + 1;
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
-  const taken = options.host
-    ? undefined
-    : ((await portFault(port)) ?? (await portFault(previewPort, 5000)));
-  if (taken) {
+  const taken =
+    (options.host ? undefined : await portFault(port)) ?? (await portFault(previewPort, 5000));
+  // Behind a proxy only the preview's port is looked at (listening, below, answers for Studio's),
+  // and Studio starts without it: the project can still be opened, and the preview keeps trying.
+  if (taken && options.host)
+    io.err(`${taken.trimEnd()} Studio starts without the app's preview, which keeps trying.\n`);
+  else if (taken) {
     io.err(taken);
     return 1;
   }
