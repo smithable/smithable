@@ -1137,8 +1137,8 @@ ${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.str
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
-      subject: \`About “\${name}”\`,
-      text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
+      subject: w.contactSubject(name),
+      text: \`\${w.contactWrote(\`\${sender.name} (\${sender.email})\`, name)}\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
     });
 `
     : "";

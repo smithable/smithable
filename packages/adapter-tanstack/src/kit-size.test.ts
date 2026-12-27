@@ -64,7 +64,7 @@ const LINES: Record<string, number> = {
   "SelectionBar.tsx": 184,
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
-  "SignIn.tsx": 232,
+  "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
   "Slots.tsx": 352,
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
@@ -141,7 +141,7 @@ const LINES: Record<string, number> = {
   "push-crypto.server.ts": 104,
   "push.server.ts": 363,
   "receipts.server.ts": 348,
-  "refusal.ts": 312,
+  "refusal.ts": 327, // The sign-in library's refusals by their codes, in the app's words.
   "reply-to.ts": 14,
   "review-mail.server.ts": 50,
   "search.ts": 26,
