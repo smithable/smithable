@@ -3918,6 +3918,9 @@ async function authPreview(dir, port, operations, env, check) {
     if (result.code !== 0) throw new Error(result.out);
   }
   const stop = await serve(dir, port + APP_PORT.dev, "dev", {
+    // The dictation harness builds with Vite in this process, leaving NODE_ENV
+    // set to production. These previews need the development sign-in and outbox.
+    NODE_ENV: "development",
     DEV_DOOR_SECRET: DOOR_SECRET,
     MAIL_MODE: "outbox",
     ...env,
