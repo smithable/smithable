@@ -382,7 +382,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     });
   if (command === "style")
     return styleRules(values.dir ?? ".", io, args, {
-      yes: values.yes === true,
+      ...(values.yes ? { yes: true } : {}),
       ...(values.hash !== undefined ? { hash: values.hash } : {}),
       ...(values.revision !== undefined ? { revision: values.revision } : {}),
       ...(values.words !== undefined ? { words: values.words } : {}),
