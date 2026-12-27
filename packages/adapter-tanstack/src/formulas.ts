@@ -325,23 +325,27 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
   /** Whether a formula that gives a date or a text may give none, or an empty one. */
-  const mayBeNone = (e: Expr): boolean => {
+  const mayBeNone = (e: Expr, unmade: boolean): boolean => {
+    const may = (x: Expr) => mayBeNone(x, unmade);
     if (e.kind === "field") {
       const read = model.fields.find((f) => f.name === e.name);
-      return !read?.required || Boolean(read.formula);
+      return unmade || !read?.required || Boolean(read.formula);
     }
     if (e.kind === "text") return e.value === "";
     if (e.kind !== "call") return true;
-    if (e.name === "IF") return e.args.slice(1).some(mayBeNone);
-    return e.name === "DATEADD" ? mayBeNone(e.args[0] as Expr) : !["NOW", "TODAY"].includes(e.name);
+    if (e.name === "IF") return e.args.slice(1).some(may);
+    return e.name === "DATEADD" ? may(e.args[0] as Expr) : !["NOW", "TODAY"].includes(e.name);
   };
 
-  /** What a formula on `row` gives a field of a record, as code: as the field stores it. */
-  const given = (field: FieldIR, formula: Expr, row: string): string => {
+  /**
+   * What a formula on `row` gives a field of a record, as code: as the field stores it. `unmade`:
+   * the row is an empty one, of a record not made yet, where a required field is empty too.
+   */
+  const given = (field: FieldIR, formula: Expr, row: string, unmade = false): string => {
     const code = stored(field, compile(formula, model, row));
     const moment = field.type.kind === "scalar" && field.type.name === "datetime";
     // A date and time is stored as a Date; a formula gives its ISO text, or an empty one.
-    if (!mayBeNone(formula)) return moment ? `new Date(${code})` : code;
+    if (!mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
     const text = /^F\.(t|d|DATEADD)\(/.test(code) ? code : `F.t(${code})`;
     if (moment) return field.required ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
     return emptyAsNone(field, text) ?? code;

@@ -29,7 +29,8 @@ test("an optional address, web address or phone number is stored as empty", asyn
 });
 
 test("an optional date, date and time or choice is stored as empty, and a given one as it is (T6143)", async () => {
-  const none = letter();
+  const old = new Date("2026-01-01T08:00:00Z");
+  const none = letter({ sent: old, other: "2026-01-01", mood: "plain" });
   await runTidy(caller("admin"), none);
   expect(now(none)).toMatchObject({ sent: null, other: null, mood: null });
   const due = new Date("2026-03-01T10:30:00Z");
