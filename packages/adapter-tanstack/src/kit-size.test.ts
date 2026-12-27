@@ -88,7 +88,7 @@ const LINES: Record<string, number> = {
   "call.server.ts": 137,
   "caller.server.ts": 157,
   "chat.css": 231,
-  "clock.ts": 89,
+  "clock.ts": 115, // Find missed times across the recovery window and measure the actual interval.
   "condition.ts": 97,
   "consent.ts": 120,
   "contact-href.ts": 132,
@@ -128,7 +128,7 @@ const LINES: Record<string, number> = {
   "origin.ts": 39,
   "once.server.ts": 69,
   "once.ts": 13,
-  "outgoing.server.ts": 906,
+  "outgoing.server.ts": 909, // Claim a recipient in the same transaction as the queued mail.
   "outgoing.ts": 259,
   "page-guard.ts": 31,
   "params.ts": 116,
@@ -139,7 +139,7 @@ const LINES: Record<string, number> = {
   "person-time.server.ts": 62,
   "push-browser.ts": 75,
   "push-crypto.server.ts": 104,
-  "push.server.ts": 363,
+  "push.server.ts": 364, // Claim a recipient before queueing a recovered push.
   "receipts.server.ts": 348,
   "refusal.ts": 327, // The sign-in library's refusals by their codes, in the app's words.
   "reply-to.ts": 14,
@@ -149,7 +149,7 @@ const LINES: Record<string, number> = {
   "sequence.server.ts": 54,
   "show-window.ts": 116,
   "slots.ts": 95,
-  "sms.server.ts": 437,
+  "sms.server.ts": 438, // Claim a recipient before queueing a recovered text.
   "speech-words.ts": 39,
   "speech.ts": 117,
   "tell.server.ts": 65,
@@ -168,7 +168,7 @@ const LINES: Record<string, number> = {
   "voice-options.ts": 40,
   "where.ts": 268,
   "words.ts": 44,
-  "zoned.ts": 129,
+  "zoned.ts": 134, // Share the deadline check for before-timer reminders.
 };
 
 const KIT = "src/kit/";
