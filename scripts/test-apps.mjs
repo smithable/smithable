@@ -3937,11 +3937,11 @@ async function authPreview(dir, port, operations, env, check) {
   }
 }
 
-async function askQuestion(page, question) {
+async function askQuestion(page, question, name = "Ask") {
   await page.locator('[data-kit="ask-launch"]').click();
-  const sheet = page.getByRole("region", { name: "Ask" });
+  const sheet = page.getByRole("region", { name, exact: true });
   await sheet.getByLabel("Question").fill(question);
-  await sheet.getByRole("button", { name: "Ask", exact: true }).click();
+  await sheet.getByRole("button", { name, exact: true }).click();
   const answer = sheet.locator("[data-answer]").first();
   await answer.waitFor({ timeout: 15000 * P });
   return answer;
@@ -3999,7 +3999,7 @@ async function reviewAndAskFlow(dir, port) {
         const staff = await browser.newPage();
         await signInAs(staff, base, "staff");
         await open(staff, `${base}/guides`);
-        const answer = await askQuestion(staff, "start the newsletter draft");
+        const answer = await askQuestion(staff, "start the newsletter draft", "Ask the workshop");
         await answer.getByText("I can only start tasks here.").waitFor();
         if (
           specFailed(
