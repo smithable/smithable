@@ -264,7 +264,11 @@ function placeSection(
       throw new OperationError(
         `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
         {
-          hint: nearOrNames(other, names, `sections of ${page}`),
+          hint: nearOrNames(
+            other,
+            names.filter((name) => name !== section),
+            `sections of ${page} to place it by`,
+          ),
           plain: plainMissingIn(page, "section", other, names),
         },
       );

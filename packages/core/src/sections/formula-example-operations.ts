@@ -1,7 +1,7 @@
 import type { YamlValue } from "../edit.js";
 import type { CalculatorIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
-import { noField, noSuch } from "../plain.js";
+import { noSuch, plainMissingIn } from "../plain.js";
 import { nearOrNames } from "../suggest.js";
 import { fieldPath } from "./model-operations.js";
 
@@ -27,7 +27,13 @@ function exampleTarget(
     const m = ir.models.find((x) => x.name === model);
     const f = m?.fields.find((x) => x.name === field);
     if (!m) throw noSuch("model", model, ir);
-    if (!f) throw noField(model, field, ir);
+    // Only a field with a formula can have an example, so only those are offered.
+    const computed = m.fields.filter((x) => x.formula).map((x) => x.name);
+    if (!f)
+      throw new OperationError(`${model} has no field named "${field}".`, {
+        hint: nearOrNames(field, computed, `formula fields of ${model}`),
+        plain: plainMissingIn(model, "field", field, computed),
+      });
     if (!f.formula)
       throw new OperationError(`${name} has no formula, so an example has nothing to check.`);
     return {

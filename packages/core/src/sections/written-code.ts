@@ -38,7 +38,7 @@ export function checkNewName(
 ): void {
   if (!names.includes(from))
     throw new OperationError(`There is no ${kind} named "${from}".`, {
-      hint: nearOrNames(from, names, `${kind}s`),
+      hint: nearOrNames(from, names, kind === "query" ? "queries" : "actions"),
       plain: plainMissing(kind, from, names),
     });
   if (to === from) throw new OperationError(`The ${kind} is already called ${from}.`);

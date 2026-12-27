@@ -59,3 +59,13 @@ test("an unknown field is told what there is, by the check and by an operation",
     "The fields of Item: name, note.",
   );
 });
+
+test("a removal that leaves a name behind gets no list to pick another from", () => {
+  const menu = spec.replace("pages:\n", "siteNavigation: [shelves]\npages:\n");
+  const result = applyOperation({ spec: menu }, "editSpec", {
+    text: menu.replace("  shelves: { crud: Shelf }\n", ""),
+  });
+  if (result.ok) throw new Error(`not refused: ${result.description}`);
+  expect(result.diagnostics).toMatchObject([{ code: "unknown-page" }]);
+  expect(result.diagnostics[0]?.hint).toBeUndefined();
+});
