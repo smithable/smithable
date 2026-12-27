@@ -99,3 +99,11 @@ test("a named flow needs both a call for its example and the actual failure chec
   ])
     assert.throws(() => evidence(source, links), /Missing/);
 });
+
+test("template anchors keep the values in a failure and match the whole expression", () => {
+  const source =
+    'async function flow() { if (status !== 403) throw new Error(`got ${status}`); } if (example === "app") await flow();';
+  const link = (message) => evidence(source, [["app", "flow", message, ["key"]]]);
+  assert.match(link("got ${status}").get("key")[2], /status !== 403/);
+  assert.throws(() => link("got ${other}"), /Missing/);
+});
