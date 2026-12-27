@@ -21,7 +21,7 @@ export function formatNumber(
 ): string {
   if (value === null) return "—";
   if (kind === "money") return moneyText(value, app.currency, compact);
-  if (compact && Math.abs(value) >= 1e4) return compactText(value);
+  if (compact && Math.abs(value) >= 1e3) return compactText(value);
   return numberText(value, { max: kind === "int" ? 0 : 2 });
 }
 
@@ -128,56 +128,82 @@ export function BarChart({
     ...bucketName(bar.key, period, labels, app.timeZone),
   }));
   const dated = named.some((bar) => bar.year);
+  const dense = named.length > 5;
+  const currency = dense && kind === "money" ? (app.currency ?? "EUR") : undefined;
+  const figureClass = `whitespace-nowrap font-semibold tabular-nums ${dense ? "text-[10px]" : "text-xs"}`;
   return (
     <Card data-kit="tile" className="p-card">
-      <h2 className="font-semibold" {...chartTitle(texts)}>
-        {label}
-      </h2>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h2 className="font-semibold" {...chartTitle(texts)}>
+          {label}
+        </h2>
+        {currency && <span className="text-xs text-muted-foreground">{currency}</span>}
+      </div>
       {bars.length === 0 ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
         <>
-          <ol className="mt-6 flex h-56 items-end gap-2 sm:gap-4">
-            {named.map((bar) => {
-              const value = bar.value ?? 0;
-              const negative = value < 0;
-              return (
-                <li key={bar.key} className="flex h-full min-w-0 flex-1 flex-col pt-5">
-                  <span className={`relative flex-1 ${low < 0 ? "mb-5" : ""}`}>
-                    {low < 0 && (
+          <div className="mt-6 overflow-x-auto">
+            <ol className="flex h-56 items-end">
+              {named.map((bar) => {
+                const value = bar.value ?? 0;
+                const negative = value < 0;
+                const figure =
+                  currency && bar.value !== null
+                    ? compactText(bar.value / 100)
+                    : formatNumber(kind, bar.value, app, dense);
+                return (
+                  <li
+                    key={bar.key}
+                    className={`flex h-full flex-1 flex-col pt-5 ${dense ? "px-px" : "px-1 sm:px-2"}`}
+                  >
+                    {/* Reserve the figure's width even though its visible copy sits above or below the bar. */}
+                    <span aria-hidden className={`invisible h-0 ${figureClass}`}>
+                      {figure}
+                    </span>
+                    <span className={`relative flex-1 ${low < 0 ? "mb-5" : ""}`}>
+                      {low < 0 && (
+                        <span
+                          aria-hidden
+                          className="absolute inset-x-0 border-t border-border"
+                          style={{ bottom: percent(-low) }}
+                        />
+                      )}
                       <span
-                        aria-hidden
-                        className="absolute inset-x-0 border-t border-border"
-                        style={{ bottom: percent(-low) }}
-                      />
-                    )}
-                    <span
-                      className="absolute inset-x-0"
-                      style={{
-                        height: percent(Math.abs(value)),
-                        bottom: percent(Math.min(value, 0) - low),
-                      }}
-                    >
-                      <span
-                        aria-hidden
-                        className={`mx-auto block h-full w-full max-w-16 bg-chart-1 ${negative ? "rounded-b-md" : "rounded-t-md"}`}
-                      />
-                      <span
-                        className={`absolute inset-x-0 truncate text-center text-xs font-semibold tabular-nums ${negative ? "top-full pt-1" : "bottom-full pb-1"}`}
+                        className="absolute inset-x-0"
+                        style={{
+                          height: percent(Math.abs(value)),
+                          bottom: percent(Math.min(value, 0) - low),
+                        }}
                       >
-                        {shown(bar.value)}
+                        <span
+                          aria-hidden
+                          className={`mx-auto block h-full w-full max-w-16 bg-chart-1 ${negative ? "rounded-b-md" : "rounded-t-md"}`}
+                        />
+                        <span
+                          data-part="bar-figure"
+                          role="img"
+                          aria-label={shown(bar.value)}
+                          title={shown(bar.value)}
+                          className={`absolute inset-x-0 text-center ${figureClass} ${negative ? "top-full pt-1" : "bottom-full pb-1"}`}
+                        >
+                          {figure}
+                        </span>
                       </span>
                     </span>
-                  </span>
-                  <span className="mt-1 text-center text-xs text-muted-foreground" title={bar.name}>
-                    <span className="block truncate">{bar.short}</span>
-                    {/* Every bar has the line when one does, so the baselines stay aligned. */}
-                    {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
+                    <span
+                      className="mt-1 w-0 min-w-full text-center text-xs text-muted-foreground"
+                      title={bar.name}
+                    >
+                      <span className="block truncate">{bar.short}</span>
+                      {/* Every bar has the line when one does, so the baselines stay aligned. */}
+                      {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
           <ChartValues rows={named} shown={shown} />
         </>
       )}

@@ -306,7 +306,7 @@ test("a pie and a donut read without colour: a line between slices, and each num
     const drawn = chart(view, [1, 0, 1, 2]);
     // Every slice, then over them a line in the card's colour where each one starts.
     expect(marks(drawn).map((m) => m.type)).toEqual([
-      ...["circle", "circle", "circle"],
+      ...["path", "path", "path"],
       ...["line", "line", "line"],
     ]);
     const lines = all(drawn, "line").map((l) => l.props);
@@ -319,6 +319,7 @@ test("a pie and a donut read without colour: a line between slices, and each num
     expect(all(drawn, "li").map((li) => text(li))).toEqual(["Drip1", "Spin1", "Mist2"]);
     // One slice alone has no neighbour.
     expect(all(chart(view, [3]), "line")).toEqual([]);
+    expect(all(chart(view, [3]), "circle")).toHaveLength(1);
   }
 });
 
@@ -345,6 +346,28 @@ test("a line beside a very small slice leaves the slice to be seen", () => {
   }
 });
 
+test("pie and donut sectors meet at the same endpoints, including at the closing seam", () => {
+  const chart = (view: string) =>
+    kit.Chart({
+      view,
+      label: "Shares",
+      kind: "int",
+      app,
+      buckets: [
+        { key: "a", value: 1 },
+        { key: "b", value: 1 },
+      ],
+    });
+  expect(all(chart("pie"), "path").map((path) => path.props.d)).toEqual([
+    "M 50 50 L 100 50 A 50 50 0 0 1 0 50 Z",
+    "M 50 50 L 0 50 A 50 50 0 0 1 100 50 Z",
+  ]);
+  expect(all(chart("donut"), "path").map((path) => path.props.d)).toEqual([
+    "M 74 50 L 98 50 A 48 48 0 0 1 2 50 L 26 50 A 24 24 0 0 0 74 50 Z",
+    "M 26 50 L 2 50 A 48 48 0 0 1 98 50 L 74 50 A 24 24 0 0 0 26 50 Z",
+  ]);
+});
+
 test.each(["pie", "donut"])(
   "a %s uses the full table when more than five slices would show",
   (view) => {
@@ -357,7 +380,7 @@ test.each(["pie", "donut"])(
         buckets: values.map((value, i) => ({ key: `m${i}`, value })),
       });
     const five = chart([1, 0, 2, 3, 4, 5, null]);
-    expect(all(five, "circle").map((mark) => mark.props.stroke)).toEqual(
+    expect(all(five, "path").map((mark) => mark.props.fill)).toEqual(
       [1, 2, 3, 4, 5].map((i) => `var(--chart-${i})`),
     );
     const crowded = chart([1, 2, 3, 4, 5, 6, 0, null]);
@@ -408,6 +431,36 @@ test.each([
   expect(all(drawn, "td").map(text)).toEqual(expected);
 });
 
+test("a twelve-month money chart uses whole compact labels and keeps exact amounts", () => {
+  const amounts = [1_234_050, -980_000, 45_000, 0, null, 1_875_025];
+  const drawn = BarChart({
+    label: "Invoicing",
+    kind: "money",
+    app,
+    period: "month",
+    bars: [...amounts, ...amounts].map((value, i) => ({
+      key: `2026-${String(i + 1).padStart(2, "0")}`,
+      value,
+    })),
+  });
+  const figures = all(drawn, "span").filter((span) => span.props["data-part"] === "bar-figure");
+  const short = ["12.3K", "−9.8K", "450", "0", "—", "18.8K"];
+  const exact = ["€12,340.50", "−€9,800.00", "€450.00", "€0.00", "—", "€18,750.25"];
+  expect(figures.map(text)).toEqual([...short, ...short]);
+  expect(figures.map((figure) => figure.props.title)).toEqual([...exact, ...exact]);
+  expect(figures.map((figure) => figure.props["aria-label"])).toEqual([...exact, ...exact]);
+  expect(all(drawn, "h2").map(text)).toEqual(["Invoicing"]);
+  expect(all(drawn, "span").map(text)).toContain("EUR");
+  const widths = all(drawn, "span").filter(
+    (span) => span.props["aria-hidden"] && String(span.props.className).includes("invisible"),
+  );
+  expect(widths.map(text)).toEqual([...short, ...short]);
+  expect(figures.every((figure) => !String(figure.props.className).includes("truncate"))).toBe(
+    true,
+  );
+  expect(all(drawn, "td").map(text)).toEqual([...exact, ...exact]);
+});
+
 test("a week or a month of another year says its year, on a line of its own under the marks", () => {
   const months = ["2025-11", "2025-12", "2026-01"].map((key, i) => ({ key, value: i + 1 }));
   const line = kit.Chart({
@@ -453,7 +506,11 @@ test("a week or a month of another year says its year, on a line of its own unde
   // Bars: every one has the line when one does, so all stand on the same height.
   const under = (bars: { key: string; value: number }[], period: string) =>
     all(BarChart({ label: "Bars", kind: "int", app, bars, period }), "li").map((li) =>
-      text(all(li, "span").find((s) => s.props.title)?.props.children),
+      text(
+        all(li, "span")
+          .filter((s) => s.props.title)
+          .at(-1)?.props.children,
+      ),
     );
   expect(under(months, "month")).toEqual(["Nov2025", "Dec2025", "Jan\u00a0"]);
   expect(under(months.slice(2), "month")).toEqual(["Jan"]);
