@@ -17,6 +17,10 @@ import { dataKey, HEADER, literal, names, SCHEMA_IMPORT, type Texts, tableRef } 
 export const closedBy = (ir: SpecIR, model: ModelIR): ClosedList[] =>
   closedLists(ir).filter((c) => c.child.name === model.name);
 
+/** The lists of a model's own that its record closes. */
+export const closingLists = (ir: SpecIR, model: ModelIR): ClosedList[] =>
+  closedLists(ir).filter((c) => c.parent.name === model.name);
+
 /** Whether deleting a record of the model asks closed.server.ts: it is in such a list, or has one. */
 export const closesOnDelete = (ir: SpecIR, model: ModelIR): boolean =>
   closedLists(ir).some((c) => c.child.name === model.name || c.parent.name === model.name);
@@ -52,8 +56,11 @@ export function closedModule(ir: SpecIR, t: Texts): string {
     return `  {
     parent: ${JSON.stringify(parent.name)},
     child: ${JSON.stringify(child.name)},
+    list: ${JSON.stringify(list.name)},
     key: ${JSON.stringify(key)},
     said: () => w.listClosed(${JSON.stringify(t.field(parent, list).label ?? humanize(list.name))}, ${np.ui}.label),
+    why: () => why(${np.ui}, ${literal(when)}),
+    reads: (viewer, id) => ${np.data}.canRead(viewer, id),
     closed: (tx, ids) =>
       tx.query.${np.tableKey}.findMany({ where: (t, { inArray }) => inArray(t.id, ids)${withLists} }).sync()
         .filter((r) => fits(${literal(when)}, ${row}))
@@ -68,13 +75,15 @@ export function closedModule(ir: SpecIR, t: Texts): string {
   return `${HEADER}// A list that its record closes (docs/design/closed-lines.md): while the record is so, nothing is
 // added to the list, changed, moved or deleted, by anyone. Asked in the change's own transaction.
 import { ${orm} } from "drizzle-orm";
-import type { db } from "#/db";
+import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import { Conflict } from "#/kit/access";
-import { fits } from "#/kit/model";
+import { Conflict, type Viewer } from "#/kit/access";
+import { formatValue } from "#/kit/format";
+import { type Condition, fits, type ModelUi } from "#/kit/model";
 import { BadInput } from "#/kit/refusal";
 ${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}import { w } from "#/kit/words";
-${parents.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+import { app } from "./app";
+${parents.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";\nimport { ${names(m, t).data} } from "./${kebab(m.name)}.server";`).join("\n")}
 ${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
 /** The database or a transaction in it. */
 type Tx = Pick<typeof db, "select" | "query">;
@@ -84,15 +93,33 @@ type Row = Record<string, unknown>;
 interface Closing {
   parent: string;
   child: string;
+  list: string;
   key: string;
   /** The refusal, which says nothing else of the record. */
   said(): string;
+  /** What a page says where the list would have its button. */
+  why(): string;
+  /** Whether the viewer may read this record that closes the list, and so what closes it. */
+  reads(viewer: Viewer | null, id: number): boolean;
   /** Which of these records are closed now. */
   closed(tx: Tx, ids: number[]): number[];
   /** The list's records by their ids. */
   rows(tx: Tx, ids: number[]): Row[];
   /** Which of these records have any in the list, by id (more than once when they have more). */
   holding(tx: Tx, ids: number[]): number[];
+}
+
+/** A condition as a page says it: "Closed while Status is Sent or Paid." */
+function why(ui: ModelUi, when: Condition): string {
+  return w.closedWhile(
+    Object.entries(when).map(([name, wanted]) => {
+      const field = ui.fields.find((f) => f.name === name);
+      return w.fieldIs(
+        field?.label ?? name,
+        w.orList([wanted].flat().map((value) => (field ? formatValue(field, value, app) : String(value)))),
+      );
+    }),
+  );
 }
 
 const CLOSINGS: Closing[] = [
@@ -142,12 +169,22 @@ export function keepListed(tx: Tx, model: string, ids: number[]): void {
   if (closed) throw new BadInput(closed.said());
 }
 
+/** The closed list that keeps one of these records from being deleted: one it is in, or its own with records in it, whoever may read those. */
+function keeping(tx: Tx, model: string, ids: number[]): Closing | undefined {
+  return (
+    closedList(tx, model, rowsOf(tx, model, ids)) ??
+    CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0)
+  );
+}
+
 /** Refuses the records' delete, or their way to the trash, while they are in a closed list or have one with records in it. */
 export function keepWhole(tx: Tx, model: string, ids: number[]): void {
-  keepListed(tx, model, ids);
-  const closed = CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0);
+  const closed = keeping(tx, model, ids);
   if (closed) throw new BadInput(closed.said());
 }
+
+/** Whether keepWhole would refuse this record's delete now, for its page to offer none; it says no more than that. */
+export const staysWhole = (model: string, id: number): boolean => keeping(db, model, [id]) !== undefined;
 
 /** Refuses a merge, a split or their undo that takes a record out of a closed list, puts one into it, or changes one there. */
 export function keepMoves(
@@ -162,6 +199,42 @@ export function keepMoves(
     const closed = closedList(tx, model, [...rows, ...after]);
     if (closed) throw new Conflict(closed.said());
   }
+}
+
+/** A record's lists that are closed now, each by its name with what its page says instead of offering a change. */
+export function listsClosed(model: string, id: number): Record<string, string | undefined> {
+  return Object.fromEntries(
+    CLOSINGS.filter((c) => c.parent === model && c.closed(db, [id]).length > 0).map((c) => [c.list, c.why()]),
+  );
+}
+
+/**
+ * Which of these records are in a list that is closed now, whichever record closes it, each by its id
+ * with what a page says instead of offering a change: while what it is closed, to who may read the
+ * record that closes it; to anyone else no more than the refusal says.
+ */
+export function closedRows(viewer: Viewer | null, model: string, ids: number[]): Record<number, string> {
+  const rows = rowsOf(db, model, ids);
+  const said: Record<number, string> = {};
+  for (const c of CLOSINGS.filter((c) => c.child === model)) {
+    const parents = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
+    const closed = new Map(inParts(parents, (part) => c.closed(db, part)).map((id) => [id, c.reads(viewer, id) ? c.why() : c.said()]));
+    for (const row of rows) {
+      const why = closed.get(row[c.key] as number);
+      if (why) said[row.id as number] ??= why;
+    }
+  }
+  return said;
+}
+
+/** closedRows, for the one record whose own page it is: it can only be read. */
+export const closedIn = (viewer: Viewer | null, model: string, id: number): string | undefined => closedRows(viewer, model, [id])[id];
+
+/** A model's own choices for the reference of a list it closes ("InvoiceLine.invoiceId"), without the records that are closed now. */
+export function openOnly<T extends { value: number }>(model: string, list: string, choices: T[]): T[] {
+  const its = CLOSINGS.filter((c) => c.parent === model && \`\${c.child}.\${c.key}\` === list);
+  const shut = new Set(its.flatMap((c) => inParts(choices.map((o) => o.value), (part) => c.closed(db, part))));
+  return choices.filter((o) => !shut.has(o.value));
 }
 
 /** Of these records, those that are in a closed list now: what they name is not deleted from under them (needed.server.ts). */

@@ -57,6 +57,30 @@ test("the CRM in plain language, with labels from the content file", () => {
   ]);
 });
 
+test("a list that its record closes says while what, and what it stops", () => {
+  const said = (locked: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields:
+      number: string!
+      status: draft | sent | paid
+      lines: { type: "InvoiceLine[]"${locked} }
+  InvoiceLine:
+    fields: { text: string!, invoice: Invoice! }
+`,
+      }).ir as never,
+    ).find((s) => s.concept === "model:Invoice")?.sentences;
+  const closed =
+    "While its status is sent or paid, its lines are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.";
+  expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
+  expect(said("")?.join(" ")).not.toContain("closed");
+});
+
 test("a plugin's section is summarized in its own words", () => {
   const text = `smithable: 0.1
 app: { name: Studio }

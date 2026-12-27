@@ -10354,12 +10354,20 @@ async function formulaFlow(base) {
  * changed and removed, each saved on its own; the invoice's total under them and its summary in
  * the title row and beside the form follow.
  */
-async function addChildFlow(base) {
+async function addChildFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   try {
     await signInAs(page, base, "admin");
-    await open(page, `${base}/invoices/1`);
+    // A draft, since the lines of a sent or paid invoice are closed; one an earlier step has not
+    // sent, and without VAT, so that the lines' sum is the invoice's total.
+    const [draft] = query(
+      dir,
+      `select i.id from invoices i join invoice_lines l on l.invoice_id = i.id
+       where i.status = 'draft' group by i.id having max(l.vat_rate) = 0 order by i.id limit 1`,
+    );
+    if (!draft) throw new Error("no draft without VAT is left to edit");
+    await open(page, `${base}/invoices/${draft.id}`);
     // Its own title, so tabs can be told apart (A 227).
     if (
       !(await page.title()).endsWith(" · Invoices · Invoicely") ||
@@ -10410,8 +10418,22 @@ async function addChildFlow(base) {
       if (i === 100 * P) throw new Error("the total did not go back after the line was removed");
       await page.waitForTimeout(100);
     }
+    // A paid invoice's lines are text: no empty row, no box and no ×, and one line says why (T6036).
+    await open(page, `${base}/invoices/1`);
+    const why = page.locator('[data-part="list-closed"]');
+    await why.waitFor({ timeout: 10000 * P });
+    if ((await why.innerText()) !== "Closed while Status is Sent, Paid or Overdue.")
+      throw new Error(`the closed lines say "${await why.innerText()}"`);
+    if (!(await rows.locator('[data-part="row"]').count()))
+      throw new Error("the paid invoice does not show its lines");
+    for (const [what, offered] of [
+      ["an empty row", rows.locator('[data-part="new-row"]')],
+      ["a box", rows.locator("input, textarea, select")],
+      ["a button", rows.getByRole("button")],
+    ])
+      if (await offered.count()) throw new Error(`the closed lines offer ${what}`);
     console.log(
-      "  ✓ browser: an invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; the total stands in the panel only; the page leads back to the list and says when it changed",
+      "  ✓ browser: a draft invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; a paid one's lines are text and say why; the total stands in the panel only; the page leads back to the list and says when it changed",
     );
   } catch (error) {
     console.log(
@@ -14956,7 +14978,7 @@ test("the session cookie's name and attributes", async () => {
         await periodFlow(dir, base);
         await rowMenuFlow(dir, base);
         await pickFlow(dir, base);
-        await addChildFlow(base);
+        await addChildFlow(dir, base);
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);

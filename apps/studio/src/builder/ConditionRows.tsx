@@ -13,7 +13,7 @@ export function ConditionRows({
   value: unknown;
   onChange: (value: unknown) => void;
 }) {
-  const { model, mode, fixed, computed, references, person } = context;
+  const { model, mode, fixed, computed, references, person, list } = context;
   if (fixed)
     return (
       <div className="space-y-1">
@@ -55,11 +55,16 @@ export function ConditionRows({
                   ["created", "Pay to create a record"],
                   ["condition", "Offer payment for matching records"],
                 ]
-              : [
-                  ["never", mode === "required" ? "Optional" : "Not locked"],
-                  ["always", mode === "required" ? "Always required" : "Once set"],
-                  ["condition", "Only when a condition holds"],
-                ]
+              : list
+                ? [
+                    ["never", "Never closed"],
+                    ["condition", "Closed while a condition holds"],
+                  ]
+                : [
+                    ["never", mode === "required" ? "Optional" : "Not locked"],
+                    ["always", mode === "required" ? "Always required" : "Once set"],
+                    ["condition", "Only when a condition holds"],
+                  ]
           }
           onChange={(event) =>
             onChange(

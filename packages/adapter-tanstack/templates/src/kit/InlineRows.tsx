@@ -37,6 +37,7 @@ export function InlineRows({
   create,
   update,
   remove,
+  closed = {},
   options,
   sum,
   beside,
@@ -52,6 +53,8 @@ export function InlineRows({
   create?: (values: Values, once: Once) => Promise<void>;
   update?: (id: number, values: Values) => Promise<void>;
   remove?: (id: number) => Promise<void>;
+  /** The rows that can only be read now, by id, each with why (closed-lines.md §5). */
+  closed?: Record<number, string>;
   /** The choices for the rows' references. */
   options?: Options;
   /** The parent's own total of these rows, shown under them. */
@@ -100,8 +103,14 @@ export function InlineRows({
               label={label}
               options={options}
               beside={beside}
-              save={editable && update ? (values) => update(row.id, values) : undefined}
-              remove={editable && remove ? () => remove(row.id) : undefined}
+              save={
+                editable && update && !closed[row.id]
+                  ? (values) => update(row.id, values)
+                  : undefined
+              }
+              remove={editable && remove && !closed[row.id] ? () => remove(row.id) : undefined}
+              hasRemove={editable && Boolean(remove)}
+              closed={editable ? closed[row.id] : undefined}
             />
           ))}
           {editable && create && (
@@ -144,6 +153,7 @@ function InlineRow({
   save,
   remove,
   hasRemove,
+  closed,
   options,
   beside,
 }: {
@@ -153,8 +163,10 @@ function InlineRow({
   label: string;
   save?: (values: Values, once: Once) => Promise<void>;
   remove?: () => Promise<void>;
-  /** The empty row keeps the remove column's place. */
+  /** The empty row and a closed one keep the remove column's place. */
   hasRemove?: boolean;
+  /** Why the row can only be read, under it. */
+  closed?: string;
   options?: Options;
   beside?: RowsBeside;
 }) {
@@ -338,6 +350,16 @@ function InlineRow({
           </TableCell>
         )}
       </TableRow>
+      {closed && (
+        <TableRow data-part="row-closed">
+          <TableCell
+            colSpan={fields.length + (hasRemove ? 1 : 0)}
+            className="pt-0 text-xs text-muted-foreground"
+          >
+            {closed}
+          </TableCell>
+        </TableRow>
+      )}
       {error && (
         <TableRow>
           <TableCell

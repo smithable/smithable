@@ -15271,7 +15271,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/ModelForm.tsx": "d6f816bc kit",
@@ -15347,7 +15347,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25387,7 +25387,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -25460,7 +25460,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -43792,7 +43792,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -43882,7 +43882,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53333,7 +53333,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "d6f816bc kit",
@@ -53405,7 +53405,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -60202,7 +60202,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -60275,7 +60275,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72187,7 +72187,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -72271,7 +72271,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72964,11 +72964,13 @@ import { db } from "#/db";
 import { auditLog } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { BadInput } from "#/kit/refusal";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { businessProfileData } from "./business-profile.server";
 import { clientData } from "./client.server";
 import { invoiceData } from "./invoice.server";
+import { invoiceLineData } from "./invoice-line.server";
 import { businessProfiles } from "#/generated/use/business-profile.server";
 import { clients } from "#/generated/use/client.server";
 import { invoices } from "#/generated/use/invoice.server";
@@ -73689,6 +73691,23 @@ describe("the audit log", () => {
     expect(row(oldest.id)).toBeUndefined();
   });
 });
+
+describe("Invoice closes its lines", () => {
+  test("nothing is added, moved or deleted in them until it is open again", async () => {
+    const viewer = signedIn("admin");
+    const closed = insertInvoice(viewer.id, {"status":"sent"});
+    const row = insertInvoiceLine(viewer.id, { invoiceId: closed.id });
+    await expect(invoiceLineData.create(viewer, { ...invoiceLineValues(viewer.id), invoiceId: closed.id } as never)).rejects.toThrow(BadInput);
+    const open = insertInvoice(viewer.id, {"status":"draft"});
+    await expect(invoiceLineData.update(viewer, row.id, { invoiceId: open.id })).rejects.toThrow(BadInput);
+    await expect(invoiceLineData.remove(viewer, row.id)).rejects.toThrow(BadInput);
+    await expect(invoiceData.remove(viewer, closed.id)).rejects.toThrow(BadInput);
+    expect(db.select().from(schema.invoiceLines).all().find((r) => r.id === row.id)).toEqual(row);
+    db.update(schema.invoices).set({"status":"draft"}).where(eq(schema.invoices.id, closed.id)).run();
+    await invoiceLineData.update(viewer, row.id, { invoiceId: open.id });
+    await invoiceLineData.remove(viewer, row.id);
+  });
+});
 "
 `;
 
@@ -73762,7 +73781,7 @@ export async function runDuplicate(viewer: Viewer | null, id: number, asked: z.o
     outgoing(tx, viewer, "Invoice", "created", created);
     outgoing(tx, viewer, "Invoice", "duplicate", created);
     const linesCopies = lines.map((item) => {
-      const copy = tx.insert(schema.invoiceLines).values({ ...invoiceLineData.checkCreate(tx, viewer, { ...item, invoiceId: created.id }), ownerId: personOf(viewer) }).returning().get();
+      const copy = tx.insert(schema.invoiceLines).values({ ...invoiceLineData.checkCreate(tx, viewer, { ...item, invoiceId: created.id }, ["invoiceId"]), ownerId: personOf(viewer) }).returning().get();
       audit(tx, viewer, { action: "created", model: "InvoiceLine", record: copy.id, details: { by: "duplicate" } });
       return copy;
     });
@@ -77072,6 +77091,200 @@ import "#/kit/receipts.server";
 "
 `;
 
+exports[`../../../examples/invoicing/smithable.yml > file list and generated code > src/generated/closed.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// A list that its record closes (docs/design/closed-lines.md): while the record is so, nothing is
+// added to the list, changed, moved or deleted, by anyone. Asked in the change's own transaction.
+import { inArray } from "drizzle-orm";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { Conflict, type Viewer } from "#/kit/access";
+import { formatValue } from "#/kit/format";
+import { type Condition, fits, type ModelUi } from "#/kit/model";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
+import { app } from "./app";
+import { invoiceUi } from "./invoice";
+import { invoiceData } from "./invoice.server";
+
+/** The database or a transaction in it. */
+type Tx = Pick<typeof db, "select" | "query">;
+type Row = Record<string, unknown>;
+
+/** One such list: the record that closes it, and the reference its own records have to that one. */
+interface Closing {
+  parent: string;
+  child: string;
+  list: string;
+  key: string;
+  /** The refusal, which says nothing else of the record. */
+  said(): string;
+  /** What a page says where the list would have its button. */
+  why(): string;
+  /** Whether the viewer may read this record that closes the list, and so what closes it. */
+  reads(viewer: Viewer | null, id: number): boolean;
+  /** Which of these records are closed now. */
+  closed(tx: Tx, ids: number[]): number[];
+  /** The list's records by their ids. */
+  rows(tx: Tx, ids: number[]): Row[];
+  /** Which of these records have any in the list, by id (more than once when they have more). */
+  holding(tx: Tx, ids: number[]): number[];
+}
+
+/** A condition as a page says it: "Closed while Status is Sent or Paid." */
+function why(ui: ModelUi, when: Condition): string {
+  return w.closedWhile(
+    Object.entries(when).map(([name, wanted]) => {
+      const field = ui.fields.find((f) => f.name === name);
+      return w.fieldIs(
+        field?.label ?? name,
+        w.orList([wanted].flat().map((value) => (field ? formatValue(field, value, app) : String(value)))),
+      );
+    }),
+  );
+}
+
+const CLOSINGS: Closing[] = [
+  {
+    parent: "Invoice",
+    child: "InvoiceLine",
+    list: "lines",
+    key: "invoiceId",
+    said: () => w.listClosed("Lines", invoiceUi.label),
+    why: () => why(invoiceUi, { status: ["sent", "paid", "overdue"] }),
+    reads: (viewer, id) => invoiceData.canRead(viewer, id),
+    closed: (tx, ids) =>
+      tx.query.invoices.findMany({ where: (t, { inArray }) => inArray(t.id, ids) }).sync()
+        .filter((r) => fits({ status: ["sent", "paid", "overdue"] }, r))
+        .map((r) => r.id),
+    rows: (tx, ids) => tx.select().from(schema.invoiceLines).where(inArray(schema.invoiceLines.id, ids)).all(),
+    holding: (tx, ids) =>
+      tx.select({ id: schema.invoiceLines.invoiceId }).from(schema.invoiceLines).where(inArray(schema.invoiceLines.invoiceId, ids)).all().map((r) => r.id as number),
+  },
+];
+
+/** A read of many ids in parts, within SQLite's limit on a statement's values. */
+function inParts<T>(ids: number[], read: (part: number[]) => T[]): T[] {
+  const all = [...new Set(ids)];
+  return Array.from({ length: Math.ceil(all.length / 1000) }, (_, i) => read(all.slice(i * 1000, (i + 1) * 1000))).flat();
+}
+
+/** The first list of a closed record that one of these rows is in, or would be; \`freed\` are references the spec itself fills. */
+function closedList(tx: Tx, model: string, rows: Row[], freed: readonly string[] = []): Closing | undefined {
+  return CLOSINGS.find((c) => {
+    if (c.child !== model || freed.includes(c.key)) return false;
+    const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
+    return inParts(ids, (part) => c.closed(tx, part)).length > 0;
+  });
+}
+
+const rowsOf = (tx: Tx, model: string, ids: number[]): Row[] => {
+  const its = CLOSINGS.find((c) => c.child === model);
+  return its ? inParts(ids, (part) => its.rows(tx, part)) : [];
+};
+
+/** Refuses a new record in a closed list. */
+export function keepOpen(tx: Tx, model: string, row: object, freed?: readonly string[]): void {
+  const closed = closedList(tx, model, [row as Row], freed);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses a change to a record in a closed list, or one that moves it into one; what an action itself sets is \`freed\`. */
+export function keepUnchanged(tx: Tx, model: string, before: object, given: object, freed: readonly string[]): void {
+  const was = before as Row;
+  const changed = Object.entries(given).filter(
+    ([key, value]) => value !== undefined && !freed.includes(key) && JSON.stringify(value ?? null) !== JSON.stringify(was[key] ?? null),
+  );
+  if (!changed.length) return;
+  const closed = closedList(tx, model, [was, { ...was, ...Object.fromEntries(changed) }]);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Refuses to take records of a closed list away, or back out of the trash into it. */
+export function keepListed(tx: Tx, model: string, ids: number[]): void {
+  const closed = closedList(tx, model, rowsOf(tx, model, ids));
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** The closed list that keeps one of these records from being deleted: one it is in, or its own with records in it, whoever may read those. */
+function keeping(tx: Tx, model: string, ids: number[]): Closing | undefined {
+  return (
+    closedList(tx, model, rowsOf(tx, model, ids)) ??
+    CLOSINGS.find((c) => c.parent === model && inParts(inParts(ids, (part) => c.holding(tx, part)), (part) => c.closed(tx, part)).length > 0)
+  );
+}
+
+/** Refuses the records' delete, or their way to the trash, while they are in a closed list or have one with records in it. */
+export function keepWhole(tx: Tx, model: string, ids: number[]): void {
+  const closed = keeping(tx, model, ids);
+  if (closed) throw new BadInput(closed.said());
+}
+
+/** Whether keepWhole would refuse this record's delete now, for its page to offer none; it says no more than that. */
+export const staysWhole = (model: string, id: number): boolean => keeping(db, model, [id]) !== undefined;
+
+/** Refuses a merge, a split or their undo that takes a record out of a closed list, puts one into it, or changes one there. */
+export function keepMoves(
+  tx: Tx,
+  plan: { moved?: { model: string; key: string; id: number }[]; changed?: { model: string; id: number }[] },
+  to: number,
+): void {
+  for (const model of new Set(CLOSINGS.map((c) => c.child))) {
+    const moved = (plan.moved ?? []).filter((m) => m.model === model);
+    const rows = rowsOf(tx, model, [...moved, ...(plan.changed ?? []).filter((c) => c.model === model)].map((m) => m.id));
+    const after = moved.map((m) => ({ [m.key]: to }));
+    const closed = closedList(tx, model, [...rows, ...after]);
+    if (closed) throw new Conflict(closed.said());
+  }
+}
+
+/** A record's lists that are closed now, each by its name with what its page says instead of offering a change. */
+export function listsClosed(model: string, id: number): Record<string, string | undefined> {
+  return Object.fromEntries(
+    CLOSINGS.filter((c) => c.parent === model && c.closed(db, [id]).length > 0).map((c) => [c.list, c.why()]),
+  );
+}
+
+/**
+ * Which of these records are in a list that is closed now, whichever record closes it, each by its id
+ * with what a page says instead of offering a change: while what it is closed, to who may read the
+ * record that closes it; to anyone else no more than the refusal says.
+ */
+export function closedRows(viewer: Viewer | null, model: string, ids: number[]): Record<number, string> {
+  const rows = rowsOf(db, model, ids);
+  const said: Record<number, string> = {};
+  for (const c of CLOSINGS.filter((c) => c.child === model)) {
+    const parents = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
+    const closed = new Map(inParts(parents, (part) => c.closed(db, part)).map((id) => [id, c.reads(viewer, id) ? c.why() : c.said()]));
+    for (const row of rows) {
+      const why = closed.get(row[c.key] as number);
+      if (why) said[row.id as number] ??= why;
+    }
+  }
+  return said;
+}
+
+/** closedRows, for the one record whose own page it is: it can only be read. */
+export const closedIn = (viewer: Viewer | null, model: string, id: number): string | undefined => closedRows(viewer, model, [id])[id];
+
+/** A model's own choices for the reference of a list it closes ("InvoiceLine.invoiceId"), without the records that are closed now. */
+export function openOnly<T extends { value: number }>(model: string, list: string, choices: T[]): T[] {
+  const its = CLOSINGS.filter((c) => c.parent === model && \`\${c.child}.\${c.key}\` === list);
+  const shut = new Set(its.flatMap((c) => inParts(choices.map((o) => o.value), (part) => c.closed(db, part))));
+  return choices.filter((o) => !shut.has(o.value));
+}
+
+/** Of these records, those that are in a closed list now: what they name is not deleted from under them (needed.server.ts). */
+export function inClosedList(tx: Tx, model: string, ids: number[]): number[] {
+  const rows = rowsOf(tx, model, ids).filter((row) => !row.deletedAt);
+  return CLOSINGS.filter((c) => c.child === model).flatMap((c) => {
+    const closed = new Set(inParts(rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number"), (part) => c.closed(tx, part)));
+    return rows.filter((row) => closed.has(row[c.key] as number)).map((row) => row.id as number);
+  });
+}
+"
+`;
+
 exports[`../../../examples/invoicing/smithable.yml > file list and generated code > src/generated/custom.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 /** What a page of your own (src/custom/pages/) is given: its name and texts. */
@@ -78181,6 +78394,7 @@ import { clientData } from "./client.server";
 import { invoiceLineUi } from "./invoice-line";
 import { invoiceUi, type InvoiceSettable } from "./invoice";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
+import { keepWhole } from "./closed.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -78798,6 +79012,7 @@ export const invoiceData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "Invoice", [id]);
         const used = usedBy(tx, id, String(row.number ?? id));
         if (used) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);
         const gone = tx.delete(schema.invoices).where(eq(schema.invoices.id, id)).returning().get();
@@ -78832,6 +79047,7 @@ export const invoiceData = {
       .all()
       .filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepWhole(tx, "Invoice", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -78896,6 +79112,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
+import { listsClosed, staysWhole, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -79060,17 +79277,25 @@ export const getInvoice = createServerFn()
     const viewer = await currentViewer();
     const row = await invoiceData.get(viewer, id);
     if (!row) return null;
+    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.
+    const shut = listsClosed("Invoice", id);
     return {
       row,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !staysWhole("Invoice", id),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
-export const invoiceOptions = createServerFn().handler(async () =>
-  asPerson(async () => invoiceData.options(await currentViewer())),
-);
+export const invoiceOptions = createServerFn()
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.enum(["InvoiceLine.invoiceId"]).optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await invoiceData.options(await currentViewer());
+      return list ? openOnly("Invoice", list, all) : all;
+    }),
+  );
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
@@ -79174,6 +79399,7 @@ import { afterChange, afterDelete } from "./hooks";
 import { invoiceData } from "./invoice.server";
 import { type InvoiceLineSettable } from "./invoice-line";
 import { withInvoiceLineFormulas } from "./invoice-line.formulas";
+import { keepOpen, keepUnchanged, keepWhole } from "./closed.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -79269,8 +79495,9 @@ export const invoiceLineData = {
    * What a new invoice line must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable): InvoiceLineSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable, opens: readonly string[] = []): InvoiceLineSettable {
     const values = given;
+    keepOpen(tx, "InvoiceLine", values, opens);
     checkReferences(viewer, values);
 
     valueGiven(values, REQUIRED);
@@ -79282,8 +79509,9 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceLineSettable> {
     const updated = given;
+    keepUnchanged(tx, "InvoiceLine", before, updated, what === "changed" ? [] : frees);
     checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
@@ -79605,7 +79833,7 @@ export const invoiceLineData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
@@ -79636,7 +79864,7 @@ export const invoiceLineData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || invoiceLineAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
@@ -79674,6 +79902,7 @@ export const invoiceLineData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceLineAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "InvoiceLine", [id]);
         const gone = tx.delete(schema.invoiceLines).where(eq(schema.invoiceLines.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "InvoiceLine", record: id, title: gone.description });
@@ -79702,6 +79931,7 @@ export const invoiceLineData = {
       .all()
       .filter((row) => allows(invoiceLineAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepWhole(tx, "InvoiceLine", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -79737,6 +79967,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { invoiceLineDefaults, withInvoiceLineFormulas } from "./invoice-line.formulas";
 import { invoiceLineAccess, invoiceLineData } from "./invoice-line.server";
+import { closedIn as whyClosed } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -79841,10 +80072,14 @@ export const getInvoiceLine = createServerFn()
     const viewer = await currentViewer();
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
+    // In a list its record has closed: its page can only be read, and says why.
+    const closedIn = whyClosed(viewer, "InvoiceLine", id);
     return {
       row,
-      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId),
+      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,
+      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId) && !closedIn,
+      // Said to whoever could change it were it open.
+      closedIn: allows(invoiceLineAccess.write, viewer, row.ownerId) ? closedIn : undefined,
     };
   });
 
@@ -83920,6 +84155,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "generated: src/generated/client.server.ts",
   "generated: src/generated/client.ts",
   "generated: src/generated/clocks.server.ts",
+  "generated: src/generated/closed.server.ts",
   "generated: src/generated/custom.ts",
   "generated: src/generated/dev-door.server.ts",
   "generated: src/generated/hooks.ts",
@@ -84136,8 +84372,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "bdee32e3 generated",
   "src/db/seed.ts": "460fe8e6 generated",
-  "src/generated/access.test.ts": "8722c2a6 generated",
-  "src/generated/actions/duplicate.server.ts": "cb637767 generated",
+  "src/generated/access.test.ts": "e72aad86 generated",
+  "src/generated/actions/duplicate.server.ts": "0c7654d7 generated",
   "src/generated/actions/duplicate.ts": "94a83ab5 generated",
   "src/generated/actions/mark-overdue.server.ts": "d9bf6e48 generated",
   "src/generated/actions/mark-overdue.ts": "21684ed9 generated",
@@ -84159,6 +84395,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.server.ts": "84e78b69 generated",
   "src/generated/client.ts": "b54244c1 generated",
   "src/generated/clocks.server.ts": "86f2820d generated",
+  "src/generated/closed.server.ts": "019a1f2e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c150aebe generated",
   "src/generated/hooks.ts": "40fa70dd generated",
@@ -84166,15 +84403,15 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "1d2feac8 generated",
-  "src/generated/invoice-line.ts": "0a5d8b73 generated",
+  "src/generated/invoice-line.server.ts": "a697bad3 generated",
+  "src/generated/invoice-line.ts": "14ea9989 generated",
   "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "6c2fd40e generated",
   "src/generated/invoice.import.server.ts": "3b3b723a generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "e85557d4 generated",
-  "src/generated/invoice.server.ts": "209d661f generated",
-  "src/generated/invoice.ts": "d2b7c8be generated",
+  "src/generated/invoice.server.ts": "ef23657f generated",
+  "src/generated/invoice.ts": "4d889208 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "a202e0d4 generated",
   "src/generated/pages.ts": "97850e87 generated",
@@ -84207,7 +84444,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -84293,7 +84530,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -97476,7 +97713,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -97557,7 +97794,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -103659,7 +103896,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -103740,7 +103977,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112038,7 +112275,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -112114,7 +112351,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113485,7 +113722,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/ModelForm.tsx": "d6f816bc kit",
   "src/kit/ModelTable.tsx": "390403fe kit",
@@ -113540,7 +113777,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -118341,7 +118578,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -118418,7 +118655,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126930,7 +127167,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "d6f816bc kit",
@@ -126992,7 +127229,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -143650,7 +143887,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
@@ -143736,7 +143973,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -153007,7 +153244,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -153090,7 +153327,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -195007,7 +195244,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "ec1e4ccf kit",
   "src/kit/ImportDialog.tsx": "cecec0dd kit",
-  "src/kit/InlineRows.tsx": "c1f874ee kit",
+  "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "08db7b11 kit",
@@ -195117,7 +195354,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c80a36b2 kit",
+  "src/kit/words/en.ts": "a574fd41 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
