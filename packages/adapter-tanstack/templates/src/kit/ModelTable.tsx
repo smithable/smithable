@@ -1,5 +1,6 @@
 // Smithable app kit: a table of records for any model. Choice values show as badges.
 // To customize a table, copy this file into src/custom/components/ and edit the copy.
+
 import {
   ArrowDown,
   ArrowUp,
@@ -27,6 +28,7 @@ import { AiMarked, type PictureKind } from "./AiMark";
 import { AppLink } from "./AppLink";
 import { csvName, csvOf, download } from "./csv";
 import { pictureSet, versioned } from "./file-address";
+import { focusAfter } from "./focus";
 import { displayValue, formatValue, numberText } from "./format";
 import { MoreOnScroll } from "./MoreOnScroll";
 import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row } from "./model";
@@ -122,11 +124,23 @@ interface ModelTableProps<R extends Row> {
 
 /** "1–50 of 1,234" and Previous / Next, under a table that is one page of a longer list. */
 export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row>["paging"]>) {
+  const pager = useRef<HTMLElement>(null);
+  const requested = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (requested.current === page)
+      focusAfter(() => pager.current?.querySelector("button:enabled"));
+    requested.current = undefined;
+  }, [page]);
+  const go = (next: number) => {
+    requested.current = next;
+    to(next);
+  };
   if (total <= size) return null;
   const last = Math.max(1, Math.ceil(total / size));
   const number = (n: number) => numberText(n);
   return (
     <nav
+      ref={pager}
       aria-label={w.pages}
       data-part="pager"
       className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-muted-foreground"
@@ -139,11 +153,11 @@ export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row
         )}
       </span>
       <span className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => to(page - 1)}>
+        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => go(page - 1)}>
           <ChevronLeft aria-hidden />
           {w.previous}
         </Button>
-        <Button variant="outline" size="sm" disabled={page >= last} onClick={() => to(page + 1)}>
+        <Button variant="outline" size="sm" disabled={page >= last} onClick={() => go(page + 1)}>
           {w.next}
           <ChevronRight aria-hidden />
         </Button>

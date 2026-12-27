@@ -1,11 +1,13 @@
 // Smithable app kit: what to do with the chosen records (docs/design/actions.md §9): each action
 // that fits at least one of them, with how many it applies to, and Delete. One run, all or none.
-import { type ReactNode, useRef, useState } from "react";
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { focusAfter } from "./focus";
 import { selectionHeight } from "./measure";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
@@ -71,6 +73,11 @@ export function SelectionBar({
   // A delete refused because other records point to one of them: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const confirm = useRef<HTMLDialogElement>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+  const finished = !count && !busy && !!message;
+  useEffect(() => {
+    if (finished) focusAfter(() => result.current);
+  }, [finished]);
   const counted = (done: number, skipped: number, verb: string) =>
     w.counted(done, noun[0], noun[1], verb, skipped);
   const words = (error: unknown, changes = true) =>
@@ -148,6 +155,7 @@ export function SelectionBar({
       )}
       {(message || failure) && (
         <p
+          ref={result}
           role={failure ? "alert" : "status"}
           className={
             failure ? "mt-2 text-sm text-destructive" : "mt-2 text-sm text-muted-foreground"
