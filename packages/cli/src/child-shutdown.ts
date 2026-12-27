@@ -1,9 +1,14 @@
-import type { ChildProcess } from "node:child_process";
 import { constants } from "node:os";
 
 export const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 type ShutdownSignal = (typeof SHUTDOWN_SIGNALS)[number];
 const STOP_GRACE = 5_000;
+
+interface OwnedProcess {
+  readonly pid?: number | undefined;
+  kill(signal: NodeJS.Signals): boolean;
+  once(event: "exit" | "close" | "error", listener: () => void): unknown;
+}
 
 const active = new Set<{
   stop: (signal: ShutdownSignal) => Promise<void>;
@@ -22,7 +27,7 @@ function killRemaining(): void {
 }
 
 /** Keep responsibility for a child and the processes it starts until it finishes. */
-export function ownedChild<C extends ChildProcess>(start: (detached: boolean) => C) {
+export function ownedChild<C extends OwnedProcess>(start: (detached: boolean) => C) {
   const detached = process.platform !== "win32";
   const child = start(detached);
   const gone = Promise.withResolvers<void>();
