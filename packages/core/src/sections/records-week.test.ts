@@ -84,3 +84,29 @@ test("a records section as dates: the date by type or by name, and its end from 
     "Dates need a stored date to place each record by; Note has none.",
   ]);
 });
+
+test("dates refuse a computed end, which would end the record at its start (T5630)", () => {
+  const fair = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Fairs }
+models:
+  Fair: { fields: { name: string!, day: date!, days: int!, last: { type: date, formula: 'DATEADD(day, days, "day")' } } }
+pages:
+  home: { route: /, landing: { hero: {}, fairs: { records: Fair } } }
+  fairs: { crud: Fair }
+`,
+  }).ir;
+  if (!fair) throw new Error("the fairs do not read");
+  const said = (layout: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home:\n    sections: { fairs: { layout: ${layout}, line: [day, last] } }\n`,
+      },
+      fair,
+      [],
+    ).diagnostics.map((d) => d.message);
+  expect(said("dates")).toEqual(['"line" of dates needs a stored end: last of Fair is computed.']);
+  expect(said("list")).toEqual([]);
+});

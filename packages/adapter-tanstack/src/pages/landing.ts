@@ -404,7 +404,16 @@ export function landingRoute(
     // Dates are those to come, asked for when the page is read: from this moment, or for a date
     // alone from today in the app's time zone. One with an end stays until it is over.
     const coming = [dates?.starts, dates?.ends].flatMap((f) => (f ? [comingRange(model, f)] : []));
-    const more = coming.length > 1 ? `or(${coming.join(", ")})` : coming[0];
+    // One without a start has no day to stand by, whatever its end.
+    const more =
+      dates && coming.length > 1
+        ? allOf([
+            dates.starts.required
+              ? undefined
+              : `isNotNull(${names(model, t).table}.${dates.starts.name})`,
+            `or(${coming.join(", ")})`,
+          ])
+        : coming[0];
     return `${JSON.stringify(s.name)}: ${rowsOf(model.name, s.where, order, s.limit ?? 6, more)}`;
   });
   if (loads && hero && facts.length) {

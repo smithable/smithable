@@ -431,6 +431,18 @@ export function readSectionLooks(
         );
         delete look.line;
       }
+      // An end is asked for in the query, so a computed one would end the record at its start.
+      if (look.layout === "dates" && model && Array.isArray(look.line)) {
+        const [first, end] = cardLine(model, look.line) ?? [];
+        if (end?.formula && first === datesBy(model, look)?.starts) {
+          ctx.error(
+            options.find((option) => option.key === "line")?.value ?? entry.value,
+            "invalid-value",
+            `"line" of dates needs a stored end: ${end.name} of ${model.name} is computed.`,
+          );
+          delete look.line;
+        }
+      }
     }
     // A mediaText's field is dark, on an inverse band; a call to action's light field is on the
     // page's own surface, in place of its primary box, under no band.

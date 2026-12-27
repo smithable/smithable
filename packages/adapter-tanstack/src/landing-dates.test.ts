@@ -70,6 +70,11 @@ test("one with an end stays until it is over, and says its times once", () => {
   );
   expect(route).toContain("until: row.over ?");
   expect(route).not.toContain("spanText");
+  // A required start is always there; one that may be missing is asked for beside the end.
+  expect(route).not.toContain("isNotNull(schema.classes.begins)");
+  expect(home("{ layout: dates, by: over, line: [over, begins] }")).toMatch(
+    /isNotNull\(schema\.classes\.over\), or\(inRange\(schema\.classes\.over/,
+  );
 });
 
 test("a card opens its record: its page, else a public calendar of the same date", () => {
@@ -102,7 +107,7 @@ test("the samples of a dated section are in the weeks to come, each end as long 
       [],
     );
     const samples = {
-      Class: [{ kind: 1, begins: "2026-10-12T22:00:00Z", over: "2026-10-12T23:00:00Z" }],
+      Class: [{ kind: 1, begins: "2026-10-12T22:00", over: "2026-10-12T23:00" }],
       Fair: [
         { title: "Spring", on: "2026-10-12" },
         { title: "Autumn", on: "2026-10-13" },
@@ -122,4 +127,28 @@ test("the samples of a dated section are in the weeks to come, each end as long 
     'on: aroundToday(new Date("2026-10-13T00:00:00Z"), 2).slice(0, 10)',
   );
   expect(seed("list")).toContain('on: "2026-10-12"');
+});
+
+test("each date a section is led by moves, also beside a calendar of another one", () => {
+  const { ux } = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages: { home: { sections: { next: { layout: dates, by: over } } } }\n",
+    },
+    ir,
+    [],
+  );
+  const samples = {
+    Class: [{ kind: 1, begins: "2026-10-12T22:00", over: "2026-10-12T23:00" }],
+  };
+  const seed =
+    generateApp(ir, { smithableVersion: "0.0.0", auth, ux, samples }).find(
+      (f) => f.path === "src/db/seed.ts",
+    )?.content ?? "";
+  expect(seed).toContain(
+    'begins: instantOf(aroundToday(new Date("2026-10-12T22:00:00Z"), 0), app.timeZone)',
+  );
+  expect(seed).toContain(
+    'over: instantOf(aroundToday(new Date("2026-10-12T23:00:00Z"), 1), app.timeZone)',
+  );
 });

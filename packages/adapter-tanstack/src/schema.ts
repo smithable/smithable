@@ -839,12 +839,15 @@ export function seedModule(
         s.kind === "records" && s.model === model.name && look?.layout === "dates"
           ? (datesBy(model, look) ?? [])
           : [],
-      )[0];
-    const start = inCalendar ?? dates?.starts;
-    const ends = dates?.starts === start ? dates?.ends : undefined;
+      );
+    const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
+    // An end and the start it moves with.
+    const startOf = new Map(
+      dates.flatMap((d) => (d.ends && !starts.has(d.ends) ? [[d.ends, d.starts] as const] : [])),
+    );
     const seeded = seedRows(model, options);
     const rows = seeded.map((row, i) => {
-      const week = (i % 2) + (inCalendar ? 0 : 1);
+      const weekOf = (field: FieldIR) => (i % 2) + (field === inCalendar ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
@@ -886,7 +889,7 @@ export function seedModule(
         const value = sampleLiteral(
           field,
           clock ? `${given}Z` : given,
-          field === start || named ? undefined : ir.app.timezone,
+          starts.has(field) || named ? undefined : ir.app.timezone,
         );
         if (value.startsWith("instantOf(")) helpers.add("instantOf");
         // A sample picture from public/images/samples/, when the app ships any.
@@ -899,28 +902,28 @@ export function seedModule(
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
         // An end moves with its start, as long after it as the sample says.
-        const length =
-          field === ends && start
-            ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
-            : Number.NaN;
+        const start = startOf.get(field);
+        const length = start
+          ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
+          : Number.NaN;
         if (start && length >= 0) {
           helpers.add("wallTime");
           const dated = field.type.kind === "scalar" && field.type.name === "date";
           const began = `new Date(${JSON.stringify(dated ? `${row[start.name]}T00:00:00Z` : row[start.name])})`;
           if (dated) {
             helpers.add("dayAfter");
-            return `${dataKey(field)}: dayAfter(aroundToday(${began}, ${week}).slice(0, 10), ${length / 86_400_000})`;
+            return `${dataKey(field)}: dayAfter(aroundToday(${began}, ${weekOf(start)}).slice(0, 10), ${length / 86_400_000})`;
           }
           helpers.add("instantOf");
-          return `${dataKey(field)}: new Date(instantOf(aroundToday(${began}, ${week}), app.timeZone).getTime() + ${length / 60_000} * 60_000)`;
+          return `${dataKey(field)}: new Date(instantOf(aroundToday(${began}, ${weekOf(start)}), app.timeZone).getTime() + ${length / 60_000} * 60_000)`;
         }
-        if (field !== start || value === "null") return `${dataKey(field)}: ${value}`;
+        if (!starts.has(field) || value === "null") return `${dataKey(field)}: ${value}`;
         helpers.add("wallTime");
         if (field.type.kind === "scalar" && field.type.name === "datetime")
           helpers.add("instantOf");
         return field.type.kind === "scalar" && field.type.name === "date"
-          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${week}).slice(0, 10)`
-          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${week}), app.timeZone)`;
+          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${weekOf(field)}).slice(0, 10)`
+          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${weekOf(field)}), app.timeZone)`;
       });
       if (owner && creatorOwned(model)) entries.push(`ownerId: ${owner}`);
       return held
