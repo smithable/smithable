@@ -318,7 +318,9 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
       const goesBack = marker.wrote !== false || migratedSince(dir, marker.id);
       if (goesBack && present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
         return left("kept aside");
-      restored = goesBack ? restoreDatabase(dir, marker.id) : undefined;
+      restored = goesBack
+        ? restoreDatabase(dir, marker.id, undefined, (warning) => said.push(warning))
+        : undefined;
     } catch (error) {
       return left(`put back (${error instanceof Error ? error.message : String(error)})`);
     }

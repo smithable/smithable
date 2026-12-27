@@ -89,20 +89,16 @@ export function detach(dir: string, io: Io): number {
   // Agent guidance about Smithable goes too; CLAUDE.md only if it is still just the pointer.
   const claude = join(dir, "CLAUDE.md");
   if (existsSync(claude) && readFileSync(claude, "utf8").trim() === "@AGENTS.md") rmSync(claude);
-  for (const path of [
-    "smithable.lock",
-    ".smithable",
-    join("data", ".smithable"),
-    "AGENTS.md",
-    ".mcp.json",
-  ]) {
+  // Keep the untracked snapshots and deployment key so Git can take the detach back.
+  for (const path of ["smithable.lock", ".smithable", "AGENTS.md", ".mcp.json"]) {
     rmSync(join(dir, path), { recursive: true, force: true });
   }
   io.out(
     `Detached: ${cleaned} files no longer mention Smithable, the README is rewritten, and ${specs.join(", ")} ` +
       `moved to docs/smithable/ as documentation.\nThis is now an ordinary TanStack Start + Drizzle project.\n` +
       // One change, not committed (ARCHITECTURE §6.8): the person looks at it, then keeps it or not.
-      "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n",
+      "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n" +
+      "Local undo history and the deployment key are kept in data/.smithable.\n",
   );
   return 0;
 }

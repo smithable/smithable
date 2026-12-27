@@ -620,7 +620,9 @@ try {
       await pageName.press("Enter");
       await address.fill("https://example.invalid/");
       await address.press("Enter");
-      await page.getByText("Enter a local page or record address.", { exact: true }).waitFor();
+      await page
+        .getByText("Write an address in this app, such as /orders.", { exact: true })
+        .waitFor();
       if ((await pageName.getAttribute("data-preview-current")) !== "/customers/new")
         throw new Error("the invalid address replaced the draft's page");
       await address.press("Escape");
@@ -1313,12 +1315,17 @@ try {
             await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
             if (await fresh.locator('[data-guide-lit="shown-code"]').count())
               throw new Error("the tour showed the Code step with Code mode off");
-            await card.getByRole("button", { name: "Undo", exact: true }).click();
-            const deadline = Date.now() + 30000 * P;
-            while (spec() !== before) {
-              if (Date.now() > deadline) throw new Error("Undo left the shown change's field");
-              await fresh.waitForTimeout(200);
-            }
+            const [undo] = await Promise.all([
+              fresh.waitForResponse(
+                (response) =>
+                  response.url() === `${base}/api/undo` && response.request().method() === "POST",
+                { timeout: 30000 * P },
+              ),
+              card.getByRole("button", { name: "Undo", exact: true }).click(),
+            ]);
+            const result = await undo.json();
+            if (!undo.ok() || !result.ok) throw new Error(`Guide Undo failed: ${result.output}`);
+            if (spec() !== before) throw new Error("Undo left the shown change's field");
           }
           if (i < 3)
             await fresh.waitForFunction(
@@ -1647,7 +1654,7 @@ try {
       await op("addAction", {
         action: "cancelOrder",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         when: { status: "placed" },
       });
       await last
@@ -1662,7 +1669,7 @@ try {
       for (let attempt = 1; ; attempt++) {
         await row.getByRole("button", { name: "Cancel order" }).click({ timeout: 60000 * P });
         try {
-          await row.getByText("Canceled").waitFor({ timeout: 10000 * P });
+          await row.getByText("Cancelled").waitFor({ timeout: 10000 * P });
           break;
         } catch (error) {
           if (attempt === 3) throw error;
@@ -3954,6 +3961,11 @@ try {
       if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
       // Clean again: back to the whole app, then Home from the list. The target changes only once
       // the preview shows that page.
+      // The panel holds the draft until Apply's answer is in, after the file is written, and refuses a
+      // switch of target meanwhile (T6087).
+      await panel
+        .getByText(/^Only the preview shows/)
+        .waitFor({ state: "detached", timeout: 60000 * P });
       await panel.getByRole("button", { name: "Whole app", exact: true }).click();
       await panel.getByText("Applies to every page.").waitFor();
       await panel
@@ -5310,11 +5322,26 @@ try {
         "smithable: upgrade (held: src/custom/ does not fit)",
       );
       g("update-ref", "refs/smithable/fix/demo", held);
+      // The welcome presentation can cover the tabs this step checks.
+      const fixUrl = `${base}/?guide=off&fix=demo`;
       try {
-        await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page
-          .getByText("You are on the fix demo (the branch fix/demo)")
-          .waitFor({ timeout: 30000 * P });
+        await page.goto(fixUrl);
+        await firstWindow("nocode");
+        const repair = page.getByText(
+          "The fix is open. Make your repair in Code, then publish it.",
+          {
+            exact: true,
+          },
+        );
+        const details = page.getByText(
+          "You are on the fix demo (the branch fix/demo): repair src/custom/ until the app works, then publish.",
+          { exact: true },
+        );
+        await repair.waitFor({ timeout: 30000 * P });
+        await details.waitFor({ state: "hidden" });
+        await firstWindow("code");
+        await details.waitFor({ timeout: 30000 * P });
+        await firstWindow("nocode");
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error(
             `the project is on ${g("rev-parse", "--abbrev-ref", "HEAD")}, not fix/demo`,
@@ -5330,8 +5357,15 @@ try {
         // Replaced by a newer rebuild: the ref goes, the owner's branch opens as they left it (A 247).
         g("checkout", start);
         g("update-ref", "-d", "refs/smithable/fix/demo");
-        await page.goto(`http://localhost:${port}/?fix=demo`);
-        await page.getByText("Its held version is no longer kept").waitFor({ timeout: 30000 * P });
+        await page.goto(fixUrl);
+        await page
+          .getByText(
+            "The saved fix has been replaced. You can finish and publish the repair you opened.",
+            {
+              exact: true,
+            },
+          )
+          .waitFor({ timeout: 30000 * P });
         if (g("rev-parse", "--abbrev-ref", "HEAD") !== "fix/demo")
           throw new Error("the owner's branch did not open after its ref was gone");
       } finally {

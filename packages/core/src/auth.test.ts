@@ -444,7 +444,7 @@ defaultRole: sales
       ],
       ["error", "unknown-page", 'Did you mean "customers"?'],
       ["error", "unknown-model", 'Did you mean "Customer"?'],
-      ["error", "unknown-action", undefined],
+      ["error", "unknown-action", "The actions: archive."],
       [
         "warning",
         "read-with-shared",

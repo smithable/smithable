@@ -160,7 +160,11 @@ test("generation failure restores source/theme selection and the database togeth
   const io = captureIo();
   const outcome: Outcome = {};
   expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
-  expect(io.stderr).toContain("Nothing was changed");
+  expect(io.stderr).toContain("Regenerating the app failed. The project's files were restored.");
+  expect(io.stderr).toContain(
+    "Anything added or changed in the running app while the change ran is gone",
+  );
+  expect(io.stderr).not.toContain("Nothing was changed");
   expect(outcome).toEqual({ rolledBack: true, failed: true });
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);

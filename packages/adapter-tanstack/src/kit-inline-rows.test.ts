@@ -130,8 +130,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const quantity = { name: "quantity", label: "Quantity", kind: "int" };
-const product = { name: "product", label: "Product", kind: "relation" };
+const get = (name: string) => (row: Props) => row[name];
+const quantity = { name: "quantity", label: "Quantity", kind: "int", get: get("quantity") };
+const product = { name: "product", label: "Product", kind: "relation", get: get("product") };
 const options = {
   product: [
     { value: 1, label: "Chair" },
@@ -139,7 +140,8 @@ const options = {
   ],
 };
 
-async function page(lists = 1) {
+/** `closed` is the server's answer, as it is at each drawing; `more` are rows after the first. */
+async function page(lists = 1, closed?: Record<number, string>, more: object[] = []) {
   const path: string = "../templates/src/kit/InlineRows.tsx";
   const { InlineRows } = await import(path);
   const create = vi.fn(async () => {});
@@ -148,7 +150,8 @@ async function page(lists = 1) {
   const list = {
     ui: { fields: [quantity, product] },
     app: { timeZone: "UTC" },
-    rows: [{ id: 7, quantity: 1, product: 1, updatedAt: "then" }],
+    rows: [{ id: 7, quantity: 1, product: 1, updatedAt: "then" }, ...more],
+    closed,
     fields: ["quantity", "product"],
     label: "line",
     create,
@@ -220,6 +223,32 @@ test("Enter on the remove button removes the row and saves nothing", async () =>
   pressEnter(removeButton());
   expect(remove).toHaveBeenCalledExactlyOnceWith(7);
   expect(update).not.toHaveBeenCalled();
+});
+
+test("a row another record closes is read only and says why; the others stay, and it opens again", async () => {
+  const why = "Closed while Status is Approved.";
+  const closed: Record<number, string> = { 8: why };
+  const more = [{ id: 8, quantity: 5, product: 2, updatedAt: "then" }];
+  const { draw } = await page(1, closed, more);
+  const parts = (part: string) => all(draw(), (d) => d.props["data-part"] === part);
+  const inputs = (row?: Drawn) => (row ? all(row, (d) => d.type === "input").length : -1);
+  const buttons = (row?: Drawn) =>
+    row ? all(row, (d) => d.type === "button" && d.props["aria-label"] === undefined).length : -1;
+  const cells = (row?: Drawn) => (row ? all(row, (d) => d.type === "td").length : -1);
+
+  const [open, shut] = parts("row");
+  expect(inputs(open)).toBeGreaterThan(0);
+  expect(buttons(open)).toBe(1);
+  expect([inputs(shut), buttons(shut)]).toEqual([0, 0]);
+  // Its columns stand under the others', the empty last one too.
+  expect(cells(shut)).toBe(cells(open));
+  expect(parts("row-closed").map((d) => text(d.props.children))).toEqual([why]);
+  expect(inputs(parts("new-row")[0])).toBeGreaterThan(0);
+
+  delete closed[8];
+  expect(parts("row-closed")).toEqual([]);
+  expect(parts("row").map(buttons)).toEqual([1, 1]);
+  expect(inputs(parts("row")[1])).toBe(inputs(parts("row")[0]));
 });
 
 test("two lists on a page share no id, and each label leads to the field in its own cell", async () => {

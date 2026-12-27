@@ -353,7 +353,7 @@ export function TrashTable<R extends Trashed>({
             );
             await done();
           } catch (error) {
-            setRefused(refusalText(error, w.somethingWentWrong, { label: ui.label }));
+            setRefused(refusalText(error, w.tryAgain, { label: ui.label }));
           }
           confirm.current?.close();
         }}

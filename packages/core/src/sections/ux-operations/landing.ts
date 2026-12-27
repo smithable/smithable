@@ -265,7 +265,7 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a ledger also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: {
         type: "string",
@@ -402,8 +402,8 @@ export const setSectionLook: Operation<{
       value === "default" || value === "inherit" ? undefined : typed,
       { prune: 0 },
     );
-    // The row figure belongs to the ledger. Other layouts have their own treatment of amounts.
-    if (kind === "records" && key === "layout" && value !== "ledger")
+    // The figure belongs to the ledger and to dates. Other layouts have their own treatment of amounts.
+    if (kind === "records" && key === "layout" && value !== "ledger" && value !== "dates")
       editors.ux.put(["pages", page, "sections", section, "figure"], undefined, { prune: 0 });
     // A hero's wash goes with a picture under the text: a layout without one takes it away.
     if (

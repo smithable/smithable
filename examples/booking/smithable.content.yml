@@ -103,6 +103,9 @@ pages:
         alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
         kind: ai-drawn
+    coming:
+      title: Next on the mat
+      text: The classes coming up, and the places left in each. Open one to book.
     classes:
       eyebrow: Small groups
       title: Our classes

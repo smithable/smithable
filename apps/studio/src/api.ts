@@ -252,6 +252,8 @@ export interface Project {
   };
   /** Where Smith's requests may go, in words, one per model the AI policy allows (U6). */
   ai?: string[];
+  /** Why the AI policy cannot be read, as the server says it: no model is asked until it can. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU, as the service says (ASSISTANT_EU). */
   aiEu?: true;
   /** The privacy page that covers Smith's model: the hosted service's; none self-hosted. */
@@ -542,7 +544,19 @@ export const onCutOff = (ask: (question: string) => Promise<boolean>) => {
  * has begun: the person is asked, and on a yes it goes back and the same change is sent again.
  */
 async function sendChange<R extends Result = Result>(
-  path: "/api/op" | "/api/undo" | "/api/redo" | "/api/ask/apply",
+  path:
+    | "/api/op"
+    | "/api/undo"
+    | "/api/redo"
+    | "/api/ask/apply"
+    | "/api/ask/build"
+    | "/api/apply-version"
+    | "/api/lab/texts"
+    | "/api/translate"
+    | "/api/customize"
+    | "/api/proposal/picture"
+    | "/api/proposal/samples"
+    | "/api/style",
   body: object,
 ): Promise<R> {
   let result = await call<R>(path, body);
@@ -645,7 +659,12 @@ export const api = {
     call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: false }),
   applyVersion: (commit: string, revision: string, plan: string) =>
     changing(
-      call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: true, plan }),
+      sendChange<Result & { plan?: string; changed?: boolean }>("/api/apply-version", {
+        commit,
+        revision,
+        confirm: true,
+        plan,
+      }),
     ),
   closeOldVersion: () =>
     // A change like any other: Studio's header and JSON, or the daemon refuses it (refusal()).
@@ -785,7 +804,7 @@ export const api = {
         keepNewerLook,
       }),
     ),
-  customize: (page: string) => changing(call<Result>("/api/customize", { page })),
+  customize: (page: string) => changing(sendChange("/api/customize", { page })),
   /** What the proposal placed: each library picture and why, the models with sample records (T2344). */
   proposal: () =>
     call<{
@@ -795,9 +814,9 @@ export const api = {
       misses: string[];
     }>("/api/proposal"),
   /** A slot's next picture from the library, as one change undo takes back. */
-  reloadPicture: (file: string) => changing(call<Result>("/api/proposal/picture", { file })),
+  reloadPicture: (file: string) => changing(sendChange("/api/proposal/picture", { file })),
   /** New sample records for one model, written by the configured model. */
-  reloadSamples: (model: string) => changing(call<Result>("/api/proposal/samples", { model })),
+  reloadSamples: (model: string) => changing(sendChange("/api/proposal/samples", { model })),
   /** The content lab (T2471): what the content command proposes, for an administrator. */
   lab: () =>
     call<{
@@ -815,9 +834,9 @@ export const api = {
     }>("/api/lab"),
   /** A page's or section's texts drafted again by the model, as one change undo takes back. */
   reloadTexts: (page: string, section?: string) =>
-    changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
+    changing(sendChange("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
-  translate: (language: string) => changing(call<Result>("/api/translate", { language })),
+  translate: (language: string) => changing(sendChange("/api/translate", { language })),
   /** The newest change undone: `newest` is the one shown as that, and another is refused. */
   undo: (newest?: string, undoConfirmation?: string) =>
     changing(sendChange("/api/undo", { newest, undoConfirmation })),
@@ -908,7 +927,7 @@ export const api = {
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
     changing(
-      call<Result>("/api/style", {
+      sendChange("/api/style", {
         id: style.id,
         hash: style.hash,
         revision: style.revision,
@@ -917,7 +936,7 @@ export const api = {
     ),
   /** The applied style rules, in order (smithable style). */
   styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
-  styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),
+  styleRemove: (id: string) => changing(sendChange("/api/style", { remove: id })),
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
   /** Search phrases for a question (T755): none when no model is set up. */
   docsPhrases: (text: string) =>
@@ -951,7 +970,7 @@ export const api = {
     changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
+    changing(sendChange<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */
   verified: (ids: string[]) => call<Record<string, Verification>>("/api/verified", { ids }),
   /** Test it: the next depth on the newest revision (change-verified.md §5.2). */

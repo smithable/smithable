@@ -5,6 +5,7 @@ import {
   openVersion,
   SUPERSEDED,
 } from "./old-version.js";
+import type { Outcome } from "./op-flags.js";
 import { restore } from "./restore.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { warmPreview } from "./warm.js";
@@ -86,12 +87,15 @@ export async function versionRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     )
       return json({ ok: false, output: "Review the version's plan before applying it." }, 400);
     let review: { output: string; plan?: string } | undefined;
+    const outcome: Outcome = {};
     const packages = installed();
     const result = await capture((io) =>
       restore(dir, io, commit, {
         check: !confirm,
         yes: confirm,
         expectedRevision: revision,
+        outcome,
+        cutOffApart: true,
         ...(confirm && typeof plan === "string" ? { plan } : {}),
         studio: (value) => {
           review = value;
@@ -100,7 +104,11 @@ export async function versionRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     );
     if (review) return json({ ok: false, ...review, changed: confirm });
     if (result.ok && confirm) restored(packages);
-    return json(result);
+    return json({
+      ...result,
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
+    });
   }
   return false;
 }

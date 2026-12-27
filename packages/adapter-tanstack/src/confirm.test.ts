@@ -90,10 +90,7 @@ test("another mail that may go keeps the question from saying it reaches nobody"
 
 test("a question through a reference to the model the action adds to imports its data once (T1011)", () => {
   const spec = at("smithable.yml")
-    .replace(
-      "      lines: InvoiceLine[]\n",
-      "      lines: InvoiceLine[]\n      mainLine: InvoiceLine\n",
-    )
+    .replace(/^( {6}lines: .*\n)/m, "$1      mainLine: InvoiceLine\n")
     .replace(
       "    set: { status: sent, sentAt: NOW() }\n    confirm: true\n",
       "    set: { status: sent, sentAt: NOW() }\n    add:\n      InvoiceLine: { description: Sent, unitPrice: 0 }\n    confirm: true\n",

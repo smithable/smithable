@@ -981,29 +981,29 @@ function ReferenceVariant({
   const modes = capacity
     ? [
         ["literal", "Fixed number"],
-        ["reference", "A referenced field"],
+        ["reference", "A linked field"],
       ]
     : channels
       ? [
-          ["channels", "Built-in channels"],
-          ["target", "A named target"],
+          ["channels", "By mail, notification or text message"],
+          ["target", "To another service"],
         ]
       : period
         ? [
-            ["short", "One field for every model"],
-            ["detailed", "A field per model"],
+            ["short", "One field for every kind of record"],
+            ["detailed", "A field per kind of record"],
           ]
         : [
-            ["short", "Model only"],
-            ["detailed", "Choose model and fields"],
+            ["short", "Kind of record only"],
+            ["detailed", "Choose a kind of record and fields"],
           ];
   return (
     <fieldset className="space-y-2">
       <label className="block text-xs">
-        {label} format
+        {channels ? "How it is sent" : `${label} format`}
         <select
           className={box}
-          aria-label={`${label} format`}
+          aria-label={channels ? "How it is sent" : `${label} format`}
           value={mode}
           onChange={(event) => {
             const next = event.target.value;
@@ -1185,7 +1185,7 @@ function ReferenceDraft({
       aria-label={
         rules
           ? "Edit domain rules"
-          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "references"}`
+          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "links"}`
       }
     >
       <References.Provider

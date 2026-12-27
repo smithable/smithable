@@ -146,9 +146,7 @@ export function MergeDialog({
       },
       (error) =>
         current &&
-        setFailure(
-          refusalText(error, w.somethingWentWrong, { label: ui.label, fields: ui.fields }),
-        ),
+        setFailure(refusalText(error, w.tryAgain, { label: ui.label, fields: ui.fields })),
     );
     return () => {
       current = false;
@@ -189,7 +187,7 @@ export function MergeDialog({
       });
     } catch (error) {
       setFailure(
-        refusalText(error, w.somethingWentWrong, {
+        refusalText(error, w.tryAgain, {
           label: ui.label,
           fields: ui.fields,
           changes: true,
@@ -215,7 +213,7 @@ export function MergeDialog({
           <label className="grid gap-1 text-sm">
             <span className="font-medium">{w.mergeKeeps}</span>
             <select
-              className="h-9 rounded-md border bg-background px-2"
+              className="h-9 rounded-md border border-input bg-background px-2"
               value={kept}
               disabled={busy}
               onChange={(e) => setKept(Number(e.target.value))}
@@ -355,7 +353,7 @@ export function MergeButton({
       picker.current?.showModal();
     } catch (error) {
       setFailure(
-        refusalText(error, w.somethingWentWrong, {
+        refusalText(error, w.tryAgain, {
           label: dialog.ui.label,
           fields: dialog.ui.fields,
         }),
@@ -386,7 +384,7 @@ export function MergeButton({
             <h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>
             <select
               aria-label={w.mergeIntoWhich(dialog.ui.label)}
-              className="h-9 w-full rounded-md border bg-background px-2"
+              className="h-9 w-full rounded-md border border-input bg-background px-2"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
             >

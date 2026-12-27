@@ -523,7 +523,7 @@ export async function proposeChange(options: {
     return {
       kind: "failed",
       message: options.anyConfigured
-        ? `No model is available under the AI policy: ${options.unsaid ? `${options.unsaid} See` : "the models set up run where the policy does not allow. Change the policy (SMITHABLE_AI_POLICY) or set up one that fits; see"} AI setup (docs.smithable.ai/ai.html).`
+        ? `No model is available under the AI policy: ${options.unsaid ? `${options.unsaid} See` : "check ai.policy and SMITHABLE_AI_POLICY or set up a model that fits. See"} AI setup (docs.smithable.ai/ai.html).`
         : "This needs an AI model, and none is set up yet: see AI setup (docs.smithable.ai/ai.html). A local model, the Smithable model or Claude Code can do it.",
       usage,
     };

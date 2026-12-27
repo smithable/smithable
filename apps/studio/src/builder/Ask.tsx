@@ -111,6 +111,7 @@ export interface SpeechInput {
 
 export function Ask({
   ai,
+  aiUnread,
   aiEu,
   aiPrivacy,
   onWhichAi,
@@ -209,6 +210,8 @@ export function Ask({
   improvements?: Project["improvements"];
   /** Where Smith's requests may go, for his AI notice (legal-1.0 U6); empty: no model in use. */
   ai?: string[];
+  /** Why the AI policy cannot be read: the notice says it, and no model is asked. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU (the service says so): the notice says it. */
   aiEu?: true;
   /** The privacy page covering Smith's model (the hosted service's); none self-hosted. */
@@ -675,7 +678,14 @@ export function Ask({
     setBuilding(true);
     try {
       const result = await api.buildPlan(id, scope);
-      setOutput(result.ok ? `Done. ${result.output}` : "");
+      // Not now, to the question about an interrupted change: the plan stands.
+      if (result.cutOff) {
+        setOutput(result.output);
+        return;
+      }
+      setOutput(
+        result.ok ? [`Done. ${result.output}`, result.recovered].filter(Boolean).join(" ") : "",
+      );
       setProposal(
         result.ok
           ? undefined
@@ -1085,7 +1095,15 @@ export function Ask({
       )}
       <ChatLog label="Conversation with Smith">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
-        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} onOpenChange={onWhichAi} />}
+        {ai && (
+          <AiNotice
+            to={ai}
+            unread={aiUnread}
+            eu={Boolean(aiEu)}
+            privacy={aiPrivacy}
+            onOpenChange={onWhichAi}
+          />
+        )}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (

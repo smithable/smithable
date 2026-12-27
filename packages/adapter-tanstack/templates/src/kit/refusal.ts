@@ -273,7 +273,7 @@ export function refusalText(
   if (message === "closed") return w.bookingClosed;
   // An action whose condition does not fit: the API knows this sentence too (api.server.ts).
   if (message === "This cannot be done now.") return w.cannotBeDoneNow;
-  if (message === "cancel-closed") return w.cancellingClosed;
+  if (message === "cancel-closed") return w.tooLateToCancel;
   if (message === "change-closed") return w.changingClosed;
   if (message === "time-passed") return w.timePassed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];
@@ -289,6 +289,21 @@ export function refusalText(
         .join(", "),
     );
   return message || fallback;
+}
+
+/**
+ * Why a sign-in was refused, in the app's words: the library's refusals by their codes, never its
+ * sentences. A refusal without a code is the app's own (lib/auth.ts), said in its words already.
+ */
+export function signInRefusal(
+  error: { status: number; code?: string; message?: string },
+  fallback: string,
+): string {
+  if (error.status === 429) return w.tooMany(w.signInCodes);
+  if (error.status === 403 && !error.code && error.message) return error.message;
+  const known: Record<string, string> = w.signInRefused;
+  const { code = "" } = error;
+  return Object.hasOwn(known, code) ? (known[code] as string) : fallback;
 }
 
 /**

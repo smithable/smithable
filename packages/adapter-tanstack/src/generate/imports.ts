@@ -18,7 +18,9 @@ const PAGES_IMPORT = /^import \{ ([^}]*) \} from "#\/generated\/pages";$/m;
 
 /** A file that reads a page's words (`pageUi`, `pageHead`) imports them from src/generated/pages.ts. */
 export function pagesImported(content: string): string {
-  const used = ["pageUi", "pageHead"].filter((name) => new RegExp(`\\b${name}\\b`).test(content));
+  const used = ["pageUi", "pageHead"].filter((name) =>
+    new RegExp(`\\b${name}\\b(?! as )`).test(content),
+  );
   if (!used.length || content.includes("export const pageUi")) return content;
   const line = content.match(PAGES_IMPORT);
   if (!line)

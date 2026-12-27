@@ -5,6 +5,7 @@
 import { type AuthIR, PEOPLE_MAX, personaFor, sampleRoles } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
 import { api, type PeopleState } from "./api";
+import { useCodeModeOn } from "./code-jump";
 import { plainRefusal } from "./refusal";
 import { Button, cx, DialogHeader, Input, Select } from "./ui";
 
@@ -28,6 +29,7 @@ export function PeoplePanel({
   followed?: string;
   onClose: () => void;
 }) {
+  const codeMode = useCodeModeOn();
   const dialog = useRef<HTMLDialogElement>(null);
   const discard = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<PersonDraft>(() => {
@@ -201,9 +203,9 @@ export function PeoplePanel({
         </div>
         {state?.coverage && (
           <p role="status" className="text-xs">
-            Tried {state.coverage.tried} of {state.coverage.of} variants: {state.coverage.passes} as
-            the rules say, {state.coverage.findings}{" "}
-            {state.coverage.findings === 1 ? "finding" : "findings"}.
+            Tried {state.coverage.tried} of {state.coverage.of} ways to use it:{" "}
+            {state.coverage.passes} as the rules say, {state.coverage.findings}{" "}
+            {state.coverage.findings === 1 ? "fault" : "faults"}.
           </p>
         )}
         {state && state.people.length > 0 && (
@@ -286,7 +288,7 @@ export function PeoplePanel({
                       {l.outcome === "refused"
                         ? `Refused: ${l.message}`
                         : l.outcome === "finding"
-                          ? `The app failed: ${l.message}${l.seed !== undefined ? ` (seed ${l.seed})` : ""}`
+                          ? `The app failed: ${l.message}${codeMode && l.seed !== undefined ? ` (seed ${l.seed})` : ""}`
                           : l.message}
                     </span>
                   )}

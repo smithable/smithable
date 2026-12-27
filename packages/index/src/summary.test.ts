@@ -57,6 +57,30 @@ test("the CRM in plain language, with labels from the content file", () => {
   ]);
 });
 
+test("a list that its record closes says while what, and what it stops", () => {
+  const said = (locked: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields:
+      number: string!
+      status: draft | sent | paid
+      lines: { type: "InvoiceLine[]"${locked} }
+  InvoiceLine:
+    fields: { text: string!, invoice: Invoice! }
+`,
+      }).ir as never,
+    ).find((s) => s.concept === "model:Invoice")?.sentences;
+  const closed =
+    "While its status is sent or paid, its lines are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.";
+  expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
+  expect(said("")?.join(" ")).not.toContain("closed");
+});
+
 test("a plugin's section is summarized in its own words", () => {
   const text = `smithable: 0.1
 app: { name: Studio }
@@ -472,7 +496,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
 test("a field's rules on the record are said with it: who fills it, when it is fixed or required", () => {
   const text = file("smithable.yml").replace(
     "      total: money!\n",
-    "      total: { type: money!, locked: { status: [shipped, canceled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
+    "      total: { type: money!, locked: { status: [shipped, cancelled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
   );
   const ir = validateSpec({ path: "smithable.yml", text }).ir;
   if (!ir) throw new Error("invalid spec");
@@ -480,7 +504,7 @@ test("a field's rules on the record are said with it: who fills it, when it is f
   const lines =
     summarize(ir, auth, emptyContent()).find((s) => s.concept === "model:Order")?.sentences ?? [];
   const said = lines.join("\n");
-  expect(said).toContain("fixed when status is shipped or canceled");
+  expect(said).toContain("fixed when status is shipped or cancelled");
   expect(said).toContain("required when status is shipped");
   expect(said).toContain("who makes it, by default, filled by the app");
 });

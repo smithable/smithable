@@ -11,8 +11,11 @@ import {
   cardText,
   cardTexts,
   carriesExplained,
+  closedLists,
+  conditionText,
   type Diagnostic,
   DUE_WITHIN,
+  datesBy,
   deadlineText,
   formatDiagnostic,
   formatsOf,
@@ -644,6 +647,20 @@ function specExplanation(
       ),
     ];
     if (uniques.length) lines.push(`  unique: ${uniques.join("; ")}`);
+    // What its state closes: its own fields, and the records in its lists (closed-lines.md §6).
+    const closed = closedLists(ir).filter((c) => c.parent === model);
+    const locks = new Map<string, string[]>();
+    for (const f of model.fields)
+      if (f.locked && !closed.some((c) => c.list === f)) {
+        const when = f.locked === true ? "once made" : `while ${conditionText(f.locked)}`;
+        locks.set(when, [...(locks.get(when) ?? []), f.name]);
+      }
+    for (const [when, fields] of locks)
+      lines.push(`  locked ${when}: ${fields.join(", ")} (an action that sets one may)`);
+    for (const c of closed)
+      lines.push(
+        `  its ${c.list.name} are closed while ${conditionText(c.when)}: none is added, changed, moved or deleted, by anyone; an action that says so may`,
+      );
     // A booking with a deadline: what it closes for its owner (appointments.md §10).
     const until = model.occupies?.cancelUntil;
     if (until && auth.signIn !== "none")
@@ -940,15 +957,17 @@ function specExplanation(
         `${page.id} list's reading view: the list's records in its own order and filters, ${shows(listRead)}${turns(listRead)}`,
       );
   }
-  // A records section as a week (A 215): the date each record is placed by, said or unsaid.
+  // A records section as a week (A 215) or as dates: the date each record is placed by, said or unsaid.
   for (const page of ir.pages)
     for (const section of page.sections) {
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const model = ir.models.find((m) => m.name === section.model);
-      if (section.kind !== "records" || look?.layout !== "week" || !model) continue;
-      const by = weekBy(model, look.by);
+      if (section.kind !== "records" || !look || !model) continue;
+      const dates = look.layout === "dates" ? datesBy(model, look) : undefined;
+      if (look.layout !== "week" && !dates) continue;
+      const by = dates?.starts ?? weekBy(model, look.by);
       say(
-        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}`,
+        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}${dates ? `, those to come${dates.ends ? ` or under way until ${dates.ends.name}` : ""}` : ""}`,
         !look.by,
       );
     }

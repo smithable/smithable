@@ -81,7 +81,7 @@ export const COMMANDS: Command[] = [
       "The questions a model would ask about a description before drafting an app, and the",
       "starter it picks (--json for programs; with no model, or a failed answer, only the questions that need none)",
     ],
-    options: ["json"],
+    options: ["json", "dir"],
   },
   {
     name: "content",
@@ -222,8 +222,9 @@ export const COMMANDS: Command[] = [
       'e.g. code query:churnRisk "rank by days since the last order" or code hooks',
       '"email the customer when an order ships"; only src/custom/ may change, and the',
       "type check and tests must pass",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "teach",
@@ -231,8 +232,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model write a project plugin for a section of smithable.yml Smithable",
       "does not know (e.g. newsletter:); afterwards it is generated without AI",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "customize",
@@ -240,8 +242,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Give a page its own component in src/custom/pages/, starting from the generated",
       "one (or moving a hand edit of its route there); the route stays generated",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "translate",
@@ -249,8 +252,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model draft the texts still empty in one of the app's other languages,",
       "e.g. translate sv after op addLanguage sv; one change, which undo takes back",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "theme",
@@ -285,8 +289,9 @@ export const COMMANDS: Command[] = [
       "(--hash and --revision refuse a rule or an app changed since it was previewed;",
       '--words "<request>" keeps what was asked with the change, and --ai <json> records which',
       "model wrote it, for Smithable's own programs)",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["hash", "revision", "words", "ai", "dir"],
+    options: ["hash", "revision", "words", "ai", "yes", "dir"],
   },
   {
     name: "card",
@@ -401,8 +406,10 @@ export const COMMANDS: Command[] = [
     name: "deploy",
     usage: "deploy [dir]",
     text: [
-      "Release checks, then run the app: --target docker (default), ssh://user@host",
-      "(a remote Docker host) or compose (writes compose.yaml); --port, --url",
+      "Run release checks and start the app with --target docker (default) or ssh://user@host.",
+      "--target compose prepares compose.yaml without running release checks and keeps an existing file.",
+      "--port sets the published port when deploying or writing a new compose.yaml.",
+      "--url sets the public address; with compose it goes in .env.compose.local.",
     ],
     options: ["target", "port", "url", "dir"],
   },
@@ -457,8 +464,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Move the app to this Smithable's spec version and stack profile; kept only",
       "when the type check and tests pass, and reported where custom code breaks",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "update",
@@ -466,8 +474,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Bring in this Smithable's security fixes (--security, required); kept only when the",
       "tests pass and the scans find nothing that was not there before",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["security", "dir"],
+    options: ["security", "yes", "dir"],
   },
   {
     name: "fixes",
@@ -511,7 +520,10 @@ export const COMMANDS: Command[] = [
   {
     name: "detach",
     usage: "detach [dir]",
-    text: ["Turn the project into an ordinary one that no longer uses Smithable"],
+    text: [
+      "Turn the project into an ordinary one that no longer uses Smithable",
+      "Local undo history and the deployment key are kept in case you take the detach back.",
+    ],
     options: ["dir"],
   },
   {
@@ -792,18 +804,18 @@ export function optionNotTaken(
   return other && `${mode.name} does not take ${typed(other)}.\n${seeHelp(command)}`;
 }
 
-/** What to say of a project's folder given both as a word and as --dir: neither is dropped. */
-export function folderTwice(command: string, args: string[], dir?: string): string | undefined {
-  const about = COMMANDS.find((c) => c.name === command);
-  const word =
-    command === "media" && args[0] === "in-use"
-      ? args[1]
-      : command === "verify" || /\[(dir|path)\]/.test(about?.usage ?? "")
-        ? args[0]
-        : undefined;
-  return dir === undefined || word === undefined
-    ? undefined
-    : `${command} takes one folder: ${word} or --dir ${dir}.\n${seeHelp(command)}`;
+/** Which word, if any, names the project or the folder to create. */
+export function folderWord(
+  command: string,
+  args: string[],
+  values: { from?: string; restyle?: string },
+): string | undefined {
+  if (command === "content") return args[values.from || values.restyle ? 0 : 1];
+  if (command === "media") return args[0] === "in-use" ? args[1] : undefined;
+  const usage = COMMANDS.find((c) => c.name === command)?.usage ?? "";
+  return command === "verify" || command === "new" || /\[(dir|path)\]/.test(usage)
+    ? args[0]
+    : undefined;
 }
 
 export const unknownOperation = (name: string, operations: AnyOperation[]) =>

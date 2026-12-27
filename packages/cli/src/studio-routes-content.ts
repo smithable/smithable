@@ -37,18 +37,28 @@ export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     // An update made first is there also when the change itself stopped.
     if (outcome.runtime) restored(packages);
     else if (result.ok) changed({});
-    return json({ ...result, ...(outcome.runtime ? { runtime: outcome.runtime } : {}) });
+    return json({
+      ...result,
+      ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
+    });
   };
   if (req.method === "POST" && url.pathname === "/api/customize") {
     const { page } = await body();
     return await changeBy((io, update) =>
-      customize(dir, io, `page:${String(page)}`, undefined, update),
+      customize(dir, io, `page:${String(page)}`, undefined, update, {
+        outcome: update.outcome,
+        cutOffApart: true,
+      }),
     );
   }
   // A language's empty texts drafted by the configured model, as one change.
   if (req.method === "POST" && url.pathname === "/api/translate") {
     const { language } = await body();
-    return await changeBy((io) => translate(dir, io, String(language)));
+    return await changeBy((io, { outcome }) =>
+      translate(dir, io, String(language), { outcome, cutOffApart: true }),
+    );
   }
   // The content view (T2344): what the proposal placed, and a slot's next picture.
   if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
@@ -67,8 +77,10 @@ export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
     if (req.method === "POST" && url.pathname === "/api/lab/texts") {
       const { page, section } = await body();
-      return await changeBy((io) =>
-        reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
+      return await changeBy((io, { outcome }) =>
+        reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section), {
+          outcome,
+        }),
       );
     }
   }

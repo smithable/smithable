@@ -128,7 +128,7 @@ export function ReferencePicker({
           }}
         >
           <option value="" disabled={multiple || !unset}>
-            {multiple ? "Choose one to add" : (unset ?? "Choose a reference")}
+            {multiple ? "Choose one to add" : (unset ?? "Choose one")}
           </option>
           {!multiple && selectedOne && !filtered.some((option) => option.value === selectedOne) && (
             <option value={selectedOne} disabled={unknown.includes(selectedOne)}>
@@ -143,7 +143,7 @@ export function ReferencePicker({
           ))}
         </select>
       </label>
-      {filtered.length === 0 && <p className="text-xs text-muted">No matching references.</p>}
+      {filtered.length === 0 && <p className="text-xs text-muted">Nothing matches.</p>}
       {!multiple && unknown.length > 0 && (
         <p role="status" className="text-xs text-muted">
           The saved reference is not available. Choose its replacement explicitly.

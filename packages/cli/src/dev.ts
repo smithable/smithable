@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { ownedChild } from "./child-shutdown.js";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
+import { runtimeDrift } from "./maintenance.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
@@ -68,26 +70,32 @@ async function placeOf(dir: string): Promise<{ args: string[]; env: NodeJS.Proce
 
 /** `smithable run [dir]`: regenerates if needed, starts the dev server and opens the app. */
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
-  const code = await prepareDevApp(dir, io);
+  const code = await prepareDevApp(dir, io, { asItIs: true });
   if (code !== 0) return code;
   const place = await placeOf(dir);
-  const server = spawn("pnpm", ["dev", ...place.args], {
-    cwd: dir,
-    ...childOptions({
-      ...devServerEnv(process.env),
-      ...place.env,
-      // Its lines pass through here, in the colours they would have had on the terminal itself.
-      ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+  const { child: server } = ownedChild((detached) =>
+    spawn("pnpm", ["dev", ...place.args], {
+      cwd: dir,
+      ...childOptions({
+        ...devServerEnv(process.env),
+        ...place.env,
+        // Its lines pass through here, in the colours they would have had on the terminal itself.
+        ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+      }),
+      detached,
+      // The keyboard stays the server's own, for its shortcuts.
+      stdio: ["inherit", "pipe", "inherit"],
     }),
-    // The keyboard stays the server's own, for its shortcuts.
-    stdio: ["inherit", "pipe", "inherit"],
-  });
+  );
   const running = () => server.exitCode === null && server.signalCode === null;
   void passOn(server.stdout.setEncoding("utf8"), io, (port, address) => {
     if (open) void waitThenOpen(io, port, address, running);
   });
   // No status: a signal ended the server, so it did not end well.
-  return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 1)));
+  return new Promise((resolve, reject) => {
+    server.once("exit", (status) => resolve(status ?? 1));
+    server.once("error", reject);
+  });
 }
 
 /**
@@ -109,13 +117,22 @@ async function passOn(
   }
 }
 
-export function prepareDevApp(dir: string, io: Io): Promise<number> {
-  return projectCommand(dir, io, (root) =>
-    generateStandalone(root, io, {
-      tools: !existsSync(join(root, "node_modules")),
-      force: false,
-    }),
-  );
+export function prepareDevApp(
+  dir: string,
+  io: Io,
+  { asItIs = false }: { asItIs?: boolean } = {},
+): Promise<number> {
+  return projectCommand(dir, io, async (root) => {
+    const installed = existsSync(join(root, "node_modules"));
+    // Only to look at it, nobody has to take an update's files first.
+    if (asItIs && installed && runtimeDrift(root).differences.length) {
+      io.out(
+        'An update to this version of Smithable waits: the app starts as it was last generated. "smithable upgrade" brings it.\n',
+      );
+      return 0;
+    }
+    return generateStandalone(root, io, { tools: !installed, force: false });
+  });
 }
 
 async function waitThenOpen(

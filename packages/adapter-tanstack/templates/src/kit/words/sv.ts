@@ -313,7 +313,6 @@ export const w = {
     },
   },
   cancelBooking: "Avboka",
-  cancellingClosed: "Det är för sent att avboka: kontakta oss för att ändra.",
   changingClosed: "Det är för sent att flytta eller avboka här: kontakta oss för att ändra.",
   cancelYourBooking: "Avboka din plats?",
   cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
@@ -333,7 +332,7 @@ export const w = {
   timePassed: "Den tiden har passerat. Välj en senare.",
   notInCalendar:
     "Det här finns inte i kalendern som visas, eller så kan du inte se det. Stäng och välj ett annat.",
-  tooLateToCancel: "Det är för sent att avboka här: kontakta oss för att ändra.",
+  tooLateToCancel: "Det är för sent att avboka här. Kontakta oss för att ändra.",
   editsWillBeLost: "Det du har skrivit i formuläret är inte sparat.",
   fieldsToFix: (n: number) => (n === 1 ? "1 fält att rätta:" : `${n} fält att rätta:`),
   keepEditing: "Fortsätt redigera",
@@ -360,6 +359,8 @@ export const w = {
     "Appen vill använda kakor eller liknande för att räkna besök eller visa innehåll från andra tjänster. Inget används innan du godkänner.",
   consentTitle: "Kakor",
   contactUs: "Kontakta oss",
+  contactSubject: (title: string) => `Om ”${title}”`,
+  contactWrote: (who: string, title: string) => `${who} skrev om ”${title}”:`,
   cookieSettings: "Inställningar för kakor",
   copied: "Kopierad",
   copy: "Kopiera",
@@ -631,6 +632,7 @@ export const w = {
   person: "Person",
   phone: "Telefon",
   pictureKinds: "Välj en bild (JPEG, PNG, WebP eller HEIC).",
+  picture: "Bild",
   pictureOf: (n: number, of: number) => `Bild ${n} av ${of}`,
   pictureNotAdded: "Bilden kunde inte läggas till.",
   pictureNotRead: "Bilden kunde inte läsas.",
@@ -753,11 +755,16 @@ export const w = {
   signIn: "Logga in",
   bookedAlready: "Har du bokat?",
   signInCodes: "inloggningskoder",
+  signInRefused: {
+    INVALID_EMAIL: "Ange en giltig e-postadress.",
+    INVALID_OTP: "Koden stämmer inte. Kontrollera den eller be om en ny.",
+    OTP_EXPIRED: "Koden är för gammal. Be om en ny.",
+    TOO_MANY_ATTEMPTS: "Koden har prövats för många gånger. Be om en ny.",
+  },
   signInFirst: "Logga in först.",
   signInToBook: "Logga in för att boka",
   signOut: "Logga ut",
   site: "Webbplats",
-  somethingWentWrong: "Något gick fel. Försök igen.",
   sortBy: "Sortera efter",
   sortWays: {
     text: ["A till Ö", "Ö till A"],
@@ -785,7 +792,7 @@ export const w = {
   thisYear: "I år",
   period: "Period",
   trashEmpty: "Papperskorgen är tom.",
-  trashLead: "Borttagna poster ligger här i trettio dagar och tas sedan bort för gott.",
+  trashLead: "Borttagna poster ligger här i 30 dagar och tas sedan bort för gott.",
   trashOf: (plural: string) => `${plural} i papperskorgen`,
   trashView: "Papperskorg",
   tryAgain: "Något gick fel. Försök igen.",
@@ -888,7 +895,7 @@ export const w = {
   },
   importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
   importWorkedOut: (columns: string) =>
-    `Utelämnade, eftersom appen själv räknar ut dem: ${columns}.`,
+    `Appen beräknar de här värdena, så importen utelämnade ${columns}.`,
   importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
@@ -935,6 +942,10 @@ export const w = {
   importUndoneAlready: "Den här importen är redan tagen tillbaka.",
   importListEmpty: "En tom lista lägger inte till något: ge en post, eller en lista av dem.",
   importUndoLate: "En import kan tas tillbaka i ett dygn; den här är äldre.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
+  listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
@@ -961,7 +972,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,
@@ -1160,7 +1174,7 @@ export const w = {
     "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
   legalLogs:
-    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i en aktivitetslogg i 12 månader; namn och adresser i den tas bort efter 90 dagar.",
+    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter 90 dagar.",
   legalBackups: "Säkerhetskopior sparas så att appen kan återställas efter ett misstag.",
   legalBackupsAt: (hosting: string) =>
     `Appen och dess säkerhetskopior finns ${hosting}. Säkerhetskopior sparas så att appen kan återställas efter ett misstag.`,
@@ -1292,10 +1306,7 @@ export const w = {
   splitStayed: (n: number) =>
     `${n} ${n === 1 ? "post har" : "poster har"} flyttats någon annanstans sedan och blir kvar där.`,
   mergedIntoTitle: (title: string) => `ihopslagen med ”${title}”`,
-  mergeKeepIs: (which: "oldest" | "newest", title: string) =>
-    `Vid den här sammanslagningen blir den ${which === "oldest" ? "äldsta" : "nyaste"} av de två kvar: ${title}.`,
   mergeChoiceMissing: (field: string) => `${field} skiljer sig mellan dem: säg vems som blir kvar.`,
-  mergeDone: (other: string, kept: string) => `${other} slogs ihop med ${kept}.`,
   mergeStayed: (n: number) =>
     `${n} ${n === 1 ? "sak har" : "saker har"} ändrats sedan sammanslagningen, eller får inte ändras av dig, och blir som de är.`,
   /** Appkortet (kit AppCard, docs/design/app-card.md), för administratörerna. */
@@ -1408,7 +1419,7 @@ export const w = {
       `${model} innehåller ${fields}; läses av ${readers}${visitorsWhere ? `, och av besökare där ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Bilder eller dokument lagras med ${models}.`,
     auditLog:
-      "Varje ändring skrivs i en logg i appens databas (vem, när, vilka fält, aldrig värdena); adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
+      "Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). Adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
     sensitiveKinds: {
       "card-data": "ett betalkorts nummer, säkerhetskod eller giltighetstid",
       "secret-field": "ett lösenord, en nyckel eller en token",
@@ -1459,15 +1470,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Fråga, assistenten i appen, är på för ${whom}, ${may === "change" ? "läser och ändrar det de får" : "läser bara"}. Dess modell är den som den som driver appen ställer in; det här kortet kan inte säga var den modellen körs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `Modellerna som hjälper till att bygga appen: ${
+      `För att bygga appen begär projektet ${
         policy === "local-only"
-          ? "bara modeller på skaparens egen dator"
+          ? "bara lokala modeller"
           : policy === "eu-only"
-            ? "bara modeller som körs inom EU"
+            ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "bara de leverantörer som kontextfilen tillåter"
-              : "den bästa inställda modellen, var den än körs"
-      }.`,
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
+              : "den bästa tillgängliga modellen, oavsett var den körs"
+      }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",
     builtTitle: "Vad som är genererat och vad som är eget",
     builtWith: (adapter?: string, database?: string) =>

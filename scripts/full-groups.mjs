@@ -11,6 +11,7 @@
 //   apps=<{"include":[{"group":"crm"},…]} or empty>   studio=<{"include":[{"part":…,"run":…}]} or empty>
 // An empty value means no job of that kind (a matrix cannot be empty).
 import { readdirSync } from "node:fs";
+import { variants } from "./feature-pairs.mjs";
 import { parsePlan } from "./gate-plan.mjs";
 
 const alone = ["crm", "booking", "ultra"];
@@ -74,6 +75,10 @@ export function matrices(line, examples, extra = {}) {
       : apps === "none"
         ? []
         : apps.split(" ").filter((a) => examples.includes(a));
+  // These generated apps are independent of the example sample. Give each
+  // its own runner on full runs, including full-ci with a sampled plan.
+  const jobs = groups(planned);
+  if (apps === "all" || extra.selection) jobs.push(...variants);
   const parts = [
     ...(studio ? ["walk", "release-review", "look"] : []),
     ...(visual ? ["visual"] : []),
@@ -83,7 +88,7 @@ export function matrices(line, examples, extra = {}) {
     ...(extra.browser ? ["browser-tests", "first-look"] : []),
   ];
   return {
-    apps: planned.length ? { include: groups(planned).map((group) => ({ group })) } : null,
+    apps: jobs.length ? { include: jobs.map((group) => ({ group })) } : null,
     studio: parts.length ? { include: parts.map((part) => ({ part, run: STUDIO[part] })) } : null,
   };
 }

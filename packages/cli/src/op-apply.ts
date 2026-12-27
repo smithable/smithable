@@ -140,11 +140,13 @@ const namesGone = (effects: Effect[]): string[] =>
 /**
  * What a change does beside its loss, for a caller who may not read the app's texts: that there is
  * more, never the words. A removed field's own line only says the loss again, and a changed one's
- * holds its choices and a count, so it is said.
+ * holds its choices and a count, so it is said. A new field's default is no such line, also where
+ * the same list of changes changes that field after.
  */
 function besides(consequences: Consequence[], effects: Effect[]): string[] {
   const field = (kind: "remove-field" | "change-field", c: Consequence) =>
     c.about === "records" &&
+    !c.fills &&
     effects.some((e) => e.kind === kind && e.model === c.model && e.field === c.field);
   const more = consequences.some(
     (c) =>
@@ -842,7 +844,7 @@ export async function applyAndCheckpoint(
     const discarded = discardChanges(dir, startedClean);
     let ahead: string | undefined;
     try {
-      if (goesBack) restoreDatabase(dir, id);
+      if (goesBack) restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
     } catch (error) {
       // The marker stays, so that the next change puts the database back before anything else.
       leftAsIs = true;
@@ -864,7 +866,7 @@ export async function applyAndCheckpoint(
     if (entered) io.err(entered);
     io.err(
       discarded
-        ? `${message} Nothing was changed.\n`
+        ? `${message} ${entered ? "The project's files were restored." : "Nothing was changed."}\n`
         : `${message} Its files could not all be put back: look at git status, then commit or discard them.\n`,
     );
     return FAILED;

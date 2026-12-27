@@ -267,23 +267,32 @@ export function App() {
   // The order of the first-look picker's suggested looks, when Studio's caller gives one.
   const [firstLookSeed] = useState(() => lookSeed(window.location.search));
   // A held fix opened from the service's link, ?fix=<id> (A 245): read once, then gone from the address.
-  const [fixLine, setFixLine] = useState<string>();
+  const [fixLine, setFixLine] = useState<{ text: string; code?: string }>();
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("fix");
     if (!id) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("fix");
     window.history.replaceState(null, "", url);
+    const couldNotOpen = "The fix could not be opened.";
     api.openFix(id).then(
       (r) =>
         setFixLine(
           r.ok
             ? r.replaced
-              ? `You are on the branch ${r.branch}, as you left it. Its held version is no longer kept, most likely because a newer fix replaced it: publish what you repaired here, or delete the branch once you no longer need its changes.`
-              : `You are on the fix ${id} (the branch ${r.branch}): repair src/custom/ until the app works, then publish.${r.newer ? ` A newer held version came since you began: merge refs/smithable/fix/${id} into this branch, or delete the branch and open the fix again.` : ""}`
-            : (r.message ?? "The fix could not be opened."),
+              ? {
+                  text: "The saved fix has been replaced. You can finish and publish the repair you opened.",
+                  code: `You are on the branch ${r.branch}, as you left it. Its held version is no longer kept, most likely because a newer fix replaced it: publish what you repaired here, or delete the branch once you no longer need its changes.`,
+                }
+              : {
+                  text: r.newer
+                    ? "A newer version of this fix is available. Open Code to bring it into your repair before publishing."
+                    : "The fix is open. Make your repair in Code, then publish it.",
+                  code: `You are on the fix ${id} (the branch ${r.branch}): repair src/custom/ until the app works, then publish.${r.newer ? ` A newer held version came since you began: merge refs/smithable/fix/${id} into this branch, or delete the branch and open the fix again.` : ""}`,
+                }
+            : { text: couldNotOpen, code: r.message },
         ),
-      (e: Error) => setFixLine(e.message),
+      (e: Error) => setFixLine({ text: couldNotOpen, code: e.message }),
     );
   }, []);
   // A request offered by the hosting service, ?ask=<id> (asked.ts): read once, then gone from the
@@ -1899,6 +1908,7 @@ export function App() {
       <Ask
         key={identity}
         {...(project.ai ? { ai: project.ai } : {})}
+        {...(project.aiUnread ? { aiUnread: project.aiUnread } : {})}
         {...(project.aiEu ? { aiEu: true } : {})}
         {...(project.aiPrivacy ? { aiPrivacy: project.aiPrivacy } : {})}
         stage={stage}
@@ -2403,7 +2413,7 @@ export function App() {
               role="status"
               className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs whitespace-pre-wrap"
             >
-              {fixLine}
+              {manual === "code" ? (fixLine.code ?? fixLine.text) : fixLine.text}
             </p>
           )}
           {askedLine && (

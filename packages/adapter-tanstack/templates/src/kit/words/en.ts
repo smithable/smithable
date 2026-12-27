@@ -305,7 +305,6 @@ export const w = {
     },
   },
   cancelBooking: "Cancel booking",
-  cancellingClosed: "It is too late to cancel this: contact us to change it.",
   changingClosed: "It is too late to move or cancel this here: contact us to change it.",
   cancelYourBooking: "Cancel your booking?",
   /** One of several bookings of the same thing, by what tells it from the others. */
@@ -326,7 +325,7 @@ export const w = {
   timePassed: "That time has passed. Choose a later one.",
   notInCalendar:
     "This is not on the calendar shown, or you cannot see it. Close this and choose another.",
-  tooLateToCancel: "It is too late to cancel here: contact us to change it.",
+  tooLateToCancel: "It is too late to cancel here. Contact us to change it.",
   editsWillBeLost: "What you entered on this form is not saved.",
   fieldsToFix: (n: number) => (n === 1 ? "1 field to fix:" : `${n} fields to fix:`),
   keepEditing: "Keep editing",
@@ -353,6 +352,9 @@ export const w = {
     "This app would like to use cookies or similar to count visits or show content from other services. Nothing is used before you accept.",
   consentTitle: "Cookies",
   contactUs: "Contact us",
+  /** The mail to a record's owner: its subject, and the line over the message. */
+  contactSubject: (title: string) => `About “${title}”`,
+  contactWrote: (who: string, title: string) => `${who} wrote about “${title}”:`,
   cookieSettings: "Cookie settings",
   copied: "Copied",
   copy: "Copy",
@@ -635,6 +637,8 @@ export const w = {
   person: "Person",
   phone: "Phone",
   pictureKinds: "Choose a picture (JPEG, PNG, WebP or HEIC).",
+  /** A picture without a description, where it is said as text. */
+  picture: "Picture",
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
@@ -774,11 +778,17 @@ export const w = {
   /** On a full session, before a link to sign in. */
   bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
+  /** What the sign-in library refuses, by its code. */
+  signInRefused: {
+    INVALID_EMAIL: "Enter a valid email address.",
+    INVALID_OTP: "That code is not right. Check it, or ask for a new one.",
+    OTP_EXPIRED: "That code is too old. Ask for a new one.",
+    TOO_MANY_ATTEMPTS: "That code has been tried too many times. Ask for a new one.",
+  },
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",
   signOut: "Sign out",
   site: "Site",
-  somethingWentWrong: "Something went wrong. Try again.",
   sortBy: "Sort by",
   /** Both ways of an order, by what the field holds, after the field's label ("Name, A to Z"). */
   sortWays: {
@@ -810,7 +820,7 @@ export const w = {
   period: "Period",
   /** The filters folded away when a list is first reached, and folding them again. */
   trashEmpty: "Nothing is in the trash.",
-  trashLead: "Deleted records stay here for thirty days, then they are removed for good.",
+  trashLead: "Deleted records stay here for 30 days, then they are removed for good.",
   trashOf: (plural: string) => `${plural} in the trash`,
   trashView: "Trash",
   tryAgain: "Something went wrong. Please try again.",
@@ -918,7 +928,8 @@ export const w = {
     all: "This app may mail the addresses in its records, the ones in this file too.",
   },
   importIgnored: (columns: string) => `Left out: ${columns}.`,
-  importWorkedOut: (columns: string) => `Left out, as the app works them out itself: ${columns}.`,
+  importWorkedOut: (columns: string) =>
+    `The app calculates these values, so the import skipped ${columns}.`,
   importWillAdd: (n: number) =>
     n === 1 ? "1 record will be added." : `${n} records will be added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
@@ -967,6 +978,13 @@ export const w = {
   importUndoneAlready: "This import was taken back already.",
   importListEmpty: "An empty list adds nothing: give one record, or a list of them.",
   importUndoLate: "An import can be taken back for a day; this one is older.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} of the ${all} imported ${records} cannot be changed now, so the import was not undone.`,
+  /** A list its record has closed (a sent invoice's lines). */
+  listClosed: (list: string, record: string) =>
+    `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
+  /** Where such a list would have its button: "Closed while Status is Sent, Paid or Overdue." */
+  closedWhile: (conditions: string[]) => `Closed while ${conditions.join(" and ")}.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>
@@ -997,7 +1015,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} is ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `from ${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
-  orList: (values: string[]) => values.join(" or "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`
+      : values.join(" or "),
   over: (n: string) => `over ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `largest ${label} first` : `by ${label}`,
@@ -1204,7 +1225,7 @@ export const w = {
     "It also sends mail when certain things are done in the app, to people with a certain role or to users the mail concerns.",
   legalLogsTitle: "Logs and backups",
   legalLogs:
-    "Requests are logged with your address and browser for 90 days. Changes to records are kept in an activity log for 12 months; names and addresses in it are removed after 90 days.",
+    "Requests are logged with your address and browser for 90 days. Changes to records are kept in the activity log for 12 months. Names and addresses in it are removed after 90 days.",
   legalBackups: "Backups are kept so the app can be restored after a mistake.",
   legalBackupsAt: (hosting: string) =>
     `The app and its backups are hosted ${hosting}. Backups are kept so the app can be restored after a mistake.`,
@@ -1346,10 +1367,7 @@ export const w = {
   splitStayed: (n: number) =>
     `${n} ${n === 1 ? "record was" : "records were"} moved elsewhere since and stay there.`,
   mergedIntoTitle: (title: string) => `merged into “${title}”`,
-  mergeKeepIs: (which: "oldest" | "newest", title: string) =>
-    `With this merge the ${which} of the two stays: ${title}.`,
   mergeChoiceMissing: (field: string) => `${field} differs among them: say whose stays.`,
-  mergeDone: (other: string, kept: string) => `${other} was merged into ${kept}.`,
   mergeStayed: (n: number) =>
     `${n} ${n === 1 ? "thing was" : "things were"} changed since the merge, or ${n === 1 ? "is" : "are"} not yours to change, and stay as ${n === 1 ? "it is" : "they are"}.`,
   /** The app card (kit AppCard, docs/design/app-card.md), for the administrators. */
@@ -1415,7 +1433,7 @@ export const w = {
     choiceOf: (choices: string) => `a choice of ${choices}`,
     referenceTo: (model: string) => `a reference to ${model}`,
     listOf: (model: string) => `a list of ${model}`,
-    computed: "computed",
+    computed: "calculated",
     required: "required",
     unique: (scope: "owner" | "app") =>
       `unique ${scope === "owner" ? "per owner" : "in the whole app"}`,
@@ -1467,7 +1485,7 @@ export const w = {
       `${model} hold ${fields}; read by ${readers}${visitorsWhere ? `, and by visitors where ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Pictures or documents are stored with ${models}.`,
     auditLog:
-      "Every change is written to an audit log in the app's database (who, when, which fields, never their values); addresses and browsers on it are blanked after 90 days, and its lines removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
+      "Every change is written to the activity log in the app's database (who, when, which fields, never their values). Addresses and browsers in it are blanked after 90 days, and its lines are removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
     sensitiveKinds: {
       "card-data": "a payment card's number, security code or expiry",
       "secret-field": "a password, a key or a token",
@@ -1518,15 +1536,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Ask, the assistant in the app, is on for ${whom}, ${may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `The models that help build the app: ${
+      `The project requests ${
         policy === "local-only"
-          ? "only models on the maker's own machine"
+          ? "only local models"
           : policy === "eu-only"
-            ? "only models hosted in the EU"
+            ? "local and EU-hosted models"
             : policy === "custom"
-              ? "only the providers the context file allows"
+              ? "providers named in the context file, otherwise the host’s list or local models if neither has a list"
               : "the best model configured, wherever it runs"
-      }.`,
+      } for building the app. The host may be stricter.`,
     customMayCall: "Custom code and plugins may call services this card cannot see.",
     builtTitle: "What is generated and what is custom",
     builtWith: (adapter?: string, database?: string) =>

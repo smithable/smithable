@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
@@ -11,8 +12,55 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, test } from "node:test";
+import { afterEach, test as nodeTest } from "node:test";
+import { fileURLToPath } from "node:url";
 import { mergedNumbers } from "./kit-size-merge.mjs";
+
+// A case waits for the programs it starts, so the file runs its cases in four processes at once (T6015): this one starts
+// them, each takes every fourth case, and what they print is shown. Asked for some cases by name, it runs them itself.
+// Which part a process is stands in its arguments, never in its environment: `node --test` hands a file no arguments, so
+// a lint run cannot take itself for a part and pass with a quarter of the cases.
+const PARTS = 4;
+const part = process.argv[2];
+assert.ok(part === undefined || /^[0-3]$/.test(part), `no such part: ${part}`);
+const byName = process.execArgv.some((arg) => /^--test-(name|skip)-pattern|^--test-only/.test(arg));
+const whole = part === undefined && !byName;
+let cases = 0;
+const test = (...args) => {
+  const mine = part === undefined || cases % PARTS === Number(part);
+  cases++;
+  if (!whole && mine) nodeTest(...args);
+};
+if (whole)
+  nodeTest("merge-green's cases, in four processes", { concurrency: PARTS }, async (t) => {
+    // Told of the runner above it, a part would report to that one; with colours its count could not be read.
+    const { NODE_TEST_CONTEXT: _, FORCE_COLOR: __, ...env } = process.env;
+    const file = fileURLToPath(import.meta.url);
+    const ran = await Promise.all(
+      Array.from(
+        { length: PARTS },
+        (_, n) =>
+          new Promise((done) => {
+            const child = spawn(process.execPath, ["--test-reporter=spec", file, String(n)], {
+              env,
+            });
+            let out = "";
+            for (const stream of [child.stdout, child.stderr])
+              stream.setEncoding("utf8").on("data", (text) => (out += text));
+            child.on("close", (code) => done({ n, code, out }));
+          }),
+      ),
+    );
+    for (const { out } of ran) t.diagnostic(`\n${out}`);
+    for (const { n, code } of ran)
+      assert.equal(code, 0, `part ${n + 1} of ${PARTS} failed: its cases are above`);
+    // Every case ran, once: a part that found none, or fewer than its share, is no pass.
+    const passed = ran.map(({ out }) => Number(/^ℹ pass (\d+)$/m.exec(out)?.[1] ?? 0));
+    assert.equal(
+      passed.reduce((sum, n) => sum + n, 0),
+      cases,
+    );
+  });
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
 const made = [];
@@ -38,16 +86,23 @@ after() { [ -n "$1" ] && [ -e "$d/$1" ]; }
 landed() { after merging || { [ -n "$MERGED_ELSEWHERE" ] && after waiting; }; }
 head() { after "$EMPTY_AFTER" && return 1; after "$PUSH_AFTER" && echo pushed && return; [ -e "$d/updated" ] && echo new || echo old; }
 # The state of main (T5511), whole answers for main-state.mjs: $MAIN holds { mark, runs, jobs, built, own, changed }.
-# Main is sound and has changed nothing unless a test says so.
-main() { node -e 'const m=JSON.parse(process.env.MAIN||"{}");const v=eval(process.argv[1]);if(v===undefined){console.error("gh: Not Found (HTTP 404)");process.exit(1)}console.log(JSON.stringify(v))' "$1"; }
+# Main is sound and has changed nothing unless a test says so: then the second argument is the answer (none: a 404),
+# and no node starts. Eleven starts a run for answers that never differ were most of this file's time (T6015).
+main() {
+  if [ -z "$MAIN" ]; then
+    [ -n "$2" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "$2"; return
+  fi
+  node -e 'const m=JSON.parse(process.env.MAIN);const v=eval(process.argv[1]);if(v===undefined){console.error("gh: Not Found (HTTP 404)");process.exit(1)}console.log(JSON.stringify(v))' "$1"
+}
 case "$a" in
   "api repos/o/r/actions/variables/MAIN_BROKEN") main 'm.mark&&{value:m.mark}' ;;
-  "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&per_page="*) main '({workflow_runs:m.runs??[]})' ;;
+  "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&per_page="*) main '({workflow_runs:m.runs??[]})' '{"workflow_runs":[]}' ;;
   "api --paginate --slurp repos/o/r/actions/runs/8005/jobs?per_page=100") main '[{jobs:[]},{jobs:m.jobs}]' ;;
-  "api repos/o/r/actions/runs?head_sha="*"&per_page=100") main '({workflow_runs:[]})' ;;
-  "api --paginate --slurp repos/o/r/pulls/587/files?per_page=100") main '[(m.own??["docs/a.md"]).map((filename)=>({filename}))]' ;;
-  "api repos/o/r/compare/main...new"|"api repos/o/r/compare/main...old"|"api repos/o/r/compare/main...${"a".repeat(40)}") main '({merge_base_commit:{sha:"f".repeat(40)}})' ;;
-  "api repos/o/r/compare/"*"...main") main '({files:(m.changed??[]).map((filename)=>({filename}))})' ;;
+  "api repos/o/r/actions/runs?head_sha="*"&per_page=100") echo '{"workflow_runs":[]}' ;;
+  "api --paginate --slurp repos/o/r/pulls/587/files?per_page=100") main '[(m.own??["docs/a.md"]).map((filename)=>({filename}))]' '[[{"filename":"docs/a.md"}]]' ;;
+  "api repos/o/r/compare/main...new"|"api repos/o/r/compare/main...old"|"api repos/o/r/compare/main...${"a".repeat(40)}") echo '{"merge_base_commit":{"sha":"${"f".repeat(40)}"}}' ;;
+  "api repos/o/r/compare/"*"...main") main '({files:(m.changed??[]).map((filename)=>({filename}))})' '{"files":[]}' ;;
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--required --json name,link"*) printf 'check\\t100\\n' ;;
   "api repos/o/r/actions/runs/100 --jq .workflow_id") echo 7 ;;
@@ -59,7 +114,10 @@ case "$a" in
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
-  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,base:{ref:"main"},labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)" ;;
+  "api repos/o/r/pulls/587")
+    if [ -z "$FULL" ]; then
+      echo '{"head":{"sha":"'"$(head)"'","ref":"c/x","repo":{"full_name":"o/r"}},"number":587,"base":{"ref":"main"},"labels":[]}'
+    else node -e 'const f=JSON.parse(process.env.FULL);console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,base:{ref:"main"},labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)"; fi ;;
   "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
     if [ -n "$HOLD_FULL" ]; then
@@ -178,6 +236,7 @@ const fakeEnv = (dir) => ({
   SESSION: "test",
   // Never the machine's own recorder.
   RECORD_MERGE: join(dir, "none"),
+  MERGE_TURN: join(dir, "none"),
   READ_BASE: readBase(dir),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
@@ -1434,6 +1493,41 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
   }
+});
+
+test("a change without the turn on the shared files is refused, and with it all else is asked as before (T5984)", async () => {
+  const go = async (body, env = {}) => {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(join(dir, "turn"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/turns"\n${body}\n`);
+    chmodSync(join(dir, "turn"), 0o755);
+    const run = spawn("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      timeout: HANG,
+      env: { ...fakeEnv(dir), MERGE_TURN: join(dir, "turn"), ...env },
+    });
+    let said = "";
+    run.stdout.on("data", (text) => {
+      said += text;
+    });
+    const [status] = await once(run, "close");
+    assert.match(readFileSync(join(dir, "turns"), "utf8"), /^turn may o\/r 587\n/);
+    return { status, said, calls: readFileSync(join(dir, "calls"), "utf8") };
+  };
+  const main = { own: ["src/a.ts"], changed: ["src/a.ts"] };
+  const [waits, silent, free, moved] = await Promise.all([
+    go('echo "it does not have the turn: #5 has it"; exit 75'),
+    go("exit 1"),
+    go("exit 0"),
+    go("exit 0", { MAIN: JSON.stringify(main) }),
+  ]);
+  assert.equal(waits.status, 1);
+  assert.match(waits.said, /^Not merging #587: it does not have the turn: #5 has it\.$/m);
+  assert.doesNotMatch(waits.calls, /--match-head-commit/);
+  assert.equal(silent.status, 1);
+  assert.match(silent.said, /^Not merging #587: whether it has the turn .* could not be asked\.$/m);
+  assert.equal(free.status, 0, free.said);
+  // The turn opens nothing that main's own state closes.
+  assert.equal(moved.status, 1);
+  assert.match(moved.said, /^Not merging #587: both sides changed src\/a\.ts/m);
 });
 
 test("a head main already holds is merged, whatever GitHub calls it: no round more, no push (T4864)", () => {
