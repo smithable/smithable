@@ -373,7 +373,6 @@ function revision() {
     "scripts/spec-coverage.mjs",
     "scripts/test-apps-parallel.mjs",
     "scripts/feature-pairs.mjs",
-    "scripts/feature-pair-checks.ts.txt",
   ])
     hash.update(read(file));
   for (const dir of ["packages/core/schema/", ...examples().map((name) => `examples/${name}/`)]) {

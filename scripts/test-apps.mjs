@@ -47,7 +47,14 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { appTests, cardChecks, expectedFeatures, prepare, variants } from "./feature-pairs.mjs";
+import {
+  appTests,
+  cardChecks,
+  expectedFeatures,
+  modelChecks,
+  prepare,
+  variants,
+} from "./feature-pairs.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
@@ -13162,7 +13169,7 @@ async function pairFlow(name, dir, port) {
   prepare(name, dir);
   step("generate the combined app", () => run("node", [cli, "generate", dir], repo));
   const extra = "src/feature-pairs.test.ts";
-  cpSync(join(repo, "scripts/feature-pair-checks.ts.txt"), join(dir, extra));
+  writeFileSync(join(dir, extra), modelChecks);
   step("type-checks", () => run("pnpm", ["typecheck"], dir));
   step("builds", () => run("pnpm", ["build"], dir));
   step("the app's own tests and the model checks pass", () => {
