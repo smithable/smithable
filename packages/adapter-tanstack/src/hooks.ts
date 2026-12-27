@@ -19,7 +19,11 @@ export function pluginsWithHooks(ir: SpecIR, plugins: readonly SpecPlugin[] = []
 /** src/generated/hooks.ts: the hook types, one per model's row, and what runs them. */
 export function hooksModule(ir: SpecIR, t: Texts, plugins: readonly SpecPlugin[] = []): string {
   const models = ir.models.map((m) => ({ model: m, n: names(m, t) }));
-  const withHooks = pluginsWithHooks(ir, plugins);
+  // Named by position: a key ("a-b" beside "a_b", "9x", "custom") can clash or be no name at all.
+  const withHooks = pluginsWithHooks(ir, plugins).map((p, i) => ({
+    key: p.key,
+    name: `plugin${i + 1}`,
+  }));
   return `${HEADER}// Where the app reacts to changes: after a record is created, changed or deleted, and once a
 // day. Your reactions go in src/custom/hooks.ts (send an email, update another record, call a
 // service); a plugin's in its own hooks file. A hook runs on the server, in the request that
@@ -31,7 +35,7 @@ import type { Viewer } from "#/kit/access";
 import { asApp, asCaller, type Caller } from "#/kit/caller.server";
 import { log } from "#/kit/log.server";
 import * as custom from "#/custom/hooks";
-${withHooks.map((p) => `import * as ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")} from "./plugins/${p.key}/hooks";`).join("\n")}${withHooks.length ? "\n" : ""}
+${withHooks.map((p) => `import * as ${p.name} from "./plugins/${p.key}/hooks";`).join("\n")}${withHooks.length ? "\n" : ""}
 export type Hook<Row> = (row: Row, viewer: Caller | null) => void | Promise<void>;
 
 /** Each model's record as it is stored. */
@@ -52,7 +56,7 @@ export interface Hooks {
 
 // Read when a hook runs, not when this module loads: custom code may import the data functions,
 // which import this file.
-const sources = (): Hooks[] => [custom.hooks${withHooks.map((p) => `, ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")}.hooks`).join("")}];
+const sources = (): Hooks[] => [custom.hooks${withHooks.map((p) => `, ${p.name}.hooks`).join("")}];
 
 /**
  * Errors a hook threw after its change was committed: the change stands, so a caller that must
