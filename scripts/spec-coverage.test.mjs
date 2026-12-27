@@ -191,10 +191,16 @@ test("the report needs every linked check from one run and rejects stale or part
   one("other", []);
   assert.throws(() => verified(dir, both, ["app", "other"]), /Incomplete/);
   one("other", ["colour"]);
-  assert.equal(verified(dir, both, ["app", "other"]).size, 2);
+  const result = verified(dir, both, ["app", "other"]);
+  assert.equal(result.paths.size, 2);
+  assert.equal(result.run, "run1");
+  assert.equal(result.commit, process.env.GITHUB_SHA ?? "local");
+  recordRun(dir, "run1", new Map([["other", ["colour"]]]), "another-commit");
+  assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
+  one("other", ["colour"]);
   writeFileSync(
     join(dir, "app.json"),
-    JSON.stringify({ run: "run1", version: "old", app: "app", ids: ["days"] }),
+    JSON.stringify({ run: "run1", commit: result.commit, version: "old", app: "app", ids: ["days"] }),
   );
   assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
 });

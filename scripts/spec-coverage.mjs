@@ -292,28 +292,31 @@ function revision() {
   return hash.digest("hex");
 }
 
-export function recordRun(directory, run, results) {
+export function recordRun(directory, run, results, commit = process.env.GITHUB_SHA ?? "local") {
   const version = revision();
   for (const [app, ids] of results)
     writeFileSync(
       join(directory, `${app}.json`),
-      `${JSON.stringify({ run, version, app, ids })}\n`,
+      `${JSON.stringify({ run, commit, version, app, ids })}\n`,
     );
 }
 
 // Each parallel job owns a disjoint set of apps. A partial set or a mixture of
-// attempts must never look like the result of a complete run.
+// workflow runs must never look like the result of a complete run.
 export function verified(directory, links = checks, apps = examples()) {
   const version = revision();
-  let run;
+  let run, commit;
   const paths = new Set();
   for (const app of new Set([...apps, ...links.map(([app]) => app)])) {
     const result = JSON.parse(readFileSync(join(directory, `${app}.json`), "utf8"));
     run ??= result.run;
+    commit ??= result.commit;
     const rows = links.filter(([name]) => name === app);
     if (
       !run ||
       result.run !== run ||
+      !commit ||
+      result.commit !== commit ||
       result.version !== version ||
       result.app !== app ||
       !isDeepStrictEqual(result.ids, rows.map((row) => row[2]).sort())
@@ -321,7 +324,7 @@ export function verified(directory, links = checks, apps = examples()) {
       throw new Error(`Incomplete or stale spec results for ${app}`);
     for (const row of rows) for (const path of row[3]) paths.add(path);
   }
-  return paths;
+  return { paths, run, commit };
 }
 
 // A task covers exactly the suffixes written here. Never infer new gaps from a
@@ -360,11 +363,11 @@ if (import.meta.main) {
     throw new Error(`Stale ${file}. Run node scripts/spec-coverage.mjs --write`);
   const at = process.argv.indexOf("--results");
   if (at !== -1) {
-    const passed = verified(process.argv[at + 1]);
+    const { paths: passed, run, commit } = verified(process.argv[at + 1]);
     const rows = new Map([...linked].filter(([key]) => passed.has(key)));
     process.stdout.write(report(rows));
     console.error(
-      `Spec coverage: ${passed.size} of ${all.size} entries passed in the supplied run.`,
+      `Spec coverage: ${passed.size} of ${all.size} entries passed in run ${run} (${commit}).`,
     );
   } else
     console.log(

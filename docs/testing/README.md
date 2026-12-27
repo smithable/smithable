@@ -1,6 +1,6 @@
 # Which parts of the spec have a running-app check?
 
-Use the latest successful full run with all examples. Download its `spec-checks-*` artifacts into one empty directory, with the JSON files side by side. Run `node scripts/spec-coverage.mjs --results DIRECTORY` at that revision to print the verified list and count. For a local run of all examples, use `test-results/spec`. Missing checks, mixed runs and changed check scripts invalidate the report.
+Use the latest successful full run with all examples. Download its `spec-checks-*` artifacts into one empty directory, with the JSON files side by side. Run `node scripts/spec-coverage.mjs --results DIRECTORY` at that revision to print the verified list and count. For a local run of all examples, use `test-results/spec`. The count names the run and its tested commit (or `local`). Retried jobs from that run count together. Missing checks, mixed commits or runs and changed check scripts invalidate the report.
 
 Running without `--results` checks the inventory and shows how many entries have links. This is the lint check. A link alone does not establish that a check passed.
 

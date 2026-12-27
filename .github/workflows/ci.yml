@@ -561,7 +561,8 @@ jobs:
       - name: The example apps
         run: node scripts/test-apps-parallel.mjs ${{ matrix.group }}
         env:
-          SPEC_RUN: "${{ github.run_id }}-${{ github.run_attempt }}"
+          # Retried groups join the groups that passed on the first attempt.
+          SPEC_RUN: "${{ github.run_id }}"
           TEST_APPS_CONCURRENCY: "2"
           # An app's install is not frozen: its steps add a library (setPackage) and install again, which a
           # frozen install refuses; pnpm freezes by default when CI is set, and not on the machine.
