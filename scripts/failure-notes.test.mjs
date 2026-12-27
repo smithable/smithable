@@ -36,7 +36,8 @@ test("a preview that is not up: what it answers and its last lines (T4669)", asy
   const base = await studio((request, response) =>
     response.end(JSON.stringify(request.url === "/api/logs" ? lines : { ok: false })),
   );
-  const [answers, log, ...more] = await failureNotes(pageWith([], true), base);
+  // This server answers. The separate stalled-server case checks the abort path.
+  const [answers, log, ...more] = await failureNotes(pageWith([], true), base, 30_000);
   assert.match(answers, /^The preview is not up; it answers: \{"ok":false\} \(\d+ ms\)$/);
   assert.equal(log, `Its last lines: ${lines.slice(-20).join("\n")}`);
   assert.deepEqual(more, []);

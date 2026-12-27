@@ -6,6 +6,10 @@ import type { Provider } from "./provider.js";
 import { visitorsQuestion } from "./read-description.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
 
+// This test runs in Node, while the package's types target the browser.
+type CpuUsage = { user: number; system: number };
+declare const process: { threadCpuUsage(previous?: CpuUsage): CpuUsage };
+
 const SPEC = `smithable: 0.1
 app:
   name: Bare
@@ -981,8 +985,9 @@ test("a long description hides nothing that comes after it", () => {
 });
 
 test("a long description is read quickly, whatever it holds", () => {
-  const start = Date.now();
+  const start = process.threadCpuUsage();
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
-  expect(Date.now() - start).toBeLessThan(3000);
+  const { user, system } = process.threadCpuUsage(start);
+  expect(user + system).toBeLessThan(3_000_000);
 });
