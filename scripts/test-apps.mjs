@@ -10348,7 +10348,11 @@ async function rowMenuFlow(dir, base) {
   }
 }
 
-/** Formula defaults fill a new invoice. */
+/** Today where the example apps are (their timezone): from 22:00 UTC, tomorrow's date there. */
+function appDay() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(new Date());
+}
+
 /**
  * A dashboard's period (reports.md §2.4) on the invoicing overview: all time unsaid; Last month
  * scopes its list to the invoices of last month, and takes the chip off to give all time again.
@@ -10357,14 +10361,15 @@ async function rowMenuFlow(dir, base) {
 async function periodFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const now = new Date();
+  const today = appDay();
+  const now = new Date(today);
   const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15))
     .toISOString()
     .slice(0, 10);
   write(
     dir,
     `CREATE TABLE kept_days AS SELECT id, issued_on FROM invoices;
-     UPDATE invoices SET issued_on = '${now.toISOString().slice(0, 10)}';
+     UPDATE invoices SET issued_on = '${today}';
      UPDATE invoices SET issued_on = '${lastMonth}' WHERE id = (SELECT MIN(id) FROM invoices);`,
   );
   try {
@@ -10409,13 +10414,14 @@ async function periodFlow(dir, base) {
   }
 }
 
+/** Formula defaults fill a new invoice. */
 async function formulaFlow(base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   try {
     await signInAs(page, base, "member");
-    const today = new Date().toISOString().slice(0, 10);
-    const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const today = appDay();
+    const due = new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
     await open(page, `${base}/invoices/new`);
     const issued = await page.getByLabel("Issued on *").inputValue();
     const dueOn = await page.getByLabel("Due on *").inputValue();
