@@ -129,7 +129,7 @@ export function Live({ model }: { model?: string }) {
           {w.noticeSoundOffer}
           <button
             type="button"
-            className="underline"
+            className="min-h-6 min-w-8 underline"
             onClick={() => {
               keepSound(true);
               setOffer(false);
@@ -140,7 +140,7 @@ export function Live({ model }: { model?: string }) {
           </button>
           <button
             type="button"
-            className="underline"
+            className="min-h-6 min-w-8 underline"
             onClick={() => {
               keepSound(false);
               setOffer(false);

@@ -602,7 +602,7 @@ export function Loading() {
     <div
       aria-busy="true"
       aria-label={w.loading}
-      className="max-w-3xl animate-pulse space-y-6"
+      className="max-w-3xl animate-pulse motion-reduce:animate-none space-y-6"
       role="status"
     >
       <div className="h-8 w-1/3 rounded-md bg-muted" />
@@ -636,7 +636,7 @@ export function ErrorNotice({
     <div data-kit={kind} className="max-w-xl">
       <h1
         data-part="title"
-        className="mb-6 break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+        className="mb-6 break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
       >
         {title}
       </h1>
@@ -694,7 +694,7 @@ export function PageHeader({
       <div className="min-w-0">
         <h1
           data-part="title"
-          className="break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+          className="break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
           {...(page ? textMarker(`pages.${page}.title`) : {})}
         >
           {tx(title)}
