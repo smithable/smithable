@@ -334,7 +334,6 @@ export function validate(
   }
   if (explain && shown.auth) {
     if (explanation) io.out(`\n${explanation.lines.join("\n")}\n`);
-    for (const line of pluralsExplained(shown.ir, shown.content)) io.out(`${line}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of marksExplained(shown.ir)) io.out(`${line}\n`);
@@ -563,9 +562,9 @@ function specExplanation(
 ) {
   const lines: string[] = [];
   const rules: string[] = [];
-  const say = (text: string, inferred: boolean) => {
+  const say = (text: string, inferred: boolean | string) => {
     lines.push(text);
-    if (inferred) rules.push(text.trimStart());
+    if (inferred) rules.push((typeof inferred === "string" ? inferred : text).trimStart());
   };
   const paths = requiredPaths(ir, auth);
   if (paths.length) {
@@ -614,7 +613,7 @@ function specExplanation(
       : `initials: ${initialsOf(ir.app.name) || "none"} (by rule: the first letters of the name's first two words; initials in smithable.content.yml says otherwise)`,
     !initials,
   );
-  for (const page of ir.pages) explainPageDefaults(page, ir, ux, source, say);
+  for (const page of ir.pages) explainPageDefaults(page, ir, auth, ux, source, say);
   const scope = (s: UniqueScope | undefined) => (s === "owner" ? "per owner" : "in the whole app");
   for (const model of ir.models) {
     say(
@@ -1001,5 +1000,6 @@ function specExplanation(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
       !ir.siteNavigation,
     );
+  for (const line of pluralsExplained(ir, source.content)) say(line, true);
   return { lines, rules };
 }
