@@ -5,6 +5,7 @@
 import {
   camel,
   type FieldIR,
+  humanize,
   type LandingSection,
   type ModelIR,
   type PageIR,
@@ -224,7 +225,10 @@ function calendarCode(
       const value = through ? `colors.get(${refKey} as number)` : `row.${colorBy.field}`;
       if (through)
         colorLoad = `\n    // Each ${target.name}'s ${colorBy.field}, for the blocks' colour (none where the viewer may not read them).\n    const colors = new Map((await ${names(target, t).data}.list(viewer).catch(() => [])).map((r) => [r.id, r.${colorBy.field}]));`;
-      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),`;
+      // The colour says a value: the block says it in words too.
+      const labels = t.field(target, field as FieldIR).values ?? {};
+      const said = Object.fromEntries(values.map((v) => [v, labels[v] ?? humanize(v)]));
+      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),\n        said: (${literal(said)} as Record<string, string>)[String(${value})],`;
       imports.add("#/kit/Calendar", "colorOf");
     }
   }

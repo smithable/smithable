@@ -5,6 +5,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
@@ -31,7 +32,7 @@ pages:
   sessions: { crud: Session }
   schedule: { calendar: { model: Session, duration: classType.durationMinutes } }
 `;
-const generate = (text: string, samples?: SamplesIR) => {
+const generate = (text: string, samples?: SamplesIR, uxText?: string) => {
   const ir = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
   const auth = validateAuth(
     {
@@ -45,6 +46,7 @@ const generate = (text: string, samples?: SamplesIR) => {
     auth,
     content: emptyContent(),
     ...(samples ? { samples } : {}),
+    ...(uxText ? { ux: validateUx({ path: "smithable.ux.yml", text: uxText }, ir).ux } : {}),
   });
   return (path: string) => files.find((f) => f.path === path)?.content;
 };
@@ -283,4 +285,86 @@ test("a night shift is an evening's record by its start, and its panel says both
   expect(Object.keys((await at("evening")).days)).toHaveLength(2);
   const { panel } = await drawn({ week: "2026-W53", open: 1 }, shift);
   expect(panel).toContain("Thursday 31 December, 22:00 – Friday 1 January, 06:00");
+});
+
+test("the calendar says today, a block's colour and one tab stop for each day (accessibility)", async () => {
+  const path: string = "../templates/src/kit/Calendar.tsx";
+  const { Calendar } = (await import(path)) as {
+    Calendar: (props: Record<string, unknown>) => Element;
+  };
+  const now = new Date();
+  const month = now.toISOString().slice(0, 7);
+  const drawnAs = (search: Record<string, unknown>) =>
+    Calendar({
+      search,
+      items: [
+        {
+          id: 1,
+          title: "Shift",
+          start: `${month}-01T09:00:00Z`,
+          end: `${month}-01T10:00:00Z`,
+          tone: "danger",
+          said: "Cancelled",
+        },
+      ],
+      timeZone: "UTC",
+      dateOnly: false,
+      newLabel: "New shift",
+      onNavigate: () => {},
+      onCreate: () => {},
+    });
+  // The month has the days beside it; the week has the hours to press.
+  const page = drawnAs({ month });
+  const days = found(page, "section");
+  // No day is drawn faded: the days of the months beside it take the quieter text in their heading.
+  expect(days.map((d) => String(d.props.className)).join(" ")).not.toContain("opacity");
+  const current = found(page, "h3").filter((h) => h.props["aria-current"] === "date");
+  expect(current).toHaveLength(1);
+  expect(String(current[0]?.props.className)).toContain("underline");
+  expect(
+    days
+      .flatMap((d) => found(d, "li"))
+      .map(text)
+      .join(),
+  ).toContain(", Cancelled");
+  const week = found(drawnAs({}), "section");
+  for (const day of week) {
+    const hours = found(day, "button").filter((b) => b.props["data-hour"]);
+    if (hours.length === 0) continue;
+    expect(hours.map((b) => b.props.tabIndex)).toEqual([0, ...hours.slice(1).map(() => -1)]);
+  }
+  // The arrows, Home and End move among a day's hours and stop at its ends.
+  const [first] = week.flatMap((d) => found(d, "button")).filter((b) => b.props["data-hour"]);
+  expect(first).toBeDefined();
+  const focused: number[] = [];
+  const buttons = [0, 1, 2].map((i) => ({ focus: () => focused.push(i) }));
+  const press = (key: string, at: number) =>
+    ((first as Element).props.onKeyDown as (event: unknown) => void)({
+      key,
+      currentTarget: Object.assign(buttons[at] as object, {
+        parentElement: { querySelectorAll: () => buttons },
+      }),
+      preventDefault: () => {},
+    });
+  press("ArrowDown", 0);
+  press("ArrowUp", 0);
+  press("End", 0);
+  press("Home", 2);
+  press("Tab", 1);
+  expect(focused).toEqual([1, 0, 2, 0]);
+});
+
+test("a calendar coloured by a choice gives each block the value in words", () => {
+  const withStatus = spec.replace(
+    "startsAt: datetime! }",
+    'startsAt: datetime!, status: planned | cancelled }',
+  );
+  const route = generate(
+    withStatus,
+    undefined,
+    "smithableUx: 0.1\npages:\n  schedule: { calendar: { colorBy: status } }\n",
+  )("src/routes/schedule/index.tsx");
+  expect(route).toContain('planned: "Planned"');
+  expect(route).toContain('cancelled: "Cancelled"');
+  expect(route).toContain("[String(row.status)]");
 });

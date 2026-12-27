@@ -18,7 +18,7 @@ const LINES: Record<string, number> = {
   "Articles.tsx": 174,
   "Ask.tsx": 669,
   "Calculator.tsx": 96,
-  "Calendar.tsx": 737,
+  "Calendar.tsx": 758, // Arrow keys among a day's hours, today and a block's value said (accessibility).
   "Chart.tsx": 472, // Closed pie and donut sectors meet without overlapping strokes.
   "Chat.tsx": 352,
   "Combobox.tsx": 253,
