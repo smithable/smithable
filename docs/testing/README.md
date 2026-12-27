@@ -54,3 +54,13 @@ The `confirm-change` check covers both `assistant.may` and its `change` value by
 - `packages` declares dependencies. No example check exercises custom code that needs a declared package.
 - `ai`, `ai.policy` and the choices `best-available`, `eu-only`, `local-only` and `custom` need a routing decision based on the context file. Ultra displays the local policy. The CRM CLI check sets `SMITHABLE_AI_POLICY` in the environment. Neither proves which model the context policy permits.
 - `ai.allow` needs a check that a custom policy admits a listed model and refuses an unlisted one.
+
+## Feature pairs
+
+The full run adds three disposable apps based on Ultra. Each combines two of merge, split and copy with the other features in [the matrix](../../scripts/feature-pairs.mjs). No pair on this list is forbidden at app scope. Two different kinds of page can occur on different pages, for example. The matrix covers 43 features and 903 unordered pairs. It makes no claim about triples.
+
+The list includes the app sections, page kinds, model keys that affect records, and action kinds. It excludes the format number and descriptive model keys. A custom page, action or query covers the generated integration only. The query has a different name from the model collection.
+
+Each app must install, type-check, build, pass its own tests and open the permitted pages for each role. The added tests exercise naming, thread roles, capacity, hours and double booking. Browser assertions check both menus and what the administrator sees on the app card. The card checks establish how the running app describes those features. They do not execute every action or send payments, mail or incoming calls.
+
+Run all three with `node scripts/test-apps-parallel.mjs pair-merge-split pair-merge-copy pair-split-copy` after building the engine. A single example walk does not add the matrix. For the complete report use the all-apps artifacts as above, including the three pair apps. Each pair gets one row naming the first app where both checks passed. A check in one app cannot complete a pair with a check in another. The pair count is separate from coverage of individual schema entries.

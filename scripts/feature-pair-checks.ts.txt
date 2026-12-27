@@ -1,0 +1,41 @@
+// Runs with the generated app's own Vitest suite and isolated database.
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { benches, bookings, sessions } from "#/db/schema";
+import { caller } from "#/kit/testing";
+import { appointmentData } from "#/generated/appointment.server";
+import { bookingData } from "#/generated/booking.server";
+import { noteOurs } from "#/generated/note";
+import { repairName } from "#/generated/repair.name";
+
+test("models.*.namedBy", () => {
+  expect(repairName({ number: 7, item: "Clock" })).toBe("7 · Clock");
+});
+
+test("models.*.thread", () => {
+  expect([...noteOurs].sort()).toEqual(["admin", "staff"]);
+});
+
+test("models.*.capacity", () => {
+  const sessionId = db.insert(sessions).values({
+    title: "Mending", startsAt: new Date("2099-01-15T10:00:00Z"), seats: 2,
+  }).returning().get().id;
+  db.insert(bookings).values([{ sessionId }, { sessionId, status: "canceled" }]).run();
+  expect(bookingData.places(sessionId)).toMatchObject({ taken: 1, max: 2 });
+});
+
+test("models.*.schedule", () => {
+  const viewer = caller("admin");
+  const resource = db.insert(benches).values({ name: "Schedule check" }).returning().get().id;
+  const times = (date: string) => appointmentData.freeTimes(viewer, { resource, length: 60, date }).times;
+  expect(times("2099-01-12")).toHaveLength(0); // Monday
+  expect(times("2099-01-13")[0]?.at).toBe("2099-01-13T07:00:00.000Z"); // 09:00 Mariehamn
+});
+
+test("models.*.occupies", async () => {
+  const viewer = caller("admin");
+  const benchId = db.insert(benches).values({ name: "Occupation check" }).returning().get().id;
+  const values = { benchId, startsAt: new Date("2099-01-13T07:00:00Z"), minutes: 60, project: "Clock", status: "booked" } as const;
+  await appointmentData.create(viewer, values);
+  await expect(appointmentData.create(viewer, values)).rejects.toThrow(/^not-free:/);
+});

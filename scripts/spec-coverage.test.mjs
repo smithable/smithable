@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  expectedFeatures,
+  features,
+  forbidden,
+  fixture as pairSpec,
+  variants,
+  witnesses,
+} from "./feature-pairs.mjs";
+import {
   checkInventory,
   contains,
   entries,
@@ -209,4 +217,39 @@ test("the report needs every linked check from one run and rejects stale or part
     }),
   );
   assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
+});
+
+test("the three combination specs repeat and contain each feature they claim", (t) => {
+  assert.deepEqual(forbidden, []);
+  assert.equal(new Set(features).size, 43);
+  assert.equal(new Set(variants.map(pairSpec)).size, 3);
+  for (const app of variants) {
+    const dir = fixture(t);
+    const text = pairSpec(app);
+    assert.equal(pairSpec(app), text);
+    writeFileSync(join(dir, "smithable.yml"), text);
+    const keys = expectedFeatures(app);
+    const run = recorder(
+      app,
+      dir,
+      keys.map((key) => [app, "pairFlow", key, [`smithable.yml.${key}`]]),
+    );
+    for (const key of keys) assert.equal(run.specFailed(key, false), false);
+    assert.deepEqual(run.finish(), keys);
+  }
+});
+
+test("a pair needs both checks in one app in the same complete run", (t) => {
+  const dir = fixture(t);
+  const rows = variants.map((app) => [app, expectedFeatures(app)]);
+  assert.throws(() => witnesses(rows.slice(1)), /merge.*split/);
+  recordRun(dir, "one", rows);
+  const result = verified(dir, [], variants);
+  assert.equal(result.pairs.size, (43 * 42) / 2);
+  assert.equal(result.pairs.get("actions.*.merge + actions.*.split"), "pair-merge-split");
+  assert.equal(result.paths.size, 0);
+  recordRun(dir, "two", [rows[1]]);
+  assert.throws(() => verified(dir, [], variants), /stale/);
+  recordRun(dir, "one", [[rows[1][0], rows[1][1].slice(1)]]);
+  assert.throws(() => verified(dir, [], variants), /Incomplete/);
 });
