@@ -2258,22 +2258,14 @@ function DayMark({ day }: { day: string }) {
 }
 
 /** Its weekday and time, to its end; an end on another day with that day. */
-function TimesLine({ from, until }: { from: string; until?: string }) {
+function timesText(from: string, until?: string): string {
   const timed = from.length > 10;
-  const time = (at: string) => (timed ? wallClock(at.slice(11, 16)) : "");
-  const sameDay = until?.slice(0, 10) === from.slice(0, 10);
-  const end =
-    until &&
-    (sameDay
-      ? timed && `–${time(until)}`
-      : ` – ${dateText(whenOf(until), { weekday: "short", time: timed })}`);
-  return (
-    <p data-part="times" className="text-sm text-muted-foreground tabular-nums">
-      <span aria-hidden>{w.weekdaysShort[whenOf(from).weekday]} </span>
-      {time(from)}
-      {end}
-    </p>
-  );
+  const time = (at: string) => (timed ? ` ${wallClock(at.slice(11, 16))}` : "");
+  const start = `${w.weekdaysShort[whenOf(from).weekday]}${time(from)}`;
+  if (!until) return start;
+  return until.slice(0, 10) === from.slice(0, 10)
+    ? `${start}${timed ? `–${time(until).trim()}` : ""}`
+    : `${start} – ${dateText(whenOf(until), { weekday: "short", time: timed })}`;
 }
 
 /** Records shown as cards, e.g. the classes a studio offers. */
@@ -2498,7 +2490,11 @@ function RecordCardsView({
               >
                 {card.when && <DayMark day={card.when} />}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  {card.when && <TimesLine from={card.when} until={card.until} />}
+                  {card.when && (
+                    <p data-part="times" className="text-sm text-muted-foreground tabular-nums">
+                      {timesText(card.when, card.until)}
+                    </p>
+                  )}
                   <h3 className="text-lg">{heading(card)}</h3>
                   {lineOf(card)}
                   {details(card)}
