@@ -53,11 +53,11 @@ export async function translate(
     io.out(`Every text already has its words in ${language}.\n`);
     return 0;
   }
-  const providers = providersFor();
+  const providers = providersFor(process.env, dir);
   if (!providers.length) {
-    const unsaid = unsaidLocations();
+    const unsaid = unsaidLocations(process.env, dir);
     io.err(
-      `${unsaid ? `${unsaid} ` : ""}No model is configured to draft the texts (docs/ai.md); fill them in with setText, or in Studio's Languages tab.\n`,
+      `${unsaid ? `${unsaid} ` : ""}No model is available to draft the texts. Check ai.policy and SMITHABLE_AI_POLICY (docs/ai.md), or use Studio's Languages tab.\n`,
     );
     return 1;
   }

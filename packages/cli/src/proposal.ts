@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { draftSamples, type Provider } from "@smithable/ai";
+import { draftSamples, type Provider, route } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
 import {
   applyProposal,
@@ -19,6 +19,7 @@ import { recoverRuntime } from "./op-recovery.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import { projectPolicy } from "./project-policy.js";
 import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
@@ -426,11 +427,13 @@ export async function reloadSamples(
     io.err("The spec does not load: fix it before reloading records.\n");
     return 1;
   }
-  const providers = deps.providers ?? providersFor();
+  const providers = deps.providers
+    ? route(deps.providers, projectPolicy(dir))
+    : providersFor(process.env, dir);
   if (!providers.length) {
-    const unsaid = unsaidLocations();
+    const unsaid = unsaidLocations(process.env, dir);
     io.err(
-      `No model is allowed by the AI policy, so no records can be written.${unsaid ? ` ${unsaid}` : ""}\n`,
+      `No model is allowed by the AI policy, so no records can be written. Check ai.policy and SMITHABLE_AI_POLICY.${unsaid ? ` ${unsaid}` : ""}\n`,
     );
     return 1;
   }

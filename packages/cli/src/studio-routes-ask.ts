@@ -55,7 +55,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   // beside the question. The cheapest model the AI policy allows; with none, the question alone.
   if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
     const { text } = await body();
-    const cheapest = providersFor()[0];
+    const cheapest = providersFor(process.env, dir)[0];
     if (!cheapest || typeof text !== "string" || !text.trim()) return json({ phrases: [] });
     const usage: Parameters<typeof searchPhrases>[2] = [];
     const phrases = await searchPhrases(cheapest, text, usage);

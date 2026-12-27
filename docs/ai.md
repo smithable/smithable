@@ -178,7 +178,11 @@ For a section of `smithable.yml` Smithable does not know, `smithable teach <sect
 
 ## Policy
 
-`SMITHABLE_AI_POLICY` decides which models may see the project:
+The host sets `SMITHABLE_AI_POLICY`. The project can narrow the choice for building the app with `ai.policy` in `smithable.context.yml`. Both settings must allow a model, including a coder or a stronger model used for a repair. With no file setting, the host decides. A staged replacement uses the current project’s policy. On the hosted service the project level supplies the host setting and the gateway also checks that level.
+
+The file can request `best-available`, `eu-only`, `local-only` or `custom`. For `custom` the host names providers with `allow:`. Without a host list only local models are eligible. An explicit `ai.allow` list can narrow the choice further. Studio disables speech for a named list or a local-only policy. The assistant inside a built app has its own host settings.
+
+The host settings are
 
 | Policy | Allowed |
 |---|---|

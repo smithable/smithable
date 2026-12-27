@@ -12060,6 +12060,73 @@ async function askFlow(dir) {
   }
 }
 
+// Exercise the project file and host together using a loopback stand-in.
+async function builderPolicyFlow(dir) {
+  const path = join(dir, "smithable.context.yml");
+  const original = existsSync(path) ? readFileSync(path) : undefined;
+  const model = await startFakeModel();
+  const asks = async (policy, host, location) => {
+    writeFileSync(path, `smithableContext: 0.1\nai: { policy: ${policy} }\n`);
+    const before = model.requests.length;
+    const result = await smithableAsync(
+      dir,
+      {
+        SMITHABLE_LOCAL_MODEL: "",
+        SMITHABLE_FRONTIER: "",
+        SMITHABLE_LLM_CACHE: "",
+        SMITHABLE_MODEL: "fake-model",
+        SMITHABLE_MODEL_URL: model.url,
+        SMITHABLE_MODEL_KEY: "fixture",
+        SMITHABLE_MODEL_LOCATION: location,
+        SMITHABLE_AI_POLICY: host,
+      },
+      "ask",
+      "A mobile number for every customer would help",
+    );
+    if (model.requests.length > before && result.out.includes("Add field mobile")) return "asked";
+    if (
+      model.requests.length === before &&
+      result.code !== 0 &&
+      result.out.includes("No model is available under the AI policy")
+    )
+      return "held";
+    throw new Error(result.out);
+  };
+  try {
+    if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held"))
+      throw new Error("Expected local models only");
+    if (specFailed("builder-eu", (await asks("eu-only", "best-available", "elsewhere")) !== "held"))
+      throw new Error("Expected local or EU models");
+    if (
+      specFailed(
+        "builder-best",
+        (await asks("best-available", "best-available", "elsewhere")) !== "asked",
+      )
+    )
+      throw new Error("Expected the configured model");
+    if (specFailed("builder-host", (await asks("best-available", "local-only", "eu")) !== "held"))
+      throw new Error("Expected the host limit");
+    if (
+      specFailed(
+        "builder-custom",
+        (await asks("custom, allow: [smithable]", "allow:smithable", "eu")) !== "asked",
+      )
+    )
+      throw new Error("Expected the shared provider");
+    if (
+      specFailed(
+        "builder-list",
+        (await asks("custom, allow: [local]", "allow:smithable", "eu")) !== "held",
+      )
+    )
+      throw new Error("Expected only providers on both lists");
+  } finally {
+    if (original) writeFileSync(path, original);
+    else rmSync(path, { force: true });
+    await model.close();
+  }
+}
+
 /** An agent's view: the MCP server finds the concept and changes the app through an operation. */
 async function mcpFlow(dir) {
   await asyncStep(
@@ -14823,6 +14890,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm") {
       await mcpFlow(dir);
       await askFlow(dir);
+      await builderPolicyFlow(dir);
       await operationsFlow(dir, port);
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);

@@ -212,6 +212,17 @@ const checks = [
     ["smithable.yml.payments", "smithable.yml.payments.*.when"],
   ],
   ["kiosk", "kioskPaymentFlow", "order-amount", ["smithable.yml.payments.*.amount"]],
+  [
+    "crm",
+    "builderPolicyFlow",
+    "builder-local",
+    ["smithable.context.yml.ai", "smithable.context.yml.ai.policy=local-only"],
+  ],
+  ["crm", "builderPolicyFlow", "builder-eu", ["smithable.context.yml.ai.policy=eu-only"]],
+  ["crm", "builderPolicyFlow", "builder-best", ["smithable.context.yml.ai.policy=best-available"]],
+  ["crm", "builderPolicyFlow", "builder-host", ["smithable.context.yml.ai.policy"]],
+  ["crm", "builderPolicyFlow", "builder-custom", ["smithable.context.yml.ai.policy=custom"]],
+  ["crm", "builderPolicyFlow", "builder-list", ["smithable.context.yml.ai.allow"]],
 ];
 
 function* nodes(node) {

@@ -54,6 +54,7 @@ import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { report } from "./report.js";
@@ -86,6 +87,16 @@ export {
 export { VERSION } from "./version.js";
 
 export async function run(argv: string[], io: Io = processIo): Promise<number> {
+  try {
+    return await commandLine(argv, io);
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    io.err(error.message + "\n");
+    return 1;
+  }
+}
+
+async function commandLine(argv: string[], io: Io): Promise<number> {
   // Studio's token and the model key leave the environment before anything runs (secrets.ts).
   holdSecrets();
   // Or they come on standard input, never in the environment (a hosted workspace's start).

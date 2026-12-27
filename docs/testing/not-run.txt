@@ -48,9 +48,7 @@ T5914 smithable.content.yml.pages.*.results. title
 T5914 smithable.content.yml.pages.*.reviewed. facts|on
 T5914 smithable.content.yml.pages.*.services[]. for|name|where
 T5914 smithable.content.yml.smithableContent= 0.1
-T5914 smithable.context.yml. adapter|ai|analytics|conventions|database|guidance|packages|payments|plugins|smithableContext
-T5914 smithable.context.yml.ai. allow|policy
-T5914 smithable.context.yml.ai.policy= best-available|custom|eu-only|local-only
+T5914 smithable.context.yml. adapter|analytics|conventions|database|guidance|packages|payments|plugins|smithableContext
 T5914 smithable.context.yml.analytics. fathom|google|plausible|umami
 T5914 smithable.context.yml.payments. provider
 T5914 smithable.context.yml.payments.provider= fake|mollie|stripe

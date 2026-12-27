@@ -54,6 +54,13 @@ smithable.content.yml.languages	booking	languagesFlow	if (specFailed("language",
 smithable.content.yml.languages[]=sv	booking	languagesFlow	if (specFailed("language", !/<html lang="sv"/.test(html))) throw new Error("/sv is not lang=sv");
 smithable.content.yml.pages	booking	languagesFlow	if (specFailed("translated-title", !html.includes("Hitta ditt lugn"))) throw new Error("/sv does not show the Swedish hero");
 smithable.content.yml.pages.*.*.title	booking	languagesFlow	if (specFailed("translated-title", !html.includes("Hitta ditt lugn"))) throw new Error("/sv does not show the Swedish hero");
+smithable.context.yml.ai	crm	builderPolicyFlow	if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held")) throw new Error("Expected local models only");
+smithable.context.yml.ai.allow	crm	builderPolicyFlow	if ( specFailed( "builder-list", (await asks("custom, allow: [local]", "allow:smithable", "eu")) !== "held", ) ) throw new Error("Expected only providers on both lists");
+smithable.context.yml.ai.policy	crm	builderPolicyFlow	if (specFailed("builder-host", (await asks("best-available", "local-only", "eu")) !== "held")) throw new Error("Expected the host limit");
+smithable.context.yml.ai.policy=best-available	crm	builderPolicyFlow	if ( specFailed( "builder-best", (await asks("best-available", "best-available", "elsewhere")) !== "asked", ) ) throw new Error("Expected the configured model");
+smithable.context.yml.ai.policy=custom	crm	builderPolicyFlow	if ( specFailed( "builder-custom", (await asks("custom, allow: [smithable]", "allow:smithable", "eu")) !== "asked", ) ) throw new Error("Expected the shared provider");
+smithable.context.yml.ai.policy=eu-only	crm	builderPolicyFlow	if (specFailed("builder-eu", (await asks("eu-only", "best-available", "elsewhere")) !== "held")) throw new Error("Expected local or EU models");
+smithable.context.yml.ai.policy=local-only	crm	builderPolicyFlow	if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held")) throw new Error("Expected local models only");
 smithable.ux.yml.pages	booking	calendarFlow	if ( specFailed( "calendar-days", (await page.locator('[data-kit="calendar"] section').count()) !== 7, ) ) throw new Error("the days view does not show seven days");
 smithable.ux.yml.pages.*.calendar	booking	calendarFlow	if ( specFailed( "calendar-days", (await page.locator('[data-kit="calendar"] section').count()) !== 7, ) ) throw new Error("the days view does not show seven days");
 smithable.ux.yml.pages.*.calendar.capacity	booking	calendarFlow	if ( specFailed( "places", !/^\d+ of \d+ places? left$/.test((await pips.getAttribute("aria-label")) ?? ""), ) ) throw new Error("a block shows no places left");
