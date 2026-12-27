@@ -607,13 +607,16 @@ test("motion none: no picture grows under the pointer, and a film does not fade 
 
 /** The variables of each mode's block for the app's own theme, light then dark. */
 function modes(css: string): ((name: string) => string)[] {
-  const blocks = [...css.matchAll(/^:root(?:\[data-appearance="dark"\])? \{\n([^}]*)\}/gm)].slice(0, 2);
+  const blocks = [...css.matchAll(/^:root(?:\[data-appearance="dark"\])? \{\n([^}]*)\}/gm)].slice(
+    0,
+    2,
+  );
   expect(blocks).toHaveLength(2);
   return blocks.map((block) => {
     const all = [...(block[1] as string).matchAll(/--([\w-]+): ([^;]+);/g)];
     const vars = new Map(all.map((m) => [m[1] as string, m[2] as string]));
     // The dark block says only what differs; a missing variable would pass any comparison.
-    const root = [...(blocks[0]?.[1] as string).matchAll(/--([\w-]+): ([^;]+);/g)];
+    const root = [...(blocks[0] as RegExpMatchArray)[1]!.matchAll(/--([\w-]+): ([^;]+);/g)];
     return (name: string) => {
       const value = vars.get(name) ?? root.find((m) => m[1] === name)?.[2];
       if (value === undefined) throw new Error(`no --${name}`);
