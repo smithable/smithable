@@ -6,6 +6,10 @@ import type { Provider } from "./provider.js";
 import { visitorsQuestion } from "./read-description.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
 
+// This test runs in Node, while the package's types target the browser.
+type CpuUsage = { user: number; system: number };
+declare const process: { threadCpuUsage(previous?: CpuUsage): CpuUsage };
+
 const SPEC = `smithable: 0.1
 app:
   name: Bare
