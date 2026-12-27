@@ -69,3 +69,17 @@ test("a removal that leaves a name behind gets no list to pick another from", ()
   expect(result.diagnostics).toMatchObject([{ code: "unknown-page" }]);
   expect(result.diagnostics[0]?.hint).toBeUndefined();
 });
+
+test("an example's unknown model is offered only models that have a formula", () => {
+  const priced = spec.replace(
+    "note: text",
+    "note: text, price: int, total: { type: int, formula: price * 2 }",
+  );
+  const result = applyOperation({ spec: priced }, "addFormulaExample", {
+    of: "field:Order.total",
+    input: { price: 1 },
+    expected: 2,
+  });
+  if (result.ok) throw new Error(`not refused: ${result.description}`);
+  expect(result.hint).toBe("The models: Item.");
+});

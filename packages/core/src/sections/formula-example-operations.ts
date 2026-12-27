@@ -26,7 +26,10 @@ function exampleTarget(
     const [model = "", field = ""] = name.split(".");
     const m = ir.models.find((x) => x.name === model);
     const f = m?.fields.find((x) => x.name === field);
-    if (!m) throw noSuch("model", model, ir);
+    if (!m) {
+      const withFormulas = ir.models.filter((x) => x.fields.some((y) => y.formula));
+      throw noSuch("model", model, { models: withFormulas });
+    }
     // Only a field with a formula can have an example, so only those are offered.
     const computed = m.fields.filter((x) => x.formula).map((x) => x.name);
     if (!f)
