@@ -170,6 +170,10 @@ pages:
       story:
         mediaText:
         button: schedule
+      week:
+        records: Session
+        view: calendar
+        starts: startsAt
       team: { records: Instructor }
       faq:
       callToAction: { button: { page: home, section: contact } }
