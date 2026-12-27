@@ -142,6 +142,38 @@ test("someone who only reads sees the server's total", async () => {
   expect(text(draw())).toContain("900");
 });
 
+test("the read-only form uses the generated file prefix for photos and documents", async () => {
+  const { draw } = await form({
+    readOnly: true,
+    pictures: "aside",
+    initial: {
+      id: 1,
+      name: "First entry",
+      photo: { file: "faq-entry/example.webp" },
+      guide: { file: "faq-entry/guide.pdf", name: "Guide", size: 12 },
+    },
+    ui: {
+      model: "FAQEntry",
+      filesPath: "/files/faq-entry",
+      titleField: "name",
+      fields: [
+        { name: "name", label: "Name", kind: "string" },
+        { name: "photo", label: "Photo", kind: "picture" },
+        { name: "guide", label: "Guide", kind: "file" },
+      ],
+    },
+  });
+  const elements = all(draw());
+  const gallery = elements.find((e) => Array.isArray(e.props.pictures));
+  expect(gallery?.props.pictures).toMatchObject([{ src: "/files/faq-entry/1/photo?v=example" }]);
+  const guide = elements.find((e) => e.props["data-field"] === "guide");
+  const zone = all(guide).find((e) => typeof e.props.children === "function");
+  const value = (zone?.props.children as (app: Props) => unknown)({});
+  expect(all(value).find((e) => e.type === "a")?.props.href).toBe(
+    "/files/faq-entry/1/guide?v=guide",
+  );
+});
+
 test("the form keeps the server's total until an entry it reads is changed", async () => {
   const { total, enter } = await form({ initial: order });
   expect(total()).toContain("900");

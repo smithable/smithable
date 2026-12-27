@@ -269,6 +269,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const description = modelCardText(ir, ux, model);
   const ui = {
     model: model.name,
+    ...(model.fields.some(isUpload) ? { filesPath: `/files/${kebab(model.name)}` } : {}),
     label: n.label,
     pluralLabel: n.pluralLabel,
     titleField,

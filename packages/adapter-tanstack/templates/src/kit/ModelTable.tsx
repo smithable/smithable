@@ -289,9 +289,9 @@ export function ModelTable<R extends Row>({
   // Cards show a picture on top when the model has pictures and a record shown has one: a
   // record without one gets the placeholder so the cards stay even, and a page of records
   // without any shows text cards, never a row of empty slots.
-  const coverField = (cover && ui.fields.find((f) => f.name === cover)) || pictureField;
+  const coverField = ui.filesPath && (ui.fields.find((f) => f.name === cover) ?? pictureField);
   const hasPicture = (row: R) =>
-    coverField !== undefined && formatValue(coverField, displayValue(coverField, row), app) !== "—";
+    coverField && formatValue(coverField, displayValue(coverField, row), app) !== "—";
   const cardPicture = view === "cards" && shown.some(hasPicture) ? coverField : undefined;
   // Pictures that open step through those of the records shown, in the list's order; the record
   // shown gone from the list (deleted, filtered out), the dialog closes and shows nothing meanwhile.
@@ -440,7 +440,7 @@ export function ModelTable<R extends Row>({
   // as a srcset, so a thumbnail or a card loads no more than it shows.
   const pictureAt = (field: RecordFieldUi<R>, row: R) => {
     const value = (row as Record<string, unknown>)[field.name];
-    const address = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${row.id}/${field.name}${field.kind === "pictures" ? "/0" : ""}`;
+    const address = `${ui.filesPath}/${row.id}/${field.name}${field.kind === "pictures" ? "/0" : ""}`;
     const stored = (Array.isArray(value) ? value[0] : value) as Parameters<typeof pictureSet>[1];
     return { src: versioned(address, stored), srcSet: pictureSet(address, stored) };
   };
@@ -456,7 +456,7 @@ export function ModelTable<R extends Row>({
       kind === "picture" &&
       pictureField &&
       formatValue(pictureField, displayValue(pictureField, row), app) !== "—" &&
-      ui.model
+      ui.filesPath
     )
       return (
         <AiMarked
@@ -498,7 +498,7 @@ export function ModelTable<R extends Row>({
     if ((field.kind === "picture" || field.kind === "pictures") && text === "—")
       return <PicturePlaceholder icon={icon} className="size-10 rounded-md border" />;
     // A picture as a thumbnail; its address is the record's, so it is as private as the record.
-    if ((field.kind === "picture" || field.kind === "pictures") && text !== "—" && ui.model)
+    if ((field.kind === "picture" || field.kind === "pictures") && ui.filesPath)
       return (
         <AiMarked
           generated={generatedPicture(row, field)}
