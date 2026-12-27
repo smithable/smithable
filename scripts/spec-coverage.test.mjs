@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { checkInventory, entries, evidence } from "./spec-coverage.mjs";
+import {
+  checkInventory,
+  contains,
+  entries,
+  evidence,
+  recorder,
+  recordRun,
+  verified,
+} from "./spec-coverage.mjs";
 
 test("keys and listed values use the file and path, ignoring repeated alternatives and version spellings", () => {
   const versions = { enum: ["0.1", 0.1] };
@@ -85,25 +96,105 @@ test("stale entries, missing tasks and overlapping lists fail lint", () => {
   );
 });
 
-test("a named flow needs both a call for its example and the actual failure check", () => {
-  const flow =
-    'async function exampleFlow() { if (await count() !== 7) throw new Error("wrong days"); }';
-  const call = 'if (example === "booking") await exampleFlow();';
-  const links = [["booking", "exampleFlow", "wrong days", ["app.yml.days"]]];
-  assert.match(evidence(flow + call, links).get("app.yml.days")[2], /await count\(\) !== 7/);
+const links = [["app", "flow", "days", ["app.yml.pages.*.days[]=seven"]]];
+const call = 'if (example === "app") await flow();';
+const check = 'if (specFailed("days", actual !== 7)) throw new Error("wrong days");';
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "spec-check-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "app.yml"), "pages: { schedule: { days: [seven] } }\n");
+  return dir;
+}
+
+test("lint needs a unique marked predicate and a direct call for that app", () => {
+  const flow = `async function flow() { ${check} }`;
+  assert.match(evidence(flow + call, links).get("app.yml.pages.*.days[]=seven")[2], /actual !== 7/);
   for (const source of [
     flow,
-    flow + call.replace("booking", "other"),
-    flow.replace("wrong days", "unused") + call,
     call,
+    flow + call.replace("app", "other"),
+    flow + call.replace(") await", " && deep) await"),
+    flow.replace("actual !== 7", "false") + call,
+    flow.replace(check, check + check) + call,
+    flow.replace(check, 'if (false) throw new Error("days");') + call,
+    flow.replace(check, 'if (actual !== 7) throw new Error("days");') + call,
   ])
     assert.throws(() => evidence(source, links), /Missing/);
 });
 
-test("template anchors keep the values in a failure and match the whole expression", () => {
-  const source =
-    'async function flow() { if (status !== 403) throw new Error(`got ${status}`); } if (example === "app") await flow();';
-  const link = (message) => evidence(source, [["app", "flow", message, ["key"]]]);
-  assert.match(link("got ${status}").get("key")[2], /status !== 403/);
-  assert.throws(() => link("got ${other}"), /Missing/);
+test("unreached checks and swallowed failures cannot earn credit", (t) => {
+  const dir = fixture(t);
+  for (const body of [
+    (run) => {
+      if (links.length === 0) run.specFailed("days", false);
+    },
+    (run) => {
+      if (dir === "other") run.specFailed("days", false);
+    },
+    (run) => {
+      const never = () => run.specFailed("days", false);
+      return never;
+    },
+    (run) => {
+      try {
+        if (run.specFailed("days", true)) throw new Error("days");
+      } catch {
+        /* swallowed */
+      }
+    },
+    (run) => {
+      run.specFailed("days", true);
+      run.specFailed("days", false);
+    },
+  ]) {
+    const run = recorder("app", dir, links);
+    body(run);
+    assert.throws(() => run.finish(), /not passed/);
+  }
+  const other = recorder("other", dir, links);
+  assert.throws(() => other.specFailed("days", false), /Unexpected/);
+});
+
+test("a flow that returns before its check contributes nothing", (t) => {
+  const run = recorder("app", fixture(t), links);
+  function flow(stop) {
+    if (stop) return;
+    run.specFailed("days", false);
+  }
+  flow(true);
+  assert.throws(() => run.finish(), /not passed/);
+});
+
+test("look at the files during the check, including temporary choices and nested lists", (t) => {
+  const dir = fixture(t);
+  const run = recorder("app", dir, links);
+  assert.equal(run.specFailed("days", false), false);
+  assert.deepEqual(run.finish(), ["days"]);
+  writeFileSync(join(dir, "app.yml"), "pages: { schedule: { days: [one] } }\n");
+  assert.throws(() => run.specFailed("days", false), /lacks/);
+  assert.throws(() => run.finish(), /not passed/);
+  assert.ok(contains({ read: [{ Post: { where: {} } }] }, "read[].*.where"));
+  assert.ok(!contains({ read: ["Post"] }, "read[].*.where"));
+  assert.ok(!contains({ read: { Post: { where: {} } } }, "read[].*.where"));
+  assert.ok(contains({ flag: false }, "flag=false"));
+});
+
+test("the report needs every linked check from one run and rejects stale or partial results", (t) => {
+  const dir = fixture(t);
+  const both = [...links, ["other", "flow", "colour", ["app.yml.colour"]]];
+  const one = (app, ids, run = "run1") => recordRun(dir, run, new Map([[app, ids]]));
+  one("app", ["days"]);
+  assert.throws(() => verified(dir, both, ["app", "other"]), /ENOENT/);
+  one("other", ["colour"], "run2");
+  assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
+  one("other", []);
+  assert.throws(() => verified(dir, both, ["app", "other"]), /Incomplete/);
+  one("other", ["colour"]);
+  assert.equal(verified(dir, both, ["app", "other"]).size, 2);
+  writeFileSync(
+    join(dir, "app.json"),
+    JSON.stringify({ run: "run1", version: "old", app: "app", ids: ["days"] }),
+  );
+  assert.throws(() => verified(dir, both, ["app", "other"]), /stale/);
 });

@@ -5,7 +5,14 @@
 // Run after `pnpm build`: `pnpm test:apps [example…]`.
 
 import { spawn, spawnSync } from "node:child_process";
-import { createDecipheriv, createECDH, createHash, createHmac, hkdfSync } from "node:crypto";
+import {
+  createDecipheriv,
+  createECDH,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomUUID,
+} from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
@@ -45,6 +52,7 @@ import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
+import { recorder, recordRun } from "./spec-coverage.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { sweepKeptApps } from "./test-apps-sweep.mjs";
@@ -68,6 +76,13 @@ const failures = [];
 /** First loads reloaded because only the network broke them (T1707), and the app they were in. */
 let retried = 0;
 let app = "";
+const specResults = new Map();
+const resultsDir = join(repo, "test-results/spec");
+for (const name of examples) {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`Invalid example name: ${name}`);
+  rmSync(join(resultsDir, `${name}.json`), { force: true });
+}
+let specFailed;
 // The secret of the mail address incomingMailFlow adds on the booking site (integrations.md §3).
 process.env.INCOMING_SUPPORT_SECRET = "support-secret";
 // And mailThreadFlow's, with the mailbox a reply goes to (mail-threads.md §4).
@@ -508,10 +523,20 @@ async function calendarFlow(base) {
       .first()
       .waitFor({ timeout: 10000 * P });
     // The ux file's calendar (look-gap §4): each class coloured by its level, its places a dot each.
-    if (!(await page.locator('section ol button[style*="color-mix"]').count()))
+    if (
+      specFailed(
+        "level-colour",
+        !(await page.locator('section ol button[style*="color-mix"]').count()),
+      )
+    )
       throw new Error("the blocks have no colour of their level");
     const pips = page.locator('section ol button [data-part="places"][role="img"]').first();
-    if (!/^\d+ of \d+ places? left$/.test((await pips.getAttribute("aria-label")) ?? ""))
+    if (
+      specFailed(
+        "places",
+        !/^\d+ of \d+ places? left$/.test((await pips.getAttribute("aria-label")) ?? ""),
+      )
+    )
       throw new Error("a block shows no places left");
     const { nth } = await openClass(page, page.getByRole("dialog"));
     // The week the class was found in: next week's once this week's have all closed (a Sunday).
@@ -532,7 +557,12 @@ async function calendarFlow(base) {
     // Close goes back in the history: the next click waits for it, or the back lands after it.
     await page.waitForURL((url) => !url.searchParams.has("open"));
     // The schedule's own view (A 215): the coming days side by side, each a list, seven of them.
-    if ((await page.locator('[data-kit="calendar"] section').count()) !== 7)
+    if (
+      specFailed(
+        "calendar-days",
+        (await page.locator('[data-kit="calendar"] section').count()) !== 7,
+      )
+    )
       throw new Error("the days view does not show seven days");
     // Morning, afternoon or evening by the start hour, kept in the address and across Next.
     await page.getByRole("button", { name: "Morning", exact: true }).click();
@@ -562,7 +592,8 @@ async function calendarFlow(base) {
     const thisWeek = await week.innerText();
     await page.getByRole("button", { name: "Next" }).click();
     await moved(thisWeek);
-    if (!page.url().includes("time=morning")) throw new Error("Next dropped the time of day");
+    if (specFailed("time-filter", !page.url().includes("time=morning")))
+      throw new Error("Next dropped the time of day");
     await page.getByRole("button", { name: "Any time", exact: true }).click();
     // The address first, then the button drawn chosen: the next click starts from the page as it is.
     await page.waitForURL((url) => !url.searchParams.has("time"));
@@ -589,7 +620,7 @@ async function calendarFlow(base) {
     const days = await week.innerText();
     await page.getByRole("button", { name: "Next" }).click();
     await moved(days);
-    if (new URL(page.url()).searchParams.get("classType") !== kind)
+    if (specFailed("class-filter", new URL(page.url()).searchParams.get("classType") !== kind))
       throw new Error("Next dropped the class type");
     await page.getByRole("button", { name: "Previous" }).click();
     await moved(days, true);
@@ -998,7 +1029,7 @@ async function bookingFlow(dir, base) {
       .locator("main tbody tr")
       .first()
       .waitFor({ timeout: 10000 * P });
-    if ((await page.locator("main tbody tr").count()) !== 1)
+    if (specFailed("member-create", (await page.locator("main tbody tr").count()) !== 1))
       throw new Error("not one booking in My bookings");
     step = "the member's site frame";
     // A member sees their pages in the site frame (frame: site): its menu, Sign out, the note
@@ -1214,10 +1245,15 @@ async function bookingsListFlow(dir, base) {
     const note = member.getByText("Can't come after all?");
     await note.waitFor({ timeout: 10000 * P });
     const mine = new URL(member.url()).pathname === "/my-bookings" && (await note.isVisible());
-    if (await member.locator("main tbody tr").count())
+    if (specFailed("private-bookings", await member.locator("main tbody tr").count()))
       throw new Error("a member sees a booking that belongs to someone else");
     const denied = await member.goto(`${base}/bookings`);
-    if (!mine || denied?.status() !== 403 || (await member.locator('[data-kit="filters"]').count()))
+    if (
+      specFailed(
+        "member-pages",
+        !mine || denied?.status() !== 403 || (await member.locator('[data-kit="filters"]').count()),
+      )
+    )
       throw new Error("a member must see My bookings and be refused the staff list");
     await member.context().close();
     // The staff role (reports.md §3): the day's work, not the owner's.
@@ -1234,7 +1270,7 @@ async function bookingsListFlow(dir, base) {
       });
     const staffRows = staff.locator("main tbody tr");
     await staffRows.first().waitFor({ timeout: 10000 * P });
-    if ((await staffRows.count()) !== 1)
+    if (specFailed("staff-read", (await staffRows.count()) !== 1))
       throw new Error("staff must see today's booking even though they did not make it");
     // A signed-in person can leave from the front page too, and it says what the app is.
     await open(staff, `${base}/`);
@@ -1298,14 +1334,16 @@ async function sessionsListFlow(base) {
     for (let i = 0; i < 20 * P && (await rows()) <= upcoming; i++) await page.waitForTimeout(100);
     if ((await rows()) < upcoming) throw new Error("any date shows fewer sessions than Upcoming");
     // Out of view: the instructor filter, behind the filter icon.
-    if (await page.getByRole("button", { name: /^Instructor/ }).count())
+    if (
+      specFailed("hidden-filter", await page.getByRole("button", { name: /^Instructor/ }).count())
+    )
       throw new Error("the instructor filter is not behind the icon");
     await openFilter(page, "Filters");
     const instructors = page.getByRole("group", { name: "Instructor" });
     await instructors.waitFor({ timeout: 10000 * P });
     // filters.look: chips: each instructor a chip with their portrait; one filters the list.
     const emma = instructors.getByRole("button", { name: "Emma Lindqvist" });
-    if (!(await emma.locator("img").count()))
+    if (specFailed("teacher-portrait", !(await emma.locator("img").count())))
       throw new Error("the instructor's chip has no portrait");
     await emma.click();
     await page.waitForURL(/[?&]instructor=/, { timeout: 10000 * P });
@@ -2414,7 +2452,8 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     const differs = one(`select status, note from payments where id = ${wrong}`);
     if (differs.status !== "paid" || differs.note !== "amount differs")
       throw new Error(`a wrong amount left ${JSON.stringify(differs)}`);
-    if (orderOf(wrong)?.id) throw new Error("an order paid the wrong amount stays");
+    if (specFailed("order-amount", orderOf(wrong)?.id))
+      throw new Error("an order paid the wrong amount stays");
     // Not the provider's: refused.
     const [forged] = signed({ id: "event-forged", payment: wrong, kind: "paid", amount: asked });
     if ((await event(forged, "0".repeat(64))) !== 401)
@@ -3028,8 +3067,10 @@ async function languagesFlow(dir, base) {
       if (html.includes("Hitta ditt lugn")) break;
       await new Promise((r) => setTimeout(r, 500));
     }
-    if (!/<html lang="sv"/.test(html)) throw new Error("/sv is not lang=sv");
-    if (!html.includes("Hitta ditt lugn")) throw new Error("/sv does not show the Swedish hero");
+    if (specFailed("language", !/<html lang="sv"/.test(html)))
+      throw new Error("/sv is not lang=sv");
+    if (specFailed("translated-title", !html.includes("Hitta ditt lugn")))
+      throw new Error("/sv does not show the Swedish hero");
     if (!html.includes("Logga in")) throw new Error("/sv does not have the kit's Swedish words");
     if (!/<link rel="alternate" hrefLang="en" href="\/"/.test(html))
       throw new Error("/sv names no English version");
@@ -6496,7 +6537,7 @@ async function statusFlow(base) {
     const resolved = await (
       await api(`/incidents/${incident.id}/actions/resolve`, { method: "POST" })
     ).json();
-    if (resolved.status !== "resolved")
+    if (specFailed("resolve", resolved.status !== "resolved"))
       throw new Error(`resolving gave ${JSON.stringify(resolved)}`);
     // The incident's history names the key that added and resolved it, not a person.
     await open(page, `${base}/incidents/${incident.id}`);
@@ -6506,7 +6547,7 @@ async function statusFlow(base) {
       .first()
       .waitFor({ timeout: 10000 * P });
     await open(page, `${base}/team`);
-    if ((await api("/maintenances")).status !== 404)
+    if (specFailed("api-excluded", (await api("/maintenances")).status !== 404))
       throw new Error("a model not offered answered");
     // A record lists no list of related records (they are reached from their own route).
     const component = (await (await api("/components")).json()).items[0];
@@ -6526,7 +6567,7 @@ async function statusFlow(base) {
     // The seven tools (assistant.md §3), each marked as reading only or changing what exists.
     const toolList = (await rpc("tools/list", {})).tools;
     const names = toolList.map((tool) => tool.name).sort();
-    if (names.join() !== "add,change,describe,find,measure,read,run")
+    if (specFailed("tools", names.join() !== "add,change,describe,find,measure,read,run"))
       throw new Error(`the tools are ${names.join(", ")}`);
     if (!toolList.find((tool) => tool.name === "find").annotations?.readOnlyHint)
       throw new Error("find is not marked as reading only");
@@ -6794,7 +6835,7 @@ async function apiFlow(base) {
     )
       throw new Error("a stranger's description names the records");
     const listed = await (await api("/tasks")).json();
-    if (!listed.items?.some((t) => t.title === "Draft the newsletter"))
+    if (specFailed("shared-tasks", !listed.items?.some((t) => t.title === "Draft the newsletter")))
       throw new Error(`listing tasks gave ${JSON.stringify(listed).slice(0, 200)}`);
     // The same list as CSV, for a spreadsheet; without a key, nothing.
     const csv = await api("/tasks.csv?sort=title");
@@ -6822,7 +6863,8 @@ async function apiFlow(base) {
         body: JSON.stringify({ status: "doing" }),
       })
     ).json();
-    if (changed.status !== "doing") throw new Error(`changing gave ${JSON.stringify(changed)}`);
+    if (specFailed("edit-task", changed.status !== "doing"))
+      throw new Error(`changing gave ${JSON.stringify(changed)}`);
     // A change writes what it changes (T821 #6): one with nothing new answers the task as it is,
     // and changing one field leaves the others as they were.
     const same = await api(`/tasks/${task.id}`, {
@@ -6840,7 +6882,8 @@ async function apiFlow(base) {
     if (renamed.title !== "Send it" || renamed.status !== "doing" || renamed.project !== project.id)
       throw new Error(`changing the title gave ${JSON.stringify(renamed)}`);
     const done = await (await api(`/tasks/${task.id}/actions/complete`, { method: "POST" })).json();
-    if (done.status !== "done") throw new Error(`completing gave ${JSON.stringify(done)}`);
+    if (specFailed("complete-task", done.status !== "done"))
+      throw new Error(`completing gave ${JSON.stringify(done)}`);
     // The assistant role deletes nothing: refused, in the app's words.
     const refused = await api(`/tasks/${task.id}`, { method: "DELETE" });
     if (refused.status !== 403) throw new Error(`deleting gave ${refused.status}`);
@@ -8645,8 +8688,11 @@ async function articlesFlow(dir, base) {
     await open(page, `${base}/blog`);
     await page.getByRole("link", { name: "Morning practice" }).waitFor({ timeout: 10000 * P });
     if (
-      !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) ||
-      (await page.getByText("Secret plans").count())
+      specFailed(
+        "public-posts",
+        !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) ||
+          (await page.getByText("Secret plans").count()),
+      )
     )
       throw new Error("the public blog must show the published post and hide the draft");
     // The article opens through the router: the same document, no white page between (a mark
@@ -9206,7 +9252,7 @@ async function landingFlow(dir, base) {
     await open(page, `${base}/messages`);
     const message = page.getByRole("rowheader", { name: "Aino Visitor", exact: true });
     await message.waitFor({ timeout: 10000 * P });
-    if ((await message.count()) !== 1)
+    if (specFailed("contact-message", (await message.count()) !== 1))
       throw new Error("the visitor's contact message did not reach the admin");
     console.log(
       "  ✓ browser: a visitor sends the contact form without an account; an admin reads it",
@@ -11139,7 +11185,7 @@ async function invoicePaymentFlow(dir, base) {
     step = "a draft asks for nothing";
     await open(page, `${base}/invoices/${draft.id}`);
     await hydrated(page);
-    if (await page.getByRole("button", { name: /^Pay / }).count())
+    if (specFailed("invoice-state", await page.getByRole("button", { name: /^Pay / }).count()))
       throw new Error("a draft invoice offers Pay");
     console.log(
       "  ✓ browser: a sent invoice is paid on its page through the fake provider and marked paid; its owner refunds it and finds it on the Payments page; a draft asks for nothing",
@@ -12666,6 +12712,8 @@ for (const [index, example] of examples.entries()) {
   app = example;
   const dir = join(mkdtempSync(join(tmpdir(), `smithable-${example}-`)), "app");
   dirs.push(dir);
+  const checks = recorder(example, dir);
+  specFailed = checks.specFailed;
   // Parallel runs (scripts/test-apps-parallel.mjs) give each process its own ports.
   const port = Number(process.env.TEST_APPS_PORT ?? 4400) + index;
   checkPorts(
@@ -14350,6 +14398,7 @@ test("the session cookie's name and attributes", async () => {
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);
     }
+    specResults.set(example, checks.finish());
   } catch (error) {
     // A step's failure is reported already; anything else (a mistake in this script) is not,
     // and must not pass as a green run.
@@ -14712,5 +14761,9 @@ if (failures.length) {
   process.exit(1);
 }
 for (const dir of dirs) rmSync(join(dir, ".."), { recursive: true, force: true });
+mkdirSync(resultsDir, { recursive: true });
+recordRun(resultsDir, process.env.SPEC_RUN ?? randomUUID(), specResults);
+for (const [name, ids] of specResults)
+  if (ids.length) console.log(`Spec checks passed in ${name}: ${ids.join(", ")}`);
 passed(examples.join(" "));
 console.log(`\nAll ${examples.length} example apps passed.${retriedNote(retried)}`);
