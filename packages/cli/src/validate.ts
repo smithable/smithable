@@ -35,6 +35,7 @@ import {
   readProject,
   recordPicture,
   recordSummary,
+  requiredPaths,
   resolveLook,
   SAMPLE_OWNER,
   type SamplesIR,
@@ -497,6 +498,31 @@ export function explainSpec(
   initials?: string,
 ): string {
   const lines: string[] = [];
+  const paths = requiredPaths(ir, auth);
+  if (paths.length) {
+    lines.push(
+      "Required fields on new records through list pages and their standard actions (excludes existing records, custom code and edits to generated files):",
+    );
+    for (const path of paths) {
+      const result = path.verdict === "unknown" ? "cannot tell" : path.verdict;
+      lines.push(`  ${path.model}.${path.field} — ${result}. ${path.reason}`);
+    }
+  }
+  const fields = ir.models.flatMap((model) => model.fields);
+  if (fields.some((f) => f.locked || f.requiredWhen))
+    lines.push(
+      "Locks use the previous record. Only an explicit set overrides a lock. Requirements use proposed stored values and previously loaded computed values on edit.",
+    );
+  if (fields.some((f) => f.sequence))
+    lines.push("Actions leave sequence numbers to the app. A new record gets the next number.");
+  if (fields.some((f) => f.byApp && !f.sequence))
+    lines.push(
+      "Fields marked by: app stay off the form. Defaults, actions, incoming entries, code and mapped imports can supply them.",
+    );
+  if (ir.actions.some((a) => !a.custom && a.merge))
+    lines.push(
+      "A merge that would clear a required reference on the record that stays is refused in full.",
+    );
   for (const fact of ux?.inherited?.used ?? [])
     lines.push(`${fact.path.join(".")}: ${fact.value} (theme ${fact.theme} default)`);
   for (const fact of ux?.inherited?.masked ?? [])
