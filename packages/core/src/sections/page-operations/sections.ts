@@ -8,6 +8,7 @@ import { type PageIR, SECTION_KINDS } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { isOwnSection, LANDING_SECTIONS, partSections } from "../../patterns.js";
 import { noSection, noSuch, plainMissingIn, takenIn } from "../../plain.js";
+import { nearOrNames } from "../../suggest.js";
 import { checkFieldArg, FIELD_ARG, type FieldArg } from "../model-operations.js";
 import { componentName, sectionsPath } from "./shared.js";
 
@@ -262,7 +263,10 @@ function placeSection(
     if (!names.includes(other) || other === section)
       throw new OperationError(
         `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
-        { plain: plainMissingIn(page, "section", other, names) },
+        {
+          hint: nearOrNames(other, names, `sections of ${page}`),
+          plain: plainMissingIn(page, "section", other, names),
+        },
       );
     spec.move(path, section, where.before ? { before: where.before } : { after: other });
   } else {

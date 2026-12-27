@@ -1,7 +1,8 @@
 import type { YamlValue } from "../edit.js";
 import type { CalculatorIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
-import { noSuch } from "../plain.js";
+import { noField, noSuch } from "../plain.js";
+import { nearOrNames } from "../suggest.js";
 import { fieldPath } from "./model-operations.js";
 
 type Value = string | number | boolean;
@@ -25,7 +26,8 @@ function exampleTarget(
     const [model = "", field = ""] = name.split(".");
     const m = ir.models.find((x) => x.name === model);
     const f = m?.fields.find((x) => x.name === field);
-    if (!m || !f) throw new OperationError(`There is no field ${name}: say field:Model.field.`);
+    if (!m) throw noSuch("model", model, ir);
+    if (!f) throw noField(model, field, ir);
     if (!f.formula)
       throw new OperationError(`${name} has no formula, so an example has nothing to check.`);
     return {
@@ -51,7 +53,13 @@ function exampleTarget(
     }
     const s = p.sections.find((x) => x.name === section);
     if (!s?.calculator)
-      throw new OperationError(`${page} has no section "${section}" with a calculator.`);
+      throw new OperationError(`${page} has no section "${section}" with a calculator.`, {
+        hint: nearOrNames(
+          section,
+          p.sections.filter((x) => x.calculator).map((x) => x.name),
+          `calculator sections of ${page}`,
+        ),
+      });
     const where = p.pattern.kind === "landing" ? "landing" : "sections";
     return {
       path: ["pages", page, where, section, "calculator", "examples"],

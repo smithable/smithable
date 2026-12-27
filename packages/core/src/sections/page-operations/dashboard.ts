@@ -4,6 +4,7 @@ import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { noSuch, plainMissingIn, takenIn } from "../../plain.js";
+import { nearOrNames } from "../../suggest.js";
 import { FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
 import { addToMainMenu, sectionsPath } from "./shared.js";
 
@@ -284,18 +285,21 @@ const setChart: Operation<{
       : section
         ? [...sectionsPath(p), chart, "chart"]
         : undefined;
-    if (!at)
+    if (!at) {
+      const charts = [
+        ...(p.pattern.kind === "dashboard"
+          ? p.pattern.items.filter((i) => i.kind === "chart").map((i) => i.name)
+          : []),
+        ...p.sections.filter((s) => s.chart).map((s) => s.name),
+      ];
       throw new OperationError(
         `The ${page} page has no chart named "${chart}": a tile with by, or a chart section.`,
         {
-          plain: plainMissingIn(page, "chart", chart, [
-            ...(p.pattern.kind === "dashboard"
-              ? p.pattern.items.filter((i) => i.kind === "chart").map((i) => i.name)
-              : []),
-            ...p.sections.filter((s) => s.chart).map((s) => s.name),
-          ]),
+          hint: nearOrNames(chart, charts, `charts of ${page}`),
+          plain: plainMissingIn(page, "chart", chart, charts),
         },
       );
+    }
     const given = CHART_KEYS.filter((k) => set[k] !== undefined);
     if (!given.length) throw new OperationError("Say what to change: by, period, view or series.");
     for (const key of given) {

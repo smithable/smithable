@@ -4,7 +4,7 @@
 import { kebab } from "../naming.js";
 import { type Editors, OperationError } from "../operation.js";
 import { plainMissing, taken } from "../plain.js";
-import { didYouMean } from "../suggest.js";
+import { nearOrNames } from "../suggest.js";
 import { type NameKind, nameProblem } from "./names.js";
 
 const FOLDERS = { action: "src/custom/actions", query: "src/custom/queries" } as const;
@@ -38,7 +38,7 @@ export function checkNewName(
 ): void {
   if (!names.includes(from))
     throw new OperationError(`There is no ${kind} named "${from}".`, {
-      hint: didYouMean(from, names),
+      hint: nearOrNames(from, names, `${kind}s`),
       plain: plainMissing(kind, from, names),
     });
   if (to === from) throw new OperationError(`The ${kind} is already called ${from}.`);
