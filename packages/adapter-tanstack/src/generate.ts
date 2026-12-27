@@ -640,8 +640,6 @@ export {
   texts,
 } from "./shared.js";
 
-/** Created once; its code belongs to the project from then on. */
-
 /** Each part of the spec's files, in the order of the spec's sections. */
 const SECTION_GENERATORS: SectionGenerator[] = [
   app,
