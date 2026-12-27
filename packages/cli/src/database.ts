@@ -18,6 +18,7 @@ import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
 import { projectMigrations, takenBack } from "./taken-back.js";
+import { markChanged } from "./tree-files.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -28,6 +29,11 @@ export const BUSY_MS = 5000;
 
 export function databasePath(dir: string): string {
   return join(dir, "data", "db", "app.db");
+}
+
+/** Ask the dev server to reload the module that opens the database when its file is replaced. */
+export function reopenDatabase(dir: string): void {
+  markChanged(join(dir, "src", "db", "index.ts"));
 }
 
 function snapshotPath(dir: string, id: string): string {
@@ -412,9 +418,13 @@ function isDatabase(path: string): boolean {
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
  */
-function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
+function restoreDatabaseHere(
+  dir: string,
+  id: string,
+  today?: Today,
+): { restored: boolean; reopenNeeded?: boolean } {
   const source = snapshotPath(dir, id);
-  if (!existsSync(source)) return false;
+  if (!existsSync(source)) return { restored: false };
   const target = databasePath(dir);
   const incoming = `${target}.incoming`;
   copyFileSync(source, incoming);
@@ -433,11 +443,17 @@ function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
     } else {
       for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
       renameSync(incoming, target);
+      try {
+        reopenDatabase(dir);
+      } catch {
+        // The restore is complete. A notification failure must not make a retry restore it again.
+        return { restored: true, reopenNeeded: true };
+      }
     }
   } finally {
     rmSync(incoming, { force: true });
   }
-  return true;
+  return { restored: true };
 }
 
 /**
@@ -670,7 +686,13 @@ export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHe
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
-export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);
+export function restoreDatabase(dir: string, id: string, today?: Today): boolean {
+  const { restored, reopenNeeded } = restoreAsProject(dir, id, today);
+  if (reopenNeeded)
+    process.emitWarning("The database was restored. Restart the dev server to open it again.");
+  return restored;
+}
 export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);

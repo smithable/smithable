@@ -239,3 +239,29 @@ test("one read of the project starts at most 8 git processes, also right after a
   expect(changed.project.trace).toHaveLength(1);
   expect(changed.project.asMade).toBeUndefined();
 }, 60_000);
+
+test("an open Studio hears about a project commit from another process", async () => {
+  const stream = (await get("/api/events")).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  try {
+    writeFileSync(join(dir, "note.txt"), "changed outside Studio\n");
+    commit("smithable: Changed a note from the terminal");
+    const revision = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+    const decoder = new TextDecoder();
+    let text = "";
+    let change: RegExpExecArray | null = null;
+    while (!change) {
+      const part = await stream.read();
+      if (part.done) throw new Error("Studio closed the stream before reporting the commit");
+      text += decoder.decode(part.value, { stream: true });
+      change = /^event: changed\ndata: (.+)\n\n/m.exec(text);
+    }
+    const data = JSON.parse(change[1] ?? "{}") as { change?: string };
+    expect(data.change && revision.startsWith(data.change)).toBe(true);
+  } finally {
+    await stream.cancel().catch(() => {});
+  }
+}, 12_000);

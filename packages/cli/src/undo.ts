@@ -813,10 +813,7 @@ async function undoLocked(
       ...(ended ? { signInsGone: ended } : {}),
     });
   const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
-  io.out(
-    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n` +
-      (restored ? "Restart the dev server if it is running.\n" : ""),
-  );
+  io.out(`Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n`);
   return 0;
 }
 

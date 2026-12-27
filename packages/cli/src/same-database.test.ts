@@ -1,7 +1,7 @@
 // The dev database put back while an app has it open: the app reads it at once, and what it writes
 // from then on is in the file that its next start opens.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -166,6 +166,7 @@ test("what goes back with the database is counted when a change fails after its 
   expect(io.stderr).toMatch(
     /\n1 record added or changed in the running app while the change ran is gone: the development database is as it was before the change\.\nCould not commit the change/,
   );
+  expect(io.stderr).not.toContain("Nothing was changed.");
   expect(next()).toEqual(["first", "later"]);
 });
 
@@ -208,11 +209,17 @@ test("a write that is not finished is waited for", async () => {
   expect(next()).toEqual(["first", "later"]);
 });
 
-test("a file that is no database is replaced", () => {
+test("replacing a file that is no database tells the running preview to open it again", () => {
   expect(snapshotDatabase(dir, "before")).toBe(true);
+  const module = join(dir, "src/db/index.ts");
+  mkdirSync(join(dir, "src/db"), { recursive: true });
+  writeFileSync(module, "export {};\n");
+  utimesSync(module, 1, 1);
   app.close();
   writeFileSync(databasePath(dir), "not a database, and longer than its header is".repeat(100));
   expect(restoreDatabase(dir, "before")).toBe(true);
   app = new DatabaseSync(databasePath(dir));
   expect(references(app)).toEqual(["first"]);
+  expect(statSync(module).mtimeMs).toBeGreaterThan(1000);
+  expect(readFileSync(module, "utf8")).toBe("export {};\n");
 });
