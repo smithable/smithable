@@ -7,6 +7,7 @@ import {
   camel,
   cardLine,
   type DashboardItem,
+  datesBy,
   type FieldIR,
   fieldWashed,
   filmFiles,
@@ -42,12 +43,14 @@ import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
+  type Called,
   closedToVisitors,
   code,
   composedName,
   dataKey,
   guard,
   HEADER,
+  importedAs,
   importList,
   indexPath,
   keyOf,
@@ -57,6 +60,7 @@ import {
   said,
   type Texts,
   titleField,
+  withOwnNames,
 } from "../shared.js";
 import { calendarSections, sectionCalendar } from "./calendar.js";
 import {
@@ -95,20 +99,25 @@ export function landingCardFields(
   const choice =
     firstChoice && titled && onlyChoiceValue(where, firstChoice.name) ? undefined : firstChoice;
   const ledger = look?.layout === "ledger";
-  const figure = ledger ? look.figure : undefined;
+  const dates = look?.layout === "dates";
+  const figure = ledger || dates ? look.figure : undefined;
   const money =
     figure === false
       ? undefined
       : model.fields.find((field) => field.type.kind === "scalar" && field.type.name === "money");
   const count =
-    !money && ledger && figure !== false
+    // Among dates a bare number says nothing: it is shown with its unit, or not at all.
+    !money && (ledger ? figure !== false : typeof figure === "string")
       ? model.fields.find(
           (field) =>
             field.type.kind === "scalar" &&
             (field.type.name === "int" || field.type.name === "decimal"),
         )
       : undefined;
-  const lineFields = cardLine(model, look?.line);
+  // Dates say when by themselves: a line of the same date (or its start and end) is not said twice.
+  const when = dates ? datesBy(model, look) : undefined;
+  const named = cardLine(model, look?.line);
+  const lineFields = when && named?.[0] === when.starts ? undefined : named;
   const text = model.fields.find(
     (field) => field.type.kind === "scalar" && field.type.name === "text",
   );
@@ -197,7 +206,21 @@ function sectionAnchor(sections: LandingSection[], section: LandingSection): str
     : section.name;
 }
 
-export function landingRoute(
+/** A landing page's route, or a page's sections: a section of the project's own keeps its name where that is free. */
+export const landingRoute = (page: PageIR, sections: LandingSection[], ...rest: Rest): string =>
+  withOwnNames(
+    sections.flatMap((section) => section.component ?? []),
+    "own",
+    (called) => writeLanding(called, page, sections, ...rest),
+    (code) => code,
+  );
+type Rest =
+  Parameters<typeof writeLanding> extends [Called, PageIR, LandingSection[], ...infer R]
+    ? R
+    : never;
+
+function writeLanding(
+  called: Called,
   page: PageIR,
   sections: LandingSection[],
   ir: SpecIR,
@@ -331,12 +354,19 @@ export function landingRoute(
     return open ? `${data}.previewed(viewer)` : undefined;
   };
   /** The first `limit` records that fit `where`, by `order` (else the newest first). */
-  const rowsOf = (name: string, where: Condition | undefined, order: Order, limit: number) => {
+  const rowsOf = (
+    name: string,
+    where: Condition | undefined,
+    order: Order,
+    limit: number,
+    more?: string,
+  ) => {
     const model = modelNamed(ir, name);
     const n = names(model, t);
     imports.add(`${n.module}.server`, n.data);
     const condition = allOf([
       narrowed(name),
+      more,
       ...Object.entries(where ?? {}).map((entry) => fits(n.table, entry, model)),
     ]);
     // An order by a computed field is not the query's: all are read and cut here, on the server.
@@ -357,6 +387,12 @@ export function landingRoute(
   };
   // Parts beside a kind's own have no loader: the kind's page loads its records.
   const loads = framed !== "parts";
+  /** The condition that a record's date is still to come. */
+  const comingRange = (model: ModelIR, field: FieldIR) => {
+    imports.add("#/kit/filter", "inRange").add("#/generated/app", "app");
+    const kind = field.type.kind === "scalar" && field.type.name === "date" ? "date" : "instant";
+    return `inRange(${names(model, t).table}.${field.name}, "upcoming", "${kind}", 1, app.timeZone)`;
+  };
   // A calendar reads the range it shows by a function of its own (sectionCalendar).
   const dated = new Map(
     (loads ? calendarSections(page) : []).map((s) => {
@@ -371,7 +407,8 @@ export function landingRoute(
     const model = modelNamed(ir, s.model as string);
     // A week's records in their days' order (A 215), so its first days are the ones shown.
     const look = ux.pages[page.id]?.looks?.[s.name];
-    const day = look?.layout === "week" ? weekBy(model, look.by) : undefined;
+    const dates = look?.layout === "dates" ? datesBy(model, look) : undefined;
+    const day = dates?.starts ?? (look?.layout === "week" ? weekBy(model, look.by) : undefined);
     // Else in its list page's own order (T1945), as the list itself shows them.
     const listPage = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === s.model);
     const order = day
@@ -381,7 +418,20 @@ export function landingRoute(
           }
         : { sql: `asc(${names(model, t).table}.${day.name})` }
       : listOrder(ux, listPage?.id, model, t);
-    return `${JSON.stringify(s.name)}: ${rowsOf(model.name, s.where, order, s.limit ?? 6)}`;
+    // Dates are those to come, asked for when the page is read: from this moment, or for a date
+    // alone from today in the app's time zone. One with an end stays until it is over.
+    const coming = [dates?.starts, dates?.ends].flatMap((f) => (f ? [comingRange(model, f)] : []));
+    // One without a start has no day to stand by, whatever its end.
+    const more =
+      dates && coming.length > 1
+        ? allOf([
+            dates.starts.required
+              ? undefined
+              : `isNotNull(${names(model, t).table}.${dates.starts.name})`,
+            `or(${coming.join(", ")})`,
+          ])
+        : coming[0];
+    return `${JSON.stringify(s.name)}: ${rowsOf(model.name, s.where, order, s.limit ?? 6, more)}`;
   });
   if (loads && hero && facts.length) {
     const figures = facts.map((name) => {
@@ -548,6 +598,22 @@ ${values.join("\n")}
     return listPage && auth.public.pages.includes(listPage.id)
       ? `\`${under(listPage.route)}/\${row.id}\``
       : undefined;
+  };
+  /** Where a dated record without a page of its own opens: in a calendar of it visitors may open. */
+  const opensInCalendar = (model: ModelIR, starts: FieldIR, day: string): string | undefined => {
+    const shown = ir.pages.find(
+      (p) =>
+        p.pattern.kind === "calendar" &&
+        p.pattern.model === model.name &&
+        p.pattern.starts === starts.name &&
+        auth.public.pages.includes(p.id),
+    );
+    if (!shown) return undefined;
+    // A calendar of coming days begins on that day; a week's opens on the day's month.
+    const view = ux.pages[shown.id]?.calendar?.view;
+    const at =
+      view === "days" || view === "agenda" ? `from=\${${day}}` : `month=\${${day}.slice(0, 7)}`;
+    return `\`${shown.route}?${at}&open=\${row.id}\``;
   };
   const doorOf = (section: LandingSection, model: ModelIR, listPage: PageIR | undefined) => {
     const n = names(model, t);
@@ -794,6 +860,19 @@ ${values.join("\n")}
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
+        // Dates: each card's own, as the person's clock has it (else the app's), and its end.
+        const dates = sectionLook?.layout === "dates" ? datesBy(model, sectionLook) : undefined;
+        const wall = (f: FieldIR) => {
+          const value = `row.${f.name}`;
+          if (f.type.kind === "scalar" && f.type.name === "date")
+            return f.required ? `String(${value})` : `${value} ? String(${value}) : undefined`;
+          imports
+            .add("#/kit/zoned", "wallTime")
+            .add("#/kit/time-text", "shownZone")
+            .add("#/generated/app", "app");
+          const at = `wallTime(new Date(${value}), shownZone(app.timeZone))`;
+          return f.required ? at : `${value} ? ${at} : undefined`;
+        };
         const line = lineCode(model, lineFields, n, imports);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
@@ -804,7 +883,16 @@ ${values.join("\n")}
         const icon = picture ? LUCIDE[listPage ? pageIcon(ux, listPage) : "list"] : undefined;
         if (icon) imports.add("lucide-react", icon);
         const door = doorOf(section, model, listPage);
-        const href = opensAt(model, listPage);
+        const href =
+          opensAt(model, listPage) ??
+          (dates &&
+            opensInCalendar(
+              model,
+              dates.starts,
+              dates.starts.required
+                ? `${wall(dates.starts)}.slice(0, 10)`
+                : `(${wall(dates.starts)} ?? "").slice(0, 10)`,
+            ));
         // The badge's words and the plural title as the model's module has them.
         if (choice || !own.title || door?.search) imports.add(n.module, n.ui);
         if (door?.search) imports.add("#/kit/words", "w", ...(t.translated ? ["tx"] : []));
@@ -848,7 +936,7 @@ ${values.join("\n")}
           }
           cards={${cards}.map((row) => ({
             key: row.id,
-            title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
+            title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>${dates ? `, ${JSON.stringify([dates.starts.name, ...(dates.ends ? [dates.ends.name] : [])])}` : ""})` : `String(row.${title})`},${
               line
                 ? `
             line: ${line},`
@@ -890,6 +978,11 @@ ${values.join("\n")}
               dayField
                 ? `
             day: ${dayField.type.kind === "scalar" && dayField.type.name === "datetime" ? `row.${dayField.name} ? wallTime(new Date(row.${dayField.name}), app.timeZone).slice(0, 10) : undefined` : `row.${dayField.name} ? String(row.${dayField.name}).slice(0, 10) : undefined`},`
+                : ""
+            }${
+              dates
+                ? `
+            when: ${wall(dates.starts)},${dates.ends ? `\n            until: ${wall(dates.ends)},` : ""}`
                 : ""
             }${
               tone
@@ -988,9 +1081,12 @@ ${values.join("\n")}
       }
       case "custom": {
         // The project's own component (src/custom/sections/), with the section's texts.
-        const c = section.component;
-        if (!c) return [];
-        imports.add(`#/custom/sections/${c}`, c);
+        if (!section.component) return [];
+        const c = called(section.component);
+        imports.add(
+          `#/custom/sections/${section.component}`,
+          importedAs(section.component, called),
+        );
         const loaded = ownLoad(section) && `data[${JSON.stringify(section.name)}]`;
         const drawn = `<${c}
           name=${attr(section.name)}

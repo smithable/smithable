@@ -521,8 +521,8 @@ export function OutgoingTemplate({
                 {sampleRecords.length
                   ? list
                     ? "Using the sample records"
-                    : `From the first sample ${model.name.toLowerCase()}`
-                  : `No sample ${model.name.toLowerCase()} yet (samples/${model.name}.yml)`}
+                    : `From the first sample ${labels.model(model.name).toLowerCase()}`
+                  : `Add a sample ${labels.model(model.name).toLowerCase()} to fill in this preview.`}
               </p>
             )}
             <div className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm whitespace-pre-wrap wrap-break-word">

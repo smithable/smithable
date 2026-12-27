@@ -375,10 +375,8 @@ export function FieldShapeForm({
           />
         </Label>
       )}
-      {describe ? (
+      {describe && (
         <SpecNote label="Will read:" text={type === shorthandOf(field) ? "" : describe(type)} />
-      ) : (
-        <SpecNote label="In the spec:" text={`${field.name}: ${type}`} />
       )}
       {/* Where it is unique is no part of the shorthand: a change of it alone is a change too. */}
       <Submit

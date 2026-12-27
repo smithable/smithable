@@ -23,12 +23,12 @@ export const HELP = {
   },
   condition: {
     title: "For records with",
-    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a reference can want nobody, anybody, or for a reference to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
+    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a link can want nobody, anybody, or for a link to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
     links: [["Conditions on an action", `${DOCS}/spec.html#standard-actions`]],
   },
   merge: {
     title: "Merge rules",
-    text: "When records are merged, each field follows its rule: keep the kept record's value, take another's, add the amounts up, join the texts, or ask when the records differ. References to the merged records move to the one that stays.",
+    text: "When records are merged, each field follows its rule: keep the kept record's value, take another's, add the amounts up, join the texts, or ask when the records differ. Links to the merged records move to the one that stays.",
     links: [["Merging records", `${DOCS}/spec.html#merging-records`]],
   },
   contract: {
@@ -38,7 +38,7 @@ export const HELP = {
   },
   aiPolicy: {
     title: "Where a model may run",
-    text: "The AI policy says where Smith's model may run: only on this machine, only in the EU, or the best one configured. A project or an organization switches EU-only on as a guarantee; nothing said means the best model configured.",
+    text: "The project requests local models, local and EU-hosted models, the best available model, or a custom list. The host may be stricter. A custom policy uses ai.allow in the context file, otherwise the host’s list. Without either list it allows only local models.",
     links: [["AI in Smithable", `${DOCS}/ai.html`]],
   },
   publish: {

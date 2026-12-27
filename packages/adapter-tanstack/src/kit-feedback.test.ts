@@ -427,7 +427,7 @@ test("route guidance offers a way forward and action fallback still suggests ret
     const { w } = await import(path);
     expect(w.errorTitle).not.toMatch(retry);
     expect(w.routeErrorNextStep).toMatch(back);
-    expect(w.somethingWentWrong).toMatch(retry);
+    expect(w.tryAgain).toMatch(retry);
   }
 });
 
@@ -987,7 +987,7 @@ test("Send again and Forget say on their line why nothing was done (T5168)", asy
     childrenMatching(draw(), (e) => e.type === "li").map((li) => said(li).join());
 
   await press(draw(), "Send again");
-  expect(refused()).toEqual(["Something went wrong. Try again.", ""]);
+  expect(refused()).toEqual(["Something went wrong. Please try again.", ""]);
   await press(draw(), "Forget in the log");
   expect(refused()).toEqual(["", "Offline"]);
   await press(draw(), "Forget in the log");

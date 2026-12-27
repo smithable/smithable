@@ -4,9 +4,9 @@
 
 import { costOf, draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
-import { pausedText, providersFor, unsaidLocations } from "./ask.js";
+import { aiProviders, goBackFirst, pausedText, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
-import { withOperationMutation } from "./op.js";
+import { type OpFlags, withOperationMutation } from "./op.js";
 import { askSpec } from "./validate.js";
 
 const WHY: Record<Untranslated, string> = {
@@ -30,11 +30,14 @@ export async function translate(
   dir: string,
   io: Io,
   language: string | undefined,
+  flags: Partial<Pick<OpFlags, "yes" | "cutOffApart" | "outcome">> = {},
 ): Promise<number> {
   if (!language || !LANGUAGES.includes(language as Language)) {
     io.err(`translate needs one of the app's other languages, like: smithable translate sv\n`);
     return 2;
   }
+  const back = await goBackFirst(dir, io, flags);
+  if (back !== true) return back;
   const { ir, content } = askSpec(dir, io);
   if (!ir || !content) return 1;
   const translation = content.translations?.[language as Language];
@@ -53,11 +56,17 @@ export async function translate(
     io.out(`Every text already has its words in ${language}.\n`);
     return 0;
   }
-  const providers = providersFor();
+  const providers = providersFor(process.env, dir);
   if (!providers.length) {
-    const unsaid = unsaidLocations();
+    if (!aiProviders().length) {
+      io.err(
+        "No model is configured to draft the texts (docs/ai.md). Use setText or Studio's Languages tab.\n",
+      );
+      return 1;
+    }
+    const unsaid = unsaidLocations(process.env, dir);
     io.err(
-      `${unsaid ? `${unsaid} ` : ""}No model is configured to draft the texts (docs/ai.md); fill them in with setText, or in Studio's Languages tab.\n`,
+      `${unsaid ? `${unsaid} ` : ""}No model is available to draft the texts. Check ai.policy and SMITHABLE_AI_POLICY (docs/ai.md), or use Studio's Languages tab.\n`,
     );
     return 1;
   }
@@ -114,7 +123,12 @@ export async function translate(
       );
       return 0;
     }
-    const code = await run("setTexts", { texts, language }, { yes: true, trailer });
+    // One interrupted while the texts were drafted was asked about by nobody: this yes is none to it.
+    const code = await run(
+      "setTexts",
+      { texts, language },
+      { yes: true, cutOffApart: true, outcome: flags.outcome, trailer },
+    );
     if (code === 0)
       io.out(
         `${saved} of ${count} texts drafted in ${language} by ${draft.models.join(" and ") || "the model"}: read them in Studio's Languages tab or smithable.content.${language}.yml.${left}\n`,

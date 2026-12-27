@@ -91,9 +91,9 @@ pages:
     [3, "unknown-model", 'Did you mean "Customer"?'],
     [6, "unknown-field", 'Did you mean "name"?'],
     [7, "invalid-key", undefined],
-    [8, "unknown-value", undefined],
+    [8, "unknown-value", "The choices: smb, enterprise."],
     [8, "unknown-key", undefined],
-    [10, "unknown-page", undefined],
+    [10, "unknown-page", "The pages: customers."],
   ]);
 });
 

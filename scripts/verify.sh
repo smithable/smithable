@@ -35,7 +35,21 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # ways to have one without a long wait are named in the refusal; pnpm is told not to refresh a copied installation.
 want=
 [ ! -f .node-version ] || want=$(tr -d 'v \n' < .node-version | cut -d. -f1)
-have=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)
+major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null; }
+have=$(major node)
+# A worker's shell has another Node first (T5981): the newest fnm one of the wanted major goes first
+# on PATH, for this run alone.
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+  fnm=${FNM_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/fnm}
+  # Newest first; one half installed or broken is passed over.
+  while IFS= read -r found; do
+    [ -x "$found/node" ] && [ "$(major "$found/node")" = "$want" ] || continue
+    echo "verify: this shell runs Node ${have:-none}: using Node $want from $found for this run."
+    PATH="$found:$PATH" have=$want
+    export PATH
+    break
+  done < <(printf '%s\n' "$fnm"/node-versions/v"$want".*/installation/bin | sort -rV)
+fi
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   echo "verify: this shell runs Node ${have:-none}, CI and .node-version say $want: put Node $want first on PATH (\"fnm use\" in this worktree, or \"fnm exec --using=$want scripts/verify.sh\"), then run verify again." >&2
   exit 1

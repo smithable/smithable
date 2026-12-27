@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
 smithable: 0.1
 app:
   name: Harbour Support

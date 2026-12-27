@@ -6,6 +6,7 @@ import { kebab } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { called, noSuch, taken, unknownPages } from "../../plain.js";
 import { byDefault } from "../../site-menu.js";
+import { nearOrNames } from "../../suggest.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
 const removePage: Operation<{ page: string }> = {
@@ -216,7 +217,13 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
     if (unknown.length) throw unknownPages(unknown, ir);
     const now = ir.siteNavigation ?? [];
     if (!pages.length && !now.some((m) => m.name === menu))
-      throw new OperationError(`The site menu has no group named "${menu}".`);
+      throw new OperationError(`The site menu has no group named "${menu}".`, {
+        hint: nearOrNames(
+          menu,
+          now.map((m) => m.name),
+          "menu groups",
+        ),
+      });
     // A list is the links that stand alone: named, so that a group can stand beside it.
     const list = spec.get(["siteNavigation"]);
     if (Array.isArray(list)) {

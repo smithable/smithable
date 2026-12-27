@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { LineCounter, parseDocument } from "yaml";
+import { closedLists } from "./closed-lists.js";
 import { validateSpec } from "./spec.js";
 
 const valid = {
@@ -227,6 +228,8 @@ describe("advice: notes with the operation that does what they say", () => {
     const LOCKED = "{ type: string!, locked: { status: approved } }";
     const weeks = ({
       title = LOCKED,
+      days = "Day[]",
+      actions = "",
       sum = "      hours: { type: decimal, formula: SUM(days.hours) }\n",
       hours = "decimal!",
       week = "Week!",
@@ -234,7 +237,7 @@ describe("advice: notes with the operation that does what they say", () => {
     } = {}) =>
       validateSpec({
         path: "smithable.yml",
-        text: `smithable: 0.1\napp: { name: Hours }\nmodels:\n  Week:\n    fields:\n      title: ${title}\n      status: { type: draft | approved, by: app }\n      approvedAt: { type: datetime, by: app }\n      days: Day[]\n${sum}  Day:\n${day}    fields:\n      week: ${week}\n      hours: ${hours}\npages:\n  weeks: { crud: Week, filters: [status] }\n`,
+        text: `smithable: 0.1\napp: { name: Hours }\nmodels:\n  Week:\n    fields:\n      title: ${title}\n      status: { type: draft | approved, by: app }\n      approvedAt: { type: datetime, by: app }\n      days: ${days}\n${sum}  Day:\n${day}    fields:\n      week: ${week}\n      hours: ${hours}\n${actions}pages:\n  weeks: { crud: Week, filters: [status] }\n`,
       });
     const said = (r: ReturnType<typeof validateSpec>) => {
       expect(r.ir).toBeDefined();
@@ -246,11 +249,14 @@ describe("advice: notes with the operation that does what they say", () => {
         "lock-not-lines",
         6,
         `A condition locks title of Week, but not its days: whoever may add, change or delete a Day still can, and that changes ${changes}.`,
-        undefined,
+        {
+          op: "setFieldRules",
+          args: { model: "Week", field: "days", locked: { status: "approved" } },
+        },
       ],
     ];
 
-    test("the sum may still change: a note, with no operation to apply", () => {
+    test("the sum may still change: a note, with the operation that closes the list too", () => {
       expect(said(weeks())).toEqual(note("hours"));
       // A sum inside a larger formula, and two sums of one list: one note.
       const sum =
@@ -262,6 +268,66 @@ describe("advice: notes with the operation that does what they say", () => {
       expect(said(weeks({ sum: "" }))).toEqual([]);
       expect(said(weeks({ title: "string!" }))).toEqual([]);
       expect(said(weeks({ title: "{ type: string!, locked: true }" }))).toEqual([]);
+    });
+
+    test("none when the list is closed in the same states; a note when it is in others", () => {
+      const closed = (when: string) => `{ type: "Day[]", locked: { ${when} } }`;
+      const ir = weeks({ days: closed("status: approved") });
+      expect(said(ir)).toEqual([]);
+      expect(ir.ir && closedLists(ir.ir)).toMatchObject([
+        {
+          parent: { name: "Week" },
+          list: { name: "days" },
+          child: { name: "Day" },
+          back: { name: "week" },
+          when: { status: "approved" },
+        },
+      ]);
+      // One value as a list of it is the same state.
+      expect(said(weeks({ days: closed("status: [approved]") }))).toEqual([]);
+      expect(said(weeks({ days: closed("status: draft") }))).toEqual([
+        [
+          "note",
+          "lines-lock-differs",
+          9,
+          "The days of Week are closed while status is draft, but its title is locked while status is approved: in between, only one of them can change.",
+          undefined,
+        ],
+      ]);
+    });
+
+    test("a list closed from the start is refused: it could never be filled", () => {
+      const said = weeks({ days: '{ type: "Day[]", locked: true }' }).diagnostics;
+      expect(said.filter((d) => d.severity === "error").map((d) => [d.line, d.message])).toEqual([
+        [
+          9,
+          'Field "Week.days" would be closed from the start, so nothing could be added to it: write the condition it is closed in, e.g. locked: { status: sent }.',
+        ],
+      ]);
+    });
+
+    test("an action that adds to a closed list is noted, unless its when leaves the state out", () => {
+      const days = '{ type: "Day[]", locked: { status: approved } }';
+      const add = (when: string) =>
+        said(
+          weeks({
+            days,
+            actions: `actions:\n  addDay:\n    on: Week\n${when}    add: { Day: { hours: 1 } }\n`,
+          }),
+        ).filter(([, code]) => code === "action-adds-to-closed");
+      expect(add("")).toMatchObject([
+        [
+          "note",
+          "action-adds-to-closed",
+          16,
+          expect.stringContaining(
+            "addDay adds to the days of Week also while they are closed (status is approved).",
+          ),
+          undefined,
+        ],
+      ]);
+      expect(add("    when: { status: draft }\n")).toEqual([]);
+      expect(add("    when: { status: [draft, approved] }\n")).toHaveLength(1);
     });
 
     test("none when the lines are fixed once made and their capacity closes the rest", () => {
@@ -309,6 +375,24 @@ test("an action named with a reserved word or a model's name is refused with one
   ).toEqual(['Action name "return" is a word the code reserves: choose another name.']);
   // Any word may name a field: only an action's name becomes code of its own.
   expect(actions("  Tool:\n    fields: { return: string!, default: bool }\n", "")).toEqual([]);
+});
+
+test("a query named with a reserved word is refused with one that fits; any other word may name one", () => {
+  const queries = (...names: string[]) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Post }\nmodels:\n  Parcel:\n    fields: { number: string! }\nqueries:\n${names.map((name) => `  ${name}: { custom: true, returns: "Parcel[]" }\n`).join("")}`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message);
+  expect(queries("delete")).toEqual([
+    'Query name "delete" is a word the code reserves: name the query "deleteParcels".',
+  ]);
+  expect(queries("delete", "deleteParcels")).toEqual([
+    'Query name "delete" is a word the code reserves: choose another name.',
+  ]);
+  // A table's or a model's name is free to a query: the generator keeps the two apart (T6039).
+  expect(queries("parcels", "parcel", "db")).toEqual([]);
 });
 
 test("a custom action's input may be one required list of records: the rows it runs on (A 171)", () => {

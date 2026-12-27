@@ -8,6 +8,7 @@ pages:
   home:
     sections:
       hero: { layout: inset, facts: [Instructor, ClassType], eyebrow: address }   # the picture as a tall card, the teachers and classes counted, the city over the title
+      coming: { layout: dates, line: placesLeft, band: inverse }   # the next classes, each opening in the schedule to book
       classes: { layout: list, heading: aside }   # the classes as ruled rows, the heading beside them
       faq: { layout: accordion, heading: aside }
       callToAction: { band: primary }

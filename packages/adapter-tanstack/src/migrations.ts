@@ -15,12 +15,27 @@ export function columnOf(
 }
 
 /**
- * drizzle-kit's SQL with the table after each REFERENCES quoted: when it adds a reference to an
- * existing table it leaves the name bare (drizzle-kit 0.31), and a table named like an SQL word
- * (`values`, from a model Value) then breaks the migration.
+ * drizzle-kit's SQL with the references it adds to an existing table made whole. drizzle-kit 0.31
+ * leaves the other table's name bare, and one named like an SQL word (`values`, from a model
+ * Value) then breaks the migration; and it leaves out what the end of the record referred to does
+ * (ON DELETE), so an optional reference was not cleared and the delete was refused. The rule is
+ * read from `after`, the snapshot the migration leads to.
  */
-export function quoteReferences(sql: string): string {
-  return sql.replace(/REFERENCES ([A-Za-z_][A-Za-z0-9_]*)\(/g, "REFERENCES `$1`(");
+export function wholeReferences(sql: string, after: { tables: unknown }): string {
+  const tables = after.tables as RenameSnapshot["tables"];
+  return sql
+    .replace(/REFERENCES ([A-Za-z_][A-Za-z0-9_]*)\(/g, "REFERENCES `$1`(")
+    .replace(
+      /(ALTER TABLE `([^`]+)` ADD `([^`]+)` [^;]*REFERENCES `[^`]+`\([^)]+\));/g,
+      (whole, add: string, table: string, column: string) => {
+        const key = Object.values(tables[table]?.foreignKeys ?? {}).find(
+          (k) => k.columnsFrom.length === 1 && k.columnsFrom[0] === column,
+        );
+        return key?.onDelete && key.onDelete !== "no action"
+          ? `${add} ON DELETE ${key.onDelete};`
+          : whole;
+      },
+    );
 }
 
 /**

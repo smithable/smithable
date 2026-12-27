@@ -62,6 +62,8 @@ export interface Consequence {
   rule?: string;
   /** It lets visitors read records they did not: the change asks before it is applied, like a loss. */
   asks?: true;
+  /** A new field's default in the records there are: its text holds that value. */
+  fills?: true;
 }
 
 export interface Changed {
@@ -525,6 +527,7 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
           undo: "full",
           model: model.name,
           field: field.name,
+          fills: true,
         });
   }
   return out;

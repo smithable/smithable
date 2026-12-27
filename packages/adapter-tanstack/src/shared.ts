@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  closedLists,
   type FieldContent,
   type FieldIR,
   humanize,
@@ -389,15 +390,7 @@ export function dropUnused(text: string, names: string[]): string {
  */
 export function dropUnusedImports(text: string): string {
   const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
-  const code = text
-    .replace(named, "")
-    .replace(
-      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
-      (skipped) => (skipped.includes("${") ? skipped : " "),
-    )
-    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
-    .replace(/([{,]\s*)[\w$]+:/g, "$1");
-  const used = new Set(code.match(/[\w$]+/g));
+  const used = wordsUsed(text.replace(named, ""));
   return text.replace(named, (line, type: string | undefined, list: string, from: string) => {
     const names = list
       .split(",")
@@ -407,6 +400,18 @@ export function dropUnusedImports(text: string): string {
     if (kept.length === names.length) return line;
     return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
   });
+}
+
+/** The words a code uses, as dropUnusedImports says. */
+function wordsUsed(text: string): Set<string> {
+  const code = text
+    .replace(
+      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
+      (skipped) => (skipped.includes("${") ? skipped : " "),
+    )
+    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
+    .replace(/([{,]\s*)[\w$]+:/g, "$1");
+  return new Set(code.match(/[\w$]+/g));
 }
 
 /** Fields that refer to a user, e.g. an account manager. */
@@ -724,6 +729,37 @@ export function importList() {
   };
 }
 
+/** What a file calls each part of the project's own by: a custom query, a component. */
+export type Called = (name: string) => string;
+
+/**
+ * Writes a file that imports parts of the project's own, each by its name; one the file has another
+ * use for (a table, a variable, what it imports) as `<name>_query` or `<name>_own`, since no name in
+ * the spec has a "_".
+ */
+export function withOwnNames<T>(
+  names: string[],
+  kind: "query" | "own",
+  write: (called: Called) => T,
+  codeOf: (written: T) => string,
+): T {
+  if (!names.length) return write((name) => name);
+  // Not its own import, an attribute of a tag (`label="…"`) or the words of an import and a type.
+  const others = wordsUsed(
+    codeOf(write((name) => `${name}_${kind}`)).replace(
+      /\b(\w+) as \1_(?:query|own)\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
+      "",
+    ),
+  );
+  // Added to a file that reads them once it is written (pagesImported).
+  for (const name of ["pageUi", "pageHead"]) others.add(name);
+  return write((name) => (others.has(name) ? `${name}_${kind}` : name));
+}
+
+/** A part of the project's own as its import names it. */
+export const importedAs = (name: string, called: Called): string =>
+  called(name) === name ? name : `${name} as ${called(name)}`;
+
 /** The first page of the app itself: not a landing or onboarding page. */
 export function appStart(ir: SpecIR): PageIR | undefined {
   const inApp = (p: PageIR | undefined) =>
@@ -769,6 +805,15 @@ export function hasChoices(model: ModelIR): boolean {
   return references(model).length + userFields(model).length > 0;
 }
 
+/**
+ * What a form's loader gives the options of a reference that a closed list goes by, so a new line
+ * is offered open records only; empty for any other reference.
+ */
+export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
+};
+
 /** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
 export function optionsFor(
   model: ModelIR,
@@ -785,7 +830,8 @@ export function optionsFor(
     modules.set(target.module, list);
   }
   const entries = refs.map(
-    (ref) => `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}()`,
+    (ref) =>
+      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
   );
   // The people a User field can hold, only for a role that may change everyone's (null leaves
   // the field out of anyone else's form; whose record it is is chosen the same way, below).

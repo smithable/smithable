@@ -78,7 +78,7 @@ export function ActionButton({
       );
       asking.current?.showModal();
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+      setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label }));
     } finally {
       setBusy(false);
     }
@@ -93,7 +93,7 @@ export function ActionButton({
         choices = await ask.loadOptions();
         setOptions(choices);
       } catch (error) {
-        setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+        setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label }));
         return;
       } finally {
         setBusy(false);
@@ -117,7 +117,7 @@ export function ActionButton({
       once.current = undefined;
     } catch (error) {
       // A worked-out value the mail names with no value, a booking full, … (refusal.ts).
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label, changes: true }));
+      setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label, changes: true }));
     }
     setBusy(false);
   };

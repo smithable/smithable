@@ -1,0 +1,8 @@
+id: focus-seen-in-contrast-themes
+title: In a contrast theme the keyboard focus was invisible and chosen filters and days looked like the others.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

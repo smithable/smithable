@@ -45,13 +45,13 @@ export {
   inSnapshot,
   inTurn,
   NAMING_TABLES,
-  quoteReferences,
   rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
   unsaidChanges,
+  wholeReferences,
 } from "./migrations.js";
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export { calendarBlockName } from "./pages/calendar.js";

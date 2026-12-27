@@ -211,6 +211,22 @@ export function weekBy(model: ModelIR, by?: string): FieldIR | undefined {
 }
 
 /**
+ * What a records section laid out as dates goes by: the date each record is shown at and ordered
+ * by (`by`, else the model's first, by type; a computed one is no column to ask the database by),
+ * and its end where `line` names the two, so a record under way stays until it is over.
+ */
+export function datesBy(
+  model: ModelIR,
+  look: { by?: string; line?: string | string[] },
+): { starts: FieldIR; ends?: FieldIR } | undefined {
+  const stored = { ...model, fields: model.fields.filter((f) => !f.formula) };
+  const starts = weekBy(stored, look.by);
+  if (!starts) return undefined;
+  const [first, ends] = (Array.isArray(look.line) && cardLine(stored, look.line)) || [];
+  return first === starts && ends ? { starts, ends } : { starts };
+}
+
+/**
  * Why a page's filter cannot be picked by `filters.pick` (A 208), in the words the ux file's check
  * and setFilterPick both give; undefined for a filter on a reference to a record.
  */

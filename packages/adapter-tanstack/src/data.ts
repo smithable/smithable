@@ -128,11 +128,13 @@ import {
   userFields,
 } from "./shared.js";
 
+export { closedBy, closedModule, closesOnDelete, closingLists, opening } from "./data/closed.js";
 export { fieldUi, isMarkdown, refinement, textBounds } from "./data/fields.js";
 export { checksLoaded, hasLocks, lockOf, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
 export { trashModule } from "./data/trash-module.js";
 
+import { closedBy, closesOnDelete, closingLists, opening } from "./data/closed.js";
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import {
@@ -267,6 +269,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const description = modelCardText(ir, ux, model);
   const ui = {
     model: model.name,
+    ...(model.fields.some(isUpload) ? { filesPath: `/files/${kebab(model.name)}` } : {}),
     label: n.label,
     pluralLabel: n.pluralLabel,
     titleField,
@@ -360,12 +363,32 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
       : {}),
   });
   const referenced = needsRecordOptions(ir, model);
+  // A list that this record closes, and one that this record is in and another closes (closed-lines.md §5).
+  const shuts = closingLists(ir, model);
+  const inList = closedBy(ir, model).length > 0;
+  const offersOpen = referenced && shuts.length > 0;
+  const open = inList ? " && !closedIn" : "";
+  // A closed record with records in the list is not deleted either: they would go with it. Asked of
+  // the server's own rule, since the viewer may not read them all.
+  const stays = shuts.length ? ` && !staysWhole(${JSON.stringify(model.name)}, id)` : open;
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
-export const ${n.options} = createServerFn().handler(async () =>
+export const ${n.options} = createServerFn()${
+        offersOpen
+          ? `
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.enum(${JSON.stringify([...new Set(shuts.map((c) => `${c.child.name}.${dataKey(c.back)}`))])}).optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await ${n.data}.options(await currentViewer());
+      return list ? openOnly(${JSON.stringify(model.name)}, list, all) : all;
+    }),
+  );`
+          : `.handler(async () =>
   asPerson(async () => ${n.data}.options(await currentViewer())),
-);
+);`
+      }
 `
     : "";
   // Whose record it is (ownedBy): the people to choose from, only for a role that may change
@@ -412,6 +435,13 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
+  // The closed lists its page says so of: those it would have a button for.
+  const noted = adds.filter((a) => shuts.some((c) => c.list === a.list));
+  // Rows edited in place on its page that another record can close too, each on its own.
+  const inPlace = inlineLists(model, ir, ux);
+  const mixed = adds.filter(
+    (a) => inPlace.includes(a.list.name) && closedBy(ir, a.target).some((c) => c.list !== a.list),
+  );
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
@@ -477,7 +507,11 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .join("")}${[...new Set(adds.map((a) => a.target))]
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
-  .join("")}import { writeAllowed } from "#/kit/limit";
+  .join("")}${
+  shuts.length || inList || mixed.length
+    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
+    : ""
+}import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
@@ -583,11 +617,19 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
     if (!row) return null;${
+      shuts.length
+        ? `\n    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.\n    const shut = listsClosed(${JSON.stringify(model.name)}, id);`
+        : ""
+    }${
+      inList
+        ? `\n    // In a list its record has closed: its page can only be read, and says why.\n    const closedIn = whyClosed(viewer, ${JSON.stringify(model.name)}, id);`
+        : ""
+    }${
       model.fields.some((f) => threadLists(model, ir, ux).includes(f.name)) && hasSignIn(auth)
         ? `\n    // Opening its page reads its conversation (conversation.md §2).\n    ${n.data}.markRead(viewer, id);`
         : ""
@@ -598,8 +640,8 @@ export const ${n.get} = createServerFn()
     const late = ${n.data}.closedSince(id);
     const closed = Boolean(late?.holds) && !${byRole(`${n.access}.write`)}${closes ? ` || ${closes.stops(`${n.access}.write`, "row")}` : ""};
     const deletes = allows(${n.access}.delete, viewer, ${ownerOf(model, n)});
-    const canDelete = deletes && !(late && !${byRole(`${n.access}.delete`)})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""};
-    const canWrite = allows(${n.access}.write, viewer, ${ownerOf(model, n)});`
+    const canDelete = deletes && !(late && !${byRole(`${n.access}.delete`)})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""}${stays};
+    const canWrite = allows(${n.access}.write, viewer, ${ownerOf(model, n)})${open};`
         : ""
     }
     return {
@@ -616,8 +658,20 @@ export const ${n.get} = createServerFn()
       closed,
       // Since when, for the page to say it to whoever may not give the place up themselves.
       closedAt: late && !canDelete && (deletes || (closed && canWrite)) ? late.at.toISOString() : null,`
-          : `canWrite: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}),
-      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""},`
+          : `canWrite: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${open},
+      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""}${stays},`
+      }${
+        noted.length
+          ? `\n      // Said to whoever could add there were it open.\n      listsClosed: { ${noted.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer) ? shut.${a.list.name} : undefined`).join(", ")} },`
+          : ""
+      }${
+        mixed.length
+          ? `\n      // Rows of a list that is open here and closed by another record of theirs: only those can only be read.\n      closedRows: { ${mixed.map((a) => `${a.list.name}: closedRows(viewer, ${JSON.stringify(a.target.name)}, row.${a.list.name}.map((r) => r.id))`).join(", ")} },`
+          : ""
+      }${
+        inList
+          ? `\n      // Said to whoever could change it were it open.\n      closedIn: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}) ? closedIn : undefined,`
+          : ""
       }${
         closes && !keeps
           ? `\n      // Too late for its owner to move it (appointments.md §10): the form shows its time, unchanged.\n      closed: ${closes.stops(`${n.access}.write`, "row")},`
@@ -628,7 +682,7 @@ export const ${n.get} = createServerFn()
           : ""
       }${
         adds.length
-          ? `\n      // Who may add to its related lists from here ("Add line" on an invoice).\n      canAdd: { ${adds.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer)`).join(", ")} },`
+          ? `\n      // Who may add to its related lists from here ("Add line" on an invoice).\n      canAdd: { ${adds.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer)${shuts.some((c) => c.list === a.list) ? ` && !shut.${a.list.name}` : ""}`).join(", ")} },`
           : ""
       }
     };
@@ -1164,10 +1218,13 @@ export function dataModule(
   // it, its formulas worked out: the stored row has none.
   const formulaNames = new Set(model.fields.filter((f) => f.formula).map((f) => f.name));
   const namesComputed = model.fields.some((f) =>
-    [f.locked === true ? undefined : f.locked, f.requiredWhen].some(
-      (c) => c && Object.keys(c).some((k) => formulaNames.has(k)),
+    [lockOf(model, f), f.requiredWhen].some(
+      (c) => c && c !== true && Object.keys(c).some((k) => formulaNames.has(k)),
     ),
   );
+  // Another record's list may close the whole record (closed-lines.md): its checks ask that too.
+  const inList = closedBy(ir, model).length > 0;
+  const guarded = closesOnDelete(ir, model);
   // A value the request leaves out has its default, as the database gives it: each choice's, and
   // what the rules and the time it takes read.
   const readsDefault = new Set([
@@ -1282,7 +1339,6 @@ export function dataModule(
     : "";
   // What a record requires as it is now refuses the delete, of the record and of what goes with it.
   const needed = neededWith(ir, model).filter((m) => m === model || (trashing && m.trash));
-  const rootNeeded = roots.some((r) => neededWith(ir, r).length > 0);
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
     anyOf(
@@ -1400,12 +1456,12 @@ const REQUIRED = { ${mustGive(model)
 const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} };
 `
     : ""
-}export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+}export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded })}${
   trashing
     ? trashFunctions({
         places: placeKeys(model, ir).length > 0,
@@ -1430,7 +1486,8 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
         members,
         eraseMembers,
         needed,
-        rootNeeded,
+        guarded,
+        inList,
         pointsAt,
         pictures,
         asListed,
@@ -1749,7 +1806,7 @@ function orderLines(c: OrderLinesBlock): string {
           // A line is a record of its own: its own checks, as any new one passes (its rules,
           // references and capacity), its creator (also one owned through its order), its numbers
           // counted up, and its line in the audit log.
-          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])});
+          const checked = ${nl.data}.checkCreate(tx, viewer, { ${back ? `${dataKey(back)}: made.id, ` : ""}${field(line, orderPage.item)}: item.id, ${orderPage.quantity ? `${field(line, orderPage.quantity)}: chosen.quantity, ` : ""}${field(line, orderPage.unitPrice)}: item.${field(from, orderPage.price)} } as never, ${literal([...(back ? [dataKey(back)] : []), field(line, orderPage.item)])}${back ? opening(ir, line, dataKey(back), false) : ""});
           const added = tx.insert(${nl.table}).values({ ...checked${signedIn && creatorOwned(line) ? ", ownerId: personOf(viewer)" : ""}${sequenceEntries(
             line,
             auth,
@@ -2410,6 +2467,8 @@ interface DeleteBlock extends DataBlock {
   sends: boolean;
   dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
   needed: ModelIR[];
+  /** A list closed by its record: this model's, or one it is in (data/closed.ts). */
+  guarded: boolean;
 }
 
 /** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
@@ -2457,9 +2516,16 @@ ${indent}}`
       : "";
   // What requires a record as it is now (needed.server.ts). For good, it is looked at again once
   // they are gone. Into the trash, a kind that cannot go along refuses first, the others once all is there.
-  const kinds = [...new Set(needsOf(ir, model.name).map((x) => x.model))];
+  const its = needsOf(ir, model.name);
+  const kinds = [...new Set(its.map((x) => x.model))];
   const along = kinds.filter((m) => m === model || group.some((e) => e.model === m.name));
-  const stay = kinds.filter((m) => !along.includes(m)).map((m) => m.name);
+  // One in a closed list goes along with nothing, so it refuses first whatever its kind.
+  const stay = kinds
+    .filter((m) => !along.includes(m) || its.some((x) => x.closed && x.model === m))
+    .map((m) => m.name);
+  // A closed list's records stay, and so does the record that closes it while it has any (closed-lines.md).
+  const whole = (ids: string, indent: string) =>
+    c.guarded ? `${indent}keepWhole(tx, ${JSON.stringify(model.name)}, ${ids});\n` : "";
   const keepBefore = (ids: string) =>
     !needed.length
       ? ""
@@ -2524,7 +2590,7 @@ ${indent}}`
         if (!current) throw new AccessDenied(viewer !== null);
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("        ", "!byGrant && ")}${cancelCheck("id", "        ")}
-${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
+${whole("[id]", "        ")}${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
         if (gone) {
           audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
         }${keepAfter("[id]", (c) => `eq(${c}, \`${model.name}:\${id}\`)`).replaceAll("\n      ", "\n        ")}
@@ -2565,7 +2631,7 @@ ${
     if (found.length && !rows.length) throw new Conflict("change-closed");`
           : ""
       }
-    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}${keepBefore("rows.map((row) => row.id)")}
+    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}${c.guarded ? `\n${whole("rows.map((row) => row.id)", "      ").trimEnd()}` : ""}${keepBefore("rows.map((row) => row.id)")}
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -3065,7 +3131,7 @@ const makesUnpaid = (n: { access: string }) =>
  * A line an order page writes (orders.md §3): its order and item are checked by the order itself
  * (the order is not yet there to read outside its transaction), the rest as any new one.
  */
-const isOrderLine = (ir: SpecIR, model: ModelIR) =>
+export const isOrderLine = (ir: SpecIR, model: ModelIR) =>
   ir.pages.some((p) => p.pattern.kind === "order" && p.pattern.line === model.name);
 
 /** What a model's create reads of it. */
@@ -3164,6 +3230,8 @@ interface UpdateBlock extends DataBlock {
   ownerField: FieldIR | undefined;
   ownerRequired: boolean;
   locks: string[];
+  /** Whether a list of another record closes its records (closed-lines.md). */
+  inList: boolean;
   loadComputed: string;
   selectOwner: string;
   rowOwner: string;
@@ -3191,6 +3259,7 @@ function updateFunction(c: UpdateBlock): string {
     ownerField,
     ownerRequired,
     locks,
+    inList,
     loadComputed,
     selectOwner,
     rowOwner,
@@ -3245,7 +3314,7 @@ function updateFunction(c: UpdateBlock): string {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length || inList ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -3280,7 +3349,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
             : ""
         }
 ${signedIn && chosenPeople(model).length ? `        if (what === "changed") ${self}.checkPeople(viewer, given, before);\n` : ""}        const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""}${closes ? `, byGrant || ${closes.granted}(${n.access}.write, viewer)` : keeps ? `, byGrant || ${byRole(`${n.access}.write`)}` : ""});${
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length || inList ? ", what, frees" : ""}${closes ? `, byGrant || ${closes.granted}(${n.access}.write, viewer)` : keeps ? `, byGrant || ${byRole(`${n.access}.write`)}` : ""});${
           model.window
             ? `
         // A show window ends after it starts, either time changed or kept (show-window.md §3).
@@ -3531,6 +3600,8 @@ interface WriteChecksBlock {
   sided: ReturnType<typeof threadBindings>["side"];
   closes?: Closing;
   keeps?: CapacityIR;
+  /** Whether a list of another record closes its records (closed-lines.md). */
+  inList: boolean;
 }
 
 /**
@@ -3562,11 +3633,11 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
   const { defaults, needs, namesComputed, ruled, holds, closedCheck } = c;
-  const { capacityCheck, deadlineOf, sided, closes, keeps } = c;
+  const { capacityCheck, deadlineOf, sided, closes, keeps, inList } = c;
   // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
   // lock alone never reads `next` (a required field's rule does).
   const readsWas =
-    needs("next").length > 0 || model.fields.some((f) => f.locked && f.locked !== true);
+    needs("next").length > 0 || model.fields.some((f) => typeof lockOf(model, f) === "object");
   const updateRules = ruled
     ? `
         if (before) {
@@ -3715,7 +3786,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const made = filledIn.length
     ? `${n.settableValues} & Required<Pick<${n.settableValues}, ${filledIn.join(" | ")}>>`
     : n.settableValues;
-  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${placeCheck}${closedCheck}`)}${occ ? `\n    checkPast(viewer, ${filled});\n    checkTime(tx, ${filled});` : ""}${endsAfter("values", "values")}`;
+  // A list closed by its record takes no new record, and none in it is changed (closed-lines.md).
+  const listed = JSON.stringify(model.name);
+  const createBody = `${paidFirst}${inList ? `    keepOpen(tx, ${listed}, values, opens);\n` : ""}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${placeCheck}${closedCheck}`)}${occ ? `\n    checkPast(viewer, ${filled});\n    checkTime(tx, ${filled});` : ""}${endsAfter("values", "values")}`;
   const gives = mustGive(model).length > 0;
   // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
   const mines = model.fields
@@ -3729,7 +3802,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     closedCheck !== "" ||
     occ !== undefined ||
     sideRule("values") !== "";
-  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated, before);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+  const updateBody = `${closes ? closedChange(closes) : ""}${inList ? `    keepUnchanged(tx, ${listed}, before, updated, what === "changed" ? [] : frees);\n` : ""}${refs.length ? "    checkReferences(viewer, updated, before);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
     occ
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
@@ -3749,7 +3822,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
    * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.${paidFirst ? "\n   * `holds`: the caller keeps it held until it is paid, or saw that it need not be." : ""}
    */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${made} {
+  checkCreate(${capacity || occ || inList ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}${inList ? ", opens: readonly string[] = []" : ""}): ${made} {
     ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${mines.length ? `{ ...${given} }` : given};
 ${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}${gives ? "\n    valueGiven(values, REQUIRED);" : ""}
     return values${filledIn.length ? ` as ${made}` : ""};
@@ -3760,7 +3833,7 @@ ${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(vi
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || gives || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}${closes || keeps ? ", granted: boolean" : ""}): Partial<${n.settableValues}> {
+  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || gives || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length || inList ? `, what = "changed", frees: readonly string[] = []` : ""}${closes || keeps ? ", granted: boolean" : ""}): Partial<${n.settableValues}> {
     const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
 ${updateBody}${gives ? "\n    valueGiven(updated, REQUIRED, before);" : ""}
     return updated;
@@ -4232,6 +4305,14 @@ function importsFunction(c: ImportsBlock): string {
   const people = c.signedIn ? chosenPeople(model) : [];
   // A condition is read with fits(): a field locked whatever the record says has none.
   const fitting = model.fields.some((f) => f.requiredWhen || typeof lockOf(model, f) === "object");
+  // What it asks about a list closed by its record (closed-lines.md).
+  const inList = closedBy(ir, model).length > 0;
+  const closing = [
+    ...(inList && trashing ? ["keepListed"] : []),
+    ...(unmerge.includes("keepMoves(") ? ["keepMoves"] : []),
+    ...(inList ? ["keepOpen", "keepUnchanged"] : []),
+    ...(closesOnDelete(ir, model) ? ["keepWhole"] : []),
+  ];
   // The related records whose totals its page is sent (summed).
   const totalled = shownModels(model, ir).filter((m) => totalsOf(m).length);
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
@@ -4277,7 +4358,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** tally: the records the viewer may read added up in the query, for a dashboard and a chart. */
@@ -4349,8 +4430,9 @@ interface TrashBlock extends DataBlock {
   members: ModelIR[];
   eraseMembers: string;
   needed: ModelIR[];
-  /** Whether a record it went to the trash with may be held there (needed.server.ts). */
-  rootNeeded: boolean;
+  guarded: boolean;
+  /** Whether a list of another record closes its records. */
+  inList: boolean;
   pointsAt: (m: string, path: string[]) => string;
   pictures: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
@@ -4366,7 +4448,7 @@ function trashFunctions(c: TrashBlock): string {
   const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
   const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
   const { asListed, shownOne, compute, dataOf, tell, dropPictures, closes, keeps } = c;
-  const { needed, rootNeeded, pointsAt, places } = c;
+  const { needed, pointsAt, places } = c;
   const self = n.data;
   // In the trash view: the record a member went with, by name, and how many went with a root.
   const groupShown = `${
@@ -4426,8 +4508,9 @@ ${members
         orderBy: (t) => [desc(t.deletedAt)],
         limit: ${TRASH_SHOWN},
       }),
-    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}${needed.length ? `\n    const heldBy = ${self}.heldBy(rows.map((row) => row.id));` : ""}
-    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""}${needed.length ? `, trashHeldBy: ${roots.length ? "row.deletedWith && withTitle.has(row.deletedWith) ? null : " : ""}heldBy.get(row.id) ?? null` : ""} }))`, "return ")}
+    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
+    const heldBy = ${self}.heldBy(rows.map((row) => row.id));
+    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""}, trashHeldBy: ${roots.length ? "row.deletedWith && withTitle.has(row.deletedWith) ? null : " : ""}heldBy.get(row.id) ?? null }))`, "return ")}
   },
 
   /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -4442,12 +4525,11 @@ ${members
       row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
       deletedAt: row.deletedAt as Date,
       by: ${byName},
-      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),${needed.length ? `\n      heldBy: ${self}.heldBy([id]).get(id) ?? null,` : ""}${rootNeeded ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
+      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: ${self}.heldBy([id]).get(id) ?? null,${roots.length ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
     };
   },
-${
-  needed.length
-    ? `
+
   /** What is removed for good when this is, itself among them ("${model.name}:12"): it holds nothing. */
   goesWith(id: number): Set<string> {${members.some((m) => m.trash) ? "\n    const ids = [id];" : ""}
     return new Set([\`${model.name}:\${id}\`${members
@@ -4459,20 +4541,31 @@ ${
       .join("")}]);
   },
 
-  /** What requires each of these in the trash, or what would go with it, as it is now ("2 invoices"): it stays past its thirty days. */
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(${needed.includes(model) ? "shown?: number[]" : ""}): Holding[] {
+    return ${needed.length ? "[\n      ..." : ""}heldRecords(${JSON.stringify([model, ...members.filter((m) => m.trash)].map((m) => m.name))})${
+      needed.length
+        ? `,
+      ...db
+        .transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `shown ? [${JSON.stringify(m.name)}, shown] : ${inTrash(m)}` : inTrash(m))).join(", ")}]))
+        .map((x) => ({ by: x.need.by, record: x.record, model: x.need.model, id: x.id })),
+    ]`
+        : ""
+    };
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = db.transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `[${JSON.stringify(m.name)}, shown]` : inTrash(m))).join(", ")}]));
+    const holding = ${self}.holding(${needed.includes(model) ? "shown" : ""});
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = ${self}.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.need.model}:\${x.id}\`) && !goes.has(\`\${x.need.by}:\${x.record}\`));
+      const its = holds(${self}.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
   },
-`
-    : ""
-}
+
   /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
   restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
     const rows = db
@@ -4491,7 +4584,7 @@ ${
       }
     // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
     try {
-      db.transaction((tx) => {
+      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}
         for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
           sends
             ? `
@@ -4522,35 +4615,35 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
       .all()${allowed};
-${
-  needed.length
-    ? `    const deleted = ${self}.eraseFree(viewer, rows.map((row) => row.id));
-    return { deleted, skipped: new Set(ids).size - deleted };`
-    : `    ${self}.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };`
-}
+    const deleted = ${self}.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
   },
-${
-  needed.length
-    ? `
-  /** erase, without those a record still requires, which stay: how many went; refused when none can. */
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    let left = ids;
-    for (;;)
-      try {
-        ${self}.erase(viewer, left, app);
-        return left.length;
-      } catch (error) {
-        // All that is held at once: what holds it stays, whatever else goes.
-        const held = error instanceof StillNeeded ? error.records : new Set<string>();
-        const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
-        if (!free.length || free.length === left.length) throw error;
-        left = free;
-      }
-  },
-`
-    : ""
+    const free = freeOf(ids, ${self}.holding(), ${self}.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("${model.name}", free.length || app ? free : ids.slice(0, 1), (${needed.length ? "some" : "lot"}) => {
+${
+  needed.length
+    ? `      let left = some;
+      for (;;)
+        try {
+          ${self}.erase(viewer, left, app);
+          return left.length;
+        } catch (error) {
+          // All that is required at once: what requires it stays, whatever else goes.
+          const held = error instanceof StillNeeded ? error.records : new Set<string>();
+          const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
+          if (!free.length || free.length === left.length) throw error;
+          left = free;
+        }`
+    : `      ${self}.erase(viewer, lot, app);
+      return lot.length;`
 }
+    });
+  },
+
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
   erase(viewer: Viewer | null, ids: number[], app = false): void {
     let after: (() => void)[] = [];
@@ -4607,22 +4700,18 @@ ${dropPictures(
   /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
   purge(now = Date.now()): number {
     const old = db
-      .select({ id: ${n.table}.id${rootNeeded ? `, deletedWith: ${n.table}.deletedWith` : ""} })
+      .select({ id: ${n.table}.id${roots.length ? `, deletedWith: ${n.table}.deletedWith` : ""} })
       .from(${n.table})
       .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
-      .all()${rootNeeded ? "\n      // What went with a record that is still there goes when it does.\n      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))" : ""}
+      .all()${roots.length ? "\n      // What went with a record that is still there goes when it does.\n      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))" : ""}
       .map((row) => row.id);
-${
-  needed.length
-    ? `    try {
+    try {
       return ${self}.eraseFree(null, old, true);
     } catch (error) {
-      if (!(error instanceof StillNeeded)) throw error;
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
       return 0;
-    }`
-    : `    ${self}.erase(null, old, true);
-    return old.length;`
-}
+    }
   },${
     roots.length
       ? `
@@ -4647,7 +4736,7 @@ ${
     if (!${byRole(`${n.access}.delete`)} && rows.some((row) => ${n.data}.closedSince(row.id, tx))) throw new Conflict("cancel-closed");`
           : ""
       }
-    if (rows.length === 0) return;
+    if (rows.length === 0) return;${c.guarded ? `\n    // Nor does it take along what a closed list holds (closed-lines.md).\n    keepWhole(tx, "${model.name}", rows.map((row) => row.id));` : ""}
     tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
     for (const row of rows) {
       audit(tx, viewer, { action: "trashed", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${tell('"deleted"', "row").replace("\n        ", "\n      ")}${sends ? `\n      endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : ""}

@@ -63,7 +63,15 @@ test("a failed app's second run takes its slot at once, not after every first ru
   assert.equal(code, 0);
   assert.match(out, /Running flaky-a once more/);
   assert.match(out, /Passed on a second run .*: flaky-a/);
-  assert.deepEqual(log, ["flaky-a 1", "flaky-a 2", "ok-b 1", "ok-c 1"]);
+  assert.deepEqual(log, [
+    "flaky-a 1",
+    "flaky-a 2",
+    "ok-b 1",
+    "ok-c 1",
+    "pair-merge-split 1",
+    "pair-merge-copy 1",
+    "pair-split-copy 1",
+  ]);
 });
 
 test("a real failure fails twice and stops; more than two failures get no second run for the rest", () => {

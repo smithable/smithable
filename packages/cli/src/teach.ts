@@ -59,6 +59,7 @@ export default {
   // Optional: the section in plain language for the Builder, one sentence per item.
   summarize(value) { return ["..."]; },
   // Optional, only for what the spec cannot say: files in src/generated/plugins/${key}/, the same output for the same input.
+  // A hooks.ts there exporting "hooks" (type Hooks from #/generated/hooks) is run by the app after src/custom/hooks.ts.
   generate(value, ir) { return [{ path: "src/generated/plugins/${key}/...", content: "..." }]; },
 };
 // Or, to use OperationError, didYouMean, identifier, kebab or refTo: export default (api) => ({ ... });
