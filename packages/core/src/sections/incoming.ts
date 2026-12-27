@@ -6,8 +6,8 @@ import type { YamlValue } from "../edit.js";
 import type { FieldIR, IncomingIR, IncomingValueIR, ModelIR } from "../ir.js";
 import { humanize } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { parseDefault, readSetValue } from "./field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 
@@ -52,7 +52,9 @@ function readValues(
         keyNode,
         "unknown-field",
         `${where}: ${model.name} has no field named "${key}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "field",
           key,
           model.fields.filter((f) => !unsettable(f)).map((f) => f.name),
         ),
@@ -217,7 +219,8 @@ function readIncoming(
         byKey.get("create")?.value ?? keyNode,
         "unknown-model",
         `There is no model named "${create}".`,
-        didYouMean(
+        ...missingName(
+          "model",
           create,
           models.map((m) => m.name),
         ),
@@ -360,7 +363,8 @@ function readReply(
       createEntry?.value ?? node,
       "unknown-model",
       `There is no model named "${name}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         name,
         models.map((m) => m.name),
       ),
@@ -430,7 +434,12 @@ function readMailFields(
     const name = isScalar(value) && typeof value.value === "string" ? value.value : undefined;
     const field = model.fields.find((f) => f.name === name);
     if (!field) {
-      ctx.error(value, "unknown-field", `${where}: ${model.name} has no field named "${name}".`);
+      ctx.error(
+        value,
+        "unknown-field",
+        `${where}: ${model.name} has no field named "${name}".`,
+        ...missingIn(model.name, "field", name ?? "", []),
+      );
       continue;
     }
     const kind = field.type.kind === "scalar" ? field.type.name : field.type.kind;
@@ -661,11 +670,10 @@ const addIncoming: Operation<{
     )
       throw new OperationError('--id is one {path} in the call\'s JSON, like "{event.id}".');
     if (ir.incoming.some((i) => i.name === name))
-      throw new OperationError(`There is an incoming call named "${name}" already.`);
+      throw taken("incoming", name, `There is an incoming call named "${name}" already.`);
     if (Boolean(custom) === Boolean(create))
       throw new OperationError("Say --create <Model> or --custom, one of them.");
-    if (create && !ir.models.some((m) => m.name === create))
-      throw new OperationError(`There is no model named "${create}".`);
+    if (create && !ir.models.some((m) => m.name === create)) throw noSuch("model", create, ir);
     if (mail && !create)
       throw new OperationError("A mail needs --create <Model>: the record each mail becomes.");
     if (reply && !mail)
@@ -764,7 +772,7 @@ const setIncomingReply: Operation<{
   destructive: () => false,
   apply({ spec }, { name, create, fields, set, then, none }, ir) {
     const entry = ir.incoming.find((i) => i.name === name);
-    if (!entry) throw new OperationError(`There is no incoming call named "${name}".`);
+    if (!entry) throw noSuch("incoming", name, ir, `There is no incoming call named "${name}".`);
     if (!entry.mail) throw new OperationError(`${name} is no mail: only a mail has replies.`);
     if (none) {
       if (!entry.reply) throw new OperationError(`${name} has no reply to remove.`);
@@ -772,8 +780,7 @@ const setIncomingReply: Operation<{
       return [];
     }
     if (!create) throw new OperationError("Say --create <Model> (and --fields), or --none.");
-    if (!ir.models.some((m) => m.name === create))
-      throw new OperationError(`There is no model named "${create}".`);
+    if (!ir.models.some((m) => m.name === create)) throw noSuch("model", create, ir);
     const value = replyValue(create, fields, set, then);
     if (entry.reply) spec.set(["incoming", name, "reply"], value);
     else spec.add(["incoming", name], "reply", value);
@@ -796,7 +803,7 @@ const removeIncoming: Operation<{ name: string }> = {
   destructive: () => false,
   apply({ spec }, { name }, ir) {
     if (!ir.incoming.some((i) => i.name === name))
-      throw new OperationError(`There is no incoming call named "${name}".`);
+      throw noSuch("incoming", name, ir, `There is no incoming call named "${name}".`);
     spec.removeAndPrune(["incoming", name], 0);
     return [];
   },

@@ -16,6 +16,7 @@ import {
 import type { AuthIR } from "./auth.js";
 import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
+import { finder } from "./csv.js";
 import type { Diagnostic } from "./diagnostics.js";
 import {
   type Condition,
@@ -30,6 +31,7 @@ import {
 } from "./ir.js";
 import { humanize } from "./naming.js";
 import type { PersonIR } from "./people.js";
+import { recordNames, type StoredRow } from "./record-name.js";
 import { didYouMean } from "./suggest.js";
 import { convertValue, valueFault } from "./values.js";
 
@@ -132,6 +134,7 @@ export function validateSamples(
       }),
     );
   }
+  const find = sampleFinder(ir, content, parsed, titles);
   const samples: SamplesIR = {};
   // Where each record was written, for what is said of it once all are read.
   const at = new WeakMap<object, ParsedNode>();
@@ -191,14 +194,21 @@ export function validateSamples(
           field,
           pair.value as ParsedNode,
           titles,
+          find,
           content,
           row,
           record,
         );
         if (value !== undefined) row[field.name] = value;
       }
+      // A number counting up is the app's to give: the seed takes the next one.
       for (const field of fields)
-        if (field.required && field.default === undefined && !given.has(field.name))
+        if (
+          field.required &&
+          !field.sequence &&
+          field.default === undefined &&
+          !given.has(field.name)
+        )
           ctx.error(
             item,
             "missing-field",
@@ -216,6 +226,60 @@ export function validateSamples(
     diagnostics.push(...ctx.diagnostics.slice(before));
   }
   return { samples, diagnostics };
+}
+
+/**
+ * The sample records a text names, by their numbers: by the whole name as the app writes it, then
+ * by the title alone, the rule its imports have (finder in csv.ts).
+ */
+function sampleFinder(
+  ir: SpecIR,
+  content: ContentIR | undefined,
+  parsed: { model: ModelIR; items: ParsedNode[] }[],
+  titles: ReadonlyMap<string, string[]>,
+): (model: string, text: string) => number[] {
+  const rows = new Map(
+    parsed.map(({ model, items }) => [
+      model.name,
+      new Map<string | number, StoredRow>(
+        items.map((item, i) => {
+          const row: StoredRow = {};
+          for (const field of model.fields) {
+            const value: unknown = isMap(item) ? item.get(field.name) : undefined;
+            const read = field.type.kind === "relation" ? { value } : undefined;
+            const given = read ?? convertValue(model, field, value, content);
+            if ("value" in given) row[field.name] = given.value;
+          }
+          return [i + 1, row];
+        }),
+      ),
+    ]),
+  );
+  const finders = new Map<string, (text: string) => number[]>();
+  const find = (name: string, text: string): number[] => {
+    let own = finders.get(name);
+    if (!own) {
+      // Two models may name each other: while one's names are written, its titles stand for them.
+      const known = (titles.get(name) ?? []).map((title, i) => ({ id: i + 1, name: title }));
+      finders.set(name, finder(known));
+      const model = ir.models.find((m) => m.name === name);
+      own = model ? names.find(model) : finder(known);
+      finders.set(name, own);
+    }
+    return own(text);
+  };
+  const names = recordNames(
+    ir,
+    content,
+    (model) => rows.get(model) ?? new Map(),
+    // One that several records answer to names none of them; its own record says so.
+    (model, value) => {
+      if (typeof value !== "string") return value;
+      const found = find(model.name, value);
+      return found.length === 1 ? found[0] : undefined;
+    },
+  );
+  return find;
 }
 
 /**
@@ -388,6 +452,7 @@ function sampleValue(
   field: FieldIR,
   node: ParsedNode,
   titles: Map<string, string[]>,
+  find: (model: string, text: string) => number[],
   content: ContentIR | undefined,
   row: Record<string, SampleRecordValue>,
   record: string,
@@ -399,7 +464,7 @@ function sampleValue(
   };
   if (value === null) return null;
   if (field.type.kind === "relation") {
-    // The referenced record by its title, or by its number among the generated ones.
+    // The referenced record by its name or its title, or by its number among the generated ones.
     const target = field.type.model;
     if (target === "User") {
       ctx.error(
@@ -419,8 +484,17 @@ function sampleValue(
       );
       return undefined;
     }
-    const at = typeof value === "string" ? (known?.indexOf(value) ?? -1) : -1;
-    if (at >= 0) return at + 1;
+    const found = known && typeof value === "string" ? find(target, value) : [];
+    if (found.length > 1) {
+      ctx.error(
+        node,
+        "several-records",
+        `${record}: ${found.length} records of samples/${target}.yml are called "${String(value)}".`,
+        `Name one by its number: ${found.join(" or ")}.`,
+      );
+      return undefined;
+    }
+    if (found.length) return found[0];
     ctx.error(
       node,
       "unknown-record",

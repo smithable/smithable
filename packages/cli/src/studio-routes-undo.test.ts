@@ -95,3 +95,51 @@ test("what is no change's id is refused", async () => {
   }
   expect(head(dir)).toBe("smithable: Name it Three");
 });
+
+test("Studio says what to do when undo cannot put every file back", async () => {
+  const { dir, second } = app();
+  writeFileSync(join(dir, ".git", "index.lock"), "");
+  const { answer } = await undo(dir, { newest: second });
+  expect(answer).toMatchObject({
+    ok: false,
+    output: "Undo stopped. Some changes may remain. Report the problem before trying Undo again.",
+  });
+  expect(head(dir)).toBe("smithable: Name it Three");
+});
+
+test("Studio says the change is still in place when the undo could not be saved", async () => {
+  const { dir, second } = app();
+  git(dir, ["config", "commit.gpgsign", "true"]);
+  git(dir, ["config", "gpg.format", "openpgp"]);
+  git(dir, ["config", "gpg.program", join(dir, ".git", "fixture-missing-signer")]);
+  const { answer } = await undo(dir, { newest: second });
+  expect(answer).toMatchObject({
+    ok: false,
+    output: "The change is still in place. Try Undo again. If the problem continues, report it.",
+  });
+  expect(head(dir)).toBe("smithable: Name it Three");
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+test("Studio reports a setup warning after a successful undo", async () => {
+  const { dir } = app();
+  writeFileSync(join(dir, "package.json"), '{"name":"fixture"}\n');
+  git(dir, ["add", "package.json"]);
+  git(dir, ["commit", "-qm", "smithable: app setup"]);
+  const bin = tempDir("smithable-undo-bin-");
+  writeFileSync(join(bin, "pnpm"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  try {
+    const { answer } = await undo(dir, {});
+    const warning =
+      "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.";
+    expect(answer).toMatchObject({
+      ok: true,
+      output: `The change was undone. ${warning}`,
+      undoWarning: warning,
+    });
+    expect(head(dir)).toBe('Revert "smithable: app setup"');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

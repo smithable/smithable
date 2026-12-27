@@ -15,13 +15,16 @@ import { captureIo } from "./test-io.js";
 const CSV = "Number,Status,Total\nA-1001,Placed,1250\nA-1002,Shipped,480.50\n";
 
 /** An app that is generated and has been run once: its history (unless left out) and its database. */
-async function project(history = true): Promise<string> {
+async function project(
+  history = true,
+  { owned = "", auth = "signIn: none" } = {},
+): Promise<string> {
   const dir = tempDir("import-project-");
   writeFileSync(
     join(dir, "smithable.yml"),
-    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Order:\n    fields: { number: string! unique, status: draft | placed | shipped, total: money! }\npages:\n  orders: { crud: Order }\n",
+    `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Order:\n${owned ? "    ownedBy: seller\n" : ""}    fields: { ${owned}number: string! unique, status: draft | placed | shipped, total: money! }\npages:\n  orders: { crud: Order }\n`,
   );
-  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  writeFileSync(join(dir, "smithable.auth.yml"), `smithableAuth: 0.1\n${auth}\n`);
   const io = captureIo();
   expect(await generate(dir, io, { tools: false, force: false }), io.stderr).toBe(0);
   // An import changes no file, so of the packages only the route generator is asked for: a stub.
@@ -142,4 +145,17 @@ test("in a folder without a history a dry run starts none, and an import takes n
   });
   expect(existsSync(join(dir, ".git"))).toBe(false);
   expect(orders(dir)).toEqual([]);
+});
+
+test("a dry run says that an owner every record needs is not there yet", async () => {
+  const dir = await project(true, {
+    owned: "seller: User!, ",
+    auth: "signIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [ann@shop.example]",
+  });
+  writeFileSync(join(dir, "data", "orders.csv"), CSV);
+  const shown = await smithable(dir, "import", "Order", "data/orders.csv", "--dry-run");
+  expect(shown.said).toContain(
+    'Every order needs its "seller", the one who imports, and no admin has signed in to the app yet.',
+  );
+  expect(shown.code).not.toBe(0);
 });

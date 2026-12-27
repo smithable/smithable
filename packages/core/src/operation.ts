@@ -68,6 +68,8 @@ export type Effect =
       samples?: string | number | boolean;
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
+      /** The field is a long text after the change. */
+      longText?: true;
     }
   /** A model gone, told after its fields: its texts go with it. */
   | { kind: "remove-model"; model: string }
@@ -218,7 +220,26 @@ export interface Operation<A extends OperationArgs = OperationArgs> {
   apply(editors: Editors, args: A, ir: SpecIR): (Effect | Note)[];
 }
 
-export class OperationError extends Error {}
+/**
+ * Why an operation cannot be applied. The message is for who reads the spec; as a diagnostic does,
+ * it can carry what to do next (`hint`), and the whole said for a person who does not read the spec
+ * (`plain`), which names no key and says itself what to do.
+ */
+export class OperationError extends Error {
+  readonly hint?: string;
+  readonly plain?: string;
+  constructor(message: string, { hint, plain }: RefusalWords = {}) {
+    super(message);
+    if (hint !== undefined) this.hint = hint;
+    if (plain !== undefined) this.plain = plain;
+  }
+}
+
+/** What a refusal says beside its message. */
+export interface RefusalWords {
+  hint?: string | undefined;
+  plain?: string | undefined;
+}
 
 /**
  * Who gives an argument (media-storage.md §2). `x-host: true` on an argument's schema: only the

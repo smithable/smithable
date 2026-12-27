@@ -1,3 +1,4 @@
+import { plainly, plainMissingIn } from "./plain.js";
 import { recordSummary, type SummaryFields } from "./record-emphasis.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
@@ -42,8 +43,11 @@ export {
   type Control,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   inlineFields,
+  modelCardText,
   notPickable,
   orderOnly,
   RECORD_LISTS,
@@ -231,6 +235,11 @@ export interface PageUx {
   /** The picture field on top of each card: unsaid, the model's first (cardCover). Cards only. */
   cover?: string;
   /**
+   * The long text each card says under its title, or false for none: unsaid, the model's first required one
+   * (cardText). A phone shows cards of a table too.
+   */
+  cardText?: string | false;
+  /**
    * `picture`: a card's picture opens whole, and steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger. Cards only, on a model with a picture.
    */
@@ -240,6 +249,8 @@ export interface PageUx {
    * or the model's first picture. Unsaid, none.
    */
   mark?: "initials" | "picture";
+  /** Field order and record mark overrides for the narrow cards of a list. */
+  phone?: { fields?: string[]; mark?: "initials" | "picture" | "none" };
   /** Each row's actions as buttons (unsaid) or in a "…" menu at the row's end. */
   rowActions?: "menu";
   /** The form's fields in this order; fields not listed follow. */
@@ -681,6 +692,7 @@ export function validateUx(
               "unknown-value",
               `${entry.key} has no value "${choice.key}".`,
               didYouMean(choice.key, values) ?? `Its values: ${values.join(", ")}.`,
+              plainly(plainMissingIn(field.name, "choice", choice.key, values)),
             );
           } else if (tone !== undefined && !(TONES as readonly string[]).includes(tone)) {
             ctx.error(

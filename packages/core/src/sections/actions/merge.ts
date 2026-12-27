@@ -1,8 +1,9 @@
 // A merge (../actions.ts): records of one model become one.
+
 import { type Entry, mapEntries, type ParseContext, readString } from "../../context.js";
 import type { MergeInto, MergeRule, ModelIR, SemanticText, StandardActionIR } from "../../ir.js";
 import { article } from "../../naming.js";
-import { didYouMean } from "../../suggest.js";
+import { missingIn, missingName } from "../../plain.js";
 
 const MERGE_INTO: MergeInto[] = ["chosen", "new"];
 const MERGE_RULES: MergeRule[] = ["keep", "other", "ask", "add", "append"];
@@ -29,7 +30,9 @@ function readMergeFields(
         keyNode,
         "unknown-field",
         `${label}: ${model.name} has no field named "${key}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "field",
           key,
           model.fields.map((f) => f.name),
         ),
@@ -102,7 +105,8 @@ export function readMergeAction(
       entry.value,
       "unknown-model",
       `There is no model named "${name}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         name,
         models.map((m) => m.name),
       ),

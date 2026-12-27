@@ -6,6 +6,7 @@ import {
   listReaderProblem,
   modelAccess,
   readAccess,
+  runnerIn,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -33,6 +34,7 @@ import {
   type StandardActionIR,
   USER_MODEL,
 } from "./ir.js";
+import { missingName } from "./plain.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
@@ -132,7 +134,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -378,7 +381,7 @@ export function validateAuth(
         defaultRole.value,
         "unknown-role",
         `There is no role named "${name}".`,
-        didYouMean(name, roleNames),
+        ...missingName("role", name, roleNames),
       );
     } else if (name === "admin") {
       ctx.error(
@@ -745,7 +748,7 @@ function readAssistant(ctx: ParseContext, entry: Entry, auth: AuthIR, roleNames:
           at,
           "unknown-role",
           `There is no role named "${name}".`,
-          didYouMean(name, roleNames),
+          ...missingName("role", name, roleNames),
         );
     if (roles.length === 0) return;
     whom = roles.map((r) => r.name);
@@ -857,7 +860,7 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-model",
         `There is no model named "${name}" in smithable.yml.`,
-        didYouMean(name, known),
+        ...missingName("model", name, known),
       );
   const there = auth.api?.assistants && ir.pages.find((p) => p.route === "/mcp");
   if (there && nodes.assistantsAt)
@@ -875,7 +878,8 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-action",
         `There is no action named "${name}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "action",
           name,
           ir.actions.map((a) => a.name),
         ),
@@ -898,6 +902,25 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         "invalid-api",
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
+  }
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
+    const says = [
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
+    ];
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
@@ -1114,7 +1137,7 @@ function checkGrants(
         itemAt,
         `unknown-${kind.replace(" ", "-")}`,
         `There is no ${kind} named "${name}" in smithable.yml.`,
-        didYouMean(name, names),
+        ...missingName(kind, name, names),
       );
     }
     // With private access a role reads only its own records unless granted "read", so "write" or
@@ -1279,7 +1302,7 @@ function checkAgainstSpec(
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}" in smithable.yml.`,
-          didYouMean(name, names),
+          ...missingName(kind, name, names),
         );
         continue;
       }
@@ -1391,7 +1414,8 @@ function checkAgainstSpec(
         accessAt,
         "unknown-role",
         `Incoming call "${i.name}" acts as "${i.as}", which is no role in smithable.auth.yml.`,
-        didYouMean(
+        ...missingName(
+          "role",
           i.as,
           auth.roles.map((r) => r.name),
         ),

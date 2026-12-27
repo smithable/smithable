@@ -105,6 +105,14 @@ test("validate --explain says where a form's message goes, and that a hero leads
   );
 });
 
+test("validate --explain names what each mail carries, and what settled it", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "invoicing"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toMatch(
+    /^outgoing \w+: mails .*, with .+ \((show|by rule: every field .*)\)$/m,
+  );
+});
+
 test("validate --explain says which of the firm's details each part takes from business", async () => {
   const io = captureIo();
   const dir = tempDir("smithable-business-");
@@ -131,6 +139,15 @@ test("validate --explain says what each articles page reads, none for a part lef
   expect(await run(["validate", join(examples, "status"), "--explain"], io)).toBe(0);
   expect(io.stdout).toContain(
     "history articles of Incident: title title, body summary, picture none, date detectedAt, address none, summary none, author none",
+  );
+});
+
+test("validate --explain says what each list's cards say under the title (T5736)", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "painter"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("jobs cards: text summary (text)");
+  expect(io.stdout).toContain(
+    "enquiries cards: text message (by rule: the model's first required long text; say it with text)",
   );
 });
 
@@ -389,4 +406,33 @@ test("validate --explain names the owner of a record only for the roles that run
   const desk = captureIo();
   expect(await run(["validate", dir, "--explain"], desk)).toBe(0);
   expect(desk.stdout).toContain("close (on Ticket): run by admin, the record's owner (customer)\n");
+});
+
+test("validate explains a blocked action without rejecting the app", async () => {
+  const dir = tempDir("required-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Desk }
+models:
+  Ticket:
+    fields:
+      title: string!
+      stage: { type: draft | done, by: app, default: draft }
+      reason: { type: string, locked: true, required: { stage: done } }
+actions:
+  finish: { on: Ticket, when: { stage: draft }, set: { stage: done } }
+pages:
+  desk: { crud: Ticket, actions: [finish] }
+`,
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+  );
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("Ticket.reason — blocked");
+  expect(io.stdout).toContain("explicit set");
+  expect(io.stderr).toContain("finish → done");
 });

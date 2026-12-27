@@ -3,6 +3,7 @@
 // is generated: named record.summary fields, or the first choice with tones, first money
 // field and first two dates when omitted.
 import { Badge } from "#/components/ui/badge";
+import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
 import { formatValue } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
@@ -70,27 +71,26 @@ export function RecordSummary({
       </div>
     );
   return (
-    <aside
-      data-kit="record-summary"
-      data-place="aside"
-      aria-label={w.summary}
-      className="rounded-lg border bg-card p-card"
-    >
-      {choice && (
-        <p className="mb-4">
-          <Badge variant={choice.tone}>{choice.label}</Badge>
-        </p>
-      )}
-      <dl className="grid gap-4">
-        {facts.map((fact) => (
-          <div key={fact.label}>
-            <dt className="text-sm text-muted-foreground">{fact.label}</dt>
-            <dd className={cn("tabular-nums", fact.big ? "text-2xl font-semibold" : "font-medium")}>
-              {fact.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+    <aside data-kit="record-summary" data-place="aside" aria-label={w.summary}>
+      <Card className="p-card">
+        {choice && (
+          <p className="mb-4">
+            <Badge variant={choice.tone}>{choice.label}</Badge>
+          </p>
+        )}
+        <dl className="grid gap-4">
+          {facts.map((fact) => (
+            <div key={fact.label}>
+              <dt className="text-sm text-muted-foreground">{fact.label}</dt>
+              <dd
+                className={cn("tabular-nums", fact.big ? "text-2xl font-semibold" : "font-medium")}
+              >
+                {fact.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
     </aside>
   );
 }

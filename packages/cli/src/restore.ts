@@ -8,6 +8,7 @@ import {
   type KeptNames,
   keptConsequences,
   type ModelIR,
+  opensRecords,
   renameKept,
   type SpecIR,
   settleKept,
@@ -32,6 +33,7 @@ import {
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
 import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } from "./op.js";
+import { requiredElsewhere } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -131,6 +133,8 @@ export interface RestorePlan {
   rolesGone: { role: string; people: number }[];
   /** What the version does to the rules the owner keeps checked, in words. */
   kept: string[];
+  /** The required fields that come back without a default: a published app with records does not start. */
+  required: string[];
   effects: Effect[];
   /** The renames taken back, for the record. */
   renamed: { model?: string; from: string; to: string }[];
@@ -197,6 +201,7 @@ function planned(dir: string, change: string): RestorePlan | string {
   const holders = roleHolders(dir);
   // What cannot be counted is never taken as nothing to lose.
   if (shape.unread || !holders) return UNREAD;
+  const todayAuth = authOf(auth, today);
   const targetAuth = authOf(wanted[SPEC_FILES.auth], target);
   const rules =
     kept === undefined
@@ -206,11 +211,20 @@ function planned(dir: string, change: string): RestorePlan | string {
           version.sha,
           kept,
           renames,
-          { ir: today, auth: authOf(auth, today) },
+          { ir: today, auth: todayAuth },
           { ir: target, auth: targetAuth },
         );
   if (rules && rules.text !== kept) files[SPEC_FILES.kept] = rules.text;
-  const access = accessBlock(authOf(auth, today), targetAuth, holders);
+  const access = [
+    ...accessBlock(todayAuth, targetAuth, holders),
+    ...(todayAuth && targetAuth
+      ? opensRecords(
+          { ir: today, auth: todayAuth },
+          { ir: target, auth: targetAuth },
+          shape.effects,
+        )
+      : []),
+  ];
   const roles = new Set(targetAuth?.roles.map((r) => r.name) ?? []);
   const rolesGone = [...holders]
     .filter(([role, people]) => people > 0 && !roles.has(role))
@@ -224,6 +238,7 @@ function planned(dir: string, change: string): RestorePlan | string {
     lost: shape.lost,
     rolesGone,
     kept: rules?.says ?? [],
+    required: requiredElsewhere(today, target, shape.effects),
     effects: shape.effects,
     renamed: [
       ...renames.models.map((m) => ({ from: m.now, to: m.was })),
@@ -267,9 +282,13 @@ export function planDigest(plan: RestorePlan): string {
     lost: plan.lost.map((l) => l.key).sort(),
     rolesGone: plan.rolesGone.map((r) => r.role).sort(),
     ...(plan.kept.length ? { kept: plan.kept } : {}),
+    ...(plan.required.length ? { required: plan.required } : {}),
   };
   return createHash("sha256").update(JSON.stringify(seen)).digest("hex").slice(0, 12);
 }
+
+/** Whether a plan that loses nothing asks all the same. */
+const asksFirst = (plan: RestorePlan) => plan.access.length + plan.required.length > 0;
 
 /** How to answer yes to exactly this plan, on the command line or through MCP. */
 const answer = (plan: RestorePlan, mcp?: boolean) =>
@@ -302,6 +321,7 @@ export function planText(plan: RestorePlan): string {
   if (plan.comesBack.length) lines.push("Comes back:", ...plan.comesBack.map((a) => `  ${a}`));
   if (plan.goes.length) lines.push("Goes:", ...plan.goes.map((a) => `  ${a}`));
   if (plan.kept.length) lines.push(keptWords(plan));
+  lines.push(...plan.required);
   const refusal = lossRefusal(plan);
   lines.push(refusal ?? "Your records stay as they are.");
   return `${lines.join("\n")}\n`;
@@ -365,12 +385,14 @@ export async function restore(
       return 0;
     }
     io.out(planText(plan));
-    const needs = lossRefusal(plan) || plan.access.length;
+    const needs = lossRefusal(plan) || asksFirst(plan);
     io.out(
       `Plan ${planDigest(plan)}${needs ? `: to apply this plan, run again with ${answer(plan, flags.mcp)}` : ""}.\n`,
     );
     return 0;
   }
+  // Through MCP an agent answers for the user, so its yes counts only with the plan the user saw.
+  const agreed = flags.yes === true && (!flags.mcp || flags.plan !== undefined);
   return runFilesChange(
     dir,
     io,
@@ -391,10 +413,9 @@ export async function restore(
         if (flags.plan !== undefined && flags.plan !== planDigest(plan))
           return `What applying this version does changed since plan ${flags.plan} was seen; nothing was changed. It is now:\n${planText(plan)}Run again with ${answer(plan, flags.mcp)} to apply this.`;
         const refusal = lossRefusal(plan);
-        // Through MCP an agent answers for the user, so its yes counts only with the plan the user saw.
-        const agreed = flags.yes === true && (!flags.mcp || flags.plan !== undefined);
-        // A loss, a role people hold, or access that widens: asked first (§3, §4.5, §4.6).
-        if ((refusal || plan.access.length) && !agreed)
+        // A loss, a role people hold, access that widens, or a required field without a default:
+        // asked first (§3, §4.5, §4.6). The plan says all that the change itself would ask.
+        if ((refusal || asksFirst(plan)) && !agreed)
           return [
             ...(plan.access.length
               ? [`This version lets more in:\n${plan.access.map((a) => `  ${a}`).join("\n")}`]
@@ -405,6 +426,7 @@ export async function restore(
               : []),
             ...(plan.goes.length ? [`Goes:\n${plan.goes.map((a) => `  ${a}`).join("\n")}`] : []),
             ...(plan.kept.length ? [keptWords(plan)] : []),
+            ...plan.required,
             ...(refusal ? [refusal] : []),
             `${plan.rolesGone.length ? "With the answer yes, those people are left without that role. " : ""}Run again with ${answer(plan, flags.mcp)} to apply it${plan.lost.length ? "; those values are deleted" : ""}.`,
           ].join("\n");
@@ -434,7 +456,7 @@ export async function restore(
       },
     },
     {
-      yes: flags.yes === true,
+      yes: agreed,
       ...(flags.expectedRevision ? { expectedRevision: flags.expectedRevision } : {}),
       ...(flags.trailer ? { trailer: flags.trailer } : {}),
       ...(flags.mcp ? { mcp: true } : {}),

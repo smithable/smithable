@@ -1,4 +1,4 @@
-// Smithable app kit: where a reply to an outgoing mail goes (`replyTo` in smithable.yml).
+// Smithable app kit: where a reply to an outgoing mail goes (`replyTo` in the spec).
 
 /**
  * A record's email field as the one address a reply goes to. The value may be a visitor's, so
