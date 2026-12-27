@@ -5310,8 +5310,10 @@ try {
         "smithable: upgrade (held: src/custom/ does not fit)",
       );
       g("update-ref", "refs/smithable/fix/demo", held);
+      // The welcome presentation can cover the tabs this step checks.
+      const fixUrl = `${base}/?guide=off&fix=demo`;
       try {
-        await page.goto(`http://localhost:${port}/?fix=demo`);
+        await page.goto(fixUrl);
         await firstWindow("nocode");
         const repair = page.getByText(
           "The fix is open. Make your repair in Code, then publish it.",
@@ -5343,7 +5345,7 @@ try {
         // Replaced by a newer rebuild: the ref goes, the owner's branch opens as they left it (A 247).
         g("checkout", start);
         g("update-ref", "-d", "refs/smithable/fix/demo");
-        await page.goto(`http://localhost:${port}/?fix=demo`);
+        await page.goto(fixUrl);
         await page
           .getByText(
             "The saved fix has been replaced. You can finish and publish the repair you opened.",
