@@ -169,7 +169,7 @@ export function SaveButton({
       aria-pressed={saved}
       aria-label={w.saveIt(label)}
       onClick={onToggle}
-      className="relative z-10 -m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="relative z-10 -m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground focus-visible:outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Heart aria-hidden className={cn("size-5", saved && "fill-current text-primary-text")} />
     </button>
@@ -525,7 +525,7 @@ export function ModelTable<R extends Row>({
   // Opening a record is a real button or link (keyboard and screen readers), stretched over the row.
   const open = (row: R, children: React.ReactNode, className?: string) => {
     const look = cn(
-      "cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
+      "cursor-pointer text-left font-semibold focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
       className,
     );
     if (href)
@@ -651,7 +651,7 @@ export function ModelTable<R extends Row>({
                     type="button"
                     data-part="cover"
                     aria-label={w.openPicture(nameOf(row))}
-                    className="relative z-10 -mx-5 block w-[calc(100%+2.5rem)] cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative z-10 -mx-5 block w-[calc(100%+2.5rem)] cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => {
                       setShownId(row.id);
                       dialog.current?.showModal();
@@ -889,7 +889,7 @@ export function ModelTable<R extends Row>({
                               order === "ascending" ? `-${key}` : order ? undefined : key,
                             )
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 label-text outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex cursor-pointer items-center gap-1 label-text focus-visible:outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {label}
                           {order === "ascending" ? (

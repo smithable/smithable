@@ -1061,7 +1061,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
         type="button"
         aria-label={w.openPicture(shownPicture.alt || w.pictureOf(at + 1, pictures.length))}
         onClick={() => dialog.current?.showModal()}
-        className="block w-full rounded-[var(--picture-radius,var(--radius-lg))] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="block w-full rounded-[var(--picture-radius,var(--radius-lg))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <AiMarked generated={shownPicture.generated} kind={shownPicture.kind} full>
           <img
@@ -1083,7 +1083,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
                 aria-label={w.pictureOf(i + 1, pictures.length)}
                 onClick={() => setAt(i)}
                 className={cn(
-                  "block overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "block overflow-hidden rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   i === at ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100",
                 )}
               >
@@ -1150,7 +1150,7 @@ function PictureRow({ pictures, single }: { pictures: Picture[]; single: boolean
                 show(i);
                 dialog.current?.showModal();
               }}
-              className="block w-full rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
+              className="block w-full rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
             >
               <AiMarked generated={p.generated} kind={p.kind} className="w-full sm:w-fit">
                 <img

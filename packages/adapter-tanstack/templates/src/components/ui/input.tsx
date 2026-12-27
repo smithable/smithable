@@ -3,7 +3,7 @@ import { cn } from "#/lib/utils";
 
 // 16 px text on phones, so browsers do not zoom into a field being edited.
 export const fieldClassName =
-  "w-full min-w-0 rounded-md border border-input bg-card px-3 text-base text-foreground outline-none transition-[color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-muted disabled:text-muted-foreground aria-invalid:border-destructive aria-invalid:border-2 md:text-sm";
+  "w-full min-w-0 rounded-md border border-input bg-card px-3 text-base text-foreground focus-visible:outline-hidden transition-[color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-muted disabled:text-muted-foreground aria-invalid:border-destructive aria-invalid:border-2 md:text-sm";
 
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
   return <input className={cn(fieldClassName, "h-control", className)} {...props} />;
@@ -46,7 +46,7 @@ export function Checkbox({ className, ...props }: React.ComponentProps<"input">)
     <input
       type="checkbox"
       className={cn(
-        "size-5 rounded-sm accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        "size-5 rounded-sm accent-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         className,
       )}
       {...props}
