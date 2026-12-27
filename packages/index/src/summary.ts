@@ -271,6 +271,11 @@ export function summarize(
       } else if (f.type.kind === "relation" && f.type.many) {
         const target = modelNamed(f.type.model);
         if (target) sentences.push(`Each ${single} lists its ${many(target)}.`);
+        // Closed by its record (closed-lines.md §6), in the words of validate's --explain.
+        if (f.locked && f.locked !== true)
+          sentences.push(
+            `While its ${conditionWords(f.locked)}, its ${fieldLabel(model, f)} are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.`,
+          );
       } else if (f.formula) {
         sentences.push(`The ${fieldLabel(model, f)} is calculated as ${words(model, f.formula)}.`);
       }

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { findOperation } from "@smithable/core";
-import { COMMANDS, strayThemeWord } from "./help.js";
+import { strayThemeWord } from "./help.js";
 import { isDirectory } from "./validate.js";
 
 /** The commands that need a project, by the file that shows the folder is one. */
@@ -61,16 +61,17 @@ function doesWithout(command: string, args: string[], values: Values): boolean {
 }
 
 /** The one line that says there is no project where `command` was told to look, or undefined. */
-export function noProject(command: string, args: string[], values: Values): string | undefined {
+export function noProject(
+  command: string,
+  args: string[],
+  values: Values,
+  dir: string,
+): string | undefined {
   const file = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).find((f) =>
     NEEDS[f].includes(command),
   );
   if (!file || doesWithout(command, args, values)) return undefined;
-  const about = COMMANDS.find((c) => c.name === command);
-  // --dir where the command has it, else the path it takes as a word, else the current folder.
-  const named = about?.options?.includes("dir") ? values.dir : undefined;
-  const word = about?.usage.includes("[dir]") || command === "verify" ? args[0] : undefined;
-  return notAProject(String(named ?? word ?? "."), file);
+  return notAProject(dir, file);
 }
 
 /** The same line for a folder a command was given, by the file that would show it is a project. */

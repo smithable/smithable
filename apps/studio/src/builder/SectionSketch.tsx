@@ -184,6 +184,17 @@ const LAYOUTS: Record<string, React.ReactNode> = {
       <rect x={37} y={20} width={6} height={8} rx={1} fill={accent} />
     </>
   ),
+  dates: (
+    <>
+      {count(3).map((i) => (
+        <g key={i}>
+          <rect x={4} y={4 + i * 11.5} width={56} height={9.5} rx={2} fill="none" stroke={ink} />
+          <rect x={7} y={6 + i * 11.5} width={7} height={5.5} rx={1} fill={accent} />
+          <Lines x={18} y={7 + i * 11.5} w={30} n={1} />
+        </g>
+      ))}
+    </>
+  ),
   carousel: (
     <>
       <path d="M6 20l3-3M6 20l3 3M58 20l-3-3M58 20l-3 3" stroke={ink} />

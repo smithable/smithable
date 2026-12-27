@@ -959,12 +959,12 @@
 }
 /* end-inverse-header */
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
-   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   colour, reaches its dark over 6rem (less than a short section's content), holds, and returns before it ends, as
    one still gradient. Its padding keeps the text on the held dark, the color core checks; a
    field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
    it follows. */
 [data-kit="landing"] [data-band="inverse"]:is([data-band]) {
-  --chapter-edge: 12.5rem;
+  --chapter-edge: 6rem;
   --chapter-fade: linear-gradient(
     to bottom in oklab,
     var(--background),
@@ -977,9 +977,6 @@
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;
-  @media (max-width: 40rem) {
-    --chapter-edge: 6rem;
-  }
 }
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);
@@ -1056,5 +1053,38 @@
 @keyframes kit-travel {
   to {
     translate: 0 12%;
+  }
+}
+
+/* A contrast theme paints its own colours: what a fill alone tells as chosen takes the theme's highlight.
+   The app's name, a link to the start page, is not a choice. */
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *)),
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *))
+    *:not(input) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  /* a chosen picture: the frame is the picture's own, so it stays beside the focus outline and nothing moves */
+  [aria-pressed="true"] img {
+    border: 3px solid Highlight;
+  }
+  /* what keeps its own colours keeps its own outline too: the see-through one would stay see-through */
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]):focus-visible,
+  [data-on]:has(:focus-visible) {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+  /* a row of thumbnails scrolls sideways, and would cut the outline: room for it, never drawn over the photo */
+  ul:has([aria-pressed] img) {
+    padding: 4px;
+  }
+  /* the top menu scrolls sideways and would cut an outline outside its links */
+  [data-kit="nav-top"] a:focus-visible {
+    outline-offset: -2px;
+  }
+  [data-kit="nav-top"] a[aria-current="page"]:focus-visible {
+    outline-color: HighlightText;
   }
 }

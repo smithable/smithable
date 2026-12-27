@@ -1,0 +1,49 @@
+// Smithable app kit: keep the place of someone working by keyboard.
+import { useEffect, useRef } from "react";
+
+/** A step replaces the previous one in place. Leave opening the page to the page itself. */
+export function useStepFocus(step: string | number, selector: string) {
+  const root = useRef<HTMLDivElement>(null);
+  const previous = useRef(step);
+  useEffect(() => {
+    if (previous.current !== step) focusTarget(root.current?.querySelector<HTMLElement>(selector));
+    previous.current = step;
+  }, [step, selector]);
+  return root;
+}
+
+function focusTarget(target: HTMLElement | null | undefined, options?: FocusOptions) {
+  if (!target) return;
+  if (target.tabIndex < 0) target.tabIndex = -1;
+  target.focus(options);
+}
+
+/** Let React replace the button and close any dialog first. If the person has already
+ * moved on while a request was in flight, leave the focus where they put it. */
+export function focusAfter(find: () => HTMLElement | null | undefined, options?: FocusOptions) {
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (
+      active === document.body ||
+      active?.matches(":disabled") ||
+      active?.closest("dialog:not([open])")
+    )
+      focusTarget(find(), options);
+  });
+}
+
+/** Follow a moved item, or after removal take the next one's button, the last one's
+ * if there is no next one, and finally the button to add another. */
+export function stripFocus(root: HTMLDivElement | null, index: number, move?: "earlier" | "later") {
+  if (!root) return;
+  focusAfter(() => {
+    const rows = root.querySelectorAll("li");
+    const row = rows[Math.min(index, rows.length - 1)];
+    return row
+      ? (row.querySelector<HTMLButtonElement>(`[data-part="${move ?? "remove"}"]:enabled`) ??
+          row.querySelector<HTMLButtonElement>(
+            "[data-part=earlier]:enabled, [data-part=later]:enabled",
+          ))
+      : root.querySelector<HTMLButtonElement>("button");
+  });
+}

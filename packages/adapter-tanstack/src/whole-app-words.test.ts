@@ -23,20 +23,6 @@ type Texts = Record<string, string[]>;
 
 /** Known, each group to be mended by a change of its own, which takes its lines away here. */
 const LEFTOVERS: Record<string, Texts> = {
-  "a sign-in that fails, in the sign-in library's words": {
-    "src/routes/sign-in.tsx": [
-      "if (error) throw new Error(error.message);",
-      "if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);",
-    ],
-    "src/kit/SignIn.tsx": [
-      "setFailure(error instanceof Error ? error.message : w.couldNotSignIn);",
-      "setFailure(error instanceof Error ? error.message : w.couldNotSendCode);",
-    ],
-  },
-  "the mail to a record's owner": {
-    "src/routes/loans/$id.tsx": ["About “…”", "… (…) wrote about “…”: … ……"],
-  },
-  "a picture without a description, as text": { "src/kit/format.ts": ["Picture"] },
   "the API's refusals and its description": {
     "src/kit/refusal.ts": [
       "… and …",

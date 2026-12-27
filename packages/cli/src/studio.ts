@@ -72,7 +72,6 @@ import {
   DESCRIBED,
   type MakingStage,
   type Replacement,
-  reopenDatabase,
   replaceProject,
 } from "./replace.js";
 import { buildReport, recordFailure, reportChoice, reportsTaken, traceIdOf } from "./report.js";
@@ -329,12 +328,32 @@ export async function studio(
   let checkingRuntime = false;
   let runtimeProgress: { stage: RuntimeStage; startedAt: number } | null = null;
   const runtimeSnapshot = () => runtimeProgress && { ...runtimeProgress, observedAt: Date.now() };
+  const head = () => {
+    const result = git(dir, ["rev-parse", "--short", "HEAD"]);
+    return result.ok && /^[a-f0-9]{4,40}$/.test(result.out) ? result.out : undefined;
+  };
+  let observedHead = head();
+  const observeHead = () => {
+    const revision = head();
+    if (revision) observedHead = revision;
+    return revision;
+  };
+  let pendingPreviewRefreshes = 0;
+  const whileRefreshing = async <T>(work: () => Promise<T>): Promise<T> => {
+    pendingPreviewRefreshes++;
+    try {
+      return await work();
+    } finally {
+      pendingPreviewRefreshes--;
+    }
+  };
   // What the pages were last told of the project, as a number that only grows in this run: a project
   // read and a stream's opening both carry it, so a page knows whether it missed any between them.
   const run = randomUUID();
   let told = 0;
   const toldAt = () => `${run}.${told}`;
   const send = (event: string, data: unknown) => {
+    if (event === "changed" && !(data as { change?: string } | null)?.change) observeHead();
     if (["changed", "making", "waiting", "beta"].includes(event)) told++;
     for (const client of clients)
       client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -418,7 +437,6 @@ export async function studio(
   const media = mediaSource ? mediaSyncer(dir, mediaSource, (line) => io.err(line)) : undefined;
   void media?.sync(true);
   // One line per change with SMITHABLE_TIMINGS (change-timing.ts), once the preview answers again.
-  const head = () => git(dir, ["rev-parse", "--short", "HEAD"]).out.trim() || undefined;
   // The plain clock of the step lines starts here too: an undo has no start among its laps.
   const timeChange = (operation: string) => {
     lapFrom();
@@ -435,29 +453,32 @@ export async function studio(
     if (process.env.SMITHABLE_TIMINGS) process.stderr.write(`${changeLine(timing, after)}\n`);
   };
   // Resolves once the preview has answered again and Studio was told.
-  const changed = (data: unknown, timing = changeTiming("other")): Promise<void> => {
+  const changed = (
+    data: unknown,
+    timing = changeTiming("other"),
+    revision = head(),
+  ): Promise<void> => {
     // Read now: a later change may have moved on by the time the preview answers.
-    const after: Followed = { change: head() };
+    if (revision) observedHead = revision;
+    const after: Followed = { change: revision };
     let step = Date.now();
     const lap = () => {
       const ms = Date.now() - step;
       step = Date.now();
       return ms;
     };
-    return settled()
-      .then(() => {
-        after.devServer = lap();
-        return renders();
-      })
-      .then(async (clean) => {
-        after.previewReady = lap();
-        if (!clean) after.previewTimedOut = true;
-        const files = await media?.sync();
-        if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
-        // The commit it reached, so a client can wait for its own change, not count events.
-        send("changed", { ...(data as object), change: after.change });
-        report(timing, after);
-      });
+    return whileRefreshing(async () => {
+      await settled();
+      after.devServer = lap();
+      const clean = await renders();
+      after.previewReady = lap();
+      if (!clean) after.previewTimedOut = true;
+      const files = await media?.sync();
+      if (files !== undefined) Object.assign(after, { mediaSync: lap(), mediaFiles: files });
+      // The commit it reached, so a client can wait for its own change, not count events.
+      send("changed", { ...(data as object), change: after.change });
+      report(timing, after);
+    });
   };
   // The sample users (sample-users.md §4–§6), acting in the preview through its door.
   const people = sampleRunner({
@@ -533,22 +554,22 @@ export async function studio(
    */
   const restored = (packagesBefore: string, timing?: ChangeTiming): Promise<void> => {
     if (installed() !== packagesBefore) {
-      stopApp();
-      startApp();
-      const after: Followed = { change: head(), previewRestarted: true };
+      const after: Followed = { change: observeHead(), previewRestarted: true };
       const since = Date.now();
-      return Promise.resolve(media?.sync()).then(async (files) => {
+      return whileRefreshing(async () => {
+        stopApp();
+        startApp();
+        const files = await media?.sync();
         const synced = Date.now();
         if (files !== undefined)
           Object.assign(after, { mediaSync: synced - since, mediaFiles: files });
-        send("changed", {});
+        send("changed", { change: after.change });
         if (!timing || !process.env.SMITHABLE_TIMINGS) return;
         if (!(await renders())) after.previewTimedOut = true;
         after.previewReady = Date.now() - synced;
         report(timing, after);
       });
     }
-    reopenDatabase(dir);
     return changed({}, timing);
   };
   // An old version a crash left open is removed before anything else (old-version-preview.md §3.6);
@@ -916,22 +937,25 @@ export async function studio(
       keepFallback(fallback);
     }
     if (making) endMaking(result.ok ? undefined : making.description);
-    await settledAndRenders();
-    // The log starts with the person's app: nothing of the app that was here, and nothing
-    // of what the dev server said while the files under it were being exchanged.
-    logs.length = 0;
-    if (result.ok) replacedAt = Date.now();
-    if (making)
-      making = result.ok
-        ? undefined
-        : {
-            ...making,
-            stage: "failed",
-            // A plain sentence: the engine's own lines are for the log.
-            error: "The app could not be made just now. Your description is kept: try again.",
-          };
-    send("making", making ?? null);
-    send("changed", {});
+    const revision = observeHead();
+    await whileRefreshing(async () => {
+      await settledAndRenders();
+      // The log starts with the person's app: nothing of the app that was here, and nothing
+      // of what the dev server said while the files under it were being exchanged.
+      logs.length = 0;
+      if (result.ok) replacedAt = Date.now();
+      if (making)
+        making = result.ok
+          ? undefined
+          : {
+              ...making,
+              stage: "failed",
+              // A plain sentence: the engine's own lines are for the log.
+              error: "The app could not be made just now. Your description is kept: try again.",
+            };
+      send("making", making ?? null);
+      send("changed", { change: revision });
+    });
     return result;
   };
   /**
@@ -1466,6 +1490,17 @@ export async function studio(
   if (options.host && !studioToken())
     io.err(`Studio listens on ${options.host} without a token (--insecure).\n`);
   io.out(`Smithable Studio: http://localhost:${port} (the app's preview runs on ${preview})\n`);
+  // Changes from the terminal or another Studio do not go through this server's routes.
+  const revisionTimer = setInterval(() => {
+    if (!clients.size || replacing || pendingPreviewRefreshes) return;
+    const revision = head();
+    if (!revision || revision === observedHead) return;
+    const before = observedHead;
+    void changed({}, undefined, revision).catch((error) => {
+      if (observedHead === revision) observedHead = before;
+      log(String(error));
+    });
+  }, 3_000).unref();
   await new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const)
       process.once(signal, () => {
@@ -1473,6 +1508,7 @@ export async function studio(
         resolve();
       });
   });
+  clearInterval(revisionTimer);
   // Asked to stop once more: nothing is waited for any longer.
   const hurry = () => {
     previewServer.hurry();

@@ -72,7 +72,7 @@ export function ArticleList({
                   <AppLink
                     data-part="record-link"
                     href={item.href}
-                    className="outline-none after:absolute after:inset-0 focus-visible:underline"
+                    className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
                   >
                     {item.title}
                   </AppLink>
