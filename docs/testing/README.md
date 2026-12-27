@@ -22,7 +22,7 @@ Alternatives at the same path share entries. The number and text spellings of th
 
 ## Auth checks
 
-The CRM checks cover the sign-in options shown, the invitation notice and the domain used to create the preview administrator. The API example checks Ask as a signed-in member and compares a member's and an assistant's ability to delete the same task. The kiosk check observes the result of a staff action. In each of these rows the parent setting and its selected value share the same observable effect.
+The CRM checks compare delivery to the local outbox for an invited address outside the allowed domain, an uninvited address inside it and the owner. The Records example compares Ask on the same public list before and after signing in. The API example compares a member's and an assistant's ability to delete the same task. Where a parent setting and its selected value share a check, the assertion observes the selected child directly.
 
 The following paths in `smithable.auth.yml` remain on the outstanding list under T5946.
 
@@ -33,6 +33,8 @@ The following paths in `smithable.auth.yml` remain on the outstanding list under
 | `api.except`, `api.assistants.delete` | An example with an explicit exclusion and one with a delete tool enabled. The current allowlist and default tool list exercise different settings. |
 | `assistant.for=anyone` | An anonymous visitor asking a question in the in-app assistant. Anonymous API calls use a different interface. |
 | `assistant.may`, `assistant.may=read`, `assistant.may=change` | Compare the same proposed change in read-only and change-enabled modes. Opening Ask alone cannot distinguish them. |
+| `roles.*=all` | A non-admin role with this setting. Admins already have full access. |
+| `roles.*.actions`, `roles.*.actions=all` | An action that the role cannot already run through its write permission. |
 | `roles.*.actions=none` | A member facing an otherwise available action on a record they can change. A hidden page would not isolate this rule. |
 | `roles.*.review=all` | A non-admin reviewer with this explicit setting. Workshop staff have a list of models. |
 | `signIn.providers[]=facebook`, `signIn.providers[]=google` | A fixture offering the two provider buttons without contacting the providers. The examples use email or omit sign-in. |

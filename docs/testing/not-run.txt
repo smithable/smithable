@@ -4,7 +4,9 @@ T5946 smithable.auth.yml.api.assistants. delete
 T5946 smithable.auth.yml.assistant. may
 T5946 smithable.auth.yml.assistant.for= anyone
 T5946 smithable.auth.yml.assistant.may= change|read
-T5946 smithable.auth.yml.roles.*.actions= none
+T5946 smithable.auth.yml.roles.*. actions
+T5946 smithable.auth.yml.roles.*.actions= all|none
+T5946 smithable.auth.yml.roles.*= all
 T5946 smithable.auth.yml.roles.*.review= all
 T5946 smithable.auth.yml.signIn.providers[]= facebook|google
 T5946 smithable.auth.yml.smithableAuth= 0.1

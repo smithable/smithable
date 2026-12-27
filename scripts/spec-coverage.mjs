@@ -73,11 +73,11 @@ const checks = [
     ],
   ],
   ["crm", "browserFlow", "invite-only", ["smithable.auth.yml.signIn.selfSignUp"]],
-  ["crm", "browserFlow", "preview-domain", ["smithable.auth.yml.signIn.allowedDomains"]],
+  ["crm", "browserFlow", "invited-domain", ["smithable.auth.yml.signIn.allowedDomains"]],
   ["crm", "browserFlow", "sales-description", ["smithable.auth.yml.roles.*.description"]],
   [
-    "api",
-    "askPanelFlow",
+    "records",
+    "newAddressFlow",
     "member-ask",
     [
       "smithable.auth.yml.assistant",
@@ -94,13 +94,6 @@ const checks = [
     ["smithable.auth.yml.roles.*.delete", "smithable.auth.yml.roles.*.delete=all"],
   ],
   ["marketplace", "reviewFlow", "seller-pages", ["smithable.auth.yml.roles.*.pages=all"]],
-  ["marketplace", "reviewFlow", "admin-reject", ["smithable.auth.yml.roles.*=all"]],
-  [
-    "kiosk",
-    "kioskScheduleFlow",
-    "staff-action",
-    ["smithable.auth.yml.roles.*.actions", "smithable.auth.yml.roles.*.actions=all"],
-  ],
   ["ultra", "workshopAccessFlow", "staff-draft", ["smithable.auth.yml.roles.*.read=all"]],
   ["ultra", "workshopAccessFlow", "staff-reviews", ["smithable.auth.yml.roles.*.review"]],
   [

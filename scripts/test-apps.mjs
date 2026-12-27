@@ -4601,6 +4601,9 @@ async function newAddressFlow(base) {
   const browser = await chromium.launch();
   let page = await browser.newPage();
   try {
+    await open(page, `${base}/items`);
+    const askButton = page.locator('[data-kit="ask-launch"]');
+    const visitorAsk = await askButton.count();
     await page.goto(`${base}/items/new`);
     await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 * P });
     if (new URL(page.url()).searchParams.get("redirect") !== "/items/new")
@@ -4614,6 +4617,14 @@ async function newAddressFlow(base) {
     if (await page.locator("main form").count()) throw new Error("a member still gets the form");
 
     await open(page, `${base}/items`);
+    await askButton.waitFor({ timeout: 10000 * P });
+    if (
+      specFailed(
+        "member-ask",
+        visitorAsk !== 0 || (await askButton.getAttribute("aria-label")) !== "Ask",
+      )
+    )
+      throw new Error("Ask on the public list must appear for a member alone");
     if (await page.getByRole("link", { name: "New card", exact: true }).count())
       throw new Error("the list offers a member New");
     const shown = await page.goto(`${base}/items/1`);
@@ -5209,15 +5220,10 @@ async function reviewFlow(dir, base) {
       .locator('[data-part="decided"]', { hasText: "Too dark to see the lamp." })
       .waitFor();
     await seller.reload();
-    const reason = notice().getByText("Rejected by a reviewer: Too dark to see the lamp.");
-    await reason.waitFor({ timeout: 10000 * P });
-    if (
-      specFailed(
-        "admin-reject",
-        !(await reason.isVisible()) ||
-          (await seller.locator('[data-kit="model-form"] [data-part="picture"]').count()),
-      )
-    )
+    await notice()
+      .getByText("Rejected by a reviewer: Too dark to see the lamp.")
+      .waitFor({ timeout: 10000 * P });
+    if (await seller.locator('[data-kit="model-form"] [data-part="picture"]').count())
       throw new Error("the rejected photo is still on the item");
     console.log(
       "  ✓ browser: the admin is told by mail and in the menu, rejects the photo with a reason, and the seller reads it",
@@ -6111,12 +6117,7 @@ async function kioskScheduleFlow(dir, base) {
       dir,
       `SELECT status, follow_up_on FROM catering_enquiries WHERE id = ${enquiry.id}`,
     );
-    if (
-      specFailed(
-        "staff-action",
-        followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25",
-      )
-    )
+    if (followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25")
       throw new Error("Mark contacted did not schedule the catering follow-up in three days");
     console.log(
       "  ✓ kiosk schedule: the next stop replaces Saturday, and catering works after the last stop",
@@ -8083,7 +8084,7 @@ async function askPanelFlow(dir, base) {
     const hint = page.locator('[data-chat="hint"]');
     await hint.waitFor({ timeout: 10000 * P });
     const askLauncher = page.locator('[data-kit="ask-launch"]');
-    if (specFailed("member-ask", (await askLauncher.getAttribute("aria-label")) !== "Ask"))
+    if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
       throw new Error("Ask's launcher is not named Ask");
     await page.mouse.move(0, 0);
     const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
@@ -12354,24 +12355,7 @@ async function browserFlow(dir, base) {
       )
     )
       throw new Error("the CRM must offer sign-in by email");
-    if (
-      specFailed(
-        "invite-only",
-        !(await signInCard
-          .getByText("Only people who are invited can sign in.", { exact: true })
-          .isVisible()),
-      )
-    )
-      throw new Error("the CRM sign-in screen must explain that an invitation is needed");
     await signInAs(page, base, "admin");
-    if (
-      specFailed(
-        "preview-domain",
-        !query(dir, "select id from user where email = 'dev-admin@acme.example' and role = 'admin'")
-          .length,
-      )
-    )
-      throw new Error("the preview administrator must use the CRM's allowed domain");
     console.log("  ✓ browser: the development sign-in signs in as a role");
     await open(page, `${base}/customers`);
     const spacing = await page
@@ -12600,6 +12584,35 @@ async function browserFlow(dir, base) {
       "Invitation to new.person@example.com written to the preview's outbox, not sent",
     );
 
+    // The invitation above rules out lack of an invitation as the reason for the
+    // first refusal. The second address belongs to the allowed domain. The UI
+    // gives the same answer either way, so check the local outbox, never a code.
+    const outbox = join(dir, "data", "mail", "outbox");
+    const priorMail = new Set(readdirSync(outbox));
+    const visitor = await browser.newPage();
+    for (const address of [
+      "new.person@example.com",
+      "uninvited@acme.example",
+      "owner@acme.example",
+    ]) {
+      await open(visitor, `${base}/sign-in`);
+      await visitor.locator("#sign-in-email").fill(address);
+      await visitor.getByRole("button", { name: "Send me a code" }).click();
+      await visitor.locator("#sign-in-code").waitFor({ timeout: 10000 * P });
+    }
+    await visitor.close();
+    const delivered = (address) =>
+      readdirSync(outbox).some(
+        (file) =>
+          file.endsWith(".eml") &&
+          !priorMail.has(file) &&
+          readFileSync(join(outbox, file), "utf8").includes(`To: ${address}`),
+      );
+    for (let i = 0; i < 100 * P && !delivered("owner@acme.example"); i++)
+      await page.waitForTimeout(100);
+    if (!delivered("owner@acme.example"))
+      throw new Error("the CRM owner's code did not reach the outbox");
+
     // Removing a member whom records name gives them to another (backlog A56): a customer's
     // account manager goes to the member chosen in the remove dialog, with the removal.
     await signInAs(page, base, "sales");
@@ -12803,6 +12816,10 @@ async function browserFlow(dir, base) {
     await page.getByRole("button", { name: "Save changes" }).waitFor();
     if (await page.getByRole("button", { name: /^(Delete|Move to trash)$/ }).count())
       throw new Error("sales can delete customers");
+    if (specFailed("invited-domain", delivered("new.person@example.com")))
+      throw new Error("an invitation must not override the CRM domain restriction");
+    if (specFailed("invite-only", delivered("uninvited@acme.example")))
+      throw new Error("an uninvited address in the allowed domain received a code");
     console.log("  ✓ browser: sales edit customers but cannot delete or merge them; admins can");
   } catch (error) {
     console.log(
