@@ -163,6 +163,11 @@ const ON_PURPOSE: Kept[] = [
     says: /^(Google|Microsoft|Apple|Facebook|Google Chrome|Desktop Chrome|OggS.*|OpusHead|PushManager|Notification|AccessDenied)$|constraint failed$/,
   },
   {
+    why: "the name in the footer's line, in an app that says what it was built with (builtWith)",
+    in: /^src\/generated\/site\.ts$/,
+    says: /^Smithable$/,
+  },
+  {
     why: "code, addresses and CSS written as text",
     in: /./,
     says: /^(const|export) \{|^<\?xml|^User-agent: |^vite dev|^noopener |^color-mix\(|^RepairEstimateCalculator$/,
