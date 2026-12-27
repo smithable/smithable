@@ -148,6 +148,12 @@ test("a copy that already is what is written now is not spoken of; a removed ori
   ]);
 });
 
+test("what is no file at a copy's path is no copy, and stops nothing", () => {
+  const dir = tempDir("smithable-copies-odd-");
+  mkdirSync(join(dir, KIT_COPY), { recursive: true });
+  expect(copiesBehind(dir, { files: { [KIT]: "old" } }, { files: { [KIT]: "new" } })).toEqual([]);
+});
+
 test("a page copied before this was noted is named once", async () => {
   const dir = await app();
   older(dir);

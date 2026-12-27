@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { treeText } from "./secrets.js";
 
@@ -13,7 +13,21 @@ interface Originals {
 const KIT = "src/kit/";
 const KIT_COPY = "src/custom/components/";
 
-const hashOf = (path: string) => createHash("sha256").update(treeText(path)).digest("hex");
+/** A file of the project's own; `text` is undefined when it cannot be read, which stops nothing. */
+export function ownFile(path: string): { text?: string } | undefined {
+  try {
+    if (!statSync(path).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
+  try {
+    return { text: treeText(path) };
+  } catch {
+    return {};
+  }
+}
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
  * What an update changed under a copy of one's own, a line each (rule 5: the copy stays as it is).
@@ -23,8 +37,9 @@ const hashOf = (path: string) => createHash("sha256").update(treeText(path)).dig
 export function copiesBehind(dir: string, before: Originals, after: Originals): string[] {
   const lines: string[] = [];
   const say = (copy: string, now: string | undefined, line: string) => {
-    const path = join(dir, copy);
-    if (existsSync(path) && (!now || hashOf(path) !== now)) lines.push(line);
+    const file = ownFile(join(dir, copy));
+    // A copy that cannot be read is named: nothing says it is current.
+    if (file && (!now || file.text === undefined || sha(file.text) !== now)) lines.push(line);
   };
   for (const [copy, now] of Object.entries(after.copies ?? {})) {
     const was = before.copies?.[copy];

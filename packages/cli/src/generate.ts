@@ -28,7 +28,7 @@ import {
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
-import { linesLacking } from "./copies.js";
+import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
@@ -283,8 +283,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
         changes.push({ path, data: file.content, fresh: true });
       } else {
         // The project's own since it was made: an upgrade says what a new app's has that it lacks.
-        if (flags.upgrade && IGNORE_FILES.has(file.path) && existsSync(path)) {
-          const lacking = linesLacking(treeText(path), file.content);
+        if (flags.upgrade && IGNORE_FILES.has(file.path)) {
+          const own = ownFile(path)?.text;
+          const lacking = own === undefined ? [] : linesLacking(own, file.content);
           if (lacking.length)
             io.out(
               `${file.path} is yours and was not changed. A new app's also has: ${lacking.join(", ")}\n`,
