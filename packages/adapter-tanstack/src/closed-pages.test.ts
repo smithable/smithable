@@ -207,10 +207,16 @@ test("a list visitors read, or may not add to, is as it was (T5493)", () => {
   const read = booked("read: [Booking], create: [Booking]");
   expect(read.file(page("book"))).not.toContain("redirect(");
   expect(read.file("src/routes/book/new.tsx")).not.toContain("thankYou");
-  expect(read.file("src/routes/book/new.tsx")).not.toContain("ownDetails");
+  // Visitors add here too, though they also read: theirs are offered while nobody is signed in.
+  expect(read.file("src/routes/book/new.tsx")).toContain(
+    "const { viewer } = Route.useRouteContext();",
+  );
+  expect(read.file("src/routes/book/new.tsx")).toContain("ownDetails={!viewer}");
   expect(read.file("src/routes/sitemap[.]xml.ts")).toContain('const PAGES = ["/","/book"];');
   const shut = booked("read: []");
   expect(shut.file(page("book"))).toContain(closed("book"));
   expect(shut.file("src/routes/book/new.tsx")).not.toContain("thankYou");
+  const staff = booked("read: [Booking]");
+  expect(staff.file("src/routes/book/new.tsx")).not.toContain("ownDetails");
   expect(shut.codes).toContain("public-page-closed-records");
 });

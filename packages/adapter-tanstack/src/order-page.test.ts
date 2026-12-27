@@ -33,7 +33,9 @@ test("the order page reads the menu as visitors may and sends ids and quantities
   expect(route).toContain("orderData.create(viewer, data.values as OrderValues, data.lines)");
   expect(files.some((f) => f.path === "src/kit/OrderPage.tsx")).toBe(true);
   // Visitors order here, about themselves.
-  expect(route).toContain("\n      ownDetails\n");
+  // Whoever signs in may be taking someone else's order.
+  expect(route).toContain("const { viewer } = Route.useRouteContext();");
+  expect(route).toContain("\n      ownDetails={!viewer}\n");
   expect(files.some((f) => f.path === "src/kit/refusal.ts")).toBe(true);
 });
 

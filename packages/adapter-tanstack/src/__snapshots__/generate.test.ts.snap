@@ -95893,6 +95893,7 @@ export const Route = createFileRoute("/")({
 
 function OrderRoute() {
   const menu = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   return (
     <OrderPage
       title={pageUi["menu"].title}
@@ -95910,7 +95911,7 @@ function OrderRoute() {
       most={MOST}
       wanted="wanted"
       place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}
-      ownDetails
+      ownDetails={!viewer}
     />
   );
 }
@@ -98068,7 +98069,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/health.ts": "a6094274 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "6b6edec3 generated",
+  "src/routes/index.tsx": "9f110ed1 generated",
   "src/routes/orders/$id.tsx": "1f85fc9c generated",
   "src/routes/orders/index.tsx": "4d5d823a generated",
   "src/routes/orders/new.tsx": "1fcf1aaf generated",
@@ -190712,6 +190713,7 @@ export const Route = createFileRoute("/supplies/")({
 
 function OrderRoute() {
   const menu = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   return (
     <OrderPage
       title={pageUi["supplies"].title}
@@ -190723,7 +190725,7 @@ function OrderRoute() {
       least={LEAST}
       most={MOST}
       place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}
-      ownDetails
+      ownDetails={!viewer}
     />
   );
 }
@@ -195879,7 +195881,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sessions/new.tsx": "08dfd250 generated",
   "src/routes/sign-in.tsx": "06cfa291 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
-  "src/routes/supplies/index.tsx": "527670cb generated",
+  "src/routes/supplies/index.tsx": "bc58f6f9 generated",
   "src/routes/team/activity.tsx": "d77dc57e generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "6498ecc8 generated",

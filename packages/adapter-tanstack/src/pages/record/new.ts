@@ -105,6 +105,9 @@ export function newRoute(
     : `await ${n.create}({ data: ${sent}, headers: once });`;
   // A visitor may not read what they sent: thanked for here, not led to a list that is not theirs.
   const thanked = auth !== undefined && formForVisitors(page, auth);
+  // Visitors fill it in about themselves; whoever signs in may be adding someone else.
+  const visitors =
+    auth !== undefined && pageAccess(page, auth).public && modelAccess(model, auth).create.public;
   return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";${thanked ? '\nimport { useState } from "react";' : ""}
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
@@ -123,10 +126,9 @@ ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join
 function ${component}() {
 ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.length ? "  const search = Route.useSearch();\n" : ""}  const navigate = useNavigate();
   const back = () => ${back};
-${
+${visitors ? "  const { viewer } = Route.useRouteContext();\n" : ""}${
   thanked
-    ? `  const { viewer } = Route.useRouteContext();
-  const [sent, setSent] = useState(false);
+    ? `  const [sent, setSent] = useState(false);
   if (sent)
     return (
       <>
@@ -145,7 +147,7 @@ ${
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
-${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${thanked ? "\n        ownDetails={!viewer}" : ""}
+${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
         onSubmit={async (values, once) => {
           ${create}
           ${

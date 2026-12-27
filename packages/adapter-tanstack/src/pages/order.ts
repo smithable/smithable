@@ -59,6 +59,8 @@ export function orderRoute(
   const quantity = line.fields.find((f) => f.name === p.quantity);
   const least = Math.max(1, Math.ceil(quantity?.min ?? 1));
   const most = quantity ? Math.floor(quantity.max ?? MOST) : 1;
+  // Visitors order here about themselves; whoever signs in may be taking another's order.
+  const visitors = pageAccess(page, ctx.auth).public;
   // In the order of the model's own list.
   const listed = ir.pages.find(
     (x) => x.pattern.kind === "crud" && x.pattern.model === from.name && ux.pages[x.id]?.sort,
@@ -193,7 +195,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, from, c
 });
 
 function OrderRoute() {
-  const menu = Route.useLoaderData();
+  const menu = Route.useLoaderData();${visitors ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   return (
     <OrderPage
       title={${t.pageTitleOf(page.id)}}
@@ -204,7 +206,7 @@ function OrderRoute() {
       schema={sent}
       least={LEAST}
       most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}
-      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}${pageAccess(page, ctx.auth).public ? "\n      ownDetails" : ""}
+      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}${visitors ? "\n      ownDetails={!viewer}" : ""}
     />
   );
 }
