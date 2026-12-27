@@ -24,6 +24,9 @@ createRoot(document.getElementById("root")).render(
     <Checkbox aria-label="Done" />
     <button type="button" aria-pressed="true">Chosen day</button>
     <button type="button" aria-pressed="false">Other day</button>
+    <button type="button" aria-pressed="true" aria-label="Chosen picture">
+      <img alt="" className="size-16" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=" />
+    </button>
     <nav>
       <a href="#here" aria-current="page">Here</a>
       <a href="#there">There</a>
@@ -134,6 +137,17 @@ test("the focus and what is chosen are seen in a contrast theme", {
       assert.ok(seen.outline >= 2, `${name} with the focus`);
       assert.doesNotMatch(seen.line, /rgba\([^)]*, 0\)|transparent/, `${name}: ${seen.line}`);
     }
+
+    // A chosen picture keeps its frame while it has the focus.
+    const picture = page.getByRole("button", { name: "Chosen picture" });
+    await save.focus();
+    for (let n = 0; n < 20 && !(await picture.evaluate((e) => e === document.activeElement)); n++)
+      await page.keyboard.press("Tab");
+    assert.ok((await look(picture)).outline >= 2, "the picture with the focus");
+    assert.ok(
+      (await picture.locator("img").evaluate((e) => Number.parseFloat(getComputedStyle(e).borderTopWidth))) >= 3,
+      "the chosen picture's frame",
+    );
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();

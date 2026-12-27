@@ -1069,10 +1069,9 @@
     background-color: Highlight;
     color: HighlightText;
   }
-  /* a chosen picture: a frame drawn inside it, so nothing moves */
-  [aria-pressed="true"]:has(img) {
-    outline: 3px solid Highlight;
-    outline-offset: -3px;
+  /* a chosen picture: the frame is the picture's own, so it stays beside the focus outline and nothing moves */
+  [aria-pressed="true"] img {
+    border: 3px solid Highlight;
   }
   /* what keeps its own colours keeps its own outline too: the see-through one would stay see-through */
   :is([aria-pressed="true"], [data-on], nav [aria-current="page"]):focus-visible,
