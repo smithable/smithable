@@ -143,6 +143,38 @@ test("a read of the project and the event stream's opening say alike until the p
   expect(await read()).toBe(after);
 });
 
+test("an AI policy that cannot be read holds what asks a model, not the project", async () => {
+  const file = join(dir, "smithable.context.yml");
+  const project = async () => {
+    const answer = await get("/api/project");
+    expect(answer.status).toBe(200);
+    return (await answer.json()) as { name: string; aiUnread?: string; ai: string[]; speech: [] };
+  };
+  // No text, so that a machine with a model set up asks it nothing here: the model is picked first.
+  const phrases = () =>
+    fetch(`http://127.0.0.1:${port}/api/docs-phrases`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({ text: "" }),
+    });
+  const sentence = "Cannot apply ai.policy. Check ai.policy and ai.allow in smithable.context.yml.";
+  try {
+    for (const ai of ["policy: other", "policy: null", "policy: custom, allow: bad"]) {
+      writeFileSync(file, `smithableContext: 0.1\nai: { ${ai} }\n`);
+      expect(await project()).toMatchObject({ aiUnread: sentence, ai: [], speech: [] });
+      const refused = await phrases();
+      expect(refused.status).toBe(500);
+      expect(await refused.json()).toEqual({ ok: false, output: sentence });
+    }
+  } finally {
+    rmSync(file, { force: true });
+  }
+  const open = await project();
+  expect(open.name).toBeTruthy();
+  expect(open.aiUnread).toBeUndefined();
+  expect((await phrases()).status).toBe(200);
+});
+
 test("one read of the project starts at most 8 git processes, also right after a change", async () => {
   /** What one read starts: Studio's own start and its background work are over once it is quiet. */
   const read = async () => {

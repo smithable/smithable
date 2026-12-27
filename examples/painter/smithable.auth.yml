@@ -9,7 +9,7 @@ defaultAccess: shared                # a small team: everyone sees every enquiry
 
 roles:
   admin:
-    description: The painter. Runs the team and the settings.
+    description: The painter. Runs the team.
   crew:
     description: A painter. Follows up enquiries and keeps the jobs current.
     pages: all

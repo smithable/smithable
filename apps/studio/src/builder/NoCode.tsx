@@ -44,7 +44,7 @@ const ActionPicture = lazy(() =>
 const pictureWaiting = (
   <div className="space-y-1">
     <p className="invisible text-xs">
-      What it takes, reads, writes and may send, as its contract says. A name opens it.
+      What it has said it takes, reads, writes and may send. A name opens it.
     </p>
     <div className="h-64 rounded border border-line p-3 text-sm text-quiet">Reading…</div>
   </div>
@@ -191,6 +191,7 @@ export function NoCode({
   const cancelFollow = () => {
     pending.current = undefined;
     previewPage.current = undefined;
+    navigation.stay(keptPage());
     advancePreviewContext();
   };
   const [sub, setSubState] = useState<SubView>(() =>
@@ -414,7 +415,12 @@ export function NoCode({
         ir={spec.ir}
         run={run}
         words={words}
-        modelNotice={{ ai: project.ai, aiEu: project.aiEu, aiPrivacy: project.aiPrivacy }}
+        modelNotice={{
+          ai: project.ai,
+          aiUnread: project.aiUnread,
+          aiEu: project.aiEu,
+          aiPrivacy: project.aiPrivacy,
+        }}
         onStart={cancelFollow}
       >
         <div ref={root} className="h-full min-h-0" data-no-code>

@@ -157,10 +157,24 @@ function tools(dir: string): Tool[] {
         additionalProperties: false,
         properties: {
           page: { type: "string", description: 'The page\'s name, e.g. "customers".' },
+          confirm: {
+            type: "boolean",
+            description: "Only after the user agreed to what a first call asked.",
+          },
+          plan: {
+            type: "string",
+            description: "The plan the user agreed to, as that call named it.",
+          },
         },
       },
-      run: ({ page }, io) =>
-        refusedForSurface(dir, io) ? 1 : customize(dir, io, `page:${page}`, "mcp"),
+      run: ({ page, confirm, plan }, io) =>
+        refusedForSurface(dir, io)
+          ? 1
+          : customize(dir, io, `page:${page}`, "mcp", undefined, {
+              yes: confirm === true,
+              mcp: true,
+              ...(typeof plan === "string" ? { plan } : {}),
+            }),
     },
     {
       name: "smithable_context",

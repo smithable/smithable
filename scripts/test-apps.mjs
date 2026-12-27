@@ -11954,7 +11954,7 @@ async function askFlow(dir) {
         );
         if (
           result.code === 0 ||
-          !result.out.includes("which the AI policy (eu-only) does not allow")
+          !result.out.includes("runs outside the EU, which the AI policy does not allow")
         )
           throw new Error(result.out);
         if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("something changed");
@@ -12071,6 +12071,73 @@ async function askFlow(dir) {
       if (model.requests.length !== asked) throw new Error("a model outside the policy was asked");
     });
   } finally {
+    await model.close();
+  }
+}
+
+// Exercise the project file and host together using a loopback stand-in.
+async function builderPolicyFlow(dir) {
+  const path = join(dir, "smithable.context.yml");
+  const original = existsSync(path) ? readFileSync(path) : undefined;
+  const model = await startFakeModel();
+  const asks = async (policy, host, location) => {
+    writeFileSync(path, `smithableContext: 0.1\nai: { policy: ${policy} }\n`);
+    const before = model.requests.length;
+    const result = await smithableAsync(
+      dir,
+      {
+        SMITHABLE_LOCAL_MODEL: "",
+        SMITHABLE_FRONTIER: "",
+        SMITHABLE_LLM_CACHE: "",
+        SMITHABLE_MODEL: "fake-model",
+        SMITHABLE_MODEL_URL: model.url,
+        SMITHABLE_MODEL_KEY: "fixture",
+        SMITHABLE_MODEL_LOCATION: location,
+        SMITHABLE_AI_POLICY: host,
+      },
+      "ask",
+      "A mobile number for every customer would help",
+    );
+    if (model.requests.length > before && result.out.includes("Add field mobile")) return "asked";
+    if (
+      model.requests.length === before &&
+      result.code !== 0 &&
+      result.out.includes("No model is available under the AI policy")
+    )
+      return "held";
+    throw new Error(result.out);
+  };
+  try {
+    if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held"))
+      throw new Error("Expected local models only");
+    if (specFailed("builder-eu", (await asks("eu-only", "best-available", "elsewhere")) !== "held"))
+      throw new Error("Expected local or EU models");
+    if (
+      specFailed(
+        "builder-best",
+        (await asks("best-available", "best-available", "elsewhere")) !== "asked",
+      )
+    )
+      throw new Error("Expected the configured model");
+    if (specFailed("builder-host", (await asks("best-available", "local-only", "eu")) !== "held"))
+      throw new Error("Expected the host limit");
+    if (
+      specFailed(
+        "builder-custom",
+        (await asks("custom, allow: [smithable]", "allow:smithable", "eu")) !== "asked",
+      )
+    )
+      throw new Error("Expected the shared provider");
+    if (
+      specFailed(
+        "builder-list",
+        (await asks("custom, allow: [local]", "allow:smithable", "eu")) !== "held",
+      )
+    )
+      throw new Error("Expected only providers on both lists");
+  } finally {
+    if (original) writeFileSync(path, original);
+    else rmSync(path, { force: true });
     await model.close();
   }
 }
@@ -12653,7 +12720,11 @@ async function workshopAccessFlow(base) {
     if (!card.includes(" on sqlite (the context file)."))
       throw new Error("the app card must name the configured database");
     // This describes the declared policy. Model routing is a separate decision.
-    if (!card.includes("only models on the maker's own machine"))
+    if (
+      !card.includes(
+        "The project requests only local models for building the app. The host may be stricter.",
+      )
+    )
       throw new Error("the card must describe the workshop's local policy");
   } finally {
     await browser.close();
@@ -13789,7 +13860,7 @@ for (const [index, example] of examples.entries()) {
           for (const args of [
             ["addField", "Order", "trackingCode", "string"],
             ["setFieldRules", "Order", "trackingCode", "--required", "status=shipped"],
-            ["setFieldRules", "Order", "total", "--locked", "status=shipped | canceled"],
+            ["setFieldRules", "Order", "total", "--locked", "status=shipped | cancelled"],
             ["addField", "Order", "handledBy", "User = ME()"],
             ["setFieldRules", "Order", "handledBy", "--by", "app"],
             ["addField", "Order", "packedBy", "User"],
@@ -13866,6 +13937,70 @@ for (const [index, example] of examples.entries()) {
             if (result.code !== 0) throw new Error(result.out);
           }
           run("pnpm", ["typecheck"], dir);
+        },
+      );
+    // The trash's daily emptying (trash.md) with something the app does not know pointing to a record.
+    if (example === "crm")
+      step(
+        "the trash's daily emptying goes on past a customer it cannot remove, who stays with the orders that went along, and the trash names what holds them",
+        () => {
+          const check = join(dir, "src/trash-check.test.ts");
+          writeFileSync(
+            check,
+            `import { sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { customerData } from "./generated/customer.server";
+import { purgeTrash } from "./generated/trash.server";
+
+test("the free one goes, the held one stays and is named", async () => {
+  const admin = { id: "trash-check", name: "Check", email: "trash-check@example.com", role: "admin" } as never;
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const customer = (name: string) => db.insert(schema.customers).values({ name, deletedAt }).returning().get().id;
+  const [held, free] = [customer("Held Oy"), customer("Free Oy")];
+  for (const [number, customerId] of [["T-1", held], ["T-2", free]] as const)
+    db.insert(schema.orders).values({ number, customerId, total: 100, deletedAt, deletedWith: \`Customer:\${customerId}\` }).run();
+  const left = () => [...db.select().from(schema.customers).all().map((c) => c.name), ...db.select().from(schema.orders).all().map((o) => o.number)].filter((name) => /^(Held|Free|T-)/.test(name));
+  db.run(sql\`create table visits (id integer primary key, customer_id integer references customers(id))\`);
+  try {
+    db.run(sql\`insert into visits (customer_id) values (\${held}), (\${held})\`);
+    purgeTrash();
+    expect(left()).toEqual(["Held Oy", "T-1"]);
+    expect((await customerData.trashed(admin, held))?.heldBy).toBe("2 visits");
+  } finally {
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(left()).toEqual([]);
+});
+
+test("many that are held are known before, not tried one by one", () => {
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const many = () => db.select().from(schema.customers).all().filter((c) => c.name.startsWith("Many ")).length;
+  db.transaction((tx) => {
+    for (let i = 0; i < 1200; i++) tx.insert(schema.customers).values({ name: \`Many \${i}\`, deletedAt }).run();
+  });
+  db.run(sql\`create table visits (hall text, seat integer, customer_id integer references customers(id), primary key (hall, seat)) without rowid\`);
+  const erase = vi.spyOn(customerData, "erase");
+  try {
+    db.run(sql\`insert into visits select 'A', id, id from customers where name like 'Many %'\`);
+    purgeTrash();
+    expect([many(), erase.mock.calls.length]).toEqual([1200, 0]);
+  } finally {
+    erase.mockRestore();
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(many()).toBe(0);
+});
+`,
+          );
+          try {
+            run("pnpm", ["exec", "vitest", "run", "src/trash-check.test.ts"], dir);
+          } finally {
+            rmSync(check);
+          }
         },
       );
     // Contact the owner (marketplace.md §2.4): a customer's page mails the customer's owner.
@@ -14119,7 +14254,7 @@ test("what an action asks for is checked when it is proposed", async () => {
     // reaches tables through the schema namespace, so nothing shadows them.
     if (example === "status")
       step(
-        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; undo takes them back",
+        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; a reference added later is cleared when its record goes; undo takes them back",
         () => {
           const ops = [
             ["addModel", "Row", "label=string!", "amount=money"],
@@ -14129,7 +14264,7 @@ test("what an action asks for is checked when it is proposed", async () => {
             // A model with no text to search, offered to programs like the rest (a first build's).
             ["addModel", "Tally", "count=int!"],
             // A reference added to an existing table, to one named like an SQL word (values):
-            // its migration names the table quoted (quoteReferences).
+            // its migration names the table quoted and says what a delete does (wholeReferences).
             ["addField", "Row", "group", "Value"],
             // A list on Value, which read gives with the record (ask-checks.md §2).
             ["addField", "Value", "rows", "Row[]"],
@@ -14147,7 +14282,8 @@ test("what an action asks for is checked when it is proposed", async () => {
           const check = join(dir, "src/measure-check.test.ts");
           writeFileSync(
             check,
-            `import { expect, test } from "vitest";
+            `import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { callTool } from "./generated/mcp.server";
@@ -14193,6 +14329,9 @@ test("measure sums, averages and sums per value", async () => {
   for (let i = 0; i < bulk.length; i += 500) db.insert(schema.rows).values(bulk.slice(i, i + 500)).run();
   await expect(callTool(key, "measure", { kind: "Row", of: "sum twice" })).rejects.toThrow("narrow them with where");
   expect(await callTool(key, "measure", { kind: "Row", of: "sum twice", where: { size: "large" } })).toEqual({ sum: 101 });
+  // The reference added later is cleared when its record goes, as one there from the start (T5993).
+  db.delete(schema.values).where(eq(schema.values.id, groups.North as number)).run();
+  expect(db.select().from(schema.rows).all().filter((r) => ["c", "d"].includes(r.label)).map((r) => r.groupId)).toEqual([null, null]);
 });
 `,
           );
@@ -14917,6 +15056,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm") {
       await mcpFlow(dir);
       await askFlow(dir);
+      await builderPolicyFlow(dir);
       await operationsFlow(dir, port);
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);

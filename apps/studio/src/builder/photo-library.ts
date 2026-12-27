@@ -1,4 +1,4 @@
-// The Photos and videos panel's calls (docs/design/media-storage.md §6; T1458). Hosted, the
+// The Media library's calls (docs/design/media-storage.md §6; T1458). Hosted, the
 // owner's library is the service's, at Studio's own address (/_smithable/media: the owner's session
 // and the same-origin rule cover it), and a chosen file goes in as an asset whose sizes the host
 // reads from the record. Locally the panel lists the project's own pictures under public/images/.
@@ -27,7 +27,10 @@ export type Library =
 export type CatalogImage = LibraryFields & { id: string; thumbnail: string };
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-const COULD_NOT = "The photo library could not be reached. Try again in a moment.";
+/** What the button and the window call the place pictures are kept in. */
+export const MEDIA_LIBRARY = "Media library";
+
+const COULD_NOT = `The ${MEDIA_LIBRARY.toLowerCase()} could not be reached. Try again in a moment.`;
 // The app's own, in up to two folders below images/ too, as /api/photos lists them (T1818).
 const LOCAL_PICTURE = /^images\/(?:[\w-][\w.-]*\/){0,2}[\w-][\w.-]*\.(webp|avif|jpe?g|png)$/i;
 
@@ -60,7 +63,7 @@ const CATALOG_PREVIEW = /^\/api\/image-catalog\/preview\/[a-f0-9]{64}\.webp$/;
 export async function readCatalog(
   fetcher: Fetch = fetch,
 ): Promise<CatalogImage[] | { why: string }> {
-  const unavailable = { why: "The public image catalog could not be reached." };
+  const unavailable = { why: "The public catalog could not be reached." };
   try {
     const response = await fetcher("/api/image-catalog", {
       headers: { accept: "application/json" },
@@ -256,7 +259,9 @@ export async function untilReady(
     if (file?.state === "failed") return { why: failedBecause(file.error) };
     await wait(every);
   }
-  return { why: "The file is still being made ready. It will be in Photos and videos when it is." };
+  return {
+    why: `The file is still being made ready. It will be in the ${MEDIA_LIBRARY} when it is.`,
+  };
 }
 const GONE = "The library no longer answers for this file. Reload Studio and try again.";
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

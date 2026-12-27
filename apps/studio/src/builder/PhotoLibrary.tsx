@@ -32,6 +32,7 @@ import {
   failedBecause,
   grantFile,
   type Library,
+  MEDIA_LIBRARY,
   readCatalog,
   readLibrary,
   readStates,
@@ -144,7 +145,7 @@ export function returnFocus(
 }
 
 export function PhotoLibrary({
-  title = "Media library",
+  title = MEDIA_LIBRARY,
   current,
   choose,
   close,
@@ -459,7 +460,7 @@ export function PhotoLibrary({
                 setPublicView(false);
               }}
             >
-              {library?.hosted ? "Your library" : "Project files"}
+              Your files
             </button>
             <button
               type="button"
@@ -493,7 +494,7 @@ export function PhotoLibrary({
                 count,
                 source.length,
                 partial,
-                publicView ? "" : library?.hosted ? " in your library" : " in the project",
+                publicView ? "" : library?.hosted ? " in the media library" : " in the project",
               )}
             </p>
             {partial &&
@@ -554,7 +555,7 @@ export function PhotoLibrary({
         )}
         {!publicView && library?.hosted && over && (
           <p className="rounded border border-dashed border-accent p-2 text-center text-sm">
-            Drop the files to add them to your library.
+            Drop the files to add them to the media library.
           </p>
         )}
         {!publicView && batchNow.length > 0 && <ImportList entries={batchNow} />}
@@ -678,7 +679,7 @@ export function PhotoLibrary({
                       disabled={held || !made}
                       aria-current={key === current || undefined}
                       aria-disabled={!usable || key === current || undefined}
-                      aria-label={`${usable && key !== current ? `Use ${word.toLowerCase()}` : word}: ${name}${key === current ? ". Here now" : ""}${why ? `. ${why}` : ""}`}
+                      aria-label={`${usable && key !== current ? `Use ${word.toLowerCase()}` : word}: ${name}${key === current ? ". In use" : ""}${why ? `. ${why}` : ""}`}
                       title={why}
                       className="block w-full rounded border border-line hover:ring-2 hover:ring-accent focus:ring-2 focus:ring-accent disabled:opacity-60 aria-disabled:opacity-60"
                       onClick={() => {
@@ -725,7 +726,7 @@ export function PhotoLibrary({
         {deleting && (
           <div role="alertdialog" aria-label="Delete this file" className="space-y-1 text-sm">
             <p>
-              Delete {deleting.name} from your library? This cannot be undone: every app and
+              Delete {deleting.name} from the media library? This cannot be undone: every app and
               published site that shows it shows an empty frame in its place.
             </p>
             <div className="flex gap-2">

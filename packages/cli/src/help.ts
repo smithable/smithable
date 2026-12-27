@@ -81,7 +81,7 @@ export const COMMANDS: Command[] = [
       "The questions a model would ask about a description before drafting an app, and the",
       "starter it picks (--json for programs; with no model, or a failed answer, only the questions that need none)",
     ],
-    options: ["json"],
+    options: ["json", "dir"],
   },
   {
     name: "content",
@@ -222,8 +222,9 @@ export const COMMANDS: Command[] = [
       'e.g. code query:churnRisk "rank by days since the last order" or code hooks',
       '"email the customer when an order ships"; only src/custom/ may change, and the',
       "type check and tests must pass",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "teach",
@@ -231,8 +232,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model write a project plugin for a section of smithable.yml Smithable",
       "does not know (e.g. newsletter:); afterwards it is generated without AI",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "customize",
@@ -240,8 +242,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Give a page its own component in src/custom/pages/, starting from the generated",
       "one (or moving a hand edit of its route there); the route stays generated",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "translate",
@@ -249,8 +252,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Have a model draft the texts still empty in one of the app's other languages,",
       "e.g. translate sv after op addLanguage sv; one change, which undo takes back",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "theme",
@@ -285,8 +289,9 @@ export const COMMANDS: Command[] = [
       "(--hash and --revision refuse a rule or an app changed since it was previewed;",
       '--words "<request>" keeps what was asked with the change, and --ai <json> records which',
       "model wrote it, for Smithable's own programs)",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["hash", "revision", "words", "ai", "dir"],
+    options: ["hash", "revision", "words", "ai", "yes", "dir"],
   },
   {
     name: "card",
@@ -457,8 +462,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Move the app to this Smithable's spec version and stack profile; kept only",
       "when the type check and tests pass, and reported where custom code breaks",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["dir"],
+    options: ["yes", "dir"],
   },
   {
     name: "update",
@@ -466,8 +472,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Bring in this Smithable's security fixes (--security, required); kept only when the",
       "tests pass and the scans find nothing that was not there before",
+      "(--yes: also when an interrupted change first goes back, with records entered since)",
     ],
-    options: ["security", "dir"],
+    options: ["security", "yes", "dir"],
   },
   {
     name: "fixes",

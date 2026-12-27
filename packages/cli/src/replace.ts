@@ -415,6 +415,7 @@ export async function replaceProject(
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
         ...options,
+        policyDir: dir,
         describe: to.describe,
         answers: to.answers,
         teamSendsForm: to.teamSendsForm,
@@ -492,6 +493,7 @@ export async function replaceProject(
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
+          policyDir: dir,
           // What was closed to visitors is said here too, as with a draft (T4951).
           onDraft: (files, assumptions) => progress("building", files, assumptions),
           // What was answered keeps the starter as private as it would the draft (T4951).

@@ -1050,7 +1050,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // The trash (docs/design/trash.md): its page, the notice's Undo, a trashed record's banner.
-        files: ["src/kit/Trash.tsx"],
+        files: ["src/kit/Trash.tsx", "src/kit/trash.server.ts"],
         used: ({ ir }) => ir.models.some((m) => m.trash),
       },
       {

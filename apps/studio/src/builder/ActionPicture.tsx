@@ -74,7 +74,7 @@ export function ActionPicture({
     <figure data-part="action-picture" className="space-y-1">
       <figcaption className="text-xs text-muted">
         {touches
-          ? "What it takes, reads, writes and may send, as its contract says. A name opens it."
+          ? "What it has said it takes, reads, writes and may send. A name opens it."
           : "Its contract names nothing it reads or writes, so no kinds of record are drawn."}
       </figcaption>
       <div className="h-64 rounded border border-line">

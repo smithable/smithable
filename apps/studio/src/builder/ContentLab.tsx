@@ -4,7 +4,7 @@
 // drafted again, new records); each is one change, and undo puts the last one back. The Content tab
 // stays as it is, for everyone.
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, type Result } from "../api";
 import { Button, cx, DialogHeader } from "../ui";
 
 type Lab = Awaited<ReturnType<typeof api.lab>>;
@@ -32,19 +32,21 @@ export function ContentLab({ version, onClose }: { version: unknown; onClose: ()
   // Read again after every change, an undo too.
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is the change signal.
   useEffect(() => read(), [version]);
-  const reload = async (key: string, run: () => Promise<{ ok: boolean; output: string }>) => {
+  const reload = async (key: string, run: () => Promise<Result>) => {
     setBusy(key);
     setSaid(undefined);
-    const result = await run().catch((error: Error) => ({ ok: false, output: error.message }));
-    setSaid({ ok: result.ok, text: result.output.trim().split("\n").join(" ") });
+    const result = await run().catch(
+      (error: Error): Result => ({ ok: false, output: error.message }),
+    );
+    const lines = result.output.trim().split("\n");
+    setSaid({
+      ok: result.ok,
+      text: [...lines, ...(result.recovered ? [result.recovered] : [])].join(" "),
+    });
     setBusy(undefined);
     read();
   };
-  const reloadButton = (
-    key: string,
-    label: string,
-    run: () => Promise<{ ok: boolean; output: string }>,
-  ) => (
+  const reloadButton = (key: string, label: string, run: () => Promise<Result>) => (
     <Button
       variant="ghost"
       className="h-7 shrink-0 border border-line text-xs"

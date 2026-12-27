@@ -12,7 +12,7 @@ import {
   type ThemeArea,
 } from "@smithable/core";
 import { android } from "./android.js";
-import { ask } from "./ask.js";
+import { ask, goBackFirst } from "./ask.js";
 import { backup, restore } from "./backup.js";
 import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
@@ -54,6 +54,7 @@ import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { report } from "./report.js";
@@ -86,6 +87,16 @@ export {
 export { VERSION } from "./version.js";
 
 export async function run(argv: string[], io: Io = processIo): Promise<number> {
+  try {
+    return await commandLine(argv, io);
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  }
+}
+
+async function commandLine(argv: string[], io: Io): Promise<number> {
   // Studio's token and the model key leave the environment before anything runs (secrets.ts).
   holdSecrets();
   // Or they come on standard input, never in the environment (a hosted workspace's start).
@@ -352,16 +363,23 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       never: values.never === true,
       ask: values.ask === true,
     });
-  if (command === "teach") return teach(values.dir ?? ".", io, args[0]);
-  if (command === "code")
+  if (command === "teach") {
+    const back = await goBackFirst(values.dir ?? ".", io, { yes: values.yes === true });
+    return back === true ? teach(values.dir ?? ".", io, args[0]) : back;
+  }
+  if (command === "code") {
+    const back = await goBackFirst(values.dir ?? ".", io, { yes: values.yes === true });
+    if (back !== true) return back;
     return writeCode(values.dir ?? ".", io, args[0] ?? "", args.slice(1).join(" "));
+  }
   if (command === "ask")
     return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
       yes: values.yes === true,
       part: values.part === true,
       build: values.build === true,
     });
-  if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
+  if (command === "translate")
+    return translate(values.dir ?? ".", io, args[0], { yes: values.yes === true });
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
   if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
   if (command === "own")
@@ -369,9 +387,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       back: values.back === true,
       yes: values.yes === true,
     });
-  if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
+  if (command === "customize")
+    return customize(values.dir ?? ".", io, args[0], undefined, undefined, {
+      yes: values.yes === true,
+    });
   if (command === "style")
     return styleRules(values.dir ?? ".", io, args, {
+      ...(values.yes ? { yes: true } : {}),
       ...(values.hash !== undefined ? { hash: values.hash } : {}),
       ...(values.revision !== undefined ? { revision: values.revision } : {}),
       ...(values.words !== undefined ? { words: values.words } : {}),
@@ -604,7 +626,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         );
         return 2;
       }
-      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true);
+      return (await import("./new.js")).clarify(
+        io,
+        args.join(" "),
+        values.json === true,
+        values.dir ?? process.cwd(),
+      );
     case "starters": {
       // Each starter with its own description (packages/ai starter-descriptions.ts): the text a
       // start page shows for it, and that builds it without a model.
@@ -704,13 +731,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.container ? { container: values.container } : {}),
       });
     case "upgrade":
-      return upgrade(values.dir ?? dir, io);
+      return upgrade(values.dir ?? dir, io, { yes: values.yes === true });
     case "update":
       if (values.security !== true) {
         io.err("update takes --security: smithable update --security [dir]\n");
         return 2;
       }
-      return updateSecurity(values.dir ?? dir, io);
+      return updateSecurity(values.dir ?? dir, io, { yes: values.yes === true });
     case "detach":
       return detach(values.dir ?? dir, io);
     case "mcp":

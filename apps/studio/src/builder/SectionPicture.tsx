@@ -231,7 +231,7 @@ export function SectionPicture({
     const reader = new FileReader();
     reader.onerror = () => {
       setReading(false);
-      setRefused("This file could not be read.");
+      setRefused("This file could not be read. Choose it again, or try another.");
     };
     reader.onload = () => {
       setReading(false);

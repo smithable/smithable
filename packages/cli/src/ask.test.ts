@@ -265,9 +265,19 @@ test("the largest example's change request stays under 85,000 tokens in the engi
         ...(ir?.models ?? []).map((m) => m.name),
         ...(ir?.pages ?? []).map((p) => p.id),
       ];
-      await proposeFor(dir, io, `Rework ${names.join(", ")} for the new season`, name, {
-        conversation,
-      });
+      const request = `Rework ${names.join(", ")} for the new season`;
+      if (name === "ultra") {
+        // Ultra allows local models only. Check that first, then measure the full
+        // hosted prompt (the local tier gets a shorter one) in this temporary copy.
+        await proposeFor(dir, io, request, name, { conversation });
+        expect(size).toBe(0);
+        const context = join(dir, "smithable.context.yml");
+        writeFileSync(
+          context,
+          readFileSync(context, "utf8").replace("policy: local-only", "policy: best-available"),
+        );
+      }
+      await proposeFor(dir, io, request, name, { conversation });
       expect(size, `${name}: ${io.stderr}`).toBeGreaterThan(0);
       sizes[name] = size;
     }
@@ -294,66 +304,84 @@ test("a proposal's outcome is logged under its id, for training data", () => {
 test("Smith's notice says processed in the EU only when the service says so and only its model is allowed (T876)", async () => {
   const { aiInEu } = await import("./ask.js");
   const hosted = { SMITHABLE_MODEL: "m", SMITHABLE_MODEL_URL: "https://x" };
-  expect(aiInEu({ ...hosted, ASSISTANT_EU: "1" })).toBe(true);
-  expect(aiInEu(hosted)).toBe(false);
-  expect(aiInEu({ ...hosted, ASSISTANT_REGION: "the EU" })).toBe(false);
-  expect(aiInEu({ ASSISTANT_EU: "1" })).toBe(false);
+  expect(aiInEu({ ...hosted, ASSISTANT_EU: "1" }, ".")).toBe(true);
+  expect(aiInEu(hosted, ".")).toBe(false);
+  expect(aiInEu({ ...hosted, ASSISTANT_REGION: "the EU" }, ".")).toBe(false);
+  expect(aiInEu({ ASSISTANT_EU: "1" }, ".")).toBe(false);
   // A frontier model beside it: not every model runs where the service says.
   expect(
-    aiInEu({
-      ...hosted,
-      ASSISTANT_EU: "1",
-      SMITHABLE_FRONTIER: "anthropic",
-      SMITHABLE_FRONTIER_MODEL: "c",
-      ANTHROPIC_API_KEY: "k",
-    }),
+    aiInEu(
+      {
+        ...hosted,
+        ASSISTANT_EU: "1",
+        SMITHABLE_FRONTIER: "anthropic",
+        SMITHABLE_FRONTIER_MODEL: "c",
+        ANTHROPIC_API_KEY: "k",
+      },
+      ".",
+    ),
   ).toBe(false);
 });
 
 test("Smith's AI notice names where the policy's models run, and nothing without a model (legal-1.0 U6)", async () => {
   const { aiDestinations } = await import("./ask.js");
-  expect(aiDestinations({})).toEqual([]);
+  expect(aiDestinations({}, ".")).toEqual([]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "mistral-medium-latest",
-      SMITHABLE_MODEL_URL: "https://api.mistral.ai/v1",
-      SMITHABLE_FRONTIER: "bedrock",
-      SMITHABLE_FRONTIER_MODEL: "eu.anthropic.claude-sonnet-5-5",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "mistral-medium-latest",
+        SMITHABLE_MODEL_URL: "https://api.mistral.ai/v1",
+        SMITHABLE_FRONTIER: "bedrock",
+        SMITHABLE_FRONTIER_MODEL: "eu.anthropic.claude-sonnet-5-5",
+      },
+      ".",
+    ),
   ).toEqual([
     "the Smithable model, where the Smithable service runs it",
     "Anthropic's Claude on Amazon Bedrock, in the EU",
   ]);
   // The service's words for the hosted model, as given; never a place of the engine's own (T864).
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      ASSISTANT_PROVIDER: "the provider the service names",
-      ASSISTANT_REGION: "the region it names",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        ASSISTANT_PROVIDER: "the provider the service names",
+        ASSISTANT_REGION: "the region it names",
+      },
+      ".",
+    ),
   ).toEqual(["the provider the service names, in the region it names"]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      SMITHABLE_MODEL_LOCATION: "eu",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        SMITHABLE_MODEL_LOCATION: "eu",
+      },
+      ".",
+    ),
   ).toEqual(["the Smithable model, where the Smithable service runs it"]);
   expect(
-    aiDestinations({
-      SMITHABLE_MODEL: "m",
-      SMITHABLE_MODEL_URL: "https://x",
-      SMITHABLE_AI_POLICY: "local-only",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_MODEL: "m",
+        SMITHABLE_MODEL_URL: "https://x",
+        SMITHABLE_AI_POLICY: "local-only",
+      },
+      ".",
+    ),
   ).toEqual([]);
   // An inference profile's prefix decides, whatever the region the calls start from.
   expect(
-    aiDestinations({
-      SMITHABLE_FRONTIER: "bedrock",
-      SMITHABLE_FRONTIER_MODEL: "global.anthropic.claude-sonnet-5-5",
-      AWS_REGION: "eu-north-1",
-    }),
+    aiDestinations(
+      {
+        SMITHABLE_FRONTIER: "bedrock",
+        SMITHABLE_FRONTIER_MODEL: "global.anthropic.claude-sonnet-5-5",
+        AWS_REGION: "eu-north-1",
+      },
+      ".",
+    ),
   ).toEqual(["Anthropic's Claude on Amazon Bedrock, outside the EU"]);
 });
 
@@ -374,29 +402,35 @@ test("the stronger model behind the Smithable model's address is named by the se
     model: "big",
   });
   const under = (location: string) =>
-    providersFor({
-      ...env,
-      ...named,
-      SMITHABLE_MODEL_LOCATION: "eu",
-      SMITHABLE_MODEL_STRONGER_LOCATION: location,
-      SMITHABLE_AI_POLICY: "eu-only",
-    })[0]?.stronger;
+    providersFor(
+      {
+        ...env,
+        ...named,
+        SMITHABLE_MODEL_LOCATION: "eu",
+        SMITHABLE_MODEL_STRONGER_LOCATION: location,
+        SMITHABLE_AI_POLICY: "eu-only",
+      },
+      ".",
+    )[0]?.stronger;
   expect(under("eu")).toEqual({ model: "big", location: "eu" });
   expect(under("elsewhere")).toBeUndefined();
 });
 
 test("Smith hears and speaks where the AI policy lets his requests go (smith-speech.md §3)", () => {
-  expect(speechProviders({})).toEqual([{ name: "browser" }]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "eu-only" })).toEqual([
+  expect(speechProviders({}, ".")).toEqual([{ name: "browser" }]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "eu-only" }, ".")).toEqual([
     { name: "browser", onDeviceOnly: true },
   ]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "local-only" })).toEqual([]);
-  expect(speechProviders({ SMITHABLE_AI_POLICY: "allow:anthropic" })).toEqual([]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "local-only" }, ".")).toEqual([]);
+  expect(speechProviders({ SMITHABLE_AI_POLICY: "allow:anthropic" }, ".")).toEqual([]);
   expect(
-    speechProviders({
-      SMITHABLE_AI_POLICY: "eu-only",
-      SMITHABLE_SPEECH_SERVICE: "/_smithable/speech",
-    }),
+    speechProviders(
+      {
+        SMITHABLE_AI_POLICY: "eu-only",
+        SMITHABLE_SPEECH_SERVICE: "/_smithable/speech",
+      },
+      ".",
+    ),
   ).toEqual([{ name: "browser", onDeviceOnly: true }, { name: "service" }]);
 });
 
