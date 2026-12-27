@@ -134,7 +134,8 @@ describe("a list closed by its record", () => {
     const invoice = file("invoice.ts");
     expect(invoice).toContain('const shut = listsClosed("Invoice", id);');
     expect(invoice).toMatch(/canAdd: \{ lines: allows\(.*\) && !shut\.lines \}/);
-    expect(invoice).toContain("&& !(shut.lines && row.lines.length)");
+    // By the server's own rule: the viewer may not see every line there is.
+    expect(invoice).toMatch(/canDelete: allows\(.*\) && !staysWhole\("Invoice", id\),/);
     expect(invoice).toMatch(/listsClosed: \{ lines: allows\(.*\) \? shut\.lines : undefined \}/);
     expect(file("src/routes/invoices/$id.tsx")).toContain("{listsClosed.lines && <p");
     // A model with no such list says nothing of it.
@@ -148,7 +149,14 @@ describe("a list closed by its record", () => {
     expect(file("src/routes/lines/$id.tsx")).toContain("{closedIn && <p");
     for (const path of ["src/routes/lines/new.tsx", "src/routes/lines/$id.tsx"])
       expect(file(path)).toContain('await invoiceOptions({ data: "InvoiceLine.invoiceId" })');
-    expect(file("invoice.ts")).toContain("return list ? openOnly(list, all) : all;");
+    // Its own lists alone may be asked for: another's would say which of that one's records are closed.
+    expect(file("invoice.ts")).toContain(
+      '.validator(z.enum(["InvoiceLine.invoiceId"]).optional())',
+    );
+    expect(file("invoice.ts")).toContain('return list ? openOnly("Invoice", list, all) : all;');
+    // Why, only to who may read the record that closes it.
+    expect(own).toContain('const closedIn = whyClosed(viewer, "InvoiceLine", id);');
+    expect(file("closed.server.ts")).toContain("closed.reads(viewer,");
   });
 
   test("a condition on a computed field reads the record as its page has it", () => {
@@ -164,6 +172,6 @@ describe("a list closed by its record", () => {
     for (const path of ["invoice", "invoice-line", "invoice-line.import", "product"])
       expect(open(`${path}.server.ts`)).not.toMatch(/closed\.server|keep(Open|Whole|Listed|Moves)/);
     for (const path of ["invoice.ts", "invoice-line.ts", "src/routes/invoices/$id.tsx"])
-      expect(open(path)).not.toMatch(/listsClosed|closedIn|openOnly/);
+      expect(open(path)).not.toMatch(/listsClosed|closedIn|openOnly|staysWhole/);
   });
 });

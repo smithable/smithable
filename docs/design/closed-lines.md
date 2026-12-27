@@ -163,8 +163,9 @@ locks together.
 - **The page of the closed record:** the list without **Add**, its rows as text, no delete and no
   selection for deleting. Where the list would have its button there is one line: "Closed while
   Status is Sent, Paid or Overdue."
-- **The page of a line:** shown as to someone who may only read it, with the same line. An action
-  offered there stays.
+- **The page of a line:** shown as to someone who may only read it, with the same line; to one who
+  may not read the record that closes it, the words of the refusal, which say nothing of that
+  record. An action offered there stays.
 - **A new line opened from its own page** offers only open records in its reference, as a person's
   unreadable ones are left out today; the server refuses the others all the same.
 - **The API**, the assistant and the tools answer as they do for a locked field, with the words

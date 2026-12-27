@@ -367,8 +367,9 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const inList = closedBy(ir, model).length > 0;
   const offersOpen = referenced && shuts.length > 0;
   const open = inList ? " && !closedIn" : "";
-  // A closed record with records in the list is not deleted either: they would go with it.
-  const stays = `${open}${shuts.map((c) => ` && !(shut.${c.list.name} && row.${c.list.name}.length)`).join("")}`;
+  // A closed record with records in the list is not deleted either: they would go with it. Asked of
+  // the server's own rule, since the viewer may not read them all.
+  const stays = shuts.length ? ` && !staysWhole(${JSON.stringify(model.name)}, id)` : open;
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
@@ -376,11 +377,11 @@ export const ${n.options} = createServerFn()${
         offersOpen
           ? `
   // For a new record in a list that its record closes: only those that are open now.
-  .validator(z.string().optional())
+  .validator(z.enum(${JSON.stringify([...new Set(shuts.map((c) => `${c.child.name}.${dataKey(c.back)}`))])}).optional())
   .handler(async ({ data: list }) =>
     asPerson(async () => {
       const all = await ${n.data}.options(await currentViewer());
-      return list ? openOnly(list, all) : all;
+      return list ? openOnly(${JSON.stringify(model.name)}, list, all) : all;
     }),
   );`
           : `.handler(async () =>
@@ -502,7 +503,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join("")}${
   shuts.length || inList
-    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(shuts.length ? ["listsClosed"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
+    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
 }import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
@@ -620,7 +621,7 @@ export const ${n.get} = createServerFn()
         : ""
     }${
       inList
-        ? `\n    // In a list its record has closed: its page can only be read, and says why.\n    const closedIn = whyClosed(${JSON.stringify(model.name)}, id);`
+        ? `\n    // In a list its record has closed: its page can only be read, and says why.\n    const closedIn = whyClosed(viewer, ${JSON.stringify(model.name)}, id);`
         : ""
     }${
       model.fields.some((f) => threadLists(model, ir, ux).includes(f.name)) && hasSignIn(auth)
