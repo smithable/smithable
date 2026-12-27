@@ -1,0 +1,17 @@
+id: step-and-button-focus
+title: Keyboard users could lose their place when a step changed or a button disappeared or became unavailable.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit:
+    - src/kit/Onboarding.tsx
+    - src/kit/OrderPage.tsx
+    - src/kit/SelectionBar.tsx
+    - src/kit/Trash.tsx
+    - src/kit/Reserve.tsx
+    - src/kit/Review.tsx
+    - src/kit/PictureInput.tsx
+    - src/kit/FileInput.tsx
+    - src/kit/ModelTable.tsx
+migration: none
