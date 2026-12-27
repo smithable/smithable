@@ -36,6 +36,7 @@ import {
   sealScratch,
   treeText,
 } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
 import { customLines } from "./upgrade.js";
 import { loadSpec } from "./validate.js";
@@ -182,7 +183,7 @@ export async function runtimePreflight(
   try {
     onStage?.("preparing");
     if (!head.ok) throw new Error(head.out);
-    scratch = scratchDir("smithable-runtime-", true);
+    scratch = scratchDir(scratchPrefix("smithable-runtime-"), true);
     const app = join(scratch, "app");
     changeTree([{ path: app, folder: true }]);
     const index = { GIT_INDEX_FILE: join(scratch, "index") };

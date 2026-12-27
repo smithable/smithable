@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
 export interface LandingLink {
@@ -1118,17 +1119,18 @@ const HERO_WASH =
   "absolute inset-x-0 bottom-0 -z-10 lg:top-0 [--wash-x0:calc(100%_-_var(--text-top))] lg:[--wash-x0:var(--text-end)] [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-dir:to_top] lg:[--wash-dir:to_right] lg:rtl:[--wash-dir:to_left]";
 /**
  * Up to lg the brand's wash and paper hide the picture behind the text, so it has room above:
- * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
- * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
- * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
- * hero as high as the window (height full) the text stands lower than the top, the room above it
- * is larger and the picture stays across the whole hero.
+ * the wash's side of that room (--text-top) and the text's, the same distance. The picture and
+ * its film are drawn in that room and a little more (under the wash's fade), not across the whole
+ * hero, so that the room shows them scaled to cover it, and not only the top of a taller crop. In
+ * a hero as high as the window (height full) the text stands lower than the top, the room above
+ * it is larger and they stay across the whole hero.
  */
 const WASH_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
   text: "max-lg:pt-52 sm:max-lg:pt-68",
-  image:
-    "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
+  // On the section, so that the picture and its film over it keep the same box.
+  media:
+    "data-[height=auto]:max-lg:[&>:is(img,video)]:bottom-auto data-[height=auto]:max-lg:[&>:is(img,video)]:h-64 data-[height=auto]:sm:max-lg:[&>:is(img,video)]:h-84",
 };
 /** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
 const PAPER_FOOT =
@@ -1492,7 +1494,7 @@ function HeroView({
           <li key={String(s.to)} data-part="shortcut">
             <Link
               to={s.to}
-              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex size-20 items-center justify-center rounded-full border bg-card text-primary-text shadow-md transition group-hover:-translate-y-0.5 group-hover:shadow-lg">
                 <s.icon aria-hidden className="size-8" />
@@ -1673,7 +1675,11 @@ function HeroView({
           data-layout="cover"
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
-          className={cn("relative isolate overflow-hidden", wash === "paper" && PAPER_FOOT)}
+          className={cn(
+            "relative isolate overflow-hidden",
+            roomy && WASH_ROOM.media,
+            wash === "paper" && PAPER_FOOT,
+          )}
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
@@ -1684,11 +1690,7 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn(
-              "absolute inset-0 -z-10 size-full object-cover",
-              roomy && WASH_ROOM.image,
-              ...crop,
-            )}
+            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
           />
           {across}
           {heroMark}
@@ -1784,7 +1786,7 @@ function HeroView({
                   <Link
                     to={s.to}
                     data-link-card={s.image ? "" : undefined}
-                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {s.image ? (
                       // A tile is a card: an AI's picture carries the small mark, over its scrim.
@@ -1849,6 +1851,7 @@ function HeroView({
         data-shortcuts={shortcutList ? "" : undefined}
         className={cn(
           "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
+          roomy && WASH_ROOM.media,
           wash === "paper" && PAPER_FOOT,
         )}
       >
@@ -1861,11 +1864,7 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn(
-            "absolute inset-0 -z-10 size-full object-cover",
-            roomy && WASH_ROOM.image,
-            ...crop,
-          )}
+          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
         {heroMark}
@@ -2233,6 +2232,40 @@ function FeaturesView({
   );
 }
 
+/** A dated card's day, large: the number over its month. Read out whole, with its weekday. */
+function DayMark({ day }: { day: string }) {
+  const { day: number, month } = whenOf(day);
+  return (
+    <time
+      dateTime={day.slice(0, 10)}
+      data-part="day"
+      className="w-12 shrink-0 text-center leading-none"
+    >
+      <span className="sr-only">{longDate(day)}</span>
+      <span
+        aria-hidden
+        className="block text-4xl font-(--heading-weight) tabular-nums [font-family:var(--font-heading,inherit)]"
+      >
+        {number}
+      </span>
+      <span aria-hidden className="mt-1.5 block text-sm text-muted-foreground">
+        {w.monthsShort[month - 1]}
+      </span>
+    </time>
+  );
+}
+
+/** Its weekday and time, to its end; an end on another day with that day. */
+function timesText(from: string, until?: string): string {
+  const timed = from.length > 10;
+  const time = (at: string) => (timed ? ` ${wallClock(at.slice(11, 16))}` : "");
+  const start = `${w.weekdaysShort[whenOf(from).weekday]}${time(from)}`;
+  if (!until) return start;
+  return until.slice(0, 10) === from.slice(0, 10)
+    ? `${start}${timed ? `–${time(until).trim()}` : ""}`
+    : `${start} – ${dateText(whenOf(until), { weekday: "short", time: timed })}`;
+}
+
 /** Records shown as cards, e.g. the classes a studio offers. */
 function RecordCardsView({
   texts,
@@ -2265,6 +2298,9 @@ function RecordCardsView({
     amount?: string;
     /** A week's day for it, as YYYY-MM-DD in the app's time zone. */
     day?: string;
+    /** Dates: when it is and when it ends, "2026-12-27T14:30" on the clock shown, or a day alone. */
+    when?: string;
+    until?: string;
     badge?: string;
     /** The badge's color by meaning; without one it is neutral. */
     tone?: "success" | "warning" | "danger";
@@ -2281,9 +2317,10 @@ function RecordCardsView({
   }[];
   /**
    * cards: a grid of cards; list: rows with a small picture; grid: the pictures, titled; ledger:
-   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts.
+   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts;
+   * dates: cards led by their day, for what is to come.
    */
-  layout?: "cards" | "list" | "grid" | "ledger" | "week";
+  layout?: "cards" | "list" | "grid" | "ledger" | "week" | "dates";
   /** Cards or pictures side by side on wide screens, 2 to 6: cards 3 and a grid 4 when not said; a list or a ledger has none. */
   columns?: 2 | 3 | 4 | 5 | 6;
   /** The model's icon, for a model with pictures: the placeholder where a record has none. */
@@ -2303,7 +2340,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door && !children) return null;
+  if (cards.length === 0 && (!door || layout === "dates") && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
@@ -2312,7 +2349,7 @@ function RecordCardsView({
     card.href ? (
       <AppLink
         href={card.href}
-        className="outline-none after:absolute after:inset-0 focus-visible:underline"
+        className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
       >
         {card.title}
       </AppLink>
@@ -2378,7 +2415,7 @@ function RecordCardsView({
                   name="q"
                   aria-label={door.search.label}
                   placeholder={door.search.placeholder}
-                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <button type="submit" className={buttonVariants()}>
                   {w.searchAction}
@@ -2396,7 +2433,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>
@@ -2442,6 +2479,28 @@ function RecordCardsView({
               </section>
             ))}
         </div>
+      ) : layout === "dates" ? (
+        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3], beside(3))}>
+          {cards.map((card) => (
+            <li key={card.key}>
+              <Card
+                className={cn("relative flex h-full gap-5 p-card", card.href && "hover:bg-hover")}
+              >
+                {card.when && <DayMark day={card.when} />}
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  {card.when && (
+                    <p data-part="times" className="text-sm text-muted-foreground tabular-nums">
+                      {timesText(card.when, card.until)}
+                    </p>
+                  )}
+                  <h3 className="text-lg">{heading(card)}</h3>
+                  {lineOf(card)}
+                  {details(card)}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       ) : layout === "ledger" ? (
         <ul data-layout="ledger" className="border-t-2 border-foreground">
           {cards.map((card) => (
@@ -2789,7 +2848,7 @@ function FaqView({
       <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <span {...mark(texts, `items.${i}.question`)}>{item.question}</span>
               <ChevronDown
                 aria-hidden
@@ -3029,7 +3088,7 @@ function ContactView({
             <Card
               ref={thanksRef}
               tabIndex={-1}
-              className="p-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="p-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <p role="status" className="text-lg" {...mark(texts, "thanks")}>
                 {thanks ?? w.thankYou}
@@ -3103,7 +3162,7 @@ function GalleryView({
             <figure>
               <button
                 type="button"
-                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                 aria-label={w.openPicture(item.image.alt)}
                 onClick={() => {
                   show(i);
@@ -3316,7 +3375,7 @@ function MediaTextView({
                   <button
                     type="button"
                     aria-label={w.openPicture(photo.alt)}
-                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     onClick={() => {
                       show(index);
                       dialog.current?.showModal();
@@ -3356,7 +3415,7 @@ function MediaTextView({
           >
             <button
               type="button"
-              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               aria-label={w.openPicture(image.alt)}
               onClick={() => dialog.current?.showModal()}
             >

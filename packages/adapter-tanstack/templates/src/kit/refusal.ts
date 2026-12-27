@@ -292,6 +292,21 @@ export function refusalText(
 }
 
 /**
+ * Why a sign-in was refused, in the app's words: the library's refusals by their codes, never its
+ * sentences. A refusal without a code is the app's own (lib/auth.ts), said in its words already.
+ */
+export function signInRefusal(
+  error: { status: number; code?: string; message?: string },
+  fallback: string,
+): string {
+  if (error.status === 429) return w.tooMany(w.signInCodes);
+  if (error.status === 403 && !error.code && error.message) return error.message;
+  const known: Record<string, string> = w.signInRefused;
+  const { code = "" } = error;
+  return Object.hasOwn(known, code) ? (known[code] as string) : fallback;
+}
+
+/**
  * Refuses a person the viewer may not choose, in the fields of `labels`: on a change any but the one
  * the record has (`before`), and on a new one any but its maker where the field is theirs (`mine`).
  */

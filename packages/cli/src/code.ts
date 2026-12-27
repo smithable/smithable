@@ -8,6 +8,7 @@ import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
 import { logBuild } from "./build-estimate.js";
+import { ownedChild } from "./child-shutdown.js";
 import { runClaude } from "./claude-code.js";
 import {
   CUSTOM_CODE,
@@ -37,6 +38,7 @@ import {
   treeBytes,
   treeText,
 } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
 import { askSpec, loadSpec } from "./validate.js";
 
@@ -71,11 +73,14 @@ function run(
   env?: Record<string, string>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: dir,
-      stdio: ["pipe", "pipe", "pipe"],
-      ...childOptions({ ...process.env, ...env }),
-    });
+    const { child } = ownedChild((detached) =>
+      spawn(command, args, {
+        cwd: dir,
+        stdio: ["pipe", "pipe", "pipe"],
+        ...childOptions({ ...process.env, ...env }),
+        detached,
+      }),
+    );
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -378,7 +383,7 @@ function shortenCustomCode(dir: string, writes: ProjectWrites): void {
  * live project.
  */
 async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
-  const parent = scratchDir("smithable-coder-", true);
+  const parent = scratchDir(scratchPrefix("smithable-coder-"), true);
   const draft = join(parent, "app");
   try {
     const head = git(dir, ["rev-parse", "HEAD"]).out;

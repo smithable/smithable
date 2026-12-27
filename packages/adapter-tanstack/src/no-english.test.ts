@@ -103,9 +103,6 @@ const LEFT = new Set([
   "The range is not a week or a month.",
   // For who runs the app, in its log.
   "Set BETTER_AUTH_SECRET and BETTER_AUTH_URL: in production the app does not start without them.",
-  // The mail to a record's owner (outgoing mail has its own words).
-  "About “…”",
-  "wrote about “…”:",
 ]);
 
 /** Thrown as it stands in every app, and put in words where it is shown (refusal.ts). */

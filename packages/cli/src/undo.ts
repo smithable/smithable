@@ -60,6 +60,7 @@ import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
+import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -509,7 +510,7 @@ export function revertedFiles(
     if (base === null || other === null || ours === null) return { conflict: path };
     let scratch: string | undefined;
     try {
-      scratch = scratchDir("smithable-undo-");
+      scratch = scratchDir(scratchPrefix("smithable-undo-"));
       const names = ["ours", "base", "other"].map((n) => join(scratch as string, n));
       writeFileSync(names[0] as string, ours, { flag: "wx" });
       writeFileSync(names[1] as string, base, { flag: "wx" });
@@ -800,8 +801,12 @@ async function undoLocked(
     if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir))) {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
       if (flags.studio)
-        flags.studio.warning =
-          "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.";
+        flags.studio.warning = [
+          flags.studio.warning,
+          "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.",
+        ]
+          .filter(Boolean)
+          .join(" ");
     }
   }
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
@@ -813,10 +818,7 @@ async function undoLocked(
       ...(ended ? { signInsGone: ended } : {}),
     });
   const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
-  io.out(
-    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n` +
-      (restored ? "Restart the dev server if it is running.\n" : ""),
-  );
+  io.out(`Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n`);
   return 0;
 }
 
@@ -864,6 +866,10 @@ async function revertNewest(
   const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
   const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
   const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
+  let reopenWarning: string | undefined;
+  const warn = (line: string) => {
+    reopenWarning = line;
+  };
   let ended = true;
   // Before the undo's first write there, the database is as people left it and stays.
   let written = false;
@@ -876,7 +882,7 @@ async function revertNewest(
     const back = discardChanges(dir);
     let restored = !(written && database && (forward || copy));
     try {
-      if (snapshot && written) restored = restoreDatabase(dir, id);
+      if (snapshot && written) restored = restoreDatabase(dir, id, undefined, warn);
     } catch (error) {
       ended = false;
       if (studio && sayInStudio) studio.output = partial;
@@ -913,13 +919,17 @@ async function revertNewest(
     git(dir, ["revert", "--quit"]);
     written = true;
     markWrite(dir);
-    if (copy) restoreDatabase(dir, copy, today);
+    if (copy) restoreDatabase(dir, copy, today, warn);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
       const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
-      if (copy && database && !(restoreDatabase(dir, copy, today) && (await applyPending(dir, io))))
+      if (
+        copy &&
+        database &&
+        !(restoreDatabase(dir, copy, today, warn) && (await applyPending(dir, io)))
+      )
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);
     }
@@ -932,11 +942,13 @@ async function revertNewest(
       `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
     ]);
     if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`, true);
+    if (studio && reopenWarning) studio.warning = reopenWarning;
     return { signInsGone: gone };
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
     if (ended) endOp(dir);
+    if (reopenWarning) io.err(`${reopenWarning}\n`);
   }
 }
 
@@ -973,7 +985,7 @@ function undoRuntimePackages(dir: string, io: Io, target: Change): boolean {
     const staged = git(dir, ["write-tree"]);
     if (!staged.ok) throw new Error(staged.out);
     // If the installer outlives this process, it only has the staged app to write to.
-    scratch = scratchDir("smithable-runtime-undo-", true);
+    scratch = scratchDir(scratchPrefix("smithable-runtime-undo-"), true);
     const app = join(scratch, "app");
     changeTree([{ path: app, folder: true }]);
     const checkout = git(dir, ["checkout-index", "--all", `--prefix=${app}${sep}`]);

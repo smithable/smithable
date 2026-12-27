@@ -1470,6 +1470,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           },
           {
             "kind": "records",
+            "limit": 6,
+            "model": "Session",
+            "name": "coming",
+          },
+          {
+            "kind": "records",
             "model": "ClassType",
             "name": "classes",
           },
@@ -1618,6 +1624,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "hero",
           "name": "hero",
           "secondButton": "blog",
+        },
+        {
+          "kind": "records",
+          "limit": 6,
+          "model": "Session",
+          "name": "coming",
         },
         {
           "kind": "records",

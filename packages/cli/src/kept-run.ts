@@ -29,6 +29,7 @@ import {
   sealScratch,
   treeText,
 } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import {
@@ -259,7 +260,7 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
   let parent: string | undefined;
   let read: Rules | undefined;
   try {
-    parent = scratchDir("smithable-kept-", true);
+    parent = scratchDir(scratchPrefix("smithable-kept-"), true);
     const copy = join(parent, "app");
     const clone = git(dir, ["clone", "-q", "--no-hardlinks", "--no-checkout", "--", dir, copy]);
     sealScratch(parent);

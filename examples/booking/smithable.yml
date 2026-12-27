@@ -129,6 +129,7 @@ pages:
     route: /
     landing:
       hero: { button: schedule, secondButton: blog }
+      coming: { records: Session, limit: 6 }
       classes: { records: ClassType }
       estimate:                         # does a monthly pass pay off? Worked out as you type
         calculator:

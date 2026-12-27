@@ -57,16 +57,14 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const model = modelNamed(ir, p.on);
     const table = tableRef(model);
     const created = p.when === "created";
-    const { compile, stored, imports } = formulaCompiler(model, ir);
+    const { given, imports } = formulaCompiler(model, ir);
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
       if (!("formula" in v))
         return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
-      const code = stored(field, compile(v.formula, model, "before"));
-      const datetime = field.type.kind === "scalar" && field.type.name === "datetime";
-      return [`${dataKey(field)}: ${datetime ? `new Date(${code})` : code}`];
+      return [`${dataKey(field)}: ${given(field, v.formula, "before")}`];
     });
     for (const m of imports) formulas.add(m);
     // The lists the set's formulas add up, themselves or through a computed field: the record is

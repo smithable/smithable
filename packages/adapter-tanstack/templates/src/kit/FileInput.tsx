@@ -2,10 +2,12 @@
 // travels as it is; the server reads its kind from its own first bytes and stores it
 // (src/kit/uploads.ts). The form keeps it as JSON text, as its other values are text, and the
 // record stores { file, name, type, size }.
+
 import { ChevronDown, ChevronUp, FilePlus, FileText, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { versioned } from "./file-address";
+import { stripFocus } from "./focus";
 import { fileSize } from "./format";
 import type { FieldControlProps } from "./model";
 import { refusalText } from "./refusal";
@@ -211,6 +213,7 @@ export function FilesInput({
   // until the record is saved.
   const [stored] = useState(() => new Map(parseList(value).map((f, i) => [f.file, i])));
   // Every change is made to the latest list, which a document may join before it is drawn.
+  const root = useRef<HTMLDivElement>(null);
   const latest = useRef(files);
   const seen = useRef(value);
   if (seen.current !== value) {
@@ -266,7 +269,7 @@ export function FilesInput({
     "aria-describedby": describedBy,
   };
   return (
-    <div className="space-y-2" {...aria} {...(full && { role: "group", ...named })}>
+    <div ref={root} className="space-y-2" {...aria} {...(full && { role: "group", ...named })}>
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((f, i) => {
@@ -288,7 +291,11 @@ export function FilesInput({
                     size="icon"
                     aria-label={w.moveEarlier(f.name)}
                     disabled={i === 0}
-                    onClick={() => move(i, i - 1)}
+                    data-part="earlier"
+                    onClick={() => {
+                      move(i, i - 1);
+                      stripFocus(root.current, i - 1, "earlier");
+                    }}
                   >
                     <ChevronUp aria-hidden className="size-4" />
                   </Button>
@@ -298,7 +305,11 @@ export function FilesInput({
                     size="icon"
                     aria-label={w.moveLater(f.name)}
                     disabled={i === files.length - 1}
-                    onClick={() => move(i, i + 1)}
+                    data-part="later"
+                    onClick={() => {
+                      move(i, i + 1);
+                      stripFocus(root.current, i + 1, "later");
+                    }}
                   >
                     <ChevronDown aria-hidden className="size-4" />
                   </Button>
@@ -307,7 +318,11 @@ export function FilesInput({
                     variant="ghost"
                     size="icon"
                     aria-label={w.removeIt(f.name)}
-                    onClick={() => set(latest.current.filter((_, j) => j !== i))}
+                    data-part="remove"
+                    onClick={() => {
+                      set(latest.current.filter((_, j) => j !== i));
+                      stripFocus(root.current, i);
+                    }}
                   >
                     <X aria-hidden className="size-4" />
                   </Button>
