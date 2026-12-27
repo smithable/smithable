@@ -185,7 +185,7 @@ export function Keys({
             setName("");
             setUntil("");
           } catch (error) {
-            setFailure(refusalText(error, w.somethingWentWrong));
+            setFailure(refusalText(error, w.tryAgain));
           }
         }}
       >
@@ -275,7 +275,7 @@ export function Keys({
                       try {
                         await onRevoke(k.id);
                       } catch (error) {
-                        setKept({ id: k.id, why: refusalText(error, w.somethingWentWrong) });
+                        setKept({ id: k.id, why: refusalText(error, w.tryAgain) });
                       }
                     }}
                   >

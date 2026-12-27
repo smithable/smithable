@@ -146,9 +146,7 @@ export function MergeDialog({
       },
       (error) =>
         current &&
-        setFailure(
-          refusalText(error, w.somethingWentWrong, { label: ui.label, fields: ui.fields }),
-        ),
+        setFailure(refusalText(error, w.tryAgain, { label: ui.label, fields: ui.fields })),
     );
     return () => {
       current = false;
@@ -189,7 +187,7 @@ export function MergeDialog({
       });
     } catch (error) {
       setFailure(
-        refusalText(error, w.somethingWentWrong, {
+        refusalText(error, w.tryAgain, {
           label: ui.label,
           fields: ui.fields,
           changes: true,
@@ -355,7 +353,7 @@ export function MergeButton({
       picker.current?.showModal();
     } catch (error) {
       setFailure(
-        refusalText(error, w.somethingWentWrong, {
+        refusalText(error, w.tryAgain, {
           label: dialog.ui.label,
           fields: dialog.ui.fields,
         }),

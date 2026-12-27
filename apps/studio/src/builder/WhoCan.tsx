@@ -92,9 +92,13 @@ export function WhoCan({
       </p>
     );
   const others = authText
-    ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).diagnostics.filter(
-        (d) => !GRID_CODES.includes(d.code),
-      )
+    ? [
+        ...new Set(
+          validateAuth({ path: "smithable.auth.yml", text: authText }, ir)
+            .diagnostics.filter((d) => !GRID_CODES.includes(d.code))
+            .map((d) => d.plain?.message ?? "Open Code to review the sign-in and access settings."),
+        ),
+      ]
     : [];
   // Simple first: sign-in, a sentence for each role and for visitors, the roles and Ask; every
   // grant per kind of record, page and action is Advanced, closed until asked for (A 166). Both
@@ -152,8 +156,8 @@ export function WhoCan({
           <WhyAccess ir={ir} auth={auth} />
           {others.length > 0 && (
             <ul aria-label="Other notes on who can" className="space-y-1 text-xs text-muted">
-              {others.map((d) => (
-                <li key={`${d.code}:${d.message}`}>{d.message}</li>
+              {others.map((note) => (
+                <li key={note}>{note}</li>
               ))}
             </ul>
           )}
@@ -944,10 +948,7 @@ function Roles({ auth, run }: { auth: AuthIR; run: Run }) {
           />
         </div>
       )}
-      <p className="text-xs text-muted">
-        Keys for other programs are not people: set what they reach in Code mode, in
-        smithable.auth.yml (api).
-      </p>
+      <p className="text-xs text-muted">Set what other programs can reach in Code mode.</p>
     </Block>
   );
 }
@@ -1088,11 +1089,9 @@ function Assistant({
         </>
       )}
       <p className="text-xs text-muted">
-        {who === "anyone"
-          ? "Visitors are answered by the wording rules only, never by a model. "
-          : ""}
-        On the hosted service a question uses the owner's allowance, about €0.001 on the current
-        model; a self-hosted app sets ASSISTANT_URL, ASSISTANT_KEY and ASSISTANT_MODEL.
+        {who === "anyone" && "Visitors get answers from the app's built-in rules. "}
+        On smithable.ai, questions use the app owner's allowance. If you host your own app, connect
+        Ask to an AI service in your server settings.
       </p>
     </Block>
   );
