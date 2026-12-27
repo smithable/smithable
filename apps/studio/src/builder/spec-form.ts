@@ -202,7 +202,7 @@ export function labelOf(key: string, schema: JsonSchema): string {
     // An example cut off with its braces leaves no "e.g" behind.
     .replace(/[,\s]*\b(e\.g|i\.e)$/, "");
   if (first && first.length <= 80) return first;
-  return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+  return humanize(key);
 }
 
 /**
