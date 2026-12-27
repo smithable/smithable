@@ -41,12 +41,14 @@ have=$(major node)
 # on PATH, for this run alone.
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   fnm=${FNM_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/fnm}
-  found=$(printf '%s\n' "$fnm"/node-versions/v"$want".*/installation/bin | sort -V | tail -n 1)
-  if [ -x "$found/node" ] && [ "$(major "$found/node")" = "$want" ]; then
+  # Newest first; one half installed or broken is passed over.
+  while IFS= read -r found; do
+    [ -x "$found/node" ] && [ "$(major "$found/node")" = "$want" ] || continue
     echo "verify: this shell runs Node ${have:-none}: using Node $want from $found for this run."
     PATH="$found:$PATH" have=$want
     export PATH
-  fi
+    break
+  done < <(printf '%s\n' "$fnm"/node-versions/v"$want".*/installation/bin | sort -rV)
 fi
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   echo "verify: this shell runs Node ${have:-none}, CI and .node-version say $want: put Node $want first on PATH (\"fnm use\" in this worktree, or \"fnm exec --using=$want scripts/verify.sh\"), then run verify again." >&2

@@ -512,6 +512,10 @@ test("verify.sh takes fnm's Node of CI's major when the shell has another (T5981
         { mode: 0o755 },
       );
     }
+    // A newer one whose binary is gone is passed over.
+    const broken = join(fnm, "node-versions", `v${major + 1}.11.0`, "installation", "bin");
+    mkdirSync(broken, { recursive: true });
+    symlinkSync(join(fnm, "gone"), join(broken, "node"));
     const r = run("packages/cli/src/a.ts", { node: String(major + 1), envx: { FNM_DIR: fnm } });
     assert.equal(r.status, 0, r.err);
     assert.match(
