@@ -52,10 +52,10 @@ export function ownerArg(signedIn: boolean, model: ModelIR, n: Names, row = "row
  * the owner column (the creator's, for a record owned through a reference: only reading reaches
  * through, data.ts), or the model's own rule for an address.
  */
-export function ownCondition(model: ModelIR, n: Names, viewer = "viewer"): string {
+export function ownCondition(model: ModelIR, n: Names): string {
   return addressOwned(model)
-    ? `${n.data}.own(${viewer})`
-    : `eq(${n.table}.${ownerKey(model)}, ${viewer}.id)`;
+    ? `${n.data}.own(viewer)`
+    : `eq(${n.table}.${ownerKey(model)}, viewer.id)`;
 }
 
 /**
@@ -63,10 +63,8 @@ export function ownCondition(model: ModelIR, n: Names, viewer = "viewer"): strin
  * for a record owned through a reference those of the records that are the viewer's own. Who made
  * it says who may change it, not whose it is.
  */
-export function mineCondition(model: ModelIR, n: Names, viewer = "viewer"): string {
-  return model.ownerKind === "through"
-    ? `${n.data}.belongTo(${viewer})`
-    : ownCondition(model, n, viewer);
+export function mineCondition(model: ModelIR, n: Names): string {
+  return model.ownerKind === "through" ? `${n.data}.belongTo(viewer)` : ownCondition(model, n);
 }
 
 /**

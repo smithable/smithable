@@ -921,19 +921,6 @@ export function who(roles: string[]): string {
   return listed([...others, "admins"]);
 }
 
-/**
- * Who may do something with a kind of record, as a sentence: "owner" is each person for the
- * records they own, beside the roles that may for all of them ("Sales users and admins can see
- * all customers; everyone else only the ones they own.").
- */
-export function whoCan(roles: string[], verb: string, things: string): string {
-  if (!roles.includes("owner")) return `Only ${who(roles)} can ${verb} ${things}`;
-  const all = roles.filter((r) => r !== "owner" && r !== "admin").map(roleWord);
-  return all.length
-    ? `${capitalize(listed([...all, "admins"]))} can ${verb} all ${things}; everyone else only the ones they own`
-    : `Each person can ${verb} only the ${things} they own; admins can ${verb} all`;
-}
-
 /** What each page pattern is, in the summary's words (a crud page says what it lists instead). */
 const PATTERN_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } = {
   custom: (p) => `a page of your own (${p.component}), written in code`,

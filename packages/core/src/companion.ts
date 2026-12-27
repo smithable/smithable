@@ -9,7 +9,7 @@ import { validateContent } from "./content.js";
 import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { YamlEditor } from "./edit.js";
-import type { Condition, SpecIR } from "./ir.js";
+import { type Condition, type SpecIR, storesPictures } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
 import { fieldEffect, namedAfter } from "./patterns/shared.js";
@@ -82,9 +82,7 @@ function followValueKeys(
  */
 function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
   const isPicture = (f: SpecIR["models"][number]["fields"][number]) =>
-    !f.formula &&
-    f.type.kind === "scalar" &&
-    (f.type.name === "picture" || f.type.name === "pictures");
+    !f.formula && storesPictures(f);
   const fields = ir.models.find((x) => x.name === m)?.fields ?? [];
   const was = fields.find((f) => f.name === gone);
   if (!was || !isPicture(was)) return;
