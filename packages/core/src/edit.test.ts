@@ -140,6 +140,13 @@ describe("YamlEditor changes only what it targets", () => {
     expect(set("a:\n  f:    # why\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x    # why\n  g: 1\n");
     expect(set("a:\n  f: &v # why\n  g: *v\n", ["a", "f"])).toBe("a:\n  f: &v x # why\n  g: *v\n");
     expect(set("a:\n  f: !!str &v\n", ["a", "f"])).toBe("a:\n  f: !!str &v x\n");
+    const tag = "!<tag:yaml.org,2002:str>";
+    expect(set(`a:\n  f: ${tag} &v # why\n`, ["a", "f"])).toBe(`a:\n  f: ${tag} &v x # why\n`);
+    expect(set(`a: { f: ${tag} , g: 1 }\n`, ["a", "f"])).toBe(`a: { f: ${tag} x , g: 1 }\n`);
+    expect(set('a:\n  "f": &v\n  # why\n  g: 1\n', ["a", "f"])).toBe(
+      'a:\n  "f": &v x\n  # why\n  g: 1\n',
+    );
+    expect(set("a:\r\n  f:\r\n  g: 1\r\n", ["a", "f"])).toBe("a:\r\n  f: x\r\n  g: 1\r\n");
     expect(set("a: { f:, g: 1 }\n", ["a", "f"])).toBe("a: { f: x, g: 1 }\n");
     expect(set("a: { f: , g: 1 }\n", ["a", "f"])).toBe("a: { f: x , g: 1 }\n");
   });
