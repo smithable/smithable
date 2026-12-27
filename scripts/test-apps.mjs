@@ -4832,12 +4832,19 @@ async function codeWithoutMailFlow(dir, port) {
   // Held mail: no SMTP setting from the surroundings can make it reach anyone.
   const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
   try {
-    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
-      body: JSON.stringify({ email: "nobody@example.com", type: "sign-in" }),
-    });
-    if (!sent.ok) throw new Error(`asking for a code gave ${sent.status}`);
+    // A fresh production server counts requests even with mail disabled.
+    for (let i = 1; i <= 21; i++) {
+      const sent = await fetch(
+        `http://localhost:${port}/api/auth/email-otp/send-verification-otp`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+          body: JSON.stringify({ email: `person${i}@acme.example`, type: "sign-in" }),
+        },
+      );
+      if (i === 21 ? sent.status !== 429 : !sent.ok)
+        throw new Error(`code request ${i} gave ${sent.status}`);
+    }
     if (codes() !== before) throw new Error("a code was stored that no mail could carry");
   } finally {
     stop();
@@ -7755,6 +7762,8 @@ async function inputSecurityFlow(dir, base) {
           if (!code) throw new Error(`no code for ${email} in the outbox`);
           return code;
         };
+        // Four people on one network can ask in succession and each gets mail.
+        for (let i = 1; i <= 3; i++) await codeFor(`colleague${i}@example.com`);
         const fresh = await post("/sign-in/email-otp", {
           email: "fresh@example.com",
           otp: await codeFor("fresh@example.com"),
@@ -7774,11 +7783,8 @@ async function inputSecurityFlow(dir, base) {
         const limited = "limited@example.com";
         let last;
         for (let i = 0; i < 5; i++) {
-          // Better Auth's own limit allows three of these in ten seconds.
-          if (i) await new Promise((r) => setTimeout(r, 4000));
           last = await codeFor(limited);
         }
-        await new Promise((r) => setTimeout(r, 4000));
         const before = new Set(readdirSync(outbox));
         const refused = await post("/email-otp/send-verification-otp", {
           email: limited,

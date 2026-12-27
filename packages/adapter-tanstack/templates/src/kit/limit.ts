@@ -1,5 +1,6 @@
-// Smithable app kit: how often one person, or one address, may write. Sign-in and its callbacks
-// are limited by Better Auth itself (3 attempts per 10 seconds in production); this covers the
+// Smithable app kit: how often one person, or one address, may write. In production Better Auth
+// allows each network address 20 requests for an email code and 20 entries per minute, separately,
+// with five tries per code. Other sign-in routes allow 3 attempts per 10 seconds. This covers the
 // app's own server functions: creating, changing and deleting records, booking, inviting, and
 // the sign-in codes it mails.
 // Counts live in memory: the app runs as one process, so that is the whole picture.

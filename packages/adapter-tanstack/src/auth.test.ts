@@ -99,3 +99,14 @@ test("the demo sign-in is gated by DEMO_SIGN_IN at run time, beside the developm
   expect(route).toContain("devRoles={import.meta.env.DEV || demo ? [...ROLES] : undefined}");
   expect(files("src/routes/__root.tsx")).toContain('demo: process.env.DEMO_SIGN_IN === "1"');
 });
+
+test("email sign-in sets only the two per-minute limits and retains five tries per code", () => {
+  const files = crm();
+  const lib = files("src/lib/auth.ts");
+  expect(lib).toContain(`customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 20 },
+      "/sign-in/email-otp": { window: 60, max: 20 },
+    }`);
+  expect(lib).toContain("allowedAttempts: 5");
+  expect(files("README.md")).toContain("20 times a minute");
+});
