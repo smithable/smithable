@@ -1,6 +1,23 @@
 Entry	Example	Test in scripts/test-apps.mjs	Assertion
-smithable.auth.yml.roles	booking	bookingsListFlow	if (await member.locator('[data-kit="filters"]').count()) throw new Error("a member opens the staff's bookings");
-smithable.auth.yml.roles.*.pages	booking	bookingsListFlow	if (await member.locator('[data-kit="filters"]').count()) throw new Error("a member opens the staff's bookings");
+smithable.auth.yml.api	api	apiFlow	if (!listed.items?.some((t) => t.title === "Draft the newsletter")) throw new Error(`listing tasks gave ${JSON.stringify(listed).slice(0, 200)}`);
+smithable.auth.yml.api.actions	status	statusFlow	if (resolved.status !== "resolved") throw new Error(`resolving gave ${JSON.stringify(resolved)}`);
+smithable.auth.yml.api.actions=all	api	apiFlow	if (done.status !== "done") throw new Error(`completing gave ${JSON.stringify(done)}`);
+smithable.auth.yml.api.assistants	status	statusFlow	if (names.join() !== "add,change,describe,find,measure,read,run") throw new Error(`the tools are ${names.join(", ")}`);
+smithable.auth.yml.api.models	status	statusFlow	if ((await api("/maintenances")).status !== 404) throw new Error("a model not offered answered");
+smithable.auth.yml.api.models=all	api	apiFlow	if (!listed.items?.some((t) => t.title === "Draft the newsletter")) throw new Error(`listing tasks gave ${JSON.stringify(listed).slice(0, 200)}`);
+smithable.auth.yml.defaultAccess	api	apiFlow	if (!listed.items?.some((t) => t.title === "Draft the newsletter")) throw new Error(`listing tasks gave ${JSON.stringify(listed).slice(0, 200)}`);
+smithable.auth.yml.defaultAccess=private	booking	bookingsListFlow	if (await member.locator("main tbody tr").count()) throw new Error("a member sees a booking that belongs to someone else");
+smithable.auth.yml.defaultAccess=shared	api	apiFlow	if (!listed.items?.some((t) => t.title === "Draft the newsletter")) throw new Error(`listing tasks gave ${JSON.stringify(listed).slice(0, 200)}`);
+smithable.auth.yml.public	booking	articlesFlow	if ( !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) || (await page.getByText("Secret plans").count()) ) throw new Error("the public blog must show the published post and hide the draft");
+smithable.auth.yml.public.create	booking	landingFlow	if ((await message.count()) !== 1) throw new Error("the visitor's contact message did not reach the admin");
+smithable.auth.yml.public.pages	booking	articlesFlow	if ( !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) || (await page.getByText("Secret plans").count()) ) throw new Error("the public blog must show the published post and hide the draft");
+smithable.auth.yml.public.read	booking	articlesFlow	if ( !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) || (await page.getByText("Secret plans").count()) ) throw new Error("the public blog must show the published post and hide the draft");
+smithable.auth.yml.public.read[].*.where	booking	articlesFlow	if ( !(await page.getByRole("link", { name: "Morning practice" }).isVisible()) || (await page.getByText("Secret plans").count()) ) throw new Error("the public blog must show the published post and hide the draft");
+smithable.auth.yml.roles	booking	bookingsListFlow	if (!mine || denied?.status() !== 403 || (await member.locator('[data-kit="filters"]').count())) throw new Error("a member must see My bookings and be refused the staff list");
+smithable.auth.yml.roles.*.create	booking	bookingFlow	if ((await page.locator("main tbody tr").count()) !== 1) throw new Error("not one booking in My bookings");
+smithable.auth.yml.roles.*.pages	booking	bookingsListFlow	if (!mine || denied?.status() !== 403 || (await member.locator('[data-kit="filters"]').count())) throw new Error("a member must see My bookings and be refused the staff list");
+smithable.auth.yml.roles.*.read	booking	bookingsListFlow	if ((await staffRows.count()) !== 1) throw new Error("staff must see today's booking even though they did not make it");
+smithable.auth.yml.roles.*.write	api	apiFlow	if (changed.status !== "doing") throw new Error(`changing gave ${JSON.stringify(changed)}`);
 smithable.content.yml.languages	booking	languagesFlow	if (!/<html lang="sv"/.test(html)) throw new Error("/sv is not lang=sv");
 smithable.content.yml.languages[]=sv	booking	languagesFlow	if (!/<html lang="sv"/.test(html)) throw new Error("/sv is not lang=sv");
 smithable.content.yml.pages	booking	languagesFlow	if (!html.includes("Hitta ditt lugn")) throw new Error("/sv does not show the Swedish hero");

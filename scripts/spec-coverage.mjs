@@ -93,8 +93,79 @@ const checks = [
   [
     "booking",
     "bookingsListFlow",
-    "a member opens the staff's bookings",
+    "a member must see My bookings and be refused the staff list",
     ["smithable.auth.yml.roles", "smithable.auth.yml.roles.*.pages"],
+  ],
+  [
+    "booking",
+    "bookingsListFlow",
+    "a member sees a booking that belongs to someone else",
+    ["smithable.auth.yml.defaultAccess=private"],
+  ],
+  [
+    "booking",
+    "bookingsListFlow",
+    "staff must see today's booking even though they did not make it",
+    ["smithable.auth.yml.roles.*.read"],
+  ],
+  [
+    "booking",
+    "articlesFlow",
+    "the public blog must show the published post and hide the draft",
+    [
+      "smithable.auth.yml.public",
+      "smithable.auth.yml.public.pages",
+      "smithable.auth.yml.public.read",
+      "smithable.auth.yml.public.read[].*.where",
+    ],
+  ],
+  [
+    "booking",
+    "landingFlow",
+    "the visitor's contact message did not reach the admin",
+    ["smithable.auth.yml.public.create"],
+  ],
+  [
+    "booking",
+    "bookingFlow",
+    "not one booking in My bookings",
+    ["smithable.auth.yml.roles.*.create"],
+  ],
+  ["status", "statusFlow", "a model not offered answered", ["smithable.auth.yml.api.models"]],
+  [
+    "status",
+    "statusFlow",
+    "resolving gave ${JSON.stringify(resolved)}",
+    ["smithable.auth.yml.api.actions"],
+  ],
+  [
+    "status",
+    "statusFlow",
+    'the tools are ${names.join(", ")}',
+    ["smithable.auth.yml.api.assistants"],
+  ],
+  [
+    "api",
+    "apiFlow",
+    "listing tasks gave ${JSON.stringify(listed).slice(0, 200)}",
+    [
+      "smithable.auth.yml.api",
+      "smithable.auth.yml.api.models=all",
+      "smithable.auth.yml.defaultAccess",
+      "smithable.auth.yml.defaultAccess=shared",
+    ],
+  ],
+  [
+    "api",
+    "apiFlow",
+    "changing gave ${JSON.stringify(changed)}",
+    ["smithable.auth.yml.roles.*.write"],
+  ],
+  [
+    "api",
+    "apiFlow",
+    "completing gave ${JSON.stringify(done)}",
+    ["smithable.auth.yml.api.actions=all"],
   ],
   [
     "booking",
@@ -154,6 +225,9 @@ export function evidence(source, links) {
         calls.add(`${n.test.right.value}:${call.callee.name}`);
     }
   }
+  // Match a template verbatim, including its expressions. Keep the actual values in CI failures.
+  const messageOf = (arg) =>
+    arg?.type === "TemplateLiteral" ? source.slice(arg.start + 1, arg.end - 1) : arg?.value;
   const found = new Map();
   for (const [app, flow, message, paths] of links) {
     const fn = program.body.find((n) => n.type === "FunctionDeclaration" && n.id.name === flow);
@@ -162,7 +236,7 @@ export function evidence(source, links) {
         n.type === "IfStatement" &&
         n.consequent.type === "ThrowStatement" &&
         n.consequent.argument.callee?.name === "Error" &&
-        n.consequent.argument.arguments?.[0]?.value === message,
+        messageOf(n.consequent.argument.arguments?.[0]) === message,
     );
     if (!calls.has(`${app}:${flow}`) || matches.length !== 1)
       throw new Error(`Missing or ambiguous running-app check: ${app} ${flow} ${message}`);
