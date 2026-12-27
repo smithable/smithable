@@ -8,12 +8,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -115,6 +116,39 @@ test("a built file of another version gets the page, which is not kept under its
   const gone = await get("/assets/index-00000000.js");
   expect(gone.headers.get("content-type")).toMatch(/html/);
   expect(gone.headers.get("cache-control")).toBe("no-cache");
+});
+
+test("a project read waits for a manifest briefly taken away by a change", async () => {
+  const manifest = join(dir, "smithable.yml");
+  const saved = join(work, "smithable.yml");
+  const marker = join(dir, ".git", "smithable-op-in-progress.json");
+  renameSync(manifest, saved);
+  let response: Promise<Response>;
+  try {
+    const missing = await get("/api/project");
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toMatchObject({
+      output: expect.stringContaining("The project is no longer at"),
+    });
+    writeFileSync(marker, "{}");
+    const before = started().length;
+    let answered = false;
+    response = get("/api/project").then((result) => {
+      answered = true;
+      return result;
+    });
+    // Let Studio reach the check for an active change before putting the manifest back.
+    await vi.waitFor(() => {
+      const checked = started()
+        .slice(before)
+        .some((args) => args.endsWith("rev-parse --absolute-git-dir"));
+      expect(answered || checked).toBe(true);
+    });
+  } finally {
+    renameSync(saved, manifest);
+    rmSync(marker, { force: true });
+  }
+  expect((await response).status).toBe(200);
 });
 
 test("a read of the project and the event stream's opening say alike until the pages are told something", async () => {
