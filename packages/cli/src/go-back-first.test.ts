@@ -351,3 +351,29 @@ test("a picture and samples made again in Studio ask first", async () => {
     held();
   }
 });
+
+test("samples made while another change is cut off are not committed over it", async () => {
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(join(dir, "samples/Customer.yml"), "- { name: Ada }\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "samples"]);
+  const before = head();
+  const model = {
+    name: "fake",
+    tier: "local" as const,
+    location: "local" as const,
+    price: { input: 0, output: 0 },
+    complete: async () => {
+      cutOff();
+      const text = JSON.stringify({ Customer: [{ name: "Cleo" }] });
+      return { text, model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const io = captureIo();
+  const regenerate = async () => 0;
+  expect(await reloadSamples(dir, io, "Customer", { providers: [model], regenerate })).toBe(1);
+  expect(io.stderr).toContain("Another change was interrupted meanwhile");
+  expect(head()).toBe(before);
+  expect(read("samples/Customer.yml")).toContain("Ada");
+  held();
+});
