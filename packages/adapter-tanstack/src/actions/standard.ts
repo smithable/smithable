@@ -263,11 +263,10 @@ export function standardActionServer(
   const a = actionNames(action);
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
-  const { compile, stored, imports } = formulaCompiler(model, ir);
+  const { given: worked, imports } = formulaCompiler(model, ir);
   // A value as code: a literal or a formula on the record ("row"), or what was asked.
   const valueCode = (target: ModelIR, v: StandardActionIR["set"][number], key: string) => {
     const field = target.fields.find((f) => f.name === v.field) as FieldIR;
-    const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
     if ("asked" in v) {
       const stored = dataKey(field);
       const name = JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`);
@@ -282,9 +281,7 @@ export function standardActionServer(
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
     if (!("formula" in v))
       return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-    const code = stored(field, compile(v.formula, model, "row"));
-    // A date and time is stored as a Date; a formula gives its ISO text.
-    return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
+    return `${field.name}: ${worked(field, v.formula, "row")},`;
   };
   if (action.copy)
     return withQuestion(

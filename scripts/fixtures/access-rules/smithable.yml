@@ -25,6 +25,9 @@ models:
   # Conditions on whose a record is, on another person and on another record.
   Sheet: { ownedBy: worker, fields: { note: string!, status: draft | approved, worker: User, checker: User, area: Area } }
   Area: { fields: { name: string! } }
+  # An address owner that may be none, and what a formula may leave empty (T5811).
+  Letter: { ownedBy: reply, fields: { name: string!, main: email!, reply: email, second: email, site: url, tel: phone } }
+  Answer: { ownedBy: to, fields: { body: string!, letter: Letter!, to: email } }
   Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
 
 actions:
@@ -41,6 +44,10 @@ actions:
   recheck: { on: Sheet, when: { checker: not ME() }, set: { checker: ME() } }
   sort: { on: Sheet, when: { status: draft, area: none }, set: { area: } }
   close: { on: Sheet, when: { area: any }, set: { status: approved } }
+  redirect: { on: Letter, set: { reply: (second) } }
+  tidy: { on: Letter, set: { site: (site), tel: (tel), second: (second) } }
+  keepMain: { on: Letter, set: { main: 'IF(name = "None", "", main)' } }
+  answerLetter: { on: Letter, add: { Answer: { body: Thanks, to: (second) } } }
   read: { on: Remark, when: { sheet: any, seen: false }, set: { seen: true } }
 
 payments:
@@ -57,6 +64,8 @@ pages:
   sheets: { crud: Sheet }
   areas: { crud: Area }
   remarks: { crud: Remark }
+  letters: { crud: Letter }
+  answers: { crud: Answer }
   # The users page for a role that is neither everyone's first nor an administrator, and tiles over
   # rooms, which a guest neither reads nor makes.
   team: { users: manage }
