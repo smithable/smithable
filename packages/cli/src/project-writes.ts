@@ -177,20 +177,9 @@ export class ProjectWrites {
         );
         if (!put.ok) return put;
       }
-      // Nothing here stages in the project's index, so what differs there is someone's own.
-      const staged = [
-        "diff",
-        "--cached",
-        "--name-only",
-        "--no-renames",
-        "--relative",
-        "-z",
-        "HEAD",
-      ];
-      const theirs = new Set(git(this.dir, staged).out.split("\0"));
       const result = git(this.dir, ["commit", "-q", "-m", message], env);
-      // The project's index follows for the other files written here, and for these alone.
-      const names = [...asWritten, ...edited.map(([name]) => name)].filter((n) => !theirs.has(n));
+      // The project's index follows for these files alone.
+      const names = [...asWritten, ...edited.map(([name]) => name)];
       const behind = result.ok && names.length ? indexFollows(this.dir, names) : undefined;
       return { ...result, behind };
     } finally {

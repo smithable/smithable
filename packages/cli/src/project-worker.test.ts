@@ -252,6 +252,22 @@ test.each(["here", "in the worker"])(
   },
 );
 
+test("what a tool throws that is no error and no text is said as such, and stops nothing", async () => {
+  const dir = project();
+  tampered(dir);
+  write(
+    dir,
+    "node_modules/drizzle-kit/api.js",
+    "module.exports = { generateSQLiteDrizzleJson: async () => { throw Object.create(null); } };",
+  );
+  write(dir, "src/db/schema.ts", "export {};");
+  const said: string[] = [];
+  const steps = stepsFor(dir, { err: (text) => void said.push(text) });
+  const plan = { name: "x", renames: [], apply: false };
+  expect((await steps.createMigration(plan)) ?? undefined).toBeUndefined();
+  expect(said.join("")).toContain("could not be made here (no reason given);");
+});
+
 /** A project whose drizzle-kit/api writes the loading process's pid to loaded.txt. */
 function marked(): { dir: string; loads: () => number[] } {
   const dir = project();
