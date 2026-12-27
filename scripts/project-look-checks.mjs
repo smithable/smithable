@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { git, ownRepository } from "../packages/cli/dist/git.js";
 import { projectRevision } from "../packages/cli/dist/project-revision.js";
 import { parseTheme, sameLookTheme, TOKEN_NAMES } from "../packages/core/dist/index.js";
-import { lookOutcome, watchLookStatuses } from "./look-outcome.mjs";
+import { lookOutcome, watchLookStatuses } from "./look-outcome-checks.mjs";
 import { P } from "./patience.mjs";
 import { receipt } from "./receipt.mjs";
 

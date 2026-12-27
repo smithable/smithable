@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
-import { lookOutcome, watchLookStatuses } from "./look-outcome.mjs";
+import { lookOutcome, watchLookStatuses } from "./look-outcome-checks.mjs";
 
 test("Apply look's outcome is read when the apply is over, wherever its line is drawn", async (t) => {
   const browser = await chromium.launch();
