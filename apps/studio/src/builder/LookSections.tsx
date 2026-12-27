@@ -1,10 +1,10 @@
 // The Look tab's page sections: their order, a landing page's look, and each section's appearance.
 
 import { HERO_ACROSS, humanize, type PageUx, SECTION_LOOKS } from "@smithable/core";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
-import { PendingInput } from "./pending-edit";
+import { PendingInput, usePendingEdit } from "./pending-edit";
 import { useUxSource } from "./UxSource";
 
 /** A page's sections in the order written: each moves past its neighbour (page-sections.md §2). */
@@ -107,11 +107,16 @@ export function SectionAppearance({
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
-          if (
-            values === "unit" &&
-            !["ledger", "dates"].includes(ux.looks?.[section.name]?.layout ?? "")
-          )
-            return null;
+          if (values === "unit")
+            return !["ledger", "dates"].includes(ux.looks?.[section.name]?.layout ?? "") ? null : (
+              <FigureChoice
+                key={`${section.name}.${key}`}
+                section={humanize(section.name)}
+                dates={ux.looks?.[section.name]?.layout === "dates"}
+                figure={ux.looks?.[section.name]?.figure}
+                set={set}
+              />
+            );
           // A stage hero's list page, by its name (unsaid, the first list in the navigation).
           if (values === "page")
             return heroLayoutOf(section.name) !== "stage" && !current ? null : (
@@ -166,7 +171,7 @@ export function SectionAppearance({
           // Keys whose first value is not the section's own (a hero's overlay and eyebrow): a
           // Default of their own, which takes the key away.
 
-          return values === "text" || values === "unit" ? (
+          return values === "text" ? (
             <label
               key={`${section.name}.${key}`}
               htmlFor={inputId}
@@ -177,7 +182,7 @@ export function SectionAppearance({
                 id={inputId}
                 aria-label={label}
                 defaultValue={String(current ?? "")}
-                placeholder={values === "unit" ? "Unit or false to hide" : "A plan's name"}
+                placeholder="A plan's name"
                 onBlur={(e) => {
                   const value = e.target.value.trim() || "default";
                   if (value !== String(current ?? "default")) void set(value);
@@ -201,6 +206,142 @@ export function SectionAppearance({
             />
           );
         }),
+      )}
+    </div>
+  );
+}
+
+export type Figure = "number" | "unit" | "none";
+
+/** What a ledger row's `figure` in smithable.ux.yml says: no key, a unit's text, or false. */
+export const figureChoice = (figure: string | false | undefined): Figure =>
+  figure === undefined ? "number" : figure === false ? "none" : "unit";
+
+/** setSectionLook's value for a choice; a unit left empty takes the key away. */
+export const figureValue = (choice: Figure, unit = ""): string =>
+  choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
+
+/** A ledger's `figure` as the file holds it: a unit's text (any text), false, or no key. */
+type Stored = string | false | undefined;
+
+/**
+ * What the control knows beyond the file: what a save on its way will leave there; for "with a
+ * unit" picked before one is typed, what the file was to say when it was picked; and a unit
+ * whose save was refused, which stays in the box.
+ */
+export type FigureState = { sent?: { figure: Stored }; asked?: { over: Stored }; draft?: string };
+type Step = { state: FigureState; send?: string };
+
+const coming = ({ sent }: FigureState, figure: Stored) => (sent ? sent.figure : figure);
+
+/** What setSectionLook writes for a value sent to it: three of its words are not units. */
+const written = (value: string): Stored =>
+  value === "false" ? false : value === "default" || value === "inherit" ? undefined : value;
+
+export function figureView(state: FigureState, figure: Stored) {
+  if (!state.sent && state.draft !== undefined)
+    return { choice: "unit" as const, unit: state.draft };
+  const will = coming(state, figure);
+  return {
+    choice: state.asked && state.asked.over === will ? ("unit" as const) : figureChoice(will),
+    unit: typeof will === "string" ? will : "",
+  };
+}
+
+/** A unit not in the file yet: on its way there, or refused. */
+export const figureUnsaved = ({ sent, draft }: FigureState) =>
+  draft !== undefined || typeof sent?.figure === "string";
+
+/** The choice picked in the list. A unit has nothing to write until one is typed. */
+export function figurePick(state: FigureState, figure: Stored, next: Figure): Step {
+  const will = coming(state, figure);
+  if (next === "unit")
+    return {
+      state: { sent: state.sent, asked: typeof will === "string" ? undefined : { over: will } },
+    };
+  const left = next === "none" ? false : undefined;
+  if (left === will) return { state: { sent: state.sent } };
+  return { state: { sent: { figure: left } }, send: figureValue(next) };
+}
+
+/** The last save sent is answered: saved and read again, or refused. */
+export function figureAnswered({ asked }: FigureState, value: string, ok: boolean): FigureState {
+  return !ok && typeof written(value) === "string" ? { draft: value } : { asked };
+}
+
+/** The unit box left. Empty, it takes a unit away and touches nothing else. */
+export function figureTyped(state: FigureState, figure: Stored, text: string): Step {
+  const will = coming(state, figure);
+  const unit = text.trim();
+  // As it was: the unit the file will hold, or an empty box where it will hold none.
+  if (unit === (typeof will === "string" ? will.trim() : ""))
+    return figurePick({ sent: state.sent }, figure, "unit");
+  const value = figureValue("unit", unit);
+  return { state: { sent: { figure: written(value) } }, send: value };
+}
+
+/** A ledger row's or a dated card's figure: the number, the number with a unit (then typed), or none. */
+export function FigureChoice({
+  section,
+  dates = false,
+  figure,
+  set,
+}: {
+  section: string;
+  /** Dates show a number only with its unit: without one, money alone. */
+  dates?: boolean;
+  figure: string | false | undefined;
+  set: (value: string) => unknown;
+}) {
+  const controlId = useId();
+  const unitId = useId();
+  const [state, setState] = useState<FigureState>({});
+  const sends = useRef(0);
+  const { choice, unit } = figureView(state, figure);
+  // The box takes a unit on its way, or a refused one, as its saved text; neither is saved yet.
+  usePendingEdit(figureUnsaved(state));
+  const label = `Figure of ${section}`;
+  const apply = ({ state: next, send: value }: Step) => {
+    setState(next);
+    if (value === undefined) return;
+    const mine = ++sends.current;
+    const answered = (ok: boolean) => {
+      if (mine === sends.current) setState((now) => figureAnswered(now, value, ok));
+    };
+    void Promise.resolve(set(value)).then(
+      (ok) => answered(ok !== false),
+      () => answered(false),
+    );
+  };
+  return (
+    <div className="space-y-1">
+      <label htmlFor={controlId} className="flex items-center justify-between gap-2">
+        <span>{label}</span>
+        <Select
+          id={controlId}
+          aria-label={label}
+          value={choice}
+          options={[
+            ["number", dates ? "Show money only" : "Show the number"],
+            ["unit", "Show it with a unit"],
+            ["none", "Leave it out"],
+          ]}
+          onChange={(event) => apply(figurePick(state, figure, event.target.value as Figure))}
+          className="w-44"
+        />
+      </label>
+      {choice === "unit" && (
+        <label htmlFor={unitId} className="flex items-center justify-between gap-2">
+          <span>Unit of {section}</span>
+          <PendingInput
+            id={unitId}
+            aria-label={`Unit of ${section}`}
+            defaultValue={unit}
+            placeholder="min"
+            onBlur={(e) => apply(figureTyped(state, figure, e.target.value))}
+            className="h-8 w-44 rounded border border-line px-2 text-xs"
+          />
+        </label>
       )}
     </div>
   );

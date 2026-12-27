@@ -295,7 +295,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "draft",
     "placed",
     "shipped",
-    "canceled",
+    "cancelled",
   ]);
   // A landing page's sections by name (those with a look), and each one's looks.
   const home = (marked: string) => {

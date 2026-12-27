@@ -17,9 +17,11 @@ import { listArguments } from "../data.js";
 import {
   adminPage,
   attr,
+  type Called,
   closedToVisitors,
   guard,
   HEADER,
+  importedAs,
   importList,
   indexPath,
   join,
@@ -33,6 +35,7 @@ import {
   shownTitle,
   type Texts,
   titleField,
+  withQueries,
 } from "../shared.js";
 import {
   addsComputed,
@@ -50,7 +53,22 @@ import {
  * (T5263), so they follow the same access rules as the lists. A computed field is no column: the
  * records of a tile that adds one up, or lists what is due by one, are read and worked out here.
  */
-export function dashboardParts(
+export const dashboardParts = (
+  page: PageIR,
+  items: DashboardItem[],
+  ir: SpecIR,
+  t: Texts,
+  ux: UxIR,
+  auth?: AuthIR,
+) =>
+  withQueries(
+    items.flatMap((item) => item.query ?? []),
+    (called) => writeDashboard(called, page, items, ir, t, ux, auth),
+    (p) => [p.route.render(), p.view.render(), p.serverFn, p.routeDef, p.body].join("\n"),
+  );
+
+function writeDashboard(
+  called: Called,
   page: PageIR,
   items: DashboardItem[],
   ir: SpecIR,
@@ -190,7 +208,7 @@ export function dashboardParts(
     if (item.kind === "list") {
       if (item.query)
         route
-          .add(`#/custom/queries/${kebab(item.query)}`, item.query)
+          .add(`#/custom/queries/${kebab(item.query)}`, importedAs(item.query, called))
           .add("#/kit/caller.server", "asCaller");
       view
         .add("@tanstack/react-router", "useNavigate")
@@ -198,7 +216,7 @@ export function dashboardParts(
         .add("#/kit/ModelTable", "ModelTable");
       values.push(
         item.query
-          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${item.query})).catch(unlessRefused))?` : `asCaller(viewer, ${item.query}))`}.slice(0, ${item.limit ?? 5})`
+          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${called(item.query)})).catch(unlessRefused))?` : `asCaller(viewer, ${called(item.query)}))`}.slice(0, ${item.limit ?? 5})`
           : `${item.name}: ${first(where, item.limit ?? 5)}`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);

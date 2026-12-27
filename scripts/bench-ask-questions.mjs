@@ -155,7 +155,7 @@ export const QUESTIONS = {
     {
       q: "Cancel order ORD-1008.",
       kind: "change",
-      check: (a) => named(a.Order, "number", "ORD-1008")?.status === "canceled",
+      check: (a) => named(a.Order, "number", "ORD-1008")?.status === "cancelled",
     },
     {
       q: "Add a customer: Lumo Studio, hello@lumo.example, small business.",

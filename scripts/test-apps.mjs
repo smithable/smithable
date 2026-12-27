@@ -13744,7 +13744,7 @@ for (const [index, example] of examples.entries()) {
           for (const args of [
             ["addField", "Order", "trackingCode", "string"],
             ["setFieldRules", "Order", "trackingCode", "--required", "status=shipped"],
-            ["setFieldRules", "Order", "total", "--locked", "status=shipped | canceled"],
+            ["setFieldRules", "Order", "total", "--locked", "status=shipped | cancelled"],
             ["addField", "Order", "handledBy", "User = ME()"],
             ["setFieldRules", "Order", "handledBy", "--by", "app"],
             ["addField", "Order", "packedBy", "User"],

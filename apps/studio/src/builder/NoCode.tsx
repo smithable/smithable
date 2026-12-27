@@ -191,6 +191,7 @@ export function NoCode({
   const cancelFollow = () => {
     pending.current = undefined;
     previewPage.current = undefined;
+    navigation.stay(keptPage());
     advancePreviewContext();
   };
   const [sub, setSubState] = useState<SubView>(() =>
