@@ -105,7 +105,11 @@ test("the focus and what is chosen are seen in a contrast theme", {
       [page.getByRole("link", { name: "Here" }), page.getByRole("link", { name: "There" })],
       [page.getByText("Chosen chip"), page.getByText("Other chip")],
     ])
-      assert.notEqual((await look(chosen)).fill, (await look(other)).fill, await chosen.innerText());
+      assert.notEqual(
+        (await look(chosen)).fill,
+        (await look(other)).fill,
+        await chosen.innerText(),
+      );
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();
