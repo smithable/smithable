@@ -61,6 +61,29 @@ function inventory() {
 // A reviewed link from an entry to an observable check in scripts/test-apps.mjs.
 // The third column is the ID passed to specFailed in the running flow.
 const checks = [
+  ["records", "publicAskFlow", "visitor-ask", ["smithable.auth.yml.assistant.for=anyone"]],
+  ["records", "publicAskFlow", "member-all", ["smithable.auth.yml.roles.*=all"]],
+  ["ultra", "reviewAndAskFlow", "review-all", ["smithable.auth.yml.roles.*.review=all"]],
+  ["ultra", "reviewAndAskFlow", "read-only-ask", ["smithable.auth.yml.assistant.may=read"]],
+  [
+    "api",
+    "askPanelFlow",
+    "confirm-change",
+    ["smithable.auth.yml.assistant.may", "smithable.auth.yml.assistant.may=change"],
+  ],
+  ["api", "apiAuthFlow", "google-button", ["smithable.auth.yml.signIn.providers[]=google"]],
+  ["api", "apiAuthFlow", "facebook-button", ["smithable.auth.yml.signIn.providers[]=facebook"]],
+  ["api", "apiAuthFlow", "default-member", ["smithable.auth.yml.defaultRole"]],
+  ["api", "apiAuthFlow", "listed-owner", ["smithable.auth.yml.admins"]],
+  ["api", "apiAuthFlow", "except-note", ["smithable.auth.yml.api.except"]],
+  ["api", "apiAuthFlow", "delete-tool", ["smithable.auth.yml.api.assistants.delete"]],
+  ["api", "apiAuthFlow", "no-actions", ["smithable.auth.yml.roles.*.actions=none"]],
+  [
+    "api",
+    "apiAuthFlow",
+    "all-actions",
+    ["smithable.auth.yml.roles.*.actions", "smithable.auth.yml.roles.*.actions=all"],
+  ],
   ["product", "productAccessFlow", "no-sign-in", ["smithable.auth.yml.signIn=none"]],
   [
     "crm",

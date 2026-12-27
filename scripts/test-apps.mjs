@@ -3896,6 +3896,274 @@ async function callFlow(dir, base, receiver) {
   }
 }
 
+function keyMaker(page, base) {
+  const keys = page.locator('[data-kit="keys"]');
+  return async (purpose, role) => {
+    await keys.getByLabel("What it is for").fill(purpose);
+    await keys.getByLabel("Role").selectOption(role);
+    await keys.getByRole("button", { name: "Make a key" }).click();
+    const shown = keys.locator('[data-part="key"]');
+    await shown.waitFor({ timeout: 10000 * P });
+    const key = await shown.textContent();
+    await open(page, `${base}/team`);
+    return key;
+  };
+}
+
+// These are the last steps in disposable projects. Use the same CLI and generated
+// server as the earlier walk, with no external mail or provider requests.
+async function authPreview(dir, port, operations, env, check) {
+  for (const args of operations) {
+    const result = smithable(dir, "op", ...args);
+    if (result.code !== 0) throw new Error(result.out);
+  }
+  const stop = await serve(dir, port + APP_PORT.dev, "dev", {
+    DEV_DOOR_SECRET: DOOR_SECRET,
+    MAIL_MODE: "outbox",
+    ...env,
+  });
+  try {
+    const browser = await chromium.launch();
+    try {
+      await check(browser, `http://localhost:${port + APP_PORT.dev}`);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    stop();
+  }
+}
+
+async function askQuestion(page, question) {
+  await page.locator('[data-kit="ask-launch"]').click();
+  const sheet = page.getByRole("region", { name: "Ask" });
+  await sheet.getByLabel("Question").fill(question);
+  await sheet.getByRole("button", { name: "Ask", exact: true }).click();
+  const answer = sheet.locator("[data-answer]").first();
+  await answer.waitFor({ timeout: 15000 * P });
+  return answer;
+}
+
+async function publicAskFlow(dir, port) {
+  // newAddressFlow already checked this visitor had no Ask and this member got 403.
+  await authPreview(
+    dir,
+    port,
+    [
+      ["grant", "member", "all"],
+      ["setAssistant", "anyone"],
+    ],
+    {},
+    async (browser, base) => {
+      const page = await browser.newPage();
+      await open(page, `${base}/items`);
+      const answer = await askQuestion(page, "how many cards");
+      await answer.getByText("From your records").waitFor();
+      const count = Number(await answer.locator(".text-2xl").textContent());
+      if (
+        specFailed(
+          "visitor-ask",
+          count < 1 || count !== query(dir, "select count(*) n from items")[0].n,
+        )
+      )
+        throw new Error("a visitor must get the public card count");
+      await signInAs(page, base, "member");
+      await open(page, `${base}/items/new`);
+      if (specFailed("member-all", !(await page.locator("main form").first().isVisible())))
+        throw new Error("a member with all permissions must get the new card form");
+    },
+  );
+}
+
+async function reviewAndAskFlow(dir, port) {
+  const stand = await standInModel();
+  try {
+    await authPreview(
+      dir,
+      port,
+      [["grant", "member", "review", "all"]],
+      {
+        ASSISTANT_URL: stand.url,
+        ASSISTANT_MODEL: "stand-in",
+      },
+      async (browser, base) => {
+        const page = await browser.newPage();
+        await signInAs(page, base, "member");
+        // The same role was refused on the same page before the grant.
+        await open(page, `${base}/upload-review`);
+        if (specFailed("review-all", !(await page.locator('[data-kit="review"]').isVisible())))
+          throw new Error("a member granted review of all files must reach the review queue");
+        const staff = await browser.newPage();
+        await signInAs(staff, base, "staff");
+        await open(staff, `${base}/guides`);
+        const answer = await askQuestion(staff, "start the newsletter draft");
+        await answer.getByText("I can only start tasks here.").waitFor();
+        if (
+          specFailed(
+            "read-only-ask",
+            !stand.tools.includes("read") ||
+              stand.tools.some((name) => ["add", "change", "run", "delete"].includes(name)) ||
+              (await answer.locator("[data-proposal]").count()),
+          )
+        )
+          throw new Error("read-only Ask must offer reading without proposing changes");
+      },
+    );
+  } finally {
+    stand.close();
+  }
+}
+
+// First sign-in through the email form, never the dev buttons that assign a role.
+async function firstRole(browser, base, dir, email) {
+  const page = await browser.newPage();
+  const outbox = join(dir, "data/mail/outbox");
+  const files = () =>
+    existsSync(outbox) ? readdirSync(outbox).filter((f) => f.endsWith(".eml")) : [];
+  const previous = new Set(files());
+  await open(page, `${base}/sign-in`);
+  await page.locator("#sign-in-email").fill(email);
+  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-code").waitFor();
+  let code;
+  for (let i = 0; i < 100 * P && !code; i++) {
+    for (const file of files()) {
+      if (previous.has(file)) continue;
+      const mail = readFileSync(join(outbox, file), "utf8");
+      if (mail.includes(`To: ${email}`))
+        code = /\b(\d{3}) ?(\d{3})\b/
+          .exec(
+            mail
+              .split(/\r?\n\r?\n/)
+              .slice(1)
+              .join("\n"),
+          )
+          ?.slice(1)
+          .join("");
+    }
+    if (!code) await page.waitForTimeout(100);
+  }
+  if (!code) throw new Error("no sign-in code in the local outbox");
+  await page.locator("#sign-in-code").fill(code);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL((url) => url.pathname !== "/sign-in");
+  await page.close();
+  return query(dir, "select email, role from user where email_verified=1").find(
+    (row) => row.email === email,
+  )?.role;
+}
+
+async function apiAuthFlow(dir, port) {
+  // Identical placeholders in both previews isolate the provider list. Never click either button.
+  const env = {
+    GOOGLE_CLIENT_ID: "fixture",
+    GOOGLE_CLIENT_SECRET: "fixture",
+    FACEBOOK_CLIENT_ID: "fixture",
+    FACEBOOK_CLIENT_SECRET: "fixture",
+  };
+  const providers = async (browser, base) => {
+    const page = await browser.newPage();
+    await open(page, `${base}/sign-in`);
+    await page.locator("#sign-in-email").waitFor();
+    const offered = (name) =>
+      page.getByRole("button", { name: `Continue with ${name}`, exact: true }).isVisible();
+    return { google: await offered("Google"), facebook: await offered("Facebook") };
+  };
+  let before;
+  await authPreview(dir, port, [], env, async (browser, base) => {
+    before = await providers(browser, base);
+  });
+  await authPreview(
+    dir,
+    port,
+    [
+      ["grant", "member", "write", "none"],
+      ["grant", "member", "actions", "all"],
+      ["grant", "assistant", "actions", "none"],
+      [
+        "setApi",
+        "all",
+        "--actions",
+        "all",
+        "--except",
+        "Note",
+        "--assistants",
+        "true",
+        "--assistants-delete",
+        "true",
+      ],
+      ["setProviders", "email", "google", "facebook"],
+      ["setSignUp", "anyone"],
+    ],
+    env,
+    async (browser, base) => {
+      const after = await providers(browser, base);
+      if (specFailed("google-button", before.google || !after.google))
+        throw new Error("Google must appear only when configured");
+      if (specFailed("facebook-button", before.facebook || !after.facebook))
+        throw new Error("Facebook must appear only when configured");
+      const owner = "owner@acme.dev";
+      const newcomer = "new-member@example.com";
+      if (query(dir, "select email from user").some((row) => [owner, newcomer].includes(row.email)))
+        throw new Error("the first sign-in needs new accounts");
+      const ordinary = await firstRole(browser, base, dir, newcomer);
+      const listed = await firstRole(browser, base, dir, owner);
+      if (specFailed("default-member", ordinary !== "member"))
+        throw new Error("an uninvited new account must get the member role");
+      if (specFailed("listed-owner", listed !== "admin" || ordinary === "admin"))
+        throw new Error("only the listed account must become an administrator");
+
+      const page = await browser.newPage();
+      await signInAs(page, base, "admin");
+      await open(page, `${base}/team`);
+      const make = keyMaker(page, base);
+      const member = await make("Action only", "member");
+      const assistant = await make("Write only", "assistant");
+      const call = (key, path, method = "GET", body) =>
+        fetch(`${base}/api/v1${path}`, {
+          method,
+          headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const tasks = await call(member, "/tasks");
+      const notes = await call(member, "/notes");
+      if (specFailed("except-note", tasks.status !== 200 || notes.status !== 404))
+        throw new Error("the API must expose tasks and omit notes");
+      const tools = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${member}`, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      });
+      const names = (await tools.json()).result.tools.map((tool) => tool.name);
+      if (specFailed("delete-tool", !names.includes("delete")))
+        throw new Error("the assistant must offer the enabled delete tool");
+      const [project] = (await (await call(member, "/projects")).json()).items;
+      const created = await call(assistant, "/tasks", "POST", {
+        title: "Separate actions from edits",
+        project: project.id,
+      });
+      if (created.status !== 201) throw new Error("could not create the fixture task");
+      const task = `/tasks/${(await created.json()).id}`;
+      const action = `${task}/actions/complete`;
+      const edit = await call(assistant, task, "PATCH", { status: "doing" });
+      const denied = await call(assistant, action, "POST");
+      if (specFailed("no-actions", edit.status !== 200 || denied.status !== 403))
+        throw new Error("the assistant must be able to edit but not complete the task");
+      const refused = await call(member, task, "PATCH", { status: "todo" });
+      const completed = await call(member, action, "POST");
+      if (
+        specFailed(
+          "all-actions",
+          refused.status !== 403 ||
+            completed.status !== 200 ||
+            (await completed.json()).status !== "done",
+        )
+      )
+        throw new Error("the member must be able to complete but not edit the task");
+    },
+  );
+}
+
 /**
  * The trash through the API (docs/design/trash.md §4), with tasks in a trash: a delete moves a
  * task there; reading it answers 410 with the restore address; ?trashed=true lists it for a key
@@ -3908,17 +4176,7 @@ async function apiTrashFlow(base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/team`);
-    const keys = page.locator('[data-kit="keys"]');
-    const make = async (purpose, role) => {
-      await keys.getByLabel("What it is for").fill(purpose);
-      await keys.getByLabel("Role").selectOption(role);
-      await keys.getByRole("button", { name: "Make a key" }).click();
-      const shown = keys.locator('[data-part="key"]');
-      await shown.waitFor({ timeout: 10000 * P });
-      const key = await shown.textContent();
-      await open(page, `${base}/team`);
-      return key;
-    };
+    const make = keyMaker(page, base);
     const admin = await make("Trash admin", "admin");
     const assistant = await make("Trash assistant", "assistant");
     const member = await make("Team member", "member");
@@ -8002,11 +8260,14 @@ async function sessionFlow(base) {
  * task, it proposes changing "Draft the newsletter" to doing; anything else, a short reply.
  */
 async function standInModel() {
+  const tools = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
-      const last = String(JSON.parse(body || "{}").messages?.at(-1)?.content ?? "");
+      const request = JSON.parse(body || "{}");
+      tools.push(...(request.tools ?? []).map((t) => t.function.name));
+      const last = String(request.messages?.at(-1)?.content ?? "");
       const call = {
         id: "1",
         type: "function",
@@ -8019,9 +8280,10 @@ async function standInModel() {
           }),
         },
       };
-      const reply = /start/i.test(last)
-        ? { choices: [{ message: { content: "Shall I start it?", tool_calls: [call] } }] }
-        : { choices: [{ message: { content: "I can only start tasks here." } }] };
+      const reply =
+        /start/i.test(last) && tools.includes("change")
+          ? { choices: [{ message: { content: "Shall I start it?", tool_calls: [call] } }] }
+          : { choices: [{ message: { content: "I can only start tasks here." } }] };
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ ...reply, usage: { prompt_tokens: 10, completion_tokens: 5 } }));
     });
@@ -8029,7 +8291,7 @@ async function standInModel() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   // It serves while the app does, and never keeps the run from ending.
   server.unref();
-  return { url: `http://127.0.0.1:${server.address().port}` };
+  return { url: `http://127.0.0.1:${server.address().port}`, tools, close: () => server.close() };
 }
 
 /**
@@ -8685,7 +8947,8 @@ async function askPanelFlow(dir, base) {
     await card.getByText("Done.").waitFor({ timeout: 10000 * P });
     const after = query(dir, "select status from tasks where title = 'Draft the newsletter'")[0]
       ?.status;
-    if (after !== "doing") throw new Error(`after confirming the task is ${after}`);
+    if (specFailed("confirm-change", after !== "doing"))
+      throw new Error(`after confirming the task is ${after}`);
     const logged = query(dir, "select details from audit_log order by id desc limit 1")[0]?.details;
     if (!String(logged).includes('"through":"Ask"'))
       throw new Error(`the change was logged as ${logged}`);
@@ -14532,6 +14795,9 @@ test("the session cookie's name and attributes", async () => {
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);
     }
+    if (example === "records") await publicAskFlow(dir, port);
+    if (example === "ultra") await reviewAndAskFlow(dir, port);
+    if (example === "api") await apiAuthFlow(dir, port);
     specResults.set(example, checks.finish());
   } catch (error) {
     // A step's failure is reported already; anything else (a mistake in this script) is not,
