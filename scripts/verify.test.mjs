@@ -498,9 +498,38 @@ test("a full run waits for the load to fall below the cores, no longer than VERI
   }
 });
 
+test("verify.sh takes fnm's Node of CI's major when the shell has another (T5981)", () => {
+  const major = Number(process.versions.node.split(".")[0]);
+  const fnm = mkdtempSync(join(tmpdir(), "smithable-fnm-"));
+  try {
+    // A node that says it is the next major and otherwise is this one; the newest of two is taken.
+    for (const version of ["9.0", "10.0"]) {
+      const bin = join(fnm, "node-versions", `v${major + 1}.${version}`, "installation", "bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(
+        join(bin, "node"),
+        `#!/bin/sh\ncase "$2" in *versions.node*) echo ${major + 1} ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+        { mode: 0o755 },
+      );
+    }
+    const r = run("packages/cli/src/a.ts", { node: String(major + 1), envx: { FNM_DIR: fnm } });
+    assert.equal(r.status, 0, r.err);
+    assert.match(
+      r.out,
+      new RegExp(`runs Node ${major}: using Node ${major + 1} from .*v${major + 1}\\.10\\.0`),
+    );
+  } finally {
+    rmSync(fnm, { recursive: true, force: true });
+  }
+});
+
 test("verify.sh asks first for CI's Node major and a worktree's own node_modules, and names the fix (T4195)", () => {
   const major = Number(process.versions.node.split(".")[0]);
-  const other = run("packages/cli/src/a.ts", { node: String(major + 1) });
+  // No fnm folder to take another Node from.
+  const other = run("packages/cli/src/a.ts", {
+    node: String(major + 1),
+    envx: { FNM_DIR: "/nonexistent" },
+  });
   assert.equal(other.status, 1);
   assert.match(
     other.err,
