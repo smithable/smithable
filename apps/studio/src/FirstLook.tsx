@@ -52,8 +52,8 @@ export function FirstLook({
     project.themes.map((t) => t.name),
     seed,
   );
-  // The adapter writes a theme's CSS; it is loaded beside the picker, as the look editor loads it.
-  const [adapter] = useState(() => import("@smithable/adapter-tanstack"));
+  // What writes a theme's CSS is loaded beside the picker, without the rest of the adapter.
+  const [adapter] = useState(() => import("@smithable/adapter-tanstack/themes"));
   const [pictures, setPictures] = useState<PictureStyles>();
   const [pictureStep, setPictureStep] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState<string>();

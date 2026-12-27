@@ -4,7 +4,7 @@
 
 import { Card } from "#/components/ui/card";
 import { type Bucket, stack } from "./aggregate";
-import { bucketName, chartTitle, formatNumber } from "./Dashboard";
+import { bucketName, ChartValues, chartTitle, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
@@ -16,6 +16,8 @@ const H = 160;
 const PAD = 12;
 /** Room under a line for its periods' names. */
 const LABELS = 18;
+/** Room for a line more, the year of the periods of another year. */
+const YEARS = 12;
 /** Characters narrower than most, in a common sans font at 10px: at most 6 units, or 8. */
 const NARROW = /[a-ln-vx-z .,:;'"!?|()[\]\-_/]/;
 const MIDDLE = /[A-LN-VX-Z0-9#&+=*$]/;
@@ -115,7 +117,7 @@ export function Chart({
     }));
     const bars = buckets.map((b) => ({
       key: b.key,
-      name: bucketName(b.key, period, labels),
+      ...bucketName(b.key, period, labels, app.timeZone),
       parts: b.parts ?? {},
     }));
     const shown = (value: number | null) => formatNumber(kind, value, app);
@@ -180,13 +182,15 @@ export function Chart({
   }
   const rows = buckets.map((b) => ({
     key: b.key,
-    name: bucketName(b.key, period, labels),
+    ...bucketName(b.key, period, labels, app.timeZone),
     value: b.value,
   }));
   const shown = (value: number | null) => formatNumber(kind, value, app);
   // A pie draws shares of a positive whole: a negative number, or nothing at all, has none.
   const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
   const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
+  const slices = shares && view !== "line" ? rows.filter((r) => (r.value ?? 0) > 0) : [];
+  const crowded = slices.length > 5;
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
       {title}
@@ -196,33 +200,46 @@ export function Chart({
         <>
           {view === "line" ? (
             <LineMarks rows={rows} shown={shown} />
-          ) : shares ? (
-            <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          ) : shares && !crowded ? (
+            <Shares rows={slices} total={total} donut={view === "donut"} shown={shown} />
           ) : (
-            <p className="mt-4 text-muted-foreground">{w.noShares}</p>
+            <p className="mt-4 text-muted-foreground">{crowded ? w.tooManySlices : w.noShares}</p>
           )}
-          <details className="mt-4 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
-            <table className="mt-2 w-full">
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <th scope="row" className="py-1 text-left font-normal">
-                      {r.name}
-                    </th>
-                    <td className="py-1 text-right tabular-nums">{shown(r.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
+          <ChartValues rows={rows} shown={shown} open={crowded} />
         </>
       )}
     </Card>
   );
 }
 
-type Row = { key: string; name: string; value: number | null };
+/** The names under a drawing's marks, and on a line under them the year of those of another year. */
+function AxisNames({
+  names,
+  x,
+  space,
+}: {
+  names: Named[];
+  x: (i: number) => number;
+  space: number;
+}) {
+  return [names.map((n) => n.short), names.map((n) => n.year ?? "")].map((line, row) =>
+    axisLabels(line, x, space).map((l) => (
+      <text
+        key={`${names[l.i]?.key}-${row}`}
+        aria-hidden
+        x={l.at}
+        y={H + LABELS - 4 + row * YEARS}
+        textAnchor="middle"
+        className="fill-muted-foreground text-[10px]"
+      >
+        {l.text}
+      </text>
+    )),
+  );
+}
+
+type Named = { key: string; name: string; short: string; year?: string };
+type Row = Named & { value: number | null };
 
 /** The line: a point per period, broken where a period has no number, its names under it; below
  * zero too, with the zero line drawn. */
@@ -245,7 +262,7 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
   return (
     <div className="mt-6">
       <svg
-        viewBox={`0 0 ${W} ${H + LABELS}`}
+        viewBox={`0 0 ${W} ${H + LABELS + (rows.some((r) => r.year) ? YEARS : 0)}`}
         className="w-full"
         role="img"
         aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
@@ -260,29 +277,18 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
           ),
         )}
         {/* Each period's name under its own point, whatever the card's width. */}
-        {axisLabels(
-          rows.map((r) => r.name),
-          x,
-          rows.length > 1 ? (W - 2 * PAD) / (rows.length - 1) : W - 2 * PAD,
-        ).map((l) => (
-          <text
-            key={rows[l.i]?.key}
-            aria-hidden
-            x={l.at}
-            y={H + LABELS - 4}
-            textAnchor="middle"
-            className="fill-muted-foreground text-[10px]"
-          >
-            {l.text}
-          </text>
-        ))}
+        <AxisNames
+          names={rows}
+          x={x}
+          space={rows.length > 1 ? (W - 2 * PAD) / (rows.length - 1) : W - 2 * PAD}
+        />
       </svg>
     </div>
   );
 }
 
 type Part = { key: string; name: string; slot: number };
-type SplitBar = { key: string; name: string; parts: Record<string, number | null> };
+type SplitBar = Named & { parts: Record<string, number | null> };
 
 /**
  * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
@@ -321,7 +327,7 @@ function SplitBars({
   return (
     <div className="mt-6">
       <svg
-        viewBox={`0 0 ${W} ${H + LABELS}`}
+        viewBox={`0 0 ${W} ${H + LABELS + (bars.some((b) => b.year) ? YEARS : 0)}`}
         className="w-full"
         role="img"
         aria-label={bars
@@ -353,28 +359,29 @@ function SplitBars({
           }),
         )}
         <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
-        {axisLabels(
-          bars.map((b) => b.name),
-          (i) => PAD + i * band + band / 2,
-          band,
-        ).map((l) => (
-          <text
-            key={bars[l.i]?.key}
-            aria-hidden
-            x={l.at}
-            y={H + LABELS - 4}
-            textAnchor="middle"
-            className="fill-muted-foreground text-[10px]"
-          >
-            {l.text}
-          </text>
-        ))}
+        <AxisNames names={bars} x={(i) => PAD + i * band + band / 2} space={band} />
       </svg>
     </div>
   );
 }
 
-/** A pie or a donut: each share an arc of one circle's stroke, with its color named beside it. */
+/** A point on a ring. Rounding keeps the SVG stable between the server and the browser. */
+function ringPoint(radius: number, share: number): string {
+  const angle = ((share % 100) / 100) * (2 * Math.PI);
+  const rounded = (coordinate: number) => Number(coordinate.toFixed(6));
+  return `${rounded(50 + radius * Math.cos(angle))} ${rounded(50 + radius * Math.sin(angle))}`;
+}
+
+/** Adjacent sectors share endpoints. Fills avoid the joins of thick dashed circle strokes. */
+function sectorPath(start: number, end: number, outer: number, inner: number): string {
+  const large = end - start > 50 ? 1 : 0;
+  const edge = `L ${ringPoint(outer, start)} A ${outer} ${outer} 0 ${large} 1 ${ringPoint(outer, end)}`;
+  return inner
+    ? `M ${ringPoint(inner, start)} ${edge} L ${ringPoint(inner, end)} A ${inner} ${inner} 0 ${large} 0 ${ringPoint(inner, start)} Z`
+    : `M 50 50 ${edge} Z`;
+}
+
+/** A pie or a donut: one filled sector per share, with its color, name and number in the key. */
 function Shares({
   rows,
   total,
@@ -388,6 +395,8 @@ function Shares({
 }) {
   const r = donut ? 36 : 25;
   const width = donut ? 24 : 50;
+  const outer = r + width / 2;
+  const inner = r - width / 2;
   let start = 0;
   const arcs = rows.flatMap((row, i) => {
     const share = scale(row.value ?? 0, total, 100);
@@ -404,28 +413,57 @@ function Shares({
         role="img"
         aria-label={arcs.map((a) => `${a.row.name}: ${shown(a.row.value)}`).join(", ")}
       >
-        {arcs.map((a) => (
-          <circle
-            key={a.row.key}
-            cx={50}
-            cy={50}
-            r={r}
-            fill="none"
-            stroke={color(a.i)}
-            strokeWidth={width}
-            pathLength={100}
-            strokeDasharray={`${a.share} ${100 - a.share}`}
-            strokeDashoffset={-a.start}
-          >
-            <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>
-          </circle>
-        ))}
+        {arcs.map((a, i) => {
+          const title = <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>;
+          return arcs.length === 1 ? (
+            <circle
+              key={a.row.key}
+              cx={50}
+              cy={50}
+              r={donut ? r : outer}
+              fill={donut ? "none" : color(a.i)}
+              stroke={donut ? color(a.i) : undefined}
+              strokeWidth={donut ? width : undefined}
+            >
+              {title}
+            </circle>
+          ) : (
+            <path
+              key={a.row.key}
+              d={sectorPath(a.start, arcs[i + 1]?.start ?? 100, outer, inner)}
+              fill={color(a.i)}
+            >
+              {title}
+            </path>
+          );
+        })}
+        {/* In the card's color, across the ring where each share starts. Turned into place, not
+            computed by sine and cosine, so the server and every browser write the same numbers. */}
+        {arcs.length > 1 &&
+          arcs.map((a, n) => (
+            <line
+              key={a.row.key}
+              x1={50 + inner}
+              x2={50 + outer}
+              y1={50}
+              y2={50}
+              transform={`rotate(${a.start * 3.6} 50 50)`}
+              className="stroke-card"
+              // Narrower beside a small share, which two full lines would cover: at most half of
+              // the smaller neighbour's arc, measured halfway across the ring.
+              strokeWidth={Math.min(
+                1.5,
+                (Math.PI * r * Math.min(a.share, (arcs.at(n - 1) ?? a).share)) / 100,
+              )}
+            />
+          ))}
       </svg>
       <ul aria-hidden className="space-y-1 text-sm">
         {arcs.map((a) => (
           <li key={a.row.key} className="flex items-center gap-2">
             <span className="size-3 shrink-0 rounded-sm" style={{ background: color(a.i) }} />
             {a.row.name}
+            <span className="ml-auto pl-2 tabular-nums">{shown(a.row.value)}</span>
           </li>
         ))}
       </ul>

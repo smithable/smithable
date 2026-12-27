@@ -4,6 +4,7 @@
 // It adds nothing the rule does not already give them: the server reads it from their own row.
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { refusalText } from "./refusal";
 import { LOOK_RANGE, lookAtTime, lookable, lookText, lookTime, onLookChange } from "./show-window";
 import { shownZone } from "./time-text";
 import { w } from "./words";
@@ -19,7 +20,7 @@ export function SeesAllChoice({ api }: { api: SeesAllApi }) {
   const [on, setOn] = useState<boolean>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
-    api.get().then(setOn, (error) => setProblem((error as Error).message));
+    api.get().then(setOn, (error) => setProblem(refusalText(error, w.tryAgain)));
   }, [api]);
   const change = async (next: boolean) => {
     setProblem(undefined);
@@ -29,7 +30,7 @@ export function SeesAllChoice({ api }: { api: SeesAllApi }) {
       // The page under the dialog reads again, with or without what is not on show.
       await router.invalidate();
     } catch (error) {
-      setProblem((error as Error).message);
+      setProblem(refusalText(error, w.tryAgain));
     }
   };
   return (
@@ -102,7 +103,7 @@ export function LookAtChoice({ zone, done }: { zone?: string; done?: () => void 
         />
         <button
           type="button"
-          className="rounded-md border px-2 py-1 text-sm"
+          className="rounded-md border border-input px-2 py-1 text-sm"
           // The input's own bounds: the same text form, so a typed time outside them is refused too.
           disabled={
             !wall || wall < edge(-1) || wall > edge(1) || !lookable(instantOf(wall, tz).getTime())

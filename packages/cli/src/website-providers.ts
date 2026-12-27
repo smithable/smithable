@@ -1,6 +1,13 @@
 // The model calls of a website's generation, behind one privacy boundary.
 
-import type { Provider } from "@smithable/ai";
+import {
+  type Completion,
+  CutOffAnswerError,
+  DeclinedAnswerError,
+  FailedAnswerError,
+  PausedError,
+  type Provider,
+} from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
 import { isHeldService } from "./site-personal-held.js";
 import { mayHoldPerson, namesService } from "./site-personal-service.js";
@@ -17,6 +24,38 @@ function ofServiceRecord(answer: unknown, path: (string | number)[]): boolean {
   if (field !== "name" && field !== "title") return namesService(field);
   const record = (answer as Record<string, unknown[]>)[model]?.[row];
   return namesService(model) && !mayHoldPerson(Object.keys(record ?? {}));
+}
+
+const UNFINISHED = "The website model request could not finish.";
+
+/** What a call used, without its text. */
+const numbers = ({ model, inputTokens, outputTokens, cost, cached }: Completion): Completion => ({
+  text: "",
+  model,
+  inputTokens,
+  outputTokens,
+  ...(cost ? { cost } : {}),
+  ...(cached ? { cached } : {}),
+});
+
+/**
+ * A failure that the retry, the spending limit or the person must recognize, as a new error of the
+ * same kind with its numbers and times only: a cut-off answer, a refusal or a failed run without its
+ * text, a pause with its reason and time.
+ */
+function knownFailure(error: unknown): Error | undefined {
+  if (error instanceof CutOffAnswerError) return new CutOffAnswerError(numbers(error.completion));
+  if (error instanceof DeclinedAnswerError)
+    return new DeclinedAnswerError(numbers(error.completion));
+  if (error instanceof FailedAnswerError)
+    return new FailedAnswerError(UNFINISHED, "failed", numbers(error.completion), error.malformed);
+  if (error instanceof PausedError && !Number.isNaN(Date.parse(error.paused.until))) {
+    const { reason, until } = error.paused;
+    // A date may be written with words around it: only a plain time is passed on as it is.
+    const plain = /^[\dTZ:.+-]+$/.test(until) ? until : new Date(until).toISOString();
+    return new PausedError({ reason, until: plain });
+  }
+  return undefined;
 }
 
 const PERSON_NAME = /^(?:firstName|lastName|givenName|familyName|fullName)$/i;
@@ -107,7 +146,9 @@ export function websitePrivateProviders(
           const text = json ? JSON.stringify(safeAnswer(parsed)) : answerText(answer.text, "text");
           return { ...answer, text };
         } catch (error) {
-          const clean = new Error("The website model request could not finish.");
+          const known = knownFailure(error);
+          if (known) throw known;
+          const clean = new Error(UNFINISHED);
           const detail =
             error && typeof error === "object" ? (error as { name?: unknown; code?: unknown }) : {};
           if (detail.name === "AbortError" || detail.name === "TimeoutError")

@@ -36,6 +36,28 @@ export function declaredPlugins(dir: string): string[] {
 export const NO_PLUGINS_HERE = "Plugins are not available in hosted workspaces yet.";
 
 /**
+ * The file of a declared plugin, checked without running any of it; `earlier` is the plugins
+ * declared before it. Studio's tab is told what this refuses, in the same words.
+ */
+export function pluginFile(dir: string, name: string, earlier: readonly string[]): string {
+  // Absolute: a relative path ("smithable/plugins/…", from dir ".") is read by require as a package name (T4197).
+  const path = resolve(pluginPath(dir, name));
+  if (!existsSync(path)) throw new Error(`Plugin "${name}" is declared but ${path} is missing.`);
+  if (
+    lstatSync(path).isSymbolicLink() ||
+    !realpathSync(path).startsWith(`${realpathSync(dir)}${sep}`)
+  )
+    throw new Error(`Plugin "${name}" must be a regular file inside the project.`);
+  if (pluginImports(readFileSync(path, "utf8"))) throw new Error(`${path}: ${PLUGIN_IMPORTS}`);
+  // A plugin's key is its folder's name (resolvePlugin), so the same key is the same name.
+  if (earlier.includes(name))
+    throw new Error(
+      `${path}: another plugin already has the key "${name}". Declare each plugin once in smithable.context.yml.`,
+    );
+  return path;
+}
+
+/**
  * Loads the project's plugins (ARCHITECTURE §5.1). They run code: locally they are trusted
  * like any package the project installs. A long-running process (Studio, MCP) keeps the
  * version it loaded first; restart it after changing a plugin.
@@ -49,24 +71,8 @@ export function loadPlugins(dir: string, extra: string[] = []): SpecPlugin[] {
   // A plugin is the project's code: never loaded beside a secret. The check is on holding one,
   // not on a hosted flag, so it fails closed.
   if (loadsNoProjectCode()) throw new Error(NO_PLUGINS_HERE);
-  const root = realpathSync(dir);
-  const keys = new Set<string>();
-  return names.map((name) => {
-    // Absolute: a relative path ("smithable/plugins/…", from dir ".") is read by require as a package name (T4197).
-    const path = resolve(pluginPath(dir, name));
-    if (!existsSync(path)) throw new Error(`Plugin "${name}" is declared but ${path} is missing.`);
-    if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(`${root}${sep}`)) {
-      throw new Error(`Plugin "${name}" must be a regular file inside the project.`);
-    }
-    // Read off the text before require runs any of it.
-    if (pluginImports(readFileSync(path, "utf8"))) throw new Error(`${path}: ${PLUGIN_IMPORTS}`);
-    const exported = (require(path) as { default?: unknown }).default;
-    const plugin = resolvePlugin(exported, path, name);
-    if (keys.has(plugin.key))
-      throw new Error(
-        `${path}: another plugin already has the key "${plugin.key}". Declare each plugin once in smithable.context.yml.`,
-      );
-    keys.add(plugin.key);
-    return plugin;
+  return names.map((name, i) => {
+    const path = pluginFile(dir, name, names.slice(0, i));
+    return resolvePlugin((require(path) as { default?: unknown }).default, path, name);
   });
 }

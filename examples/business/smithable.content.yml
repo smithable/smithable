@@ -29,6 +29,11 @@ actions:
   answered: { label: Mark answered }
   writeNote: { label: Write a note, help: Only your team sees it. }
 
+outgoing:
+  messageReceived:
+    subject: "Message from {name}"
+    text: Someone has written to the office. Open the message to follow it up.
+
 pages:
   privacy:
     title: Privacy

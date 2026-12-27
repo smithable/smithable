@@ -50,7 +50,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 | **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
-| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
+| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AiMarked` and the type `PictureKind` (`#/kit/AiMark`), which marks a picture an AI made; `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 
 Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
 
@@ -93,13 +93,15 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 `src/custom/auth.ts` and a plugin's folder have contracts of their own and are not held to this one.
 
+**A custom action with a contract** (`touches`, [intents.md](intents.md) §6) is held to its `writes` here as well: `asCaller` keeps the contract for the whole run of the action, and each `create`, `update` and `remove` of a use module, in `together` too, refuses what it does not name. The modules of an app without a contract are as they were.
+
 ## 3. What has to be made first
 
 Without these, refusing `#/db` would only refuse useful code.
 
 1. **A condition by field names.** The API already turns `{ status: "open", startsAt: { from: … } }` into a condition checked against the model (`whereOf` and `sortOf`, `kit/where.ts`), strict bounds too (`over`, `under`), which the kiosk needs. The use modules take an object of the same shape, typed per model.
 
-   As built (`kit/condition.ts`), one thing differs from the API: **a value is the one the record holds.** The API is written for people and programs outside: an amount is `12.50`, a text finds any that contains it, a user is found by a part of their name. In code those are traps: `total: { over: order.total }` would compare 100 times too much, and `email: "a@b.c"` would also find `aa@b.c`. So an amount is in cents, a text is the whole text, a time is a `Date`, a reference is an id, and `null` is an empty field. A field that is not there, a value left `undefined`, an unknown bound and a limit below zero are refused, since leaving one out would quietly give more records.
+   As built (`kit/condition.ts`), one thing differs from the API: **a value is the one the record holds.** The API is written for people and programs outside: an amount is `12.50`, a text finds any that contains it, a user is found by a part of their name. In code those are traps: `total: { over: order.total }` would compare 100 times too much, and `email: "a@b.c"` would also find `aa@b.c`. So an amount is in cents, a text is the whole text, a time is a `Date`, a reference is an id, and `null` is an empty field. A yes/no left empty is no, as everywhere in the app, so `false` finds it too. A field that is not there, a value left `undefined`, an unknown bound and a limit below zero are refused, since leaving one out would quietly give more records.
 
 2. **Several changes, all or nothing:** `together(caller, (use) => { … }, { claim? })`.
    - The callback is synchronous, as SQLite's transactions are, and its functions are too: `use.orders.update(…)` returns the record and not a promise. A callback that returns a promise is refused, and the transaction undone.
@@ -139,7 +141,7 @@ Without these, refusing `#/db` would only refuse useful code.
 | | When | |
 |---|---|---|
 | **Smith** (`smithable code`, Ask, Studio) | on the coder's copy, before anything reaches the project | Every file he changes ends on the surface, *whole*: what it used from before goes too. A refusal goes back to the coder once, with the lines above. The second time nothing is applied, and the person is told why. |
-| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone. The agent's file is left as it is, since it wrote it itself. |
+| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone, and `smithable_validate` warns, as `validate` does. The agent's file is left as it is, since it wrote it itself. |
 | **Publishing** | in the release review | The same failure stops the release, whoever wrote the file. The owner either changes it or says that the file is their own (§5). |
 | **A person's own edits** | `smithable validate`, `smithable verify` | `validate` warns; `verify` fails the check. Operations go on. |
 
@@ -152,7 +154,10 @@ As built (`packages/adapter-tanstack/src/surface.ts`, `packages/cli/src/surface-
 - A generated module that is no longer made (a model or an action that was removed) is left to the type check, which says it better.
 - A library that a customized page's starting file imports may be used whole in that page's file: which icons it has follows the page's settings.
 - In the callback of `together`, what is called there is refused, also in a function called or handed to a call inside it. A function that is only returned runs after the commit and is let be.
-- `import.meta.glob` takes files of `src/custom/` only, written out, and none of the tests there.
+- `import.meta.glob` takes files of `src/custom/` only (a file in `src/components/ui/` also those of its own folder), written out, and none of the tests there.
+- `src/custom` that is itself a link is refused as any link in it is. A file of types (`.d.ts`) is read as code when a file takes it other than as a type, since a bundler runs what is in it; the types it takes itself are let be.
+- The files in `src/components/ui/` are read too, Smithable's and what the project adds beside them, since custom code may use all of that folder. They are held to the same list, and may also use one another, `#/lib/utils` and `class-variance-authority`, as Smithable's own do. Such a file cannot be taken as the owner's own (§5): its code belongs in `src/custom/`.
+- These three were not read by the first version of the check. A list from then (`"version": 1`) is added to once, with what is there in them, by the next `generate` or `upgrade`, which writes version 2; until then they are let be. So this turns no app red either.
 - `surface` runs with the depth `tests`. It blocks no other check and no other check but the spec's blocks it.
 - In Studio's release review the lines are an open item, and the way on to publishing is closed until they are gone. `smithable deploy` stops at the same check among its release checks.
 
@@ -191,7 +196,7 @@ As built (`packages/cli/src/own.ts`):
 - **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. The written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
 - **What the generator writes passes.** Every stub, and a customized page of each kind, goes through the check as it is made.
 - **Adding is free.** A name is added with its test and a line in the CHANGELOG. When Smith had to give up for something that is missing, that is worth a task: it is how the list grows.
-- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next, and the check warns. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
+- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next. No name is marked so yet, and neither the check nor `smithable upgrade` reads the mark: a file that uses a marked name is not pointed out. Once the name is gone and the file no longer type-checks, `upgrade` prints the lines that fail.
 - **The rest of `kit/` and `generated/` is ours to change** in any release, as today. The difference is that this is written down.
 - A detached app keeps the use modules as ordinary files.
 

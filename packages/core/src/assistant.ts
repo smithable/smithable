@@ -12,6 +12,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   storageOf,
+  storesPictures,
   titleField,
   USER_MODEL,
 } from "./ir.js";
@@ -105,7 +106,7 @@ const meaning = (description?: string): string => {
 /** A field in the summary: its name, "*" when required, and what it holds when not a text. */
 function fieldWord(field: FieldIR): string {
   const { type } = field;
-  const name = `${field.name}${field.required && !field.formula ? "*" : ""}`;
+  const name = `${field.name}${field.required && !field.formula && !field.byApp ? "*" : ""}`;
   if (type.kind === "relation") return `${name} -> ${type.model}${type.many ? "[]" : ""}`;
   // What the field holds goes in parentheses, so it is never read as part of the name ("link
   // url" was taken for a field called "link url").
@@ -123,11 +124,13 @@ function fieldWord(field: FieldIR): string {
                 type.name === field.name
                 ? ""
                 : type.name
-              : type.name === "picture" || type.name === "pictures"
+              : storesPictures(field)
                 ? "picture"
                 : type.name === "file" || type.name === "files"
                   ? "document"
-                  : "";
+                  : type.name === "sound" && field.name !== "sound"
+                    ? "sound"
+                    : "";
   const notes = [holds, field.formula ? "computed" : ""].filter(Boolean);
   return `${name}${notes.length ? ` (${notes.join(", ")})` : ""}`;
 }
@@ -335,7 +338,8 @@ export function assistantOffer(
     });
   // People by name, for a key whose role may set a field that refers to a user (T729): what the
   // app's own form lists for such a field, everyone by name, by id and name only, at most ten.
-  // A record's owner field counts only for roles that may change every record of it, as in a form.
+  // Changing one's own records is no reason to see everyone's names: it counts for a role that adds
+  // such records, or changes everyone's; a record's owner field only for the latter, as in a form.
   const setsPeople =
     scope === "api" &&
     caller !== "visitor" &&
@@ -348,10 +352,10 @@ export function assistantOffer(
           f.type.model === USER_MODEL &&
           !f.byApp &&
           !f.formula &&
-          (f.name === model.ownedBy
-            ? access.write.roles.includes(caller.role)
-            : // A field locked once made is set only when the record is added, as in the form.
-              k.may.add || (k.may.change && f.locked !== true)),
+          // A field locked once made is set only when the record is added, as in the form.
+          ((f.name !== model.ownedBy && k.may.add) ||
+            (access.write.roles.includes(caller.role) &&
+              (f.name === model.ownedBy || f.locked !== true))),
       );
     });
   if (setsPeople)
@@ -522,7 +526,7 @@ function describeKind(model: ModelIR, actions: SpecIR["actions"], content: Conte
       const about = [f.description, words?.help].filter(Boolean).join(" ");
       const filled =
         f.default !== undefined ? ` Starts as ${String(f.default)}.` : f.unique ? " Unique." : "";
-      return `- ${fieldWord(f)}: ${label}.${about ? ` ${about}` : ""}${values}${filled}`;
+      return `- ${fieldWord(f)}: ${label}.${about ? ` ${about}` : ""}${values}${filled}${f.byApp ? " Set by the app, never given." : ""}`;
     });
   const rules = (model.rules ?? []).map((r) => `- ${r.text}`);
   const on = actions.flatMap((a) => {
@@ -565,10 +569,6 @@ function describeKind(model: ModelIR, actions: SpecIR["actions"], content: Conte
       : []),
   ].join("\n");
 }
-
-/** Marks which reference fields may take "me": those that refer to a user. */
-export const refersToUser = (filter: FieldFilter) =>
-  filter.by === "reference" && filter.model === USER_MODEL;
 
 /**
  * Whether a caller gets "Ask" in the app (the auth file's `assistant` block), and with what: a

@@ -29,6 +29,6 @@ test("Ask does not propose adding a record that is paid for when it is made", ()
     .map((f) => f.content)
     .join("\n");
   expect(all).toContain(", paid: true");
-  expect(all).toContain("if ((kind as { paid?: boolean }).paid)");
+  expect(all).toContain("if (kind.paid)");
   expect(all).toContain("is paid for when it is made, so it is made on its own page.");
 });

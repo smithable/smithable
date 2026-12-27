@@ -11,6 +11,12 @@ export type RuntimeStage =
   | "publishing"
   | "applying-edit";
 
+/** What is asked before a cut-off change is put back, and the short name of exactly that. */
+export interface CutOffQuestion {
+  digest: string;
+  question: string;
+}
+
 /** What a change did, filled in for a host to read instead of its printed words. */
 export interface Outcome {
   /** The checked runtime commit, even if the user's change stopped afterwards. */
@@ -24,7 +30,35 @@ export interface Outcome {
   needsConfirm?: boolean;
   /** What it did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** Why it was refused, for a person who does not read the spec; none when nobody wrote it. */
+  plain?: string;
+  /** An undo: how many who signed in to the preview since the change are signed out by it. */
+  signInsGone?: number;
+  /** A change cut off earlier went back first: that, in plain words, and the copy that is kept. */
+  recovered?: string;
+  /** It has not begun: an earlier change was cut off, and going back takes records with it. */
+  cutOff?: CutOffQuestion;
+  /** The change it made, by its id; none when there was nothing to change. */
+  change?: string;
 }
+
+/** What a host needs whose caller may agree to a loss alone, or may not read the app's texts. */
+export interface AskedApart {
+  /** It lets visitors read records they did not. Always said, so that silence is never "no". */
+  opens: boolean;
+  /**
+   * What is lost, in the design's names and in counts alone: no text of a person's (a kept rule, a
+   * default, the operation's own description) and no value of a record. What it leaves out it
+   * points at.
+   */
+  inNames: string;
+}
+
+/** How the question about an interrupted change is answered, for what is no operation. */
+export type GoBack = Partial<Pick<OpFlags, "yes" | "mcp" | "cutOffApart" | "outcome">> & {
+  /** An agent's: the plan the question named. */
+  plan?: string;
+};
 
 export interface OpFlags {
   /** Host-only identity guard, checked after acquiring the project mutation queue. */
@@ -42,16 +76,18 @@ export interface OpFlags {
   requestId?: string;
   /** Confirms a destructive operation. */
   yes: boolean;
-  /** Studio binds a confirmation to the operation, project revision and impact it showed. */
+  /** Studio and MCP bind a confirmation to the operation, project revision and impact it showed. */
   confirmation?: {
     project: string;
     digest?: string;
     /** A direct media choice in Look already showed the affected slots at this revision. */
     mediaChoice: boolean;
-    offer: (digest: string, impact: string) => void;
+    offer: (digest: string, impact: string, apart: AskedApart) => void;
   };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
+  /** The host puts the question about a cut-off change itself (Studio): `yes` never answers it. */
+  cutOffApart?: boolean;
   /** Called through MCP: messages name the tools instead of CLI commands. */
   mcp?: boolean;
   /**
@@ -97,3 +133,26 @@ export interface OpFlags {
   /** Named runtime steps through the pending edit, then null when the operation stops. */
   runtimeProgress?: (stage: RuntimeStage | null) => void;
 }
+
+/**
+ * An agent's answer over MCP. It answers for the user, so its `confirm: true` counts only with the
+ * plan the user was shown: the short name the question gave of what the change does.
+ */
+export const agentAnswer = (
+  confirm: unknown,
+  plan: unknown,
+): Pick<OpFlags, "yes" | "mcp"> & Required<Pick<OpFlags, "confirmation">> => ({
+  yes: confirm === true,
+  mcp: true,
+  confirmation: {
+    project: "mcp",
+    mediaChoice: false,
+    // The question itself names the plan (agentQuestion).
+    offer: () => {},
+    ...(typeof plan === "string" ? { digest: plan } : {}),
+  },
+});
+
+/** The question an agent brings to the user, with how to give the answer to exactly this. */
+export const agentQuestion = (shown: string, plan: string, seen: string | undefined, to: string) =>
+  `${seen === undefined || seen === plan ? "" : `This is not what plan ${seen} was shown for; nothing was changed. It is now:\n`}${shown}\nRun again with confirm: true and plan: "${plan}" to ${to}, once the user has agreed to this.\n`;

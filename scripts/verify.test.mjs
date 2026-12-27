@@ -40,6 +40,7 @@ function run(
     biomeStatus = 0,
     envx = {},
     extra = [],
+    exec = [],
     node = String(process.versions.node.split(".")[0]),
     modules = "own",
   } = {},
@@ -109,7 +110,7 @@ fi
         0o755,
       );
     }
-    for (const [file, content] of extra) write(file, content);
+    for (const [file, content] of extra) write(file, content, exec.includes(file) ? 0o755 : 0o644);
     if (base) write("package.json", base);
     git("init", "-q");
     git("add", "-A");
@@ -497,9 +498,42 @@ test("a full run waits for the load to fall below the cores, no longer than VERI
   }
 });
 
+test("verify.sh takes fnm's Node of CI's major when the shell has another (T5981)", () => {
+  const major = Number(process.versions.node.split(".")[0]);
+  const fnm = mkdtempSync(join(tmpdir(), "smithable-fnm-"));
+  try {
+    // A node that says it is the next major and otherwise is this one; the newest of two is taken.
+    for (const version of ["9.0", "10.0"]) {
+      const bin = join(fnm, "node-versions", `v${major + 1}.${version}`, "installation", "bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(
+        join(bin, "node"),
+        `#!/bin/sh\ncase "$2" in *versions.node*) echo ${major + 1} ;; *) exec "${process.execPath}" "$@" ;; esac\n`,
+        { mode: 0o755 },
+      );
+    }
+    // A newer one whose binary is gone is passed over.
+    const broken = join(fnm, "node-versions", `v${major + 1}.11.0`, "installation", "bin");
+    mkdirSync(broken, { recursive: true });
+    symlinkSync(join(fnm, "gone"), join(broken, "node"));
+    const r = run("packages/cli/src/a.ts", { node: String(major + 1), envx: { FNM_DIR: fnm } });
+    assert.equal(r.status, 0, r.err);
+    assert.match(
+      r.out,
+      new RegExp(`runs Node ${major}: using Node ${major + 1} from .*v${major + 1}\\.10\\.0`),
+    );
+  } finally {
+    rmSync(fnm, { recursive: true, force: true });
+  }
+});
+
 test("verify.sh asks first for CI's Node major and a worktree's own node_modules, and names the fix (T4195)", () => {
   const major = Number(process.versions.node.split(".")[0]);
-  const other = run("packages/cli/src/a.ts", { node: String(major + 1) });
+  // No fnm folder to take another Node from.
+  const other = run("packages/cli/src/a.ts", {
+    node: String(major + 1),
+    envx: { FNM_DIR: "/nonexistent" },
+  });
   assert.equal(other.status, 1);
   assert.match(
     other.err,
@@ -636,17 +670,54 @@ test("a killed run frees its place though its child lives on", { skip }, () =>
   }),
 );
 
-test("lint runs the slow tests of the scripts only for a change to scripts, workflows or the package", () => {
-  // The lint line's files are written down, not run: a `node --test` inside a test runs nothing.
+test("lint runs the scripts' tests only for a change to scripts, workflows or the package", () => {
+  // The lint line's tests are written down, not run: a node of the test's own logs `--test`.
   const slow = ["merge-green", "pre-push", "verify"].map((n) => `scripts/${n}.test.mjs`).join(" ");
   const files = `scripts/a.test.mjs ${slow} scripts/z.test.mjs`;
-  const base = JSON.stringify({ scripts: { lint: `biome check . && echo ran ${files} >> calls` } });
+  const lint = `biome check . && echo checks >> calls && node --test ${files}`;
+  const node = `#!/bin/sh\n[ "$1" != --test ] || { echo "ran $*" >> calls; exit 0; }\nexec "${process.execPath}" "$@"\n`;
   const ran = (changed) => {
-    const r = run(changed, { base });
+    const extra = [["bin/node", node]];
+    const r = run(changed, {
+      base: JSON.stringify({ scripts: { lint } }),
+      extra,
+      exec: ["bin/node"],
+    });
     assert.equal(r.status, 0, r.err);
+    assert.ok(r.calls.includes("checks"), String(changed));
     return r.calls.find((c) => c.startsWith("ran "));
   };
-  assert.equal(ran("packages/cli/src/thing.ts"), "ran scripts/a.test.mjs scripts/z.test.mjs");
-  for (const changed of ["scripts/thing.sh", ".github/workflows/x.yml", ".githooks/pre-push"])
-    assert.equal(ran(changed), `ran ${files}`, changed);
+  for (const changed of [
+    "packages/cli/src/thing.ts",
+    "docs/a.md",
+    "examples/barbers/smithable.yml",
+  ])
+    assert.equal(ran(changed), undefined, changed);
+  // Studio's walk, its checks and the fixtures are none of what the three drive (T5676).
+  for (const changed of [
+    "scripts/test-studio.mjs",
+    "scripts/studio-look-checks.mjs",
+    "scripts/fixtures/custom-code/smithable.yml",
+  ])
+    assert.equal(ran(changed), "ran --test scripts/a.test.mjs scripts/z.test.mjs", changed);
+  for (const changed of [
+    "scripts/thing.sh",
+    "scripts/new-thing.mjs",
+    "scripts/release-checks.mjs",
+    "scripts/test-studio-helper.mjs",
+    "scripts/merge-green.sh",
+    "scripts/verify.test.mjs",
+    ".github/workflows/x.yml",
+    ".githooks/pre-push",
+    "pnpm-lock.yaml",
+    // One script they drive beside the walk is enough.
+    ["scripts/test-studio.mjs", "scripts/merge-green.sh"],
+  ])
+    assert.equal(ran(changed), `ran --test ${files}`, String(changed));
+  // The tests are left out only as the lint line's one last part: another shape would run them always.
+  const real = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(
+    real.scripts.lint,
+    /^biome check \. && (?:(?!node --test).)+ && node --test [^&|;]*$/,
+  );
 });

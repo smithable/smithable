@@ -5,17 +5,21 @@ import {
   type ActionIR,
   type AuthIR,
   actionAccess,
+  article,
   GRANT_KEYS,
   type GrantKey,
   type GrantNames,
   humanize,
   type PageIR,
+  type PersonalField,
   patternInfo,
   plural,
+  publicPersonal,
   type RoleGrants,
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
+  validateAuth,
 } from "@smithable/core";
 
 /** A page a pattern keeps for administrators (users, data): `pages: all` leaves it out. */
@@ -100,12 +104,17 @@ const VERBS: Record<GrantKey, string> = {
 /** A role's name inside a sentence: "supportAgent" → "support agent". */
 export const roleWords = (role: string) => humanize(role).toLowerCase();
 
+// Words English has no several of: "everyone's time off", never "time offs".
+const UNCOUNTED = /\b(time off|feedback|equipment|information|staff)$/;
+
+/** A kind or a role in several, inside a sentence: "customers", "time off". */
+const several = (name: string) => {
+  const one = humanize(name).toLowerCase();
+  return UNCOUNTED.test(one) ? one : humanize(plural(name)).toLowerCase();
+};
+
 /** Kinds of record inside a sentence: "customers", "support cases". */
-const kinds = (models: string[], and = "and") =>
-  listed(
-    models.map((m) => humanize(plural(m)).toLowerCase()),
-    and,
-  );
+const kinds = (models: string[], and = "and") => listed(models.map(several), and);
 
 /** The sentence a cell says on hover, as the summary would word it. */
 export function cellSentence(who: string, key: GrantKey, name: string, on: boolean): string {
@@ -114,7 +123,7 @@ export function cellSentence(who: string, key: GrantKey, name: string, on: boole
       ? `the ${humanize(name).toLowerCase()} page`
       : key === "actions"
         ? humanize(name).toLowerCase()
-        : humanize(plural(name)).toLowerCase();
+        : several(name);
   return `${who} ${on ? "may" : "may not"} ${VERBS[key]} ${thing}`;
 }
 
@@ -123,18 +132,8 @@ export type GridWarning =
   | { kind: "write-all-without-read-all"; role: string; key: "write" | "delete" }
   | { kind: "role-opens-nothing"; role: string }
   | { kind: "open-sign-up-reads-all"; role: string }
-  | { kind: "public-personal-data"; model: string; fields: string[] }
+  | { kind: "public-personal-data"; model: string; fields: PersonalField[] }
   | { kind: "public-page-closed-records"; page: string; models: string[] };
-
-/** The same personal data the validator keeps from anyone on the internet. */
-const personalFields = (ir: SpecIR, model: string) =>
-  (ir.models.find((m) => m.name === model)?.fields ?? [])
-    .filter(
-      (f) =>
-        (f.type.kind === "scalar" && (f.type.name === "email" || f.type.name === "phone")) ||
-        (f.type.kind === "relation" && f.type.model === USER_MODEL),
-    )
-    .map((f) => f.name);
 
 /**
  * The warnings the grid shows beside its cells (the validator's write-without-read,
@@ -182,9 +181,10 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
     auth.roles.some((r) => r.name === auth.defaultRole)
   )
     warnings.push({ kind: "open-sign-up-reads-all", role: auth.defaultRole });
-  for (const model of auth.public.read) {
-    const fields = personalFields(ir, model);
-    if (fields.length) warnings.push({ kind: "public-personal-data", model, fields });
+  for (const name of auth.public.read) {
+    const model = ir.models.find((m) => m.name === name);
+    const fields = model ? publicPersonal(model, ir.models) : [];
+    if (fields.length) warnings.push({ kind: "public-personal-data", model: name, fields });
   }
   for (const id of auth.public.pages) {
     const page = ir.pages.find((p) => p.id === id);
@@ -211,11 +211,18 @@ export function warningText(w: GridWarning): string {
     case "open-sign-up-reads-all":
       return `Anyone may sign up as ${roleWords(w.role)} and see every record: choose who may sign up, the email domains, or that everyone sees only their own records.`;
     case "public-personal-data":
-      return `Anyone on the internet can read ${listed(w.fields.map((f) => humanize(f).toLowerCase()))}.`;
+      return `Anyone on the internet can read ${listed(w.fields.map(personalWords))}.`;
     case "public-page-closed-records":
       return `Anyone may open this page but not read ${kinds(w.models, "or")}, so it shows them none.`;
   }
 }
+
+/** "email", or for a value a formula takes from another record "last signup (a signup's email)". */
+const personalWords = ({ field, from }: PersonalField) => {
+  const words = (name: string) => humanize(name).toLowerCase();
+  const taken = from.map((f) => `${article(words(f.model))}'s ${words(f.field)}`);
+  return taken.length ? `${words(field)} (${listed(taken)})` : words(field);
+};
 
 /** Names as a list in words: "customers, orders and invoices". */
 const listed = (names: string[], and = "and") =>
@@ -290,16 +297,18 @@ function namesOf(auth: AuthIR, { role, key }: GrantEdit): GrantNames | undefined
 function withNames(
   auth: AuthIR,
   { role, key }: Pick<GrantEdit, "role" | "key">,
-  names: string[],
+  names: string[] | undefined,
 ): AuthIR {
-  const next: GrantNames = names[0] === "all" ? "all" : names.filter((n) => n !== "none");
+  const next: GrantNames = names?.[0] === "all" ? "all" : (names ?? []).filter((n) => n !== "none");
   if (role === undefined) return { ...auth, public: { ...auth.public, [key]: next } };
   return {
     ...auth,
     roles: auth.roles.map((r) => {
       if (r.name !== role || r.grants === "all") return r;
       const { actionsNone, ...rest } = r;
-      const none = key === "actions" ? names.length === 0 || names[0] === "none" : actionsNone;
+      // Without names the key is taken away, which is not none.
+      const none =
+        key === "actions" ? names && (names.length === 0 || names[0] === "none") : actionsNone;
       return {
         ...rest,
         ...(none ? { actionsNone: true as const } : {}),
@@ -358,11 +367,7 @@ export function grantQueueOf(scope: string, written: AuthIR) {
 const things = (key: GrantKey, names: string[]) =>
   key === "pages"
     ? `the ${listed(names.map((n) => humanize(n).toLowerCase()))} page${names.length > 1 ? "s" : ""}`
-    : listed(
-        names.map((n) =>
-          key === "actions" ? humanize(n).toLowerCase() : humanize(plural(n)).toLowerCase(),
-        ),
-      );
+    : listed(names.map((n) => (key === "actions" ? humanize(n).toLowerCase() : several(n))));
 
 /**
  * What a role may do, in one sentence: Who can's simple view (A 166). With shared access it says
@@ -419,13 +424,13 @@ export function ownActionsSentence(ir: SpecIR, auth: AuthIR, role: string): stri
  * What a new `actions` grant changes beyond the actions the person ticks or unticks (`theirs`),
  * asked before it is written (T3527). `actions: none` is every action of the role, its own records
  * included; any other grant in its place gives back what the owner's rule and the write grant let
- * the role run. Undefined where nothing else changes.
+ * the role run; no names, the key taken away. Undefined where nothing else changes.
  */
 export function actionsQuestion(
   ir: SpecIR,
   auth: AuthIR,
   role: string,
-  names: string[],
+  names: string[] | undefined,
   theirs: string[] = [],
 ): string | undefined {
   const next = withNames(auth, { role, key: "actions" }, names);
@@ -438,10 +443,32 @@ export function actionsQuestion(
     own.length && `${actionWords(own, and)} on their own records`,
     others.length && `${actionWords(others, and)} on any record`,
   ];
-  const who = humanize(plural(role));
+  const who = humanize(several(role));
   return none(next)
     ? `${who} will run no action at all: no longer ${said("or").filter(Boolean).join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`
     : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
+}
+
+/**
+ * The same question for the key as a form writes it: all, none, the names, or taken away (T5767).
+ * None is asked also where the role runs nothing today: it holds for the actions added later.
+ */
+export function actionsKeyQuestion(
+  ir: SpecIR,
+  text: string | undefined,
+  path: (string | number)[],
+  value: unknown,
+): string | undefined {
+  const [roles, role, key] = path;
+  if (roles !== "roles" || key !== "actions" || path.length !== 3) return undefined;
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: text ?? "" }, ir);
+  const names = typeof value === "string" ? [value] : (value as string[] | undefined);
+  if (!auth) return undefined;
+  const asked = actionsQuestion(ir, auth, String(role), names?.length ? names : undefined, names);
+  if (asked || value !== "none") return asked;
+  return auth.roles.find((r) => r.name === role)?.actionsNone
+    ? undefined
+    : `${humanize(several(String(role)))} run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */
@@ -454,3 +481,17 @@ export function visitorSentence(auth: AuthIR): string {
   ].filter(Boolean);
   return parts.length ? `May ${parts.join("; ")}.` : "Nothing without signing in.";
 }
+
+/** The email domains a typed text names, as setDomains saves them; "none" or no text is none. */
+export const domainsIn = (text: string) => [
+  ...new Set(
+    text
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter((domain) => domain && domain !== "none"),
+  ),
+];
+
+/** The saved domains typed another way (capitals, spaces, one twice) are the same domains. */
+export const sameDomains = (text: string, shown: string) =>
+  text === shown || domainsIn(text).join(", ") === shown;

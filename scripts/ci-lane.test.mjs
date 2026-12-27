@@ -29,6 +29,15 @@ const bash = (script, env, cwd) =>
     env: { PATH: process.env.PATH, ...env },
   });
 
+/** A run's place in GitHub's line: ci.yml's own expression, whose operators mean the same in JavaScript. */
+function place(run) {
+  const [, before, expression] = /^(.*?)\$\{\{ (.*) \}\}$/.exec(concurrency.group);
+  const github = { ref: "refs/heads/main", run_id: "10", run_attempt: "1", event: {}, ...run };
+  github.event = { pull_request: {}, ...github.event };
+  const format = (words, value) => words.replace("{0}", value);
+  return before + new Function("github", "format", `return ${expression}`)(github, format);
+}
+
 /** The scope step's outputs for a pull request that writes `files`, merged into main as GitHub does. */
 function scope(files, { main = {}, ...env } = {}) {
   const dir = scratch();
@@ -151,7 +160,7 @@ test("main's rules decide, never the pull request's; without them nothing is in 
   assert.match(none.summary, /could not be judged/);
 });
 
-test("a push to main, the daily run and a run by hand check everything", () => {
+test("a push to main while the lane is on, the daily run and a run by hand check everything", () => {
   for (const GITHUB_EVENT_NAME of ["push", "workflow_dispatch"]) {
     const said = scope(ORDINARY, { GITHUB_EVENT_NAME, BASE: "" });
     assert.deepEqual([said.full, said.basics, said.lane], ["true", "true", "false"]);
@@ -159,13 +168,49 @@ test("a push to main, the daily run and a run by hand check everything", () => {
     assert.equal(said.studio, String(GITHUB_EVENT_NAME === "push"));
   }
   assert.deepEqual(on.push, { branches: ["main"] });
-  assert.equal(jobs.scope.if, "github.event_name != 'push' || vars.WIDE_LANE == 'true'");
   // One run after a merge at a time, none cut off, apart from the daily run's group.
-  assert.match(concurrency.group, /^ci-\$\{\{ github\.event_name == 'push' && 'after-merge' \|\| /);
+  assert.equal(place({ event_name: "push" }), "ci-after-merge");
+  assert.equal(place({ event_name: "schedule" }), "ci-refs/heads/main");
   assert.match(
     concurrency["cancel-in-progress"],
     /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
   );
+});
+
+test("a push to main while the lane is closed runs the short checks and nothing longer (T5514)", () => {
+  for (const WIDE_LANE of ["", "false", "TRUE", "1"]) {
+    const said = scope(ORDINARY, { GITHUB_EVENT_NAME: "push", BASE: "", WIDE_LANE });
+    assert.deepEqual(
+      [said.basics, said.full, said.studio, said.speech, said.lane],
+      ["true", "false", "false", "false", "false"],
+      WIDE_LANE,
+    );
+  }
+  // The daily run and one by hand never ask the variable.
+  const hand = { GITHUB_EVENT_NAME: "workflow_dispatch", BASE: "", WIDE_LANE: "false" };
+  assert.equal(scope(ORDINARY, hand).full, "true");
+  assert.equal(jobs.scope.if, undefined, "no push is skipped");
+  assert.match(
+    jobs.site.if,
+    /&& \(github\.event_name != 'push' \|\| needs\.scope\.outputs\.full == 'true'\) &&/,
+  );
+  for (const name of SHORT.filter((name) => name !== "scope"))
+    assert.equal(jobs[name].if, "needs.scope.outputs.basics == 'true'", name);
+});
+
+test("a run started again after a merge has its own place in the line, a pull request's does not (T5066)", () => {
+  const push = { event_name: "push", run_id: "11" };
+  const again = place({ ...push, run_attempt: "2" });
+  // Neither the run of a newer merge nor another run started again is in it.
+  assert.equal(again, "ci-rerun-11");
+  assert.notEqual(again, place({ ...push, run_id: "12", run_attempt: "2" }));
+  assert.equal(place({ ...push, run_attempt: "10" }), again);
+  for (const event_name of ["schedule", "workflow_dispatch"])
+    assert.equal(place({ event_name, run_id: "13", run_attempt: "2" }), "ci-rerun-13");
+  // An older commit's run, started again, still gives way to a newer push of the pull request.
+  const pull = { event_name: "pull_request", event: { pull_request: { number: 7 } } };
+  assert.equal(place({ ...pull, run_attempt: "2" }), "ci-7");
+  assert.equal(place(pull), "ci-7");
 });
 
 test("every run of a pull request reports check, also one a label started", () => {
@@ -213,7 +258,8 @@ function report(name, results = {}, outputs = {}) {
       .replace(/\$\{\{ needs\.scope\.outputs\.(\w+) \}\}/, (_, n) => outputs[n] ?? "")
       .replace(/\$\{\{ github\.event_name \}\}/, outputs.event ?? "pull_request")
       .replace(/\$\{\{ github\.event\.pull_request\.head.* \}\}/, outputs.fork ?? "false");
-  const [step] = jobs[name].steps;
+  // The one that judges; `check` names the commit of main it was built with before it.
+  const step = jobs[name].steps.find((s) => s.env);
   const env = Object.fromEntries(Object.entries(step.env).map(([k, v]) => [k, value(v)]));
   assert.ok(!Object.values(env).join().includes("${{"));
   return bash(step.run, { ...env, GITHUB_STEP_SUMMARY: "/dev/null" }).status === 0;
@@ -275,4 +321,27 @@ test("check asks for the site and Studio's smoke test outside the lane, and not 
   assert.equal(report("check", { "after-merge": "skipped" }, ordered), true);
   assert.equal(report("check", ran, ordered), false);
   assert.equal(report("check", ran, { ...ordered, fork: "true" }), false);
+});
+
+// Johan, 2026-12-26: a release of smithable.ai is started by hand only (docs/ci.md), so no workflow or script here
+// asks another repository for one, a green full check of main included.
+test("nothing in this repository starts a release of smithable.ai", () => {
+  const root = new URL("..", import.meta.url);
+  const files = execFileSync("git", ["ls-files", ".github", "scripts"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((f) => /\.(ya?ml|sh|mjs|js|ts)$/.test(f) && !/\.test\./.test(f));
+  assert.ok(files.includes(".github/workflows/ci.yml") && files.includes("scripts/merge-green.sh"));
+  const starts =
+    /CLOUD_RELEASE_TOKEN|\bimages\.yml\b|repository_dispatch|repos\/[^\s"'`]*\/dispatches/;
+  const lines = files.flatMap((f) =>
+    text(f)
+      .split("\n")
+      .filter((line) => starts.test(line))
+      .map((line) => `${f}: ${line.trim()}`),
+  );
+  assert.deepEqual(lines, []);
+  assert.match("gh workflow run images.yml --repo smithable/smithable-cloud --ref main", starts);
 });

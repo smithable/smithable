@@ -31,9 +31,9 @@ outgoing:
     recipient: owner
 `;
 const CARD =
-  "is worked out from cardNumber, which looks like a card number, a password or an identity number";
+  "is worked out from cardNumber, which looks like a payment card's number, security code or expiry";
 const SSN =
-  "is worked out from Booking.ssn, which looks like a card number, a password or an identity number";
+  "is worked out from Booking.ssn, which looks like a national identity or passport number";
 
 test("show refuses a worked-out field read from a sensitive field: directly, chained, aggregated", () => {
   const messages = (show: string) =>

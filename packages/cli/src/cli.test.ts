@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
-import { unverified } from "@smithable/core";
+import { findOperation, parseOperationArgs, unverified } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { administered } from "./new.js";
@@ -10,6 +10,13 @@ import { forgetProjectUserForTests } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { VERSION } from "./version.js";
+
+/** A folder with a spec file: enough of a project for a command to start. */
+function specOnly(): string {
+  const dir = tempDir("smithable-spec-only-");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
+  return dir;
+}
 
 test("--version prints the Smithable and spec versions", async () => {
   const io = captureIo();
@@ -186,8 +193,68 @@ test("a committed operation names custom files that may need updating in plain o
     });
   try {
     const io = captureIo();
-    expect(await run(["op", "renameField", "Customer", "phone", "mobile", "--yes"], io)).toBe(0);
+    const words = ["op", "renameField", "Customer", "phone", "mobile", "--yes"];
+    expect(await run([...words, "--dir", specOnly()], io)).toBe(0);
     expect(io.stdout).toContain(`${consequence}\n`);
+  } finally {
+    operation.mockRestore();
+  }
+});
+
+test("import hears its options before, between and after the names, and drops none", async () => {
+  const importRecords = findOperation("importRecords");
+  if (!importRecords) throw new Error("there is no importRecords");
+  let heard: unknown;
+  const operation = vi.spyOn(operations, "op").mockImplementation((dir, _io, name, words) => {
+    heard = { dir, name, args: parseOperationArgs(importRecords, words) };
+    return 0;
+  });
+  const map = ["--map", "Company=name"];
+  const shop = specOnly();
+  const given = async (...words: string[]) => {
+    heard = undefined;
+    expect(await run(words, captureIo())).toBe(0);
+    return heard;
+  };
+  try {
+    const plain = { model: "Customer", from: "c.csv" };
+    const both = {
+      dir: shop,
+      name: "importRecords",
+      args: { ...plain, map: { Company: "name" }, dryRun: true },
+    };
+    for (const words of [
+      ["import", "Customer", "c.csv", "--dry-run", ...map, "--dir", shop],
+      ["import", "--dir", shop, "--dry-run", ...map, "Customer", "c.csv"],
+      ["import", ...map, "--dry-run", "Customer", `--dir=${shop}`, "c.csv"],
+      ["import", "Customer", "--dry-run", "c.csv", ...map, "--dir", shop],
+      ["import", "Customer", ...map, "c.csv", "--dir", shop, "--dry-run"],
+      ["--dry-run", "import", "Customer", ...map, "--yes", "c.csv", "--dir", shop],
+    ])
+      expect(await given(...words), words.join(" ")).toEqual(both);
+    expect(await given("import", "Customer", "c.csv", "--dir", shop)).toMatchObject({
+      args: plain,
+    });
+    expect(
+      await given("import", "--dry-run", "false", "Customer", "c.csv", "--dir", shop),
+    ).toMatchObject({
+      args: { ...plain, dryRun: false },
+    });
+    // One it does not know is refused, wherever it stands: a misspelt --dry-run imports nothing.
+    for (const words of [
+      ["import", "--dryrun", "Customer", "c.csv"],
+      ["import", "Customer", "c.csv", "--dryrun"],
+    ])
+      await expect(run([...words, "--dir", shop], captureIo())).rejects.toThrow(
+        "has no option --dryrun",
+      );
+    await expect(
+      run(["import", "Customer", "c.csv", "d.csv", "--dir", shop], captureIo()),
+    ).rejects.toThrow('"d.csv" is more than importRecords takes');
+    // The file is missing: the pair of --map is not taken for it.
+    const io = captureIo();
+    expect(await run(["import", ...map, "Customer", "--dir", shop], io)).toBe(2);
+    expect(io.stderr).toContain("import takes the kind of record and the file");
   } finally {
     operation.mockRestore();
   }
@@ -276,7 +343,7 @@ test("validate JSON includes plain timer context while text output keeps the det
     severity: "error",
     file: join(dir, "smithable.yml"),
     plain: {
-      message: expect.stringContaining("The timer markOverdue "),
+      message: expect.stringContaining("The timer “Mark overdue” "),
       path: ["timers", "markOverdue"],
     },
   });
@@ -329,7 +396,7 @@ pages:
   expect(text).toContain("Note: named by body (by rule");
   expect(text).toContain("  as a conversation: the message is body, nobody named (by rule)");
   expect(text).toContain("close (on Ticket): run by admin, customer, the record's owner");
-  // --write: what the rules settled goes into the spec, which then says it all.
+  // --write records the supported defaults and reports the rules still in use.
   out.length = 0;
   expect(await run(["validate", dir, "--write"], io)).toBe(0);
   const written = out.join("");
@@ -337,6 +404,7 @@ pages:
   expect(written).toContain("Note: namedBy body");
   expect(written).toContain("Ticket.code: unique owner");
   expect(written).toContain("Note: thread body body");
+  expect(written).toContain("Still left to the rules:");
   const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
   expect(spec).toContain("    namedBy: title\n");
   expect(spec).toContain("    namedBy: body\n");
@@ -344,10 +412,19 @@ pages:
   expect(spec).toContain("      code:\n        type: string\n        unique: owner\n");
   out.length = 0;
   expect(await run(["validate", dir, "--write"], io)).toBe(0);
-  expect(out.join("")).toContain("Nothing was left to the rules");
+  const remaining = out.join("");
+  expect(remaining).toContain("No more defaults to write into smithable.yml.");
+  expect(remaining).toContain("Still left to the rules:");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(spec);
   out.length = 0;
   expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(out.join("")).toContain("Ticket: named by title (namedBy)");
+  const rules = out
+    .join("")
+    .split("\n")
+    .filter((line) => line.includes("(by rule"));
+  expect(rules.length).toBeGreaterThan(0);
+  for (const line of rules) expect(remaining).toContain(line.trimStart());
 });
 
 test("content mode is explicit and only accepted with local new from a website", async () => {

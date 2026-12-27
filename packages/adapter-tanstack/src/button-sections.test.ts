@@ -75,11 +75,11 @@ const home = files.find((f) => f.path === "src/routes/index.tsx")?.content ?? ""
 
 test("each button's link names the part's id, and takes the part's title where it has no words", () => {
   // The contact section is the page's only one: the kit's own id, which /#contact links use.
-  expect(home).toContain('link={{ to: "/", hash: "contact", label: "Get started" }}');
+  expect(home).toContain('link={{ to: "/", hash: "contact", label: w.getStarted }}');
   expect(home).not.toContain('id="visit"');
   expect(home).toContain('secondLink={{ to: "/about", hash: "team", label: "The team" }}');
   expect(home).toContain('link={{ to: "/", hash: "close", label: "Come by" }}');
-  expect(home).toContain('link={{ to: "/", hash: "hero", label: "Get started" }}');
+  expect(home).toContain('link={{ to: "/", hash: "hero", label: w.getStarted }}');
 });
 
 test("a part no kit id names is given one when a button leads to it, or when its id is taken", () => {
@@ -100,7 +100,7 @@ test("the first of two parts of a kind keeps the kit's id, so /#contact goes on 
   const page = generateApp(two, { smithableVersion: "0.0.0", auth, content: words }).find(
     (f) => f.path === "src/routes/index.tsx",
   )?.content;
-  expect(page).toContain('link={{ to: "/", hash: "contact", label: "Get started" }}');
+  expect(page).toContain('link={{ to: "/", hash: "contact", label: w.getStarted }}');
   expect(page).toContain('id="enquire"');
   expect(page).not.toContain('id="visit"');
 });

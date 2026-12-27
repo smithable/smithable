@@ -1,6 +1,7 @@
 // A standard action's condition, and the values it asks for: their keys and their choices.
 
 import { type FieldIR, type SpecIR, type StandardActionIR, USER_MODEL } from "@smithable/core";
+import { wantedCode } from "../data/helpers.js";
 import { dataKey, modelNamed, names, type Texts } from "../shared.js";
 
 /** The stored keys an action's condition reads (a reference by its key, assigneeId). */
@@ -22,24 +23,25 @@ export function fitsCode(action: StandardActionIR, ir: SpecIR): string {
   const tests = Object.entries(action.when ?? {}).map(([field, wanted]) => {
     const f = model.fields.find((x) => x.name === field);
     if (f?.type.kind === "relation") {
-      // A reference: empty, set, the viewer's own, or anyone's but the viewer's (also empty).
+      // A reference: empty, set, the viewer's own, or anyone's but the viewer's (also empty). An
+      // API key is a role and no person (kit/access's personOf): the action's own rule refuses it
+      // (`person`), so neither is ever asked for one.
       const key = dataKey(f);
       if (wanted === "none") return `row.${key} == null`;
       if (wanted === "any") return `row.${key} != null`;
       if (wanted === "ME()") return `viewer != null && row.${key} === viewer.id`;
       return `(viewer == null || row.${key} !== viewer.id)`;
     }
-    return typeof wanted === "boolean"
-      ? // A boolean either way: true only when it is yes; no (or empty) when it is not.
-        wanted
-        ? `row.${field} === true`
-        : `!row.${field}`
-      : Array.isArray(wanted)
-        ? `${JSON.stringify(wanted)}.includes(String(row.${field}))`
-        : `row.${field} === ${JSON.stringify(wanted)}`;
+    return Array.isArray(wanted)
+      ? `${JSON.stringify(wanted)}.includes(String(row.${field}${wanted.includes("") ? ' ?? ""' : ""}))`
+      : wantedCode(`row.${field}`, wanted);
   });
   return tests.length ? tests.join(" && ") : "true";
 }
+
+/** Whether running it makes a record: a copy, or what it adds. Sent twice, it would make two. */
+export const makesRecords = (action: StandardActionIR): boolean =>
+  Boolean(action.copy || action.add?.length);
 
 /**
  * A standard action (docs/design/actions.md): it loads the record through the model's data
@@ -63,6 +65,10 @@ export function askedFields(
     ),
   ];
 }
+
+/** Whether a timer runs the action, which then has nobody to ask: it is given null for the asked values. */
+export const timed = (action: StandardActionIR, ir: SpecIR) =>
+  ir.timers.some((timer) => timer.run === action.name);
 
 /**
  * The asked values under the keys their forms and schemas use: a reference's is its stored key
@@ -91,10 +97,13 @@ export function askOptions(action: StandardActionIR, ir: SpecIR, t: Texts) {
     const field = x.fieldSpec;
     if (field.type.kind !== "relation") return [];
     if (field.type.model === USER_MODEL) {
-      // The people only for who may change everyone's records of the field's model (T3261).
-      const own = names(modelNamed(ir, x.model), t);
-      imports.set(own.userOptions, own.module);
-      return [`${JSON.stringify(x.key)}: await ${own.userOptions}()`];
+      // The people only for who may change everyone's records of the field's model (T3261), whose
+      // record it is among them: its form's own list.
+      const asked = modelNamed(ir, x.model);
+      const own = names(asked, t);
+      const options = field.name === asked.ownedBy ? own.ownerOptions : own.userOptions;
+      imports.set(options, own.module);
+      return [`${JSON.stringify(x.key)}: await ${options}()`];
     }
     const target = names(modelNamed(ir, field.type.model), t);
     imports.set(target.options, target.module);

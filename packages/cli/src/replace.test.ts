@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { BETA, readBeta } from "./beta.js";
 import { arrival, replaceProject, starterNotice, stoppedLine, sync } from "./replace.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
@@ -29,6 +30,29 @@ test("a replacement writes what differs by a rename over the file, and removes t
   expect(readFileSync(join(dir, "src", "custom", "x.ts"), "utf8")).toBe("export {};");
   // Nothing half-written is left beside the files.
   expect(readdirSync(join(dir, "public", "images")).sort()).toEqual(["hero.webp", "logo.webp"]);
+});
+
+test("the hosted service's facts stay with the workspace, whatever app comes in (T5325)", () => {
+  const from = tempDir("smithable-from-");
+  const dir = tempDir("smithable-dir-");
+  for (const at of [from, dir]) mkdirSync(join(at, "data", ".smithable"), { recursive: true });
+  const release = {
+    url: "https://smithable.example/projects/0123456789/release",
+    reviewed: null,
+    staging: "locked",
+    production: "locked",
+  };
+  writeFileSync(join(dir, BETA), JSON.stringify({ data: "test", release }));
+  writeFileSync(join(dir, "data", ".smithable", "notice.txt"), "the old app's");
+  writeFileSync(join(from, "smithable.yml"), "the new app");
+  sync(from, dir);
+  expect(readBeta(dir)).toMatchObject({ data: "test", release });
+  // The old app's own files beside it go.
+  expect(existsSync(join(dir, "data", ".smithable", "notice.txt"))).toBe(false);
+  // Facts that come with an app are not the service's, and never take their place.
+  writeFileSync(join(from, BETA), JSON.stringify({ data: "live" }));
+  sync(from, dir);
+  expect(readBeta(dir)?.data).toBe("test");
 });
 
 test("the route tree comes in after the route files it names", () => {

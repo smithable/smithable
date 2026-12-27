@@ -22,11 +22,11 @@ export const navigationSection: SpecSection<"navigation"> = {
   operations: navigationOperations,
   schema: {
     description:
-      "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing and onboarding pages, in order.",
+      "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing, onboarding, legal and order pages, in order.",
     oneOf: menusSchema,
   },
   parse(ctx, node, parsed) {
-    // By default every page is in the main menu, except landing and onboarding pages: they are ways in.
+    // By default every page is in the main menu, except the kinds that are not menu entries (inMenu).
     if (node === undefined)
       return [
         {

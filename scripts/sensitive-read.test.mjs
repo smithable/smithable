@@ -205,7 +205,7 @@ test("the list on disk covers where actions and the page guard write access chec
     "packages/adapter-tanstack/src/actions/custom.ts",
     "packages/adapter-tanstack/src/generate.ts",
     "packages/adapter-tanstack/templates/src/kit/page-guard.ts",
-    "packages/adapter-tanstack/src/shared.ts",
+    "packages/adapter-tanstack/src/owners.ts",
     "packages/adapter-tanstack/src/api/tools.ts",
     "packages/adapter-tanstack/src/pages/list.ts",
     "packages/adapter-tanstack/src/pages/record/index.ts",
@@ -221,4 +221,20 @@ test("the list on disk covers where actions and the page guard write access chec
       globs.some((g) => g.test(path)),
       path,
     );
+});
+
+test("shared.ts, off the list, writes no access check: those are in owners.ts, on it (T5035)", () => {
+  const read = (file) =>
+    readFileSync(new URL(`../packages/adapter-tanstack/src/${file}`, import.meta.url), "utf8");
+  const made = [...read("owners.ts").matchAll(/^export (?:function|const) (\w+)/gm)].map(
+    (m) => m[1],
+  );
+  assert.ok(made.includes("guard") && made.includes("ownerOf"));
+  // What shared.ts passes on is owners.ts's own, every name of it, and no other file's of that name.
+  const shared = read("shared.ts");
+  const passed = /^export \{([^}]*)\} from "\.\/owners\.js";$/m.exec(shared)?.[1].match(/\w+/g);
+  assert.deepEqual(passed?.sort(), made.sort());
+  const code = shared.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  for (const word of ["guardPage", "allows(", "check(", "viewer", "AccessDenied", "beforeLoad"])
+    assert.ok(!code.includes(word), `shared.ts writes ${word}: move it to owners.ts`);
 });

@@ -4,6 +4,8 @@ import { BackgroundPreview } from "./preview-background";
 // Messages from the preview editor in the app's page (packages/cli/src/preview-editor.ts).
 export type PreviewMessage =
   | { type: "ready"; documentId?: string }
+  /** The page failed; it loads itself again. */
+  | { type: "errored"; tries: number }
   | { type: "background-seen"; place: string; documentId: string }
   /** The owner pressed the app's Sign out in the preview: it is signed in as nobody now. */
   | { type: "signed-out" }
@@ -41,6 +43,8 @@ export type PreviewMessage =
   | { type: "columns"; page: string; columns: string[] }
   /** A text changed in place; `path` is its place in smithable.content.yml, dot-separated. */
   | { type: "text"; path: string; text: string }
+  /** The person clicked or typed in the app, at most once a second; not where or what. */
+  | { type: "used" }
   /** Ctrl+Z in the preview, outside a text field. */
   | { type: "undo" }
   /** A sideways swipe over the page where nothing scrolls sideways (a phone, A 174): 1 the next window. */

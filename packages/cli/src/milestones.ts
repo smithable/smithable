@@ -12,8 +12,8 @@ interface Tag {
   name: string;
 }
 
-function tags(dir: string): Tag[] {
-  if (!ownRepository(dir)) return [];
+function tags(dir: string, own = ownRepository(dir)): Tag[] {
+  if (!own) return [];
   // An annotated tag's commit is %(*objectname); its name, the tag's message.
   const listed = git(dir, [
     "for-each-ref",
@@ -28,8 +28,8 @@ function tags(dir: string): Tag[] {
 }
 
 /** The milestones by the commit they name. */
-export function milestones(dir: string): Map<string, string> {
-  return new Map(tags(dir).map((t) => [t.sha, t.name]));
+export function milestones(dir: string, own?: boolean): Map<string, string> {
+  return new Map(tags(dir, own).map((t) => [t.sha, t.name]));
 }
 
 /** The tag's name for a milestone's name: lower case, words joined by hyphens. */

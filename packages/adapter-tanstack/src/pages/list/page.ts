@@ -4,10 +4,13 @@ import {
   type AuthIR,
   type CustomActionIR,
   cardCover,
+  cardText,
+  formForVisitors,
   humanize,
   importOffer,
   kebab,
   type ModelIR,
+  modelCardText,
   orderOnly,
   type PageIR,
   pageIcon,
@@ -18,7 +21,7 @@ import {
   titleField,
   type UxIR,
 } from "@smithable/core";
-import { actionNames, askedFields, askOptions } from "../../actions.js";
+import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
@@ -42,20 +45,23 @@ import {
   longTitle,
   mergeActions,
   names,
+  opensAt,
   ownerArg,
   paramsUsed,
   quotedText,
   shownTitle,
+  shownTitleKey,
   standardActions,
   type Texts,
   templateText,
   threadLists,
   type Within,
 } from "../../shared.js";
+import { readingProps, sortedByName } from "../reading.js";
 import { actionButton } from "../record.js";
 import { LUCIDE } from "../root.js";
 import { fixedFor, keeping } from "./filters.js";
-import { listed, PAGE } from "./rows.js";
+import { listed, PAGE, queryOf, READ_KEY } from "./rows.js";
 import { searchCode } from "./search.js";
 
 /**
@@ -103,17 +109,32 @@ export function listParts(
       ownOnly ||
       threadField ||
       model.window);
+  // Its records read one after another (docs/design/reading-view.md §3.2). A page of the owner's own
+  // cannot call the route's server function, so it has no button.
+  const read = within ? undefined : ux.pages[page.id]?.listRead;
   // The ux file's order, in the query: a page of a longer list is the right fifty, not fifty
   // sorted (a computed field is not a column, so it stays sorted in the page only).
   const sorted = within ? undefined : ux.pages[page.id]?.sort;
   const sortField = model.fields.find((f) => f.name === sorted?.replace(/^-/, ""));
-  const order =
+  const orderedColumn =
     sorted &&
     sortField &&
     !sortField.formula &&
     !(sortField.type.kind === "relation" && sortField.type.many)
-      ? `${sorted.startsWith("-") ? "desc" : "asc"}(${n.table}.${dataKey(sortField)})`
+      ? `${n.table}.${dataKey(sortField)}`
       : undefined;
+  // Read one after another, the empty ones come last in the query too, as the page shows them: the
+  // view then goes on as the list does.
+  const byName = !within && sortedByName(model, ux.pages[page.id]);
+  const emptyLast = Boolean(orderedColumn && read && !sorted?.startsWith("-"));
+  const order = byName
+    ? `{ by: ${JSON.stringify(keyOf(model, sorted?.replace(/^-/, "") ?? ""))}${sorted?.startsWith("-") ? ", descending: true" : ""} }`
+    : orderedColumn &&
+      (emptyLast
+        ? `sql\`\${${orderedColumn}} is null, \${${orderedColumn}}\``
+        : `${sorted?.startsWith("-") ? "desc" : "asc"}(${orderedColumn})`);
+  // Another filter closes the view: the record it showed may not be in the new list.
+  const again = `page: undefined${read ? ", _read: undefined" : ""}`;
   const search =
     page.search?.length || filtered
       ? searchCode(
@@ -131,6 +152,7 @@ export function listParts(
           ux.pages[page.id]?.filtersLook,
           sorted?.replace(/^-/, ""),
           auth,
+          Boolean(read),
         )
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
@@ -147,14 +169,21 @@ export function listParts(
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
   const key = (name: string) => keyOf(model, name);
+  const phone = presentation?.phone;
+  const phoneProps = phone && {
+    ...(phone.fields && { fields: phone.fields.map(key) }),
+    ...(phone.mark && { mark: phone.mark }),
+  };
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
-  // The list's order until someone sorts it, and cards instead of a table on wide screens.
-  const sort = presentation?.sort
-    ? {
-        field: key(presentation.sort.replace(/^-/, "")),
-        descending: presentation.sort.startsWith("-"),
-      }
-    : undefined;
+  // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
+  // with a reading view shows its rows as they come: the order is the server's, for both.
+  const sort =
+    presentation?.sort && !read
+      ? {
+          field: key(presentation.sort.replace(/^-/, "")),
+          descending: presentation.sort.startsWith("-"),
+        }
+      : undefined;
   const cards = presentation?.view === "cards";
   // The number that only sets the order: left out of a card (orderOnly, as validate --explain says).
   const sorter = orderOnly(model, presentation);
@@ -163,6 +192,9 @@ export function listParts(
   // card's picture opens whole.
   const cover = cards ? cardCover(model, presentation) : undefined;
   const opens = cards && presentation?.open === "picture";
+  // The text under a card's title, where this page says another than the model's cards elsewhere.
+  const text = cardText(model, presentation).field;
+  const ownText = text === modelCardText(ir, ux, model) ? undefined : text ? text.name : false;
   // A mark before each title, and every row action in a menu (the ux file's table, look-gap §4).
   const mark = presentation?.mark;
   const menu = presentation?.rowActions === "menu";
@@ -192,6 +224,7 @@ export function listParts(
       route.add("drizzle-orm", "inArray");
     if (filtering) route.add("drizzle-orm", "and");
     if (filtering?.imports.toggles || filtering?.imports.people) route.add("drizzle-orm", "eq");
+    if (filtering?.imports.blanks) route.add("drizzle-orm", "or", "isNull");
     if (filtering?.imports.subSelects) route.add("#/db", "db");
     if (filtering?.imports.liveThrough) route.add("drizzle-orm", "isNull");
     if (filtering?.imports.own) route.add("drizzle-orm", "sql");
@@ -214,9 +247,9 @@ export function listParts(
       .add("#/kit/access", "allows")
       .add("#/lib/viewer.server", "currentViewer");
   }
-  if (order)
+  if (order && !byName)
     route
-      .add("drizzle-orm", sorted?.startsWith("-") ? "desc" : "asc")
+      .add("drizzle-orm", emptyLast ? "sql" : sorted?.startsWith("-") ? "desc" : "asc")
       .add("#/db/schema", "* as schema");
   const view = importList()
     .add("@tanstack/react-router", "Link", "useNavigate")
@@ -227,7 +260,7 @@ export function listParts(
   for (const a of offered)
     view.add(
       actionNames(a).module,
-      a.name,
+      actionNames(a).call,
       actionNames(a).access,
       actionNames(a).fits,
       ...(askedFields(a).length ? [actionNames(a).askUi, actionNames(a).asks] : []),
@@ -280,7 +313,7 @@ export function listParts(
       view
         .add(
           actionNames(a).module,
-          a.name,
+          actionNames(a).call,
           actionNames(a).access,
           actionNames(a).keep,
           actionNames(a).previewFn,
@@ -291,7 +324,7 @@ export function listParts(
     for (const a of onRows)
       view.add(
         actionNames(a).module,
-        a.name,
+        actionNames(a).call,
         actionNames(a).access,
         ...(a.input.length > 1 ? [actionNames(a).askUi, actionNames(a).asks] : []),
       );
@@ -312,6 +345,8 @@ export function listParts(
   if (searchable) view.add("#/kit/SearchBox", "SearchBox");
   const toolbar = Boolean(controls.length || filtering?.sorts.length);
   if (toolbar) view.add("#/kit/Filters", "Filters");
+  if (filtering?.sorts.length) view.add("#/kit/Filters", "bothWays");
+  if (searchable && t.translated) view.add("#/kit/words", "tx");
   // In the component: the order a period gives, where the page shows or applies an order.
   const period = periods.length > 0 && Boolean(filtering?.sorts.length || sort);
   if (period) view.add("#/kit/params", "periodSort");
@@ -320,10 +355,11 @@ export function listParts(
     searchable && search
       ? `<SearchBox
         ${inside}value={q ?? ""}
-        ${inside}placeholder=${attr(search.placeholder)}
-        ${inside}onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? "(prev) => ({ ...prev, q: text || undefined, page: undefined })" : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
+        ${inside}placeholder={${search.placeholder}}
+        ${inside}onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? `(prev) => ({ ...prev, q: text || undefined, ${again} })` : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
       ${inside}/>`
       : undefined;
+  if (read && !owned) view.add("#/kit/Reading", "ListReading");
   if (favorites) view.add("@tanstack/react-router", "useRouter").add(n.module, savedToggle(model));
   if (favorites === "all") view.add("#/kit/Filters", "SavedTabs");
   if (icon) view.add("lucide-react", icon);
@@ -343,12 +379,24 @@ export function listParts(
     : searchable
       ? "{ q, all: true }"
       : "{ all: true }";
-  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`, !within && closedToVisitors(page, model, auth))}${t.head(page)}${
+  // Visitors may add one and read none: the page is its form to them, and a list to who signs in.
+  const asForm = !within && auth !== undefined && formForVisitors(page, auth);
+  if (asForm) route.add("@tanstack/react-router", "redirect");
+  const rule = `pageAccess[${JSON.stringify(page.id)}]`;
+  const before = asForm
+    ? `  // Visitors add one here and read none: the page is its form to them.
+  beforeLoad: ({ context, location }) => {
+    guardPage(${rule}, context.viewer, location.href);
+    if (!context.viewer) throw redirect({ to: ${JSON.stringify(join(page.route, "new"))} });
+  },
+`
+    : guard(rule, !within && closedToVisitors(page, model, auth));
+  const options = `${before}${t.head(page)}${
     search
       ? search.options
       : capped
         ? `  loader: () => ${newest}(),\n`
-        : `  validateSearch: (s: Search) => optional({ page: ${PAGE} }),
+        : `  validateSearch: (s: Search) => optional({ page: ${PAGE}${read ? READ_KEY : ""} }),
   loaderDeps: ({ search }) => ({ page: search.page }),
   loader: ({ deps }) => ${newest}({ data: { page: deps.page } }),
 `
@@ -363,8 +411,22 @@ export function listParts(
     const own =
       !within && !owned ? (ux.pages[page.id]?.totals ?? []).map((f) => keyOf(model, f)) : [];
     const totalled = own.length > 0;
+    const name = shownTitleKey(ir, model.name);
+    const readArgs = filtering
+      ? `q, sort, ${favorites === "all" ? "view, " : ""}f: values, `
+      : searchable
+        ? "q, "
+        : "";
+    const reading =
+      read && !owned
+        ? `<ListReading
+          title={${t.pageTitleOf(page.id)}}
+          ui={${n.ui}}
+          load={async (id) => (await ${loading}({ data: { ${readArgs}around: true, at: id } })).reading}${name !== "id" && name !== read.text ? `\n          name=${attr(name)}` : ""}${readingProps(read, read.picture && model.name, "canCreate", 10)}
+        />`
+        : "";
     return `function ${component}() {
-  const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ...values } = ${api}.useSearch();${period ? `\n  const byPeriod = periodSort(${literal(periods)}, values${filtering.defaults ? `, ${literal(filtering.defaults)}` : ""});` : ""}` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
+  const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ${read ? "_read, " : ""}...values } = ${api}.useSearch();${period ? `\n  const byPeriod = periodSort(${literal(periods)}, values${filtering.defaults ? `, ${literal(filtering.defaults)}` : ""});` : ""}` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
 ${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || hiding || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
       scrolling
         ? `
@@ -415,7 +477,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   }${actions
     .map(
       (a) => `
-  const ${a.name}Button = allows(${actionNames(a).access}, viewer) && (
+  const ${actionNames(a).button} = allows(${actionNames(a).access}, viewer) && (
     <Link to=${attr(join(page.route, `actions/${kebab(a.name)}`))}${t.actionHelp(a) ? ` title=${attr(t.actionHelp(a) as string)}` : ""} className={buttonVariants({ variant: "outline" })}>
       {${JSON.stringify(t.action(a))}}
     </Link>
@@ -426,14 +488,14 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
     <>
       <PageHeader${within ? "" : `\n        page=${attr(page.id)}`}
         ${within ? `title={${n.ui}.pluralLabel}` : t.pageHeader(page.id)}
-        actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${importing ? "{importButton}" : ""}{newButton}</>` : "newButton"}}
+        actions={${actions.length || !within ? `<>${actions.map((a) => `{${actionNames(a).button}}`).join("")}${importing ? "{importButton}" : ""}${reading}{newButton}</>` : "newButton"}}
       />
 ${
   favorites === "all"
     ? `      {viewer && (
         <SavedTabs
           saved={view === "saved"}
-          onChange={(saved) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, view: saved ? "saved" : undefined, page: undefined }), replace: true, resetScroll: false })}
+          onChange={(saved) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, view: saved ? "saved" : undefined, ${again} }), replace: true, resetScroll: false })}
         />
       )}
 `
@@ -442,10 +504,10 @@ ${
   toolbar && filtering
     ? `      <Filters
         filters={${literal(controls)}}
-        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}${period ? "\n        periodSort={byPeriod}" : ""}` : ""}
+        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={[${filtering.sorts.join(", ")}]}\n        sort={sort}${period ? "\n        periodSort={byPeriod}" : ""}` : ""}
         count={total}
         noun={[${n.ui}.label, ${n.ui}.pluralLabel]}${controls.some((c) => c.input === "date") ? "\n        timeZone={app.timeZone}" : ""}
-        onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
+        onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), ${again} }), replace: true, resetScroll: false })}
       ${
         searchBox
           ? `>
@@ -473,7 +535,7 @@ ${
               label: ${JSON.stringify(t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
               concept: "action:${a.name}",
               applies: chosen.filter((row) => ${fits(a)}).length,${a.confirm ? "\n              confirm: true," : ""}${askedFields(a).length ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks}${askOptions(a, ir, t) ? `, loadOptions: ${actionNames(a).askOptions}` : ""} },` : ""}
-              run: (${askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} } }),
+              run: (${makesRecords(a) ? `${askedFields(a).length ? "values" : "_"}, once` : askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} }${makesRecords(a) ? ", headers: once" : ""} }),
             },`,
             )
             .join("")}${onRows
@@ -485,7 +547,7 @@ ${
               // Run once on every row picked, by whoever may run it.
               applies: allows(${actionNames(a).access}, viewer) ? chosen.length : 0,${a.input.length > 1 ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks} },` : ""}
               run: async (${a.input.length > 1 ? "values" : ""}) => {
-                await ${a.name}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
+                await ${actionNames(a).call}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
                 return { changed: chosen.length, skipped: 0 };
               },
             },`,
@@ -508,7 +570,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 mode={${actionNames(a).keep}}
                 sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${a.name}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
+                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${actionNames(a).call}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
                 onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
                   setSelected(new Set());${
                     a.merge?.into === "new"
@@ -544,10 +606,11 @@ ${
       )}
 `
     : ""
-}${within ? `      {more && (\n        <p className="text-sm text-muted-foreground">The newest ${DATA_LIMIT} are shown${search ? "; search to find the others" : ""}.</p>\n      )}\n` : ""}${
+}${within ? `      {more && (\n        <p className="text-sm text-muted-foreground">{w.newestShown(${DATA_LIMIT}, ${Boolean(search)})}</p>\n      )}\n` : ""}${
   trash
     ? `      <TrashNotice
         model=${attr(model.name)}
+        ui={${n.ui}}
         onUndo={async (id) => {
           await ${trashNames(model).restore}({ data: [id] });
           await router.invalidate();
@@ -556,8 +619,8 @@ ${
 `
     : ""
 }      <ModelTable
-        ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
-        app={app}${
+        ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
+        app={app}${phoneProps ? `\n        phone={${literal(phoneProps)}}` : ""}${
           within || capped || owned || page.export === false || cards
             ? ""
             : `
@@ -579,9 +642,9 @@ ${
             : ordered;
         })()}}${
           filtering && Object.keys(filtering.headers).length
-            ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}`
+            ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, ${again} }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${ownText === undefined ? "" : `\n        text=${ownText === false ? "{false}" : attr(ownText)}`}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (
@@ -600,19 +663,19 @@ ${
             : ""
         }${
           filtering
-            ? `\n        emptyMessage={q || Object.values(values).some(Boolean) ? "No ${quotedText(n.pluralLabel.toLowerCase())} match the search and filters." : ${
+            ? `\n        emptyMessage={q || Object.values(values).some(Boolean) ? w.noneMatchFilters(${n.ui}.pluralLabel) : ${
                 favorites === "only"
-                  ? `"No saved ${quotedText(n.pluralLabel.toLowerCase())} yet."`
+                  ? `w.noneSaved(${n.ui}.pluralLabel)`
                   : favorites
-                    ? `view === "saved" ? "No saved ${quotedText(n.pluralLabel.toLowerCase())} yet: the heart on one saves it." : undefined`
+                    ? `view === "saved" ? w.noneSavedHeart(${n.ui}.pluralLabel) : undefined`
                     : "undefined"
               }}`
             : searchable
-              ? `\n        emptyMessage={q ? \`No ${templateText(n.pluralLabel.toLowerCase())} match “\${q}”.\` : undefined}`
+              ? `\n        emptyMessage={q ? w.noneMatch(${n.ui}.pluralLabel, q) : undefined}`
               : ""
         }
         emptyAction={newButton || undefined}
-        onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
+        ${opensAt(page.route, "row", model, auth, within ? undefined : [page]).join("\n        ")}
       />${
         trash
           ? `
@@ -644,10 +707,10 @@ const ${newest} = createServerFn().handler(async () => {
       : `
 /** A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
 const ${newest} = createServerFn()
-  .validator(listQuery)
+  .validator(${queryOf(Boolean(read))})
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    ${listed(n, "undefined", undefined, order)}
+    ${listed(n, "undefined", undefined, order, Boolean(read))}
   });
 `);
   return { component, path, route, view, serverFn, options, body };

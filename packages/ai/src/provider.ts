@@ -4,8 +4,8 @@
 /** Tier 1 runs on the user's machine, tier 2 is the Smithable model, tier 3 a frontier model. */
 export type Tier = "local" | "smithable" | "frontier";
 
-/** Where a model runs: what the AI policy decides on. */
-export type Location = "local" | "eu" | "elsewhere";
+/** Where a model runs: what the AI policy decides on; "unknown" when nothing says. */
+export type Location = "local" | "eu" | "elsewhere" | "unknown";
 
 export interface CompletionRequest {
   system: string;
@@ -69,6 +69,31 @@ export class FailedAnswerError extends Error {
   }
 }
 
+/**
+ * The model declined the request, whichever way its service says so: no fault of the answer's form,
+ * so the same model is not asked again. What it used is recorded; what it wrote before is not kept.
+ */
+export class DeclinedAnswerError extends FailedAnswerError {
+  constructor(completion: Completion) {
+    super("The model declined the request.", "refusal", { ...completion, text: "" });
+  }
+}
+
+/** A service that asks for a longer wait than a call may take: until when, instead of waiting. */
+export class BusyError extends Error {
+  constructor(
+    readonly provider: string,
+    readonly status: number,
+    readonly until: Date,
+  ) {
+    // Up to the next whole minute, so nobody comes back too early.
+    const minute = new Date(Math.ceil(until.getTime() / 60_000) * 60_000).toISOString();
+    super(
+      `${provider} answered ${status}: busy until ${minute.slice(0, 16).replace("T", " ")} UTC.`,
+    );
+  }
+}
+
 const TIER_LABELS: Record<Tier, string> = {
   local: "The local model",
   smithable: "The Smithable model",
@@ -96,20 +121,23 @@ export class ModelTimeoutError extends Error {
   }
 }
 
+interface Limits {
+  total: number;
+  silence?: number;
+}
+
 /**
- * How long one HTTP attempt may take. A local model's answer is streamed: it may take long while
+ * How long one attempt may take. A local model's answer is streamed: it may take long while
  * it keeps sending, and is stopped after five minutes of silence (as long as Node's fetch waits
  * for a server's first byte) or half an hour in all. A hosted model answers within three minutes.
  */
-const LIMITS: Record<"local" | "hosted", { total: number; silence?: number }> = {
+const LIMITS: Record<"local" | "hosted", Limits> = {
   local: { total: 1_800_000, silence: 300_000 },
   hosted: { total: 180_000 },
 };
 
-type Clock = ReturnType<typeof attemptClock>;
-
 /** One attempt's clock: aborts on its limits and remembers which one it was. */
-function attemptClock(limits: { total: number; silence?: number }) {
+function attemptClock(limits: Limits) {
   const controller = new AbortController();
   let stopped: "silence" | "total" | undefined;
   const stop = (why: "silence" | "total") => {
@@ -143,9 +171,118 @@ function fetchTimedOut(error: unknown): boolean {
   return code === "UND_ERR_HEADERS_TIMEOUT" || code === "UND_ERR_BODY_TIMEOUT";
 }
 
+/** How often a busy service is asked again within one call, and the longest wait it may ask for. */
+const RETRIES = 3;
+const LONGEST_WAIT = 30_000;
+
+/** How a service said that it is busy: its status, and its `retry-after` when it gave one. */
+export interface Busy {
+  status: number;
+  retryAfter?: string | null;
+}
+
+/** The milliseconds a `retry-after` asks for, in seconds or as a date; undefined when it asks for none. */
+function waitOf(retryAfter: string | null | undefined): number | undefined {
+  if (!retryAfter) return undefined;
+  const seconds = Number(retryAfter);
+  const wait = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000;
+  return wait > 0 ? wait : undefined;
+}
+
+/** What a provider sends its requests with, during one `modelCall`. */
+export interface ModelCall {
+  /**
+   * Sends one request, on a clock of its own whose signal must stop it. While `busyOf` finds the
+   * answer to say that the service is busy, it is sent again: three times at most, after the wait
+   * the service asks for, or 1, 2 and 4 seconds. A wait of more than half a minute is a `BusyError`.
+   * Every request of a call after its first is told to `beforeRetry` before it goes.
+   */
+  send<T>(
+    request: (signal: AbortSignal) => Promise<T>,
+    busyOf: (answer: T) => Busy | undefined,
+    letGo?: (answer: T) => Promise<unknown> | undefined,
+  ): Promise<T>;
+  /** `send` for an HTTP request, where 429 and 529 (overloaded) say that the service is busy. */
+  fetch(url: string, init: RequestInit): Promise<Response>;
+  /** Something of the answer came: a limit on silence starts over. */
+  heard(): void;
+}
+
+/**
+ * One call of a model, with the time limits, second tries and timeouts that every provider shares:
+ * an attempt stopped on its clock is a `ModelTimeoutError`, with the model and how long it was given.
+ */
+export async function modelCall<T>(
+  {
+    name,
+    tier,
+    model,
+    beforeRetry,
+    limits = LIMITS[tier === "local" ? "local" : "hosted"],
+  }: {
+    name: string;
+    tier: Tier;
+    model: string;
+    beforeRetry?: (() => void) | undefined;
+    limits?: Limits;
+  },
+  work: (call: ModelCall) => Promise<T>,
+): Promise<T> {
+  let clock: ReturnType<typeof attemptClock> | undefined;
+  const send: ModelCall["send"] = async (request, busyOf, letGo) => {
+    for (let retry = 0; ; retry++) {
+      if (clock) {
+        clock.done();
+        beforeRetry?.();
+      }
+      clock = attemptClock(limits);
+      const answer = await request(clock.signal);
+      // Silence counts from the headers on, once they come.
+      clock.heard();
+      const busy = busyOf(answer);
+      if (!busy) return answer;
+      const wait = waitOf(busy.retryAfter) ?? 1000 * 2 ** retry;
+      const tooLong = wait > LONGEST_WAIT;
+      if (retry === RETRIES && !tooLong) return answer;
+      clock.done();
+      // Let the refusal go before the wait, not after it (T2921).
+      await letGo?.(answer);
+      if (tooLong) throw new BusyError(name, busy.status, new Date(Date.now() + wait));
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  };
+  try {
+    return await work({
+      send,
+      fetch: (url, init) =>
+        send(
+          (signal) => fetch(url, { ...init, signal }),
+          ({ status, headers }) =>
+            status === 429 || status === 529
+              ? { status, retryAfter: headers.get("retry-after") }
+              : undefined,
+          (response) => response.body?.cancel().catch(() => {}),
+        ),
+      heard: () => clock?.heard(),
+    });
+  } catch (error) {
+    // Stopped on its own clock, or by Node's fetch giving up on a silent server first.
+    const why = clock?.stopped;
+    if (why === "silence" || fetchTimedOut(error))
+      throw new ModelTimeoutError(tier, model, (limits.silence ?? 300_000) / 1000, true);
+    if (why === "total") throw new ModelTimeoutError(tier, model, limits.total / 1000, false);
+    throw error;
+  } finally {
+    clock?.done();
+  }
+}
+
 interface ChatAnswer {
   model?: string;
-  choices?: { message?: { content?: string }; finish_reason?: string }[];
+  choices?: {
+    message?: { content?: string | null; refusal?: string | null };
+    finish_reason?: string;
+  }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
@@ -185,6 +322,7 @@ async function readAnswer(
   let data: string[] = [];
   let kind = "";
   let content = "";
+  let refusal = "";
   let model: string | undefined;
   let finish: string | undefined;
   let usage: ChatAnswer["usage"];
@@ -204,7 +342,10 @@ async function readAnswer(
     }
     const chunk = JSON.parse(payload) as {
       model?: string;
-      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+      choices?: {
+        delta?: { content?: string | null; refusal?: string | null };
+        finish_reason?: string | null;
+      }[];
       usage?: ChatAnswer["usage"] | null;
       error?: { message?: string } | string;
     };
@@ -216,6 +357,7 @@ async function readAnswer(
     if (chunk.usage) usage = chunk.usage;
     const choice = chunk.choices?.[0];
     if (choice?.finish_reason) finish = choice.finish_reason;
+    refusal += choice?.delta?.refusal ?? "";
     if (choice?.delta?.content) {
       content += choice.delta.content;
       onProgress?.(content.length);
@@ -271,7 +413,7 @@ async function readAnswer(
     throw new Error(`${name} stopped sending before its answer was finished.`);
   return {
     ...(model ? { model } : {}),
-    choices: [{ message: { content }, ...(finish ? { finish_reason: finish } : {}) }],
+    choices: [{ message: { content, refusal }, ...(finish ? { finish_reason: finish } : {}) }],
     ...(usage ? { usage } : {}),
   };
 }
@@ -282,8 +424,8 @@ export interface Provider {
   name: string;
   tier: Tier;
   location: Location;
-  /** Per million input and output tokens, in `currency`; 0 for a local model. */
-  price: { input: number; output: number };
+  /** Per million input and output tokens, in `currency`; 0 for a local model, left out when unknown. */
+  price?: { input: number; output: number };
   /** The currency of `price`: euros unless said. */
   currency?: Currency;
   /** The model asked, when the provider names one: a response cache keys on it. */
@@ -318,7 +460,7 @@ export function listPrice(model: string): { input: number; output: number } | un
 
 export interface OpenAICompatibleOptions {
   name: string;
-  /** E.g. http://localhost:11434/v1 for Ollama, https://api.mistral.ai/v1 for Mistral. */
+  /** E.g. http://localhost:11434/v1 for Ollama, https://api.eu.mistral.ai/v1 for Mistral. */
   baseUrl: string;
   model: string;
   apiKey?: string;
@@ -379,7 +521,6 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
   // A model that never answers must not hang a change or a first build for good; a local model
   // on a slow machine is streamed, so it may take long while it keeps answering (T2453).
   const local = options.tier === "local";
-  const limits = LIMITS[local ? "local" : "hosted"];
   const ask = async (
     {
       system,
@@ -388,23 +529,13 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
       fallbackSchema,
       repair,
       maxOutputTokens,
-      beforeRetry,
       onProgress,
     }: CompletionRequest,
-    attempt: { clock?: Clock },
+    call: ModelCall,
   ): Promise<Completion> => {
-    const post = (answerSchema: object) => {
-      attempt.clock?.done();
-      const clock = attemptClock(limits);
-      attempt.clock = clock;
-      // Silence counts from the headers on, once they come.
-      const heardHeaders = (response: Response) => {
-        clock.heard();
-        return response;
-      };
-      return fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    const post = (answerSchema: object) =>
+      call.fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
-        signal: attempt.clock.signal,
         headers: {
           "Content-Type": "application/json",
           ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
@@ -426,16 +557,14 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
           // and a slow model is not cut off while it still answers.
           ...(local ? { stream: true, stream_options: { include_usage: true } } : {}),
         }),
-      }).then(heardHeaders);
-    };
+      });
     // A response given up for a retry is let go first, so its connection does not stay open.
     const postAgain = async (answerSchema: object, given: Response) => {
       await given.body?.cancel().catch(() => {});
-      beforeRetry?.();
       return post(answerSchema);
     };
     // An error's body is heard as it comes too: a server still sending one is not silent (T2921).
-    const errorText = (given: Response) => readText(given, () => attempt.clock?.heard());
+    const errorText = (given: Response) => readText(given, call.heard);
     let current = strict === false && fallbackSchema ? fallbackSchema : schema;
     let response = await post(current);
     if (
@@ -453,14 +582,6 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
       current = fallbackSchema;
       response = await postAgain(current, response);
     } else if (response.ok && strict === undefined) strict = true;
-    // Hosted APIs limit requests per second: wait as long as they ask (or 1, 2, 4 s), then retry.
-    for (let retry = 0; response.status === 429 && retry < 3; retry++) {
-      const after = Number(response.headers.get("retry-after"));
-      // Let the refusal go before the wait, not after it (T2921).
-      await response.body?.cancel().catch(() => {});
-      await new Promise((r) => setTimeout(r, after > 0 ? after * 1000 : 1000 * 2 ** retry));
-      response = await postAgain(current, response);
-    }
     if (response.status === 402) {
       // Free building paused (the hosted gateway, 402 so no client retries it): its own error,
       // by its type; any other 402 stays an ordinary one.
@@ -471,14 +592,17 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     }
     if (!response.ok)
       throw new Error(`${options.name} answered ${response.status}: ${await errorText(response)}`);
-    const body = await readAnswer(options.name, response, () => attempt.clock?.heard(), onProgress);
+    const body = await readAnswer(options.name, response, call.heard, onProgress);
+    const { message, finish_reason: finish } = body.choices?.[0] ?? {};
     const completion = {
-      text: body.choices?.[0]?.message?.content ?? "",
+      text: message?.content ?? "",
       model: body.model ?? options.model,
       inputTokens: body.usage?.prompt_tokens ?? 0,
       outputTokens: body.usage?.completion_tokens ?? 0,
     };
-    if (body.choices?.[0]?.finish_reason === "length") throw new CutOffAnswerError(completion);
+    if (message?.refusal || finish === "refusal" || finish === "content_filter")
+      throw new DeclinedAnswerError(completion);
+    if (finish === "length") throw new CutOffAnswerError(completion);
     return completion;
   };
   return {
@@ -486,45 +610,34 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     tier: options.tier,
     location: options.location,
     model: options.model,
-    price: options.price ?? listed ?? { input: 0, output: 0 },
+    // What nobody said is unknown, never nothing; a model on the user's machine costs nothing.
+    price: options.price ?? listed ?? (local ? { input: 0, output: 0 } : undefined),
     currency: listed ? "USD" : "EUR",
     ...(options.stronger ? { stronger: options.stronger } : {}),
-    async complete(request) {
-      const attempt: { clock?: Clock } = {};
-      try {
-        return await ask(request, attempt);
-      } catch (error) {
-        // Stopped on its own clock, or by Node's fetch giving up on a silent server first: a
-        // timeout said as one, with the model and how long it was given.
-        const why = attempt.clock?.stopped;
-        if (why === "silence" || fetchTimedOut(error))
-          throw new ModelTimeoutError(
-            options.tier,
-            options.model,
-            (limits.silence ?? 300_000) / 1000,
-            true,
-          );
-        if (why === "total")
-          throw new ModelTimeoutError(options.tier, options.model, limits.total / 1000, false);
-        throw error;
-      } finally {
-        attempt.clock?.done();
-      }
-    },
+    complete: (request) =>
+      modelCall({ ...options, beforeRetry: request.beforeRetry }, (call) => ask(request, call)),
   };
 }
 
 /**
- * Which models may see the project: only local ones, local and EU-hosted ones (the default),
- * any, or the providers named in an allowlist.
+ * Which models may see the project: only local ones, local and EU-hosted ones,
+ * any (the default), or named providers within an optional location limit.
  */
-export type Policy = "local-only" | "eu-only" | "best-available" | { allow: string[] };
+export type Policy =
+  | "local-only"
+  | "eu-only"
+  | "best-available"
+  | { allow: string[]; limit?: "local-only" | "eu-only" };
 
+/** A model whose location is unknown is allowed only where any model is. */
 export function allowedBy(policy: Policy, provider: Provider): boolean {
+  if (policy === "best-available") return true;
+  if (provider.location === "unknown") return false;
   if (policy === "local-only") return provider.location === "local";
   if (policy === "eu-only") return provider.location !== "elsewhere";
-  if (policy === "best-available") return true;
-  return policy.allow.includes(provider.name);
+  return (
+    policy.allow.includes(provider.name) && (!policy.limit || allowedBy(policy.limit, provider))
+  );
 }
 
 /**
@@ -598,7 +711,7 @@ export function parsePolicy(text: string | undefined): Policy {
         .filter(Boolean),
     };
   throw new Error(
-    `Unknown AI policy "${text}". Use local-only, eu-only, best-available or allow:<provider>,…`,
+    `Unknown AI policy in SMITHABLE_AI_POLICY. Use local-only, eu-only, best-available or allow:<provider>,…`,
   );
 }
 
@@ -611,8 +724,17 @@ export interface Usage {
   tier: Tier;
   inputTokens: number;
   outputTokens: number;
-  cost: number;
+  /** Left out when unknown: no price is known for the model and it reported no cost. */
+  cost?: number;
   currency: Currency;
+}
+
+/** What calls cost together, or nothing when any of them is unknown: a sum would say too little. */
+export function costOf(usage: Usage[]): number | undefined {
+  return usage.reduce<number | undefined>(
+    (sum, { cost }) => (sum === undefined || cost === undefined ? undefined : sum + cost),
+    0,
+  );
 }
 
 /**
@@ -628,6 +750,14 @@ export const REPAIRS = 4;
  */
 export const MAX_PROMPT_TOKENS = 100_000;
 
+/** How large a prompt is in that count, its answer's schema included. */
+export const promptTokens = ({
+  system,
+  user,
+  schema,
+}: Pick<CompletionRequest, "system" | "user" | "schema">) =>
+  Math.ceil((system.length + user.length + JSON.stringify(schema).length) / 3);
+
 /**
  * Asks a provider for a JSON answer and records what the call used. Throws when the model
  * is unreachable or its answer is not JSON.
@@ -637,28 +767,12 @@ export async function completeJson(
   request: CompletionRequest,
   usage: Usage[],
 ): Promise<unknown> {
-  const size = Math.ceil(
-    (request.system.length + request.user.length + JSON.stringify(request.schema).length) / 3,
-  );
+  const size = promptTokens(request);
   if (size > MAX_PROMPT_TOKENS)
     throw new Error(
       `The request is too large for the model (about ${size} tokens; at most ${MAX_PROMPT_TOKENS}).`,
     );
-  let completion: Completion;
-  let cutOff: CutOffAnswerError | undefined;
-  try {
-    completion = await provider.complete(request);
-  } catch (error) {
-    if (error instanceof FailedAnswerError) {
-      record(provider, error.completion, usage);
-      throw error;
-    }
-    if (!(error instanceof CutOffAnswerError)) throw error;
-    cutOff = error;
-    completion = error.completion;
-  }
-  record(provider, completion, usage);
-  if (cutOff) throw cutOff;
+  const completion = await counted(provider, request, (used) => usage.push(used));
   try {
     return JSON.parse(completion.text);
   } catch (error) {
@@ -669,23 +783,43 @@ export async function completeJson(
   }
 }
 
-/** Records what one call used, answered or not. */
-function record(provider: Provider, completion: Completion, usage: Usage[]): void {
-  usage.push({
+/**
+ * Asks a provider and tells `record` what the call used, whatever came of it: an answer, one cut
+ * off, a failed run or a refusal. The one place where a call is counted.
+ */
+export async function counted(
+  provider: Provider,
+  request: CompletionRequest,
+  record: (usage: Usage) => void,
+): Promise<Completion> {
+  try {
+    const completion = await provider.complete(request);
+    record(usageOf(provider, completion));
+    return completion;
+  } catch (error) {
+    if (error instanceof CutOffAnswerError || error instanceof FailedAnswerError)
+      record(usageOf(provider, error.completion));
+    throw error;
+  }
+}
+
+function usageOf(provider: Provider, completion: Completion): Usage {
+  const { model, inputTokens, outputTokens, cached } = completion;
+  const { price } = provider;
+  // Prices are per million tokens in the provider's currency, unless it reports its own cost.
+  const cost =
+    completion.cost?.amount ??
+    (cached ? 0 : price && (inputTokens * price.input + outputTokens * price.output) / 1_000_000);
+  return {
     provider: provider.name,
-    model: completion.model,
+    model,
     tier: provider.tier,
-    inputTokens: completion.inputTokens,
-    outputTokens: completion.outputTokens,
-    // Prices are per million tokens in the provider's currency, unless it reports its own cost.
-    cost:
-      completion.cost?.amount ??
-      (completion.inputTokens * provider.price.input +
-        completion.outputTokens * provider.price.output) /
-        1_000_000,
+    inputTokens,
+    outputTokens,
+    ...(cost === undefined ? {} : { cost }),
     currency: completion.cost?.currency ?? provider.currency ?? "EUR",
-    ...(completion.cached ? { cached: true } : {}),
-  });
+    ...(cached ? { cached: true } : {}),
+  };
 }
 
 /** A completed answer that was not JSON; a draft may repair punctuation or request it again. */

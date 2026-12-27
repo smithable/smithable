@@ -134,7 +134,7 @@ test("the group goes to the trash together, with one mark, and comes back and go
   expect(file("src/generated/trash.server.ts")).toContain(
     '[["Shipment", shipmentData], ["OrderLine", orderLineData], ["Order", orderData], ["Customer", customerData]] as const',
   );
-  expect(customer).toContain('import "./trash.server";');
+  expect(customer).toContain('import { heldRecords, holders } from "./trash.server";');
   expect(customer).not.toContain("setInterval(purge");
   // The pages pass `together`; the API takes it as a query parameter and the tool as an argument.
   expect(file("src/generated/customer.ts")).toContain(
@@ -182,5 +182,141 @@ test("a model nothing points to has no facts, and the server function still take
   expect(note).not.toContain("usedBy");
   expect(note).toContain(
     "removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number)",
+  );
+});
+
+// An invoice needs its customer once it is sent, and its order; a bill goes with the customer.
+const needing = (trash: string) => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Customer:
+    ${trash}
+    fields:
+      name: string!
+  Order:
+    ${trash}
+    fields:
+      number: string!
+      customer: Customer!
+  Bill:
+    ${trash}
+    fields:
+      customer: Customer!
+      stage: { type: open | done, default: open }
+      order: { type: Order, required: { stage: done } }
+  Invoice:
+    fields:
+      number: string!
+      status: { type: draft | sent, default: draft }
+      customer: { type: Customer, required: { status: sent } }
+      large: { type: bool, formula: SUM(lines.amount) > 100 }
+      order: { type: Order, required: { large: true } }
+      lines: Line[]
+  Line:
+    fields:
+      invoice: Invoice!
+      amount: int!
+pages:
+  customers: { crud: Customer }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+};
+
+test("a reference a record requires as it is now refuses the delete, looked at again after it", () => {
+  const file = needing("description: No trash.");
+  const customer = file("src/generated/customer.server.ts");
+  const remove = customer.slice(customer.indexOf("removeNow("));
+  const before = 'const needs = whatNeeds(tx, [["Customer", [id]]]);';
+  expect(remove).toContain(before);
+  expect(remove.indexOf(before)).toBeLessThan(remove.indexOf("tx.delete("));
+  expect(remove.indexOf("tx.delete(")).toBeLessThan(remove.indexOf("keepFilled(tx, needs);"));
+  // Chosen together, all of them at once: one that needs another goes with it.
+  expect(remove).toContain('whatNeeds(tx, [["Customer", rows.map((row) => row.id)]]);');
+  const needed = file("src/generated/needed.server.ts");
+  expect(needed).toContain('.filter((r) => fits({ status: "sent" }, r))');
+  // A computed field the condition names is worked out, from the lists it is of.
+  expect(needed).toContain("with: { lines: true } })");
+  expect(needed).toContain("fits({ large: true }, { ...r, large: invoiceFormulas.large(r) })");
+  expect(needed).toContain('import { invoiceFormulas } from "./invoice.formulas";');
+});
+
+test("in a trash it holds the record, what goes along with it, and both for good", () => {
+  const file = needing("trash: true");
+  const customer = file("src/generated/customer.server.ts");
+  const at = (code: string) => {
+    expect(customer).toContain(code);
+    return customer.indexOf(code);
+  };
+  // What cannot go along itself refuses at once; what may, once all of it is in the trash.
+  expect(at('keepNeeded(tx, "Customer", [id]);')).toBeLessThan(at("const used = usedBy("));
+  expect(at("billData.trashWith(")).toBeLessThan(at('keepNeeded(tx, "Order", tx.select('));
+  // For good, only what is still there and has been emptied refuses it.
+  expect(at('const needs = whatNeeds(tx, [["Customer", tx.select(')).toBeLessThan(
+    at("after = customerData.eraseIn(tx, viewer, app, ids);"),
+  );
+  at("keepFilled(tx, needs);");
+  // Several at once: the held stay, and what went to the trash with them.
+  at("const deleted = customerData.eraseFree(viewer, rows.map((row) => row.id));");
+  at("return customerData.eraseFree(null, old, true);");
+  // All the held at once, not one a try: a trash with many of them is still emptied in a moment.
+  at("![...customerData.goesWith(id)].some((record) => held.has(record))");
+  expect(file("src/generated/order.server.ts")).toContain(
+    ".filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))",
+  );
+});
+
+test("the trash names what needs a record instead of a day it will not go on", () => {
+  const file = needing("trash: true");
+  const customer = file("src/generated/customer.server.ts");
+  expect(customer).toContain(
+    'whatHolds(tx, [shown ? ["Customer", shown] : ["Customer", tx.select({ id: schema.customers.id }).from(schema.customers).where(isNotNull(schema.customers.deletedAt))], ["Order", tx.select(',
+  );
+  expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
+  expect(customer).toContain("heldBy: customerData.heldBy([id]).get(id) ?? null,");
+  expect(file("src/generated/customer.ts")).toContain("until: gone.until, heldBy: gone.heldBy }");
+  // An order that went with its customer goes when that does, whatever needs the order.
+  const order = file("src/generated/order.server.ts");
+  expect(order).toContain(
+    "trashHeldBy: row.deletedWith && withTitle.has(row.deletedWith) ? null : heldBy.get(row.id) ?? null",
+  );
+  expect(file("src/generated/order.ts")).toContain(
+    "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
+  );
+  // A bill is required by nothing, but goes with a customer that may be held.
+  expect(file("src/generated/bill.ts")).toContain(
+    "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
+  );
+});
+
+test("without such a reference nothing of it is written", () => {
+  const file = generate("trash: true");
+  expect(file("src/generated/needed.server.ts")).toBe("");
+  const customer = file("src/generated/customer.server.ts");
+  expect(customer).not.toMatch(/keepNeeded|whatNeeds|whatHolds|StillNeeded/);
+  // What the database itself holds is left out and named all the same (T6045).
+  expect(customer).toContain(
+    'return eraseFree("Customer", free.length || app ? free : ids.slice(0, 1), (lot) => {',
+  );
+  expect(customer).toContain("return customerData.eraseFree(null, old, true);");
+  expect(customer).toContain('return heldRecords(["Customer","Order"');
+  // Known before anything is tried: a trash full of them costs no refused erase.
+  expect(customer).toContain(
+    "const free = freeOf(ids, customerData.holding(), customerData.goesWith);",
+  );
+  expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
+  expect(file("src/generated/trash.server.ts")).toContain(
+    'Customer: { table: "customers", ...customerUi },',
   );
 });

@@ -6,6 +6,7 @@ export type ReviewPart =
   | "noting"
   | "own-code"
   | "own-files"
+  | "left-names"
   | "kept"
   | "pictures"
   | "access"
@@ -103,6 +104,17 @@ export function reviewSections(
           },
         ]
       : []),
+    // On the hosted service too, where the owner sees nothing else of an upgrade.
+    ...(review.leftNames?.length
+      ? [
+          {
+            id: "left-names" as const,
+            title: "Renamed earlier",
+            state: "suggestion" as const,
+            summary: "some history stayed under an old name",
+          },
+        ]
+      : []),
     // Never an open item: a rule that does not hold asks at Publish and does not stop it.
     ...(kept && kept.state !== "not-configured"
       ? [
@@ -118,7 +130,7 @@ export function reviewSections(
       ? [
           {
             id: "noting" as const,
-            title: "Wider access than usual",
+            title: "Broad access",
             state: "needs-look" as const,
             summary:
               warnings.length === 1 ? "one thing to check" : `${warnings.length} things to check`,

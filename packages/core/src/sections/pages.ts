@@ -17,11 +17,11 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "../ir.js";
-import { capitalize, kebab } from "../naming.js";
+import { article, capitalize, kebab, listed } from "../naming.js";
 import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
+import { called, missingIn, plainly, plainMissingIn } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { checkDocuments, documentSchema, type PendingFrom, readDocument } from "./document.js";
 import {
   checkDefaultFilter,
@@ -45,6 +45,28 @@ const RESERVED_ROUTES = [
   /^\/files(?:\/|$)/,
   /^\/app-card$/,
 ];
+
+/**
+ * The addresses an app has only with a part of the spec in use, each with what stands there. Others
+ * hold them (a link in a mail, a payer on the way back, a service that calls), so ours stay and the
+ * page moves. The one for assistants, /mcp, is the auth file's and checked there.
+ */
+function routesInUse(pages: PageIR[], parsed: Partial<SpecIR>): Map<string, string> {
+  const pays = Boolean(parsed.payments?.length);
+  return new Map([
+    ...(pays
+      ? ([
+          ["/payments", "the list of payments"],
+          ["/payments/fake", "trying out a payment"],
+          ["/p", "the payment links in mails"],
+        ] as const)
+      : []),
+    ...(pages.some((p) => p.document) ? ([["/d", "the documents sent by mail"]] as const) : []),
+    ...(parsed.incoming ?? []).map(
+      ({ name }) => [`/incoming/${name}`, `the incoming call "${name}"`] as const,
+    ),
+  ]);
+}
 
 /** The page kinds proper: `sections` is every page's, and a page of sections alone. */
 const KINDS = PATTERN_KINDS.filter((k) => k !== "sections");
@@ -84,10 +106,12 @@ export const pagesSection: SpecSection<"pages"> = {
     ...pageOperations,
     ...PATTERN_KINDS.flatMap((k) => PAGE_PATTERNS[k].operations ?? []),
   ],
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
     // Each page follows through its pattern: a search, a tile, an onboarding step.
     const notes: string[] = [];
-    for (const page of ir.pages) {
+    for (const page of written.pages) {
+      // The page that has just been removed has nothing left to follow with.
+      if (effect.kind === "remove-page" && page.id === effect.page) continue;
       const followed = patternInfo(page).follow(spec, effect, ir);
       if (followed && "refusal" in followed) return followed;
       if (followed) notes.push(followed.note);
@@ -96,7 +120,7 @@ export const pagesSection: SpecSection<"pages"> = {
   },
   schema: {
     type: "object",
-    description: `The application's pages. Each page has one kind (${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}), sections beside it, or sections alone.`,
+    description: `The application's pages. Each page has one kind (${listed(KINDS, "or")}), sections beside it, or sections alone.`,
     propertyNames: { pattern: NAME_PATTERN.source },
     additionalProperties: {
       type: "object",
@@ -109,7 +133,7 @@ export const pagesSection: SpecSection<"pages"> = {
         route: {
           type: "string",
           pattern: ROUTE_PATTERN.source,
-          description: "Defaults to / plus the page name.",
+          description: "Defaults to / plus the page name in kebab-case.",
         },
         ...Object.fromEntries(PATTERN_KINDS.map((k) => [k, PAGE_PATTERNS[k].schema])),
         actions: {
@@ -222,6 +246,18 @@ export const pagesSection: SpecSection<"pages"> = {
       }
       pages.push(page);
     }
+    const inUse = routesInUse(pages, parsed);
+    for (const page of pages)
+      for (const route of [page.route, ...patternInfo(page).routes(page.route)]) {
+        const what = inUse.get(route);
+        if (what)
+          ctx.error(
+            keyNodes.get(page.id) ?? node,
+            "reserved-route",
+            `Page "${page.id}" would use the route ${route}, which this app uses itself for ${what}.`,
+            `Give it another "route".`,
+          );
+      }
     checkForms(ctx, pages, parsed.models ?? []);
     checkButtonSections(ctx, pages);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);
@@ -320,10 +356,18 @@ function readPage(
     } else if (key === "actions") {
       const listed = readNameList(ctx, value, `the actions of ${where}`);
       for (const { name, at } of listed) {
+        if (actionNodes.has(name)) {
+          ctx.error(
+            at,
+            "duplicate-action",
+            `"${name}" is listed twice in the actions of ${where}.`,
+          );
+          continue;
+        }
         ctx.reference("action", name, at);
         actionNodes.set(name, at);
       }
-      actions = listed.map(({ name }) => name);
+      actions = [...actionNodes.keys()];
     } else if (key === "search") {
       search = readNameList(ctx, value, `the search of ${where}`);
     } else if (key === "filters") {
@@ -353,6 +397,7 @@ function readPage(
       sortable = readNameList(ctx, value, `the sortable fields of ${where}`);
     } else if (key === "import") {
       offersImport = readBoolean(ctx, value, `"import" in ${where}`);
+      if (value) ctx.mark(`import:${id}`, value);
     } else if (key === "mine") {
       const v = readBoolean(ctx, value, `"mine" in ${where}`);
       if (v) mine = true;
@@ -431,7 +476,7 @@ function readPage(
       ctx.error(
         keyNode,
         "missing-pattern",
-        `${capitalize(where)} needs a kind: ${examples.slice(0, -1).join(", ")} or ${examples.at(-1)}; or "sections" alone.`,
+        `${capitalize(where)} needs a kind: ${listed(examples, "or")}; or "sections" alone.`,
       );
     }
     return undefined;
@@ -505,7 +550,7 @@ function readPage(
       ctx.error(
         at,
         "invalid-action",
-        `The action "${action.name}" changes a ${action.on}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
+        `The action "${action.name}" changes ${article(action.on)}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
       );
   }
   if (!known.some((e) => e.key === "route") && RESERVED_ROUTES.some((r) => r.test(route))) {
@@ -630,7 +675,9 @@ function checkSearch(
         at,
         "unknown-field",
         `${model} has no field named "${name}" to search ${where} by.`,
-        didYouMean(
+        ...missingIn(
+          model,
+          "field",
           name,
           target.fields.map((f) => f.name),
         ),
@@ -693,6 +740,17 @@ function checkContact(
         field
           ? `"${contact.to}" is not a user field of ${model}: a contact block mails the owner, or the user a field like "seller: User" names.`
           : `${model} has no field "${contact.to}": a contact block mails the owner, or the user a field like "seller: User" names.`,
+        undefined,
+        plainly(
+          field
+            ? `${called(field.name)} names no person to write to. Choose the owner, or a field that links to a user.`
+            : plainMissingIn(
+                model,
+                "field",
+                contact.to,
+                target.fields.map((f) => f.name),
+              ),
+        ),
       );
       return {};
     }

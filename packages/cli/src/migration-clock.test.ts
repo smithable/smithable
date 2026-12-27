@@ -20,6 +20,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { databasePath, snapshotBeforeRepeat } from "./database.js";
 import { raiseJournalTimes } from "./generate.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
+import { captureIo } from "./test-io.js";
 import {
   applyMigrations,
   createMigration,
@@ -187,7 +188,8 @@ function app(entries: [string, number][]): string {
     `const { DatabaseSync } = require("node:sqlite");
 module.exports = class { constructor(f, o) { this.db = new DatabaseSync(f, { timeout: 5000, ...o }); }
   pragma(s) { return s === "foreign_key_check" ? [] : []; }
-  exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); } close() { this.db.close(); } };`,
+  exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); }
+  function(...a) { this.db.function(...a); } close() { this.db.close(); } };`,
   );
   put("node_modules/drizzle-orm/better-sqlite3/index.js", "exports.drizzle = (d) => d;");
   put(
@@ -367,6 +369,7 @@ function server(dir: string, meet: string) {
     join(dir, "src/kit/visitor.ts"),
     'export const dataDir = "data", demo = false, visitor = () => undefined;\n',
   );
+  writeFileSync(join(dir, "src/kit/people-match.ts"), "export const fold = (text) => text;\n");
   writeFileSync(
     join(dir, "package.json"),
     '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
@@ -476,14 +479,18 @@ test("createMigration stamps a time later than the last one when the clock was p
   const dir = app([["0000_a", 1_000_000_000_000]]);
   // Now is far earlier than the last entry (the clock was put back).
   vi.useFakeTimers({ now: 5_000, toFake: ["Date"] });
-  expect(await createMigration(dir, { name: "b", renames: [], apply: false })).toBe(true);
+  expect(await createMigration(dir, captureIo(), { name: "b", renames: [], apply: false })).toBe(
+    true,
+  );
   const entries = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
   expect(entries.map((e: { when: number }) => e.when)).toEqual([
     1_000_000_000_000, 1_000_000_000_001,
   ]);
   // On a clock that is right, the time is the clock's.
   vi.setSystemTime(2_000_000_000_000);
-  expect(await createMigration(dir, { name: "c", renames: [], apply: false })).toBe(true);
+  expect(await createMigration(dir, captureIo(), { name: "c", renames: [], apply: false })).toBe(
+    true,
+  );
   const after = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
   expect(after.at(-1).when).toBe(2_000_000_000_000);
 });

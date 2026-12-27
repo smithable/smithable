@@ -1,0 +1,3 @@
+- An order page holds the time an order is wanted to its hours and its lead: a time already past, too soon or when you are closed is refused at the field, which shows the earliest time beforehand. `wanted` names the field when the customer is asked for several times. (order-page-holds)
+- The confirmation of an order shows the lines and prices as they were stored, also when a price changed while the customer was choosing.
+- What a customer has chosen stays when they go back, forward or load the page again, one thing is ordered within its quantity field's own least and most, and the choices come in the order of their own list. `group` names the choice field they stand under, or none.

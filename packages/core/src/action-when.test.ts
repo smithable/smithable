@@ -71,6 +71,36 @@ test("a timer never runs an action whose condition names the person signed in", 
   ]);
 });
 
+test.each([
+  ["leaves it empty", "", "it is left empty."],
+  [
+    "is refused where that is whose record it is",
+    "    ownedBy: assignee\n",
+    "the run is refused: assignee says whose record it is.",
+  ],
+])("a timer whose action puts in the person signed in %s, and that is said", (_, owned, end) => {
+  const text = spec("{ assignee: none }").replace("  SupportCase:\n", `  SupportCase:\n${owned}`);
+  expect(text.includes("ownedBy")).toBe(owned !== "");
+  const { diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `${text}timers:
+  nightly:
+    every: day
+    at: "06:00"
+    on: SupportCase
+    run: assignToMe
+`,
+  });
+  expect(diagnostics.filter((d) => d.code === "timer-no-person")).toMatchObject([
+    {
+      severity: "warning",
+      message: expect.stringContaining(
+        `runs "assignToMe", which puts ME() in assignee; a timer runs as the app, for nobody in particular, so ${end}`,
+      ),
+    },
+  ]);
+});
+
 test("an action cannot ask for a sequence value", () => {
   const text = spec("{ assignee: any }")
     .replace("      subject:", "      number: { type: int!, sequence: true }\n      subject:")
@@ -78,18 +108,20 @@ test("an action cannot ask for a sequence value", () => {
   expect(errors(text)).toContainEqual(
     expect.stringContaining("SupportCase.number cannot be set, the app counts it up."),
   );
-  expect(errors(text.replace("set: { number: }", "set: { number: 5 }"))).toEqual([]);
+  expect(read(text.replace("set: { number: }", "set: { number: 5 }")).diagnostics).toContainEqual(
+    expect.objectContaining({ severity: "warning", code: "sequence-assignment" }),
+  );
 });
 
 test("a reference wants only those forms, and ME() needs a field that refers to User", () => {
   expect(errors(spec("{ assignee: bob }"))).toEqual([
     expect.stringContaining(
-      '"assignee" in "when" of action "assignToMe" is a reference: it is none (empty), any (set), ME() (the person signed in) or not ME().',
+      '"assignee" in "when" of action "assignToMe" is a reference: it is none (empty), any (set), ME() (the person signed in) or not ME(). It says "bob".',
     ),
   ]);
   expect(errors(spec("{ team: ME() }"))).toEqual([
     expect.stringContaining(
-      '"team" in "when" of action "assignToMe" is a reference to Team, not to User: it is none (empty) or any (set); ME() names nobody there.',
+      '"team" in "when" of action "assignToMe" is a reference to Team, not to User: it is none (empty) or any (set); ME() names nobody there. It says "ME()".',
     ),
   ]);
 });

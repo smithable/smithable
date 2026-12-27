@@ -1,4 +1,4 @@
-import { CutOffAnswerError, type Provider, type Usage } from "@smithable/ai";
+import { counted, type Provider, type Usage } from "@smithable/ai";
 
 export type GenerationBound = "calls" | "tokens";
 
@@ -72,45 +72,25 @@ export function generationBudget(available: Provider[], options: GenerationBudge
                 ` before call ${calls + 1} (${provider.tier} model), estimated at ${estimate} tokens, with ${used} used and ${pending} in flight of ${maxTokens}`,
               );
 
-            const record = (completion: Awaited<ReturnType<Provider["complete"]>>) => {
-              const { inputTokens, outputTokens, model, cost, cached } = completion;
-              used += inputTokens + outputTokens;
-              onUsage?.({
-                provider: provider.name,
-                tier: provider.tier,
-                model,
-                inputTokens,
-                outputTokens,
-                cost:
-                  cost?.amount ??
-                  (inputTokens * provider.price.input + outputTokens * provider.price.output) /
-                    1_000_000,
-                currency: cost?.currency ?? provider.currency ?? "EUR",
-                ...(cached ? { cached: true } : {}),
-              });
+            const asked = {
+              ...request,
+              beforeRetry: () => {
+                request.beforeRetry?.();
+                if (maxTokens !== undefined && (used >= maxTokens || used + pending > maxTokens))
+                  stop("tokens");
+                takeCall();
+              },
             };
-
             takeCall();
             pending += estimate;
-            let answer: Awaited<ReturnType<Provider["complete"]>>;
             try {
-              answer = await provider.complete({
-                ...request,
-                beforeRetry: () => {
-                  request.beforeRetry?.();
-                  if (maxTokens !== undefined && (used >= maxTokens || used + pending > maxTokens))
-                    stop("tokens");
-                  takeCall();
-                },
+              return await counted(provider, asked, (usage) => {
+                used += usage.inputTokens + usage.outputTokens;
+                onUsage?.(usage);
               });
-            } catch (error) {
-              if (error instanceof CutOffAnswerError) record(error.completion);
-              throw error;
             } finally {
               pending -= estimate;
             }
-            record(answer);
-            return answer;
           },
         }));
 

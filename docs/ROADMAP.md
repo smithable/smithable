@@ -1,6 +1,6 @@
 # Smithable — Roadmap
 
-Planned for one developer working with AI coding agents. Milestones are small and ordered so that each one produces something runnable. Each has **exit criteria**, and a milestone is done only when all of them hold. The running example throughout is the CRM in `examples/crm`.
+Planned for one developer working with AI coding agents. Milestones are small and ordered so that each one produces something runnable. Each has **exit criteria**, and a milestone is done only when all of them hold. A test holds a criterion from then on, except where it is marked *measured once*: a benchmark or a decision, checked when the milestone was done. The running example throughout is the CRM in `examples/crm`.
 
 **Done:** M0, M1, M2, M3, M4, M6, M7, M7.5, M8, M11, M13, M14. **In progress:** M5 (everything but the sign-in with a real Google account), M9 (usability tests), M10 (approval of the built apps), M12 (needs real models), M15 (the hosted beta runs at smithable.ai by invitation; its exit test is left), M15.5 (hardening and pluggability, between the beta and the launch), M16 (the repository is public; the hosted beta is by invitation).
 
@@ -42,7 +42,7 @@ Strategy: prove the core loop (**spec → operation → regenerated app → undo
 - The generated `package.json` has no Smithable dependency, and the app runs with Smithable uninstalled.
 - Regenerating produces byte-identical output.
 - The container runs with a `/data` volume and data survives a restart.
-- From `smithable new` to a good-looking running app in the browser takes under a minute, excluding the dependency install.
+- From `smithable new` to a good-looking running app in the browser takes under a minute, excluding the dependency install. *Measured once, not held by a test.*
 
 ## M3 — Operations, migrations, undo
 
@@ -56,7 +56,7 @@ Strategy: prove the core loop (**spec → operation → regenerated app → undo
 - Adding `phone` from the CLI updates the manifest, migration, form and table, and existing rows survive.
 - Undo restores both code and data.
 - A hand edit to a generated file is reported as drift, not overwritten.
-- **Mini-benchmark:** run the first three benchmark tasks (see M7) via CLI operations against Claude Code to sanity-check the core bet early.
+- **Mini-benchmark:** run the first three benchmark tasks (see M7) via CLI operations against Claude Code to sanity-check the core bet early. *Measured once, not held by a test.*
 
 ## M4 — Relations, custom code, examples
 
@@ -67,7 +67,7 @@ Strategy: prove the core loop (**spec → operation → regenerated app → undo
 - Rule IDs, implementation and test markers, and rule status in `smithable inspect`.
 - `smithable detach`.
 
-**Exit:** the CRM has Orders with a `shippingCost` formula whose manifest examples run as passing tests, and a custom `mergeCustomers` action. Changing the action's manifest signature makes the custom file fail typecheck. The rule "All orders of the duplicate move to the kept customer" moves from **Not implemented** to **Implemented and tested** once custom code and a named test exist, and editing the rule text marks it **Changed**.
+**Exit:** the CRM has Orders with a `shippingCost` formula whose manifest examples run as passing tests, and a custom `scheduleFollowUps` action. Changing the action's manifest signature makes the custom file fail typecheck. The rule "The first note is due today; each next one everyDays later." moves from **Not implemented** to **Implemented and tested** once custom code and a named test exist, and editing the rule text marks it **Changed**.
 **Detach test:** after `smithable detach`, a field and a page are added using only the Drizzle and TanStack docs (no Smithable knowledge), and the build and tests pass. `drizzle-kit generate` continues from the existing migrations.
 
 ## M5 — Auth and access
@@ -91,7 +91,7 @@ Strategy: prove the core loop (**spec → operation → regenerated app → undo
 
 **Exit:**
 - `inspect action:mergeCustomers` returns its semantics, free text, files, symbols and tests (`pnpm test:apps`).
-- In Claude Code with the Smithable MCP server registered, "Customers should have a website" is completed through `smithable_add_field`, without Claude opening source files (`node scripts/bench-m6.mjs`; the CRM already has a phone number).
+- In Claude Code with the Smithable MCP server registered, "Customers should have a website" is completed through `smithable_add_field`, without Claude opening source files (`node scripts/bench-m6.mjs`; the CRM already has a phone number). *Measured once, not held by a test.*
 - Token use is recorded: Smithable logs every context and MCP call to `data/.smithable/token-log.jsonl`, and the M6 check records Claude's own usage.
 
 ## M7 — Benchmark and user interviews
@@ -110,7 +110,7 @@ Before this milestone, interview 10–15 target users (non-developers who have u
 **Done (2026-09-27)**; the interviews move to M9 as usability tests. Results and decisions: [benchmarks/m7-report.md](benchmarks/m7-report.md). The prompt-to-code builder setup has a [manual protocol](benchmarks/m7-prompt-to-code.md) and has not been run.
 
 **Exit:**
-- A written report, and product decisions updated from the results.
+- A written report, and product decisions updated from the results. *Measured once, not held by a test.*
 - The measurements become the documented baseline for the change trace's comparison estimate ([ARCHITECTURE.md §9.7](ARCHITECTURE.md#97-change-trace)).
 - The local-model and Smithable-model columns are added in M12.
 
@@ -123,7 +123,7 @@ From the M7 benchmark: where no operation fits, agents edit generated files, and
 - The MCP server's instructions and tool results point agents to `customizePage` and custom actions when no operation fits.
 - Search on list pages in the spec (`search: [name, email]`), after the five questions of ARCHITECTURE §2.4.
 
-**Exit:** in the M7 benchmark, Claude Code + MCP completes all seven tasks with no drift, including search (through the spec) and the menu reorder after it; a custom page survives regeneration and fails type-checking when its contract changes.
+**Exit:** in the M7 benchmark, Claude Code + MCP completes all seven tasks with no drift, including search (through the spec) and the menu reorder after it (measured once); a custom page survives regeneration and fails type-checking when its contract changes.
 
 **Done (2026-09-27):** 7 of 7 tasks, $0.92, no drift ([m7-SB.md](benchmarks/m7-SB.md)); the custom page checks are in `pnpm test:apps`. Only list pages can be customized so far; detail and form pages follow when needed.
 
@@ -138,6 +138,8 @@ Removes the biggest technical risk of the browser-first product before building 
 **Exit:**
 - In Chrome, the CRM preview runs in a WebContainer, and an operation applied in the browser updates the preview within about 2 seconds.
 - The licensing path is known. If it isn't viable, the Remote VM runtime is chosen instead.
+
+*Measured once, not held by a test.* Both of these.
 
 **Done (2026-09-27), with the fallback:** the CRM ran in a WebContainer in Chromium, and an operation applied by the engine in the page reached the preview in 2.9–3.5 s, but sign-in cannot work there (WebContainers lose `AsyncLocalStorage` across `await`, an open upstream issue). Licensing needs a sales conversation. Decision: a Remote VM runs the hosted preview, the engine stays in the browser, and hosted projects are Git repositories on EU servers ([research/webcontainers.md](research/webcontainers.md)).
 

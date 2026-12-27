@@ -33,6 +33,14 @@ test("with every rule holding, publishing asks as before", () => {
   expect(publish(html)).not.toMatch(/\sdisabled=""/);
 });
 
+test("publish confirmation keeps its close control at the top as the sheet scrolls", () => {
+  const html = shown();
+  expect(html).toMatch(
+    /<header[^>]*sticky top-0[^>]*>.*<button[^>]*aria-label="Close publish confirmation"[^>]*>.*×.*<\/header>/,
+  );
+  expect(html).toContain(">Cancel</button>");
+});
+
 test("open items and a broken rule are both listed, and the button keeps the count", () => {
   const html = renderToStaticMarkup(
     <PublishConfirmation

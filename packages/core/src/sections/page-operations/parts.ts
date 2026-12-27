@@ -1,8 +1,10 @@
 // The operations of the pages whose parts the spec names (../page-operations.ts): calendar,
 // articles and order pages, added and their parts set.
+
 import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { PageIR } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch, taken } from "../../plain.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 import { hoursArg } from "../schedule-operations.js";
 import { addToMainMenu } from "./shared.js";
@@ -35,10 +37,8 @@ const addCalendarPage: Operation<{ page: string; model: string; starts?: string 
   destructive: () => false,
   apply({ spec }, { page, model, starts }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     spec.add(["pages"], page, { calendar: starts ? { model, starts } : model });
     addToMainMenu(spec, page);
     return [];
@@ -85,11 +85,9 @@ const addOrderPage: Operation<{
   destructive: () => false,
   apply({ spec }, { page, from, into, ask, route }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     for (const model of [from, into])
-      if (!ir.models.some((m) => m.name === model))
-        throw new OperationError(`There is no model named "${model}".`);
+      if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     // What the models lack (a price, a list of lines, a number) validation says in words.
     spec.add(["pages"], page, {
       ...(route ? { route } : {}),
@@ -118,10 +116,8 @@ const addArticlesPage: Operation<{ page: string; model: string }> = {
   destructive: () => false,
   apply({ spec }, { page, model }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     // The long form names nothing the reader cannot infer: validation says what is missing.
     spec.add(["pages"], page, { articles: model });
     addToMainMenu(spec, page);
@@ -160,7 +156,7 @@ function setParts(
 /** The page of this kind, or a refusal naming the kind. */
 function pageOfKind(ir: { pages: PageIR[] }, page: string, kind: string, what: string): PageIR {
   const found = ir.pages.find((p) => p.id === page);
-  if (!found) throw new OperationError(`There is no page named "${page}".`);
+  if (!found) throw noSuch("page", page, ir);
   if (found.pattern.kind !== kind)
     throw new OperationError(`${page} is a ${found.pattern.kind} page, not ${what}.`);
   return found;
@@ -303,10 +299,12 @@ const setOrder: Operation<{
   quantity?: string;
   hours?: string | Record<string, string | string[]>;
   lead?: number;
+  wanted?: string;
+  group?: string;
 }> = {
   name: "setOrder",
   summary:
-    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), and the minutes from now to the earliest wanted time (lead).",
+    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), the minutes from now to the earliest wanted time (lead) and which field that time is (wanted), and the choice field the records are shown under (group).",
   sets: [
     "smithable.yml:pages.*.order.price",
     "smithable.yml:pages.*.order.available",
@@ -315,6 +313,8 @@ const setOrder: Operation<{
     "smithable.yml:pages.*.order.hours.*",
     "smithable.yml:pages.*.order.hours.*.*",
     "smithable.yml:pages.*.order.lead",
+    "smithable.yml:pages.*.order.wanted",
+    "smithable.yml:pages.*.order.group",
   ],
   schema: {
     type: "object",
@@ -340,7 +340,7 @@ const setOrder: Operation<{
         type: ["string", "object"],
         additionalProperties: { type: ["string", "array"], items: { type: "string" } },
         description:
-          'When orders are taken, in the app\'s time zone, e.g. "mon-thu 11:00-20:00, fri-sat 11:00-22:00"; a day not named is closed; none takes orders always.',
+          'When orders are taken, in the app\'s time zone, e.g. "mon-thu 11:00-20:00, fri-sat 11:00-22:00"; a day with a gap has two spans, "fri 11:00-14:00 17:00-22:00"; a day not named is closed; none takes orders always.',
       },
       lead: {
         type: "integer",
@@ -348,12 +348,22 @@ const setOrder: Operation<{
         maximum: 1440,
         description: "Minutes from now to the earliest wanted time; 0 removes it.",
       },
+      wanted: {
+        type: "string",
+        description:
+          'The date-and-time field the customer is asked for that is when the order is wanted, held to the hours and the lead; none for no such field, "" infers it again.',
+      },
+      group: {
+        type: "string",
+        description:
+          'The choice field of what is chosen that its records are shown under; none for one list, "" infers it again.',
+      },
     },
   },
   positional: ["page"],
   describe: ({ page }) => `Change the ${page} order page`,
   destructive: () => false,
-  apply({ spec }, { page, price, available, quantity, hours, lead }, ir) {
+  apply({ spec }, { page, price, available, quantity, hours, lead, wanted, group }, ir) {
     const found = pageOfKind(ir, page, "order", "an order page");
     const parts = given({
       price: orRemoved(price, [""]),
@@ -361,10 +371,12 @@ const setOrder: Operation<{
       quantity: orRemoved(quantity, [""]),
       hours: hours === undefined ? null : hours === "none" ? undefined : hoursArg(hours),
       lead: lead === undefined ? null : lead || undefined,
+      wanted: orRemoved(wanted, [""]),
+      group: orRemoved(group, [""]),
     });
     if (!Object.keys(parts).length)
       throw new OperationError(
-        "Say what to change: --price, --available, --quantity, --hours or --lead.",
+        "Say what to change: --price, --available, --quantity, --hours, --lead, --wanted or --group.",
       );
     setParts(spec, found, "order", parts, false);
     return [];

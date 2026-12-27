@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 const PROVIDER_LABELS: Record<string, string> = { google: "Google", facebook: "Facebook" };
@@ -69,13 +70,13 @@ export function SignIn({
       await action();
       if (!leaves) setBusy(false);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.couldNotSignIn);
+      setFailure(refusalText(error, w.couldNotSignIn));
       setBusy(false);
     }
   }
   return (
     <Card data-kit="sign-in" className="mx-auto mt-10 max-w-sm space-y-5 p-card">
-      <h1 className="text-2xl font-bold">{w.signInTo(appName)}</h1>
+      <h1 className="text-2xl">{w.signInTo(appName)}</h1>
       {invitedOnly && !invitation && (
         <p className="text-sm text-muted-foreground">{w.legalInvitedOnly}</p>
       )}
@@ -154,7 +155,7 @@ export function SignIn({
                 await onSendCode(address.trim());
                 setSentTo(address.trim());
               } catch (error) {
-                setFailure(error instanceof Error ? error.message : w.couldNotSendCode);
+                setFailure(refusalText(error, w.couldNotSendCode));
               }
               setBusy(false);
             }}

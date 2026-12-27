@@ -15,6 +15,7 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { hasSignIn } from "../../auth.js";
+import { wantedSql } from "../../data/helpers.js";
 import {
   addressOwned,
   closedToVisitors,
@@ -23,9 +24,9 @@ import {
   inert,
   literal,
   longTitle,
+  mineCondition,
   modelNamed,
   names,
-  ownCondition,
   ownerKey,
   relatedTitle,
   scalarField,
@@ -35,10 +36,10 @@ import {
 
 export type Favorites = PageIR["favorites"];
 
-/** Fields every model has, which a list may be filtered or sorted by too. */
+/** Fields every model has, which a list may be filtered or sorted by too; `label` an expression. */
 const AUTOMATIC: Record<string, { key: string; label: string }> = {
-  createdAt: { key: "createdAt", label: "Added" },
-  updatedAt: { key: "updatedAt", label: "Changed" },
+  createdAt: { key: "createdAt", label: "w.addedAt" },
+  updatedAt: { key: "updatedAt", label: "w.changedAt" },
 };
 
 /**
@@ -131,8 +132,12 @@ export function filterCode(
   let subSelects = false;
   let liveThrough = false;
   let toggles = false;
+  // A yes/no that may be left empty: No finds those too (wantedSql).
+  let blanks = false;
   let own = false;
   let mine = false;
+  // Whose a record is stands in a column of its own: else the model's data says it.
+  const ownColumn = !addressOwned(model) && model.ownerKind !== "through";
   // The viewer's saved records (marketplace.md §2.3): always (only), or in the Saved view.
   if (favorites) {
     lists = true;
@@ -143,10 +148,10 @@ export function filterCode(
   }
   // A page of only the viewer's own records (mine: true): always, so no Mine toggle there.
   if (ownOnly) {
-    // An address owner, and records read through another: the model's own condition.
-    if (addressOwned(model)) {
+    // An address owner, and records owned through another: the model's own condition.
+    if (!ownColumn) {
       own = true;
-      conditions.push(`viewer ? ${ownCondition(model, n)} : sql\`false\``);
+      conditions.push(`viewer ? ${mineCondition(model, n)} : sql\`false\``);
     } else {
       toggles = true;
       conditions.push(`eq(${n.table}.${ownerKey(model)}, viewer?.id ?? "")`);
@@ -154,7 +159,7 @@ export function filterCode(
   }
   if (unread) {
     conditions.push(`data.f?.unread === "1" ? ${n.data}.unread(viewer) : undefined`);
-    controls.push({ name: "unread", label: "Unread", kind: "unread" });
+    controls.push({ name: "unread", label: code("w.unread"), kind: "unread" });
   }
   // Where records stand in their show window, for those who keep them (show-window.md §5): a
   // visitor is only given what is on show, so the filter is not theirs.
@@ -230,9 +235,10 @@ export function filterCode(
         });
       } else if (type.kind === "scalar" && type.name === "bool") {
         toggles = true;
+        if (!away.field.required) blanks = true;
         conditions.push(
           through(
-            `eq(${far}, ${value} === "true")`,
+            `${value} === "true" ? ${wantedSql(far, true)} : ${wantedSql(far, false, away.field)}`,
             `(${value} === "true" || ${value} === "false")`,
           ),
         );
@@ -260,8 +266,11 @@ export function filterCode(
     // The owner: a "Mine" toggle for those signed in, never a list of people.
     if (name === "owner") {
       mine = true;
-      conditions.push(`data.f?.owner === "mine" && viewer ? ${ownCondition(model, n)} : undefined`);
-      controls.push({ name, label: "Mine", kind: "mine", ...fold(name) });
+      if (ownColumn) toggles = true;
+      conditions.push(
+        `data.f?.owner === "mine" && viewer ? ${mineCondition(model, n)} : undefined`,
+      );
+      controls.push({ name, label: code("w.mine"), kind: "mine", ...fold(name) });
       continue;
     }
     const auto = AUTOMATIC[name];
@@ -276,7 +285,7 @@ export function filterCode(
       );
       controls.push({
         name,
-        label: auto.label,
+        label: code(auto.label),
         kind: "range",
         input: "date",
         moments: true,
@@ -416,30 +425,30 @@ const ${v} = createServerFn()
         });
       } else if (kind === "bool") {
         toggles = true;
+        if (!field.required) blanks = true;
+        const column = `${n.table}.${dataKey(field)}`;
         conditions.push(
-          `${value} === "true" || ${value} === "false" ? eq(${n.table}.${dataKey(field)}, ${value} === "true") : undefined`,
+          `${value} === "true" ? ${wantedSql(column, true)} : ${value} === "false" ? ${wantedSql(column, false, field)} : undefined`,
         );
         controls.push({ name, label, kind: "toggle", ...fold(name) });
       }
     }
   }
-  // "Sort by": each field both ways, in words that fit its kind.
-  const sorts = (page.sortable ?? []).flatMap((name) => {
+  // "Sort by": each field both ways, in words that fit its kind (the kit's bothWays).
+  const sorts = (page.sortable ?? []).map((name) => {
     const auto = AUTOMATIC[name];
     const field = model.fields.find((f) => f.name === name);
     const label =
-      auto?.label ?? (field ? (t.field(model, field).label ?? humanize(field.name)) : name);
+      auto?.label ??
+      JSON.stringify(field ? (t.field(model, field).label ?? humanize(field.name)) : name);
     const key = auto?.key ?? (field ? dataKey(field) : name);
     const kind = auto ? "date" : field?.type.kind === "scalar" ? field.type.name : "string";
-    const [up, down] = ["int", "decimal", "money"].includes(kind)
-      ? ["low to high", "high to low"]
+    const way = ["int", "decimal", "money"].includes(kind)
+      ? ', "number"'
       : ["date", "datetime"].includes(kind)
-        ? ["oldest first", "newest first"]
-        : ["A to Z", "Z to A"];
-    return [
-      { value: key, label: `${label}, ${up}` },
-      { value: `-${key}`, label: `${label}, ${down}` },
-    ];
+        ? ', "date"'
+        : "";
+    return `...bothWays(${JSON.stringify(key)}, ${label}${way})`;
   });
   return {
     conditions,
@@ -481,7 +490,8 @@ const ${v} = createServerFn()
       liveThrough,
       titles,
       people,
-      toggles: toggles || mine,
+      toggles,
+      blanks,
       own,
     },
   };

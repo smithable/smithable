@@ -432,7 +432,7 @@ try {
     await page.locator("body[data-hydrated=true]").waitFor({ timeout: 90000 * P });
     if (row.composition === "record-inline-summary") {
       const link = page
-        .locator('button[data-part="record-open"]:visible')
+        .locator('[data-part="record-open"]:visible')
         .filter({ hasText: recordName })
         .first();
       await link.click();

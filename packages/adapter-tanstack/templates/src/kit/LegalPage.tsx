@@ -91,7 +91,7 @@ export function LegalPage({
   return (
     <article data-kit="legal" className="mx-auto max-w-3xl space-y-8 px-5 py-12">
       <header className="space-y-3">
-        <h1 className="text-3xl font-bold">{title}</h1>
+        <h1 className="text-3xl">{title}</h1>
         <p className="text-muted-foreground">{w.legalIntro(facts.app)}</p>
       </header>
       <Part title={w.legalOperatorTitle}>
@@ -249,7 +249,7 @@ export function LegalPage({
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-xl font-semibold">{title}</h2>
+      <h2 className="text-xl">{title}</h2>
       {children}
     </section>
   );

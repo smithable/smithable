@@ -32,6 +32,9 @@ const zoned = (await import(zonedPath)) as {
   relativeDays(value: string, now: Date, timeZone?: string): { from?: string; to?: string };
 };
 const params = (await import(paramsPath)) as {
+  asTyped(value: string): unknown;
+  text(value: unknown, max?: number): string | undefined;
+  listQuery(data: unknown): { q?: string; f?: Record<string, string> };
   withDefaults(
     given: Record<string, string | undefined>,
     defaults: Record<string, string>,
@@ -77,6 +80,29 @@ test("a page's defaults fill what the address leaves out, and 'all' clears one",
     q: "yoga",
     status: "open,full",
   });
+});
+
+test("a search or a filter that is a number or a yes or no is kept, as it was typed", () => {
+  const { asTyped, text, listQuery } = params;
+  expect(text(1984)).toBe("1984");
+  expect(text(0)).toBe("0");
+  expect(text(true)).toBe("true");
+  expect(text(false)).toBe("false");
+  expect(text(1984, 3)).toBeUndefined();
+  for (const other of [undefined, null, ["1984"], { q: "1984" }])
+    expect(text(other)).toBeUndefined();
+  expect(listQuery({ q: 1984, f: { year: 1984, listed: false, tags: ["a"] } })).toMatchObject({
+    q: "1984",
+    f: { year: "1984", listed: "false" },
+  });
+  // What would change when read as a number, or be nothing at all, stays as it was typed.
+  for (const typed of ["1e3", "1.50", "-0", "9789100123456789012", "null", "true"])
+    expect(asTyped(typed)).toBe(typed);
+  // The addresses the app's own search box writes, and an object, are read as before.
+  expect(asTyped('"1984"')).toBe("1984");
+  expect(asTyped('{"a":1}')).toEqual({ a: 1 });
+  // Not JSON: the router keeps the text when this throws.
+  expect(() => asTyped("gaudy")).toThrow();
 });
 
 const ir = validateSpec({
@@ -473,4 +499,86 @@ test("a date filter has no Custom chip or Reset date, one Apply, and an open sid
   expect(filters).toContain('<span className="sr-only">{open}</span>');
   // The filter's name sits on a row of its own above its choices in the phone's sheet.
   expect(filters).toContain('grouped ? "flex-col"');
+});
+
+test("a yes/no filter's No takes the empty ones on a calendar and one reference away (T5313)", () => {
+  const of = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime, endsAt: datetime } }
+  Seat: { fields: { name: string!, session: Session } }
+pages:
+  seats: { crud: Seat, filters: [session.listed] }
+  week: { calendar: { model: Session, starts: startsAt }, filters: [listed] }
+`,
+  });
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  for (const path of ["src/routes/seats/index.tsx", "src/routes/week/index.tsx"]) {
+    const route = files.find((f) => f.path === path)?.content ?? "";
+    expect(route).toContain(
+      "or(eq(schema.sessions.listed, false), isNull(schema.sessions.listed))",
+    );
+    const drizzle = /import \{ (.*) \} from "drizzle-orm"/.exec(route)?.[1]?.split(", ");
+    expect(drizzle).toEqual(expect.arrayContaining(["eq", "isNull", "or"]));
+  }
+});
+
+test("a list can filter on the person who owns the record, and mine is whose the record is", () => {
+  const of = validateSpec(
+    {
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Service }
+models:
+  Visit: { ownedBy: technician, fields: { title: string!, technician: User! } }
+  Renter: { ownedBy: email, fields: { name: string!, email: email! } }
+  Rental: { ownedBy: renter, fields: { title: string!, renter: Renter! } }
+pages:
+  visits: { crud: Visit, filters: [technician] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
+`,
+    },
+    { roles: ["admin", "member"] },
+  );
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  expect(file("src/routes/visits/index.tsx")).toContain(
+    "technician: visitData.people(viewer) ?? []",
+  );
+  const visits = file("src/generated/visit.server.ts");
+  expect(visits).toContain("people(viewer: Viewer | null) {");
+  expect(visits).toContain('import { userChoices } from "./user-choices.server";');
+  // The page and the Mine filter ask the same: the renter's own, whoever made the rental.
+  expect(file("src/routes/my-rentals/index.tsx")).toContain(
+    "viewer ? rentalData.belongTo(viewer) : sql`false`",
+  );
+  expect(file("src/routes/rentals/index.tsx")).toContain(
+    'data.f?.owner === "mine" && viewer ? rentalData.belongTo(viewer) : undefined',
+  );
+  // No name is imported that the route does not use: the app would not pass its type check.
+  for (const route of ["rentals", "renters", "my-rentals"])
+    expect(file(`src/routes/${route}/index.tsx`)).not.toMatch(
+      /import \{[^}]*\beq\b[^}]*\} from "drizzle-orm"/,
+    );
+  const rentals = file("src/generated/rental.server.ts");
+  expect(rentals).toContain(
+    "return inArray(schema.rentals.renterId, db.select({ id: schema.renters.id }).from(schema.renters).where(renterData.own(viewer)));",
+  );
+  // A reference kept as it was is not asked again.
+  expect(rentals).toContain("values.renterId !== before?.renterId && !renterData.canRead(");
+  expect(rentals).toContain("checkReferences(viewer, updated, before);");
 });

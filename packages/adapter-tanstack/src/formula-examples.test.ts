@@ -104,3 +104,16 @@ test.each([
   expect(app.tests).not.toContain("toBeCloseTo");
   expect(run(app)).toEqual([true]);
 });
+
+test.each([
+  ["a + b", { a: 0.1, b: 0.7 }, 0.8],
+  ["MAX(0, a + b - 40)", { a: 32.4, b: 7.6 }, 0],
+  ["MAX(0, a - b)", { a: 0.3, b: 0.1 }, 0.2],
+])("a decimal %s is given to nine decimals", (formula, input, expected) => {
+  const { module } = generated("decimal", formula, [[input, expected]]);
+  const code = stripTypeScriptTypes(module)
+    .replace(/^import .*$/gm, "")
+    .replace(/^export /gm, "");
+  const total = new Function("F", `${code}\nreturn sumFormulas.total;`)(F);
+  expect(total(input)).toBe(expected);
+});

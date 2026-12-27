@@ -11,11 +11,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   fieldColumn,
   insertRecord,
+  nextNumbers,
   recordTable,
   type StoredValue,
 } from "@smithable/adapter-tanstack";
@@ -28,14 +29,20 @@ import {
   type ModelIR,
   plural,
   readRecords,
+  recordNames,
   type SpecIR,
-  titleField,
+  type StoredRow,
 } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { readBeta } from "./beta.js";
 import { BUSY_MS, databasePath } from "./database.js";
+import { git, ownRepository } from "./git.js";
+import { placesRefused } from "./import-places.js";
 
 type ImportEffect = Extract<Effect, { kind: "import-records" }>;
+
+/** Where a row read for its name keeps whether it waits for its payment: no field's name. */
+const HELD = "@held";
 
 /** The records an import adds, ready to insert; or every reason it cannot. */
 export interface PreparedImport {
@@ -107,6 +114,37 @@ function prepareImportHere(
     : undefined;
   const rows: Record<string, StoredValue>[] = [];
   try {
+    // Every record of a referenced model by its name, read once: those in the trash are not there,
+    // and one that waits for its payment is not chosen.
+    const tables = new Map<string, Map<string | number, StoredRow>>();
+    const rowsOf = (name: string) => {
+      const known = tables.get(name);
+      if (known || !db) return known ?? new Map<string | number, StoredRow>();
+      const target = ir.models.find((m) => m.name === name);
+      const held = new Map<string | number, StoredRow>();
+      const all = target
+        ? db
+            .prepare(
+              `SELECT * FROM "${recordTable(target)}"${target.trash ? " WHERE deleted_at IS NULL" : ""}`,
+            )
+            .all()
+        : db.prepare(`SELECT * FROM "user"`).all();
+      for (const from of all as StoredRow[]) {
+        const own = target
+          ? Object.fromEntries(target.fields.map((f) => [f.name, from[fieldColumn(f)]]))
+          : from;
+        held.set(from.id as string | number, { ...own, [HELD]: from.pay_held_at });
+      }
+      tables.set(name, held);
+      return held;
+    };
+    const names = recordNames(ir, content, rowsOf);
+    const finders = new Map<string, ReturnType<typeof names.find>>();
+    const idsOf = (target: ModelIR, name: string) => {
+      const find = finders.get(target.name) ?? names.find(target, (r) => !r[HELD]);
+      finders.set(target.name, find);
+      return find(name);
+    };
     read.rows.forEach((row, i) => {
       const out: Record<string, StoredValue> = {};
       for (const [name, value] of Object.entries(row)) {
@@ -114,19 +152,15 @@ function prepareImportHere(
           out[name] = value;
           continue;
         }
-        // A reference: the record of the referenced model with this title, exactly one.
+        // A reference: the record of the referenced model with this name or title, exactly one.
         const field = model.fields.find((f) => f.name === name);
         const target = ir.models.find(
           (m) => field?.type.kind === "relation" && m.name === field.type.model,
         );
         if (!target || !db) continue;
-        const titled = target.fields.find((f) => f.name === titleField(target));
-        const column = titled ? fieldColumn(titled) : "id";
-        const found = db
-          .prepare(`SELECT id FROM "${recordTable(target)}" WHERE "${column}" = ? LIMIT 3`)
-          .all(value.title) as { id: number }[];
+        const found = idsOf(target, value.title);
         const at = read.columns.find((c) => c.field === name)?.column;
-        if (found.length === 1) out[name] = Number(found[0]?.id);
+        if (found.length === 1) out[name] = found[0] as number;
         else
           refusals.push({
             line: i + 2,
@@ -134,11 +168,13 @@ function prepareImportHere(
             message:
               found.length === 0
                 ? `There is no ${humanize(target.name).toLowerCase()} called "${value.title}".`
-                : `More than one ${humanize(target.name).toLowerCase()} is called "${value.title}" (numbers ${found.map((r) => r.id).join(", ")}); make the names unique first.`,
+                : `More than one ${humanize(target.name).toLowerCase()} is called "${value.title}" (numbers ${found.slice(0, 3).join(", ")}${found.length > 3 ? " and more" : ""}); make the names unique first.`,
           });
       }
       rows.push(out);
     });
+    // Only once every reference is found: a row's place is told by the records it names.
+    if (db && !refusals.length) refusals.push(...placesRefused(db, ir, model, rows));
   } finally {
     db?.close();
   }
@@ -146,6 +182,9 @@ function prepareImportHere(
   const shown = [
     `${rows.length} ${label} from columns ${read.columns.map((c) => `${c.column} → ${c.field}`).join(", ") || "(none)"}.`,
     ...(read.ignored.length ? [`Left out (no field): ${read.ignored.join(", ")}.`] : []),
+    ...(read.workedOut.length
+      ? [`Left out (the app fills them itself): ${read.workedOut.join(", ")}.`]
+      : []),
     ...rows.slice(0, 5).map((row, i) => `  ${i + 2}: ${JSON.stringify(row)}`),
   ].join("\n");
   return { model, text, rows, shown, refusals: refusals.sort((a, b) => a.line - b.line) };
@@ -163,7 +202,8 @@ export function refusalText(refusals: ImportRefusal[]): string {
 
 /**
  * Adds the prepared records in one transaction, owned by `owner`; on the first that the
- * database refuses (a unique value taken), none, with that record's line.
+ * database refuses (a unique value taken), none, with that record's line. Every record is
+ * added and last changed at `now`, by which undo knows them (ImportedRows).
  */
 function insertImportHere(
   dir: string,
@@ -171,13 +211,21 @@ function insertImportHere(
   ir: SpecIR,
   auth: AuthIR,
   owner: string | null,
+  now = Date.now(),
 ): void {
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
-  const now = Date.now();
   db.exec("BEGIN");
   try {
+    const { model } = prepared;
+    // The numbers the file brings first, so that none of them is given to a record without one.
+    const numbers = prepared.rows.map((): Record<string, number> => ({}));
+    for (const first of [true, false])
+      for (const [i, own] of numbers.entries())
+        for (const n of nextNumbers(model, auth, prepared.rows[i] ?? {}, owner))
+          if (n.given === first) own[n.field] = Number(db.prepare(n.sql).get(...n.params)?.last);
     prepared.rows.forEach((row, i) => {
-      const { sql, params } = insertRecord(prepared.model, auth, row, owner, now, ir.app.timezone);
+      const whole = { ...row, ...numbers[i] };
+      const { sql, params } = insertRecord(model, auth, whole, owner, now, ir.app.timezone);
       try {
         db.prepare(sql).run(...params);
       } catch (error) {
@@ -233,6 +281,23 @@ const importPath = (id: string) => {
   if (!SAFE_IMPORT_ID.test(id)) throw new Error(`Invalid import id: ${id}`);
   return join("data", ".smithable", "imports", `${id}.csv`);
 };
+
+/**
+ * Why a file is not imported from where it lies, or undefined: in the project's folder, where Git
+ * sees it and has not got it, the next commit of everything would take it and a failed change's
+ * clean-up would delete it. In data/, which the project's .gitignore names, it is safe from both.
+ */
+export function importFileRefusal(dir: string, from: string): string | undefined {
+  const name = relative(dir, resolve(dir, from));
+  if (!name || isAbsolute(name) || name === ".." || name.startsWith(`..${sep}`)) return undefined;
+  if (!lstatSync(join(dir, name), { throwIfNoEntry: false })) return undefined;
+  const seen = ownRepository(dir)
+    ? git(dir, ["status", "--porcelain", "--", `:(literal)${name}`]).out.startsWith("??")
+    : name.split(sep)[0] !== "data";
+  return seen
+    ? `${from} lies among the project's own files, where it could end up in the project's history. Keep it in data/ or outside the project's folder and import it from there. Nothing was imported.\n`
+    : undefined;
+}
 
 /** Keeps the raw CSV under data/.smithable/imports/ so redo can run it again; returns the path. */
 function keepImportHere(dir: string, id: string, text: string): string {

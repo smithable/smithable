@@ -50,13 +50,11 @@ vi.mock("./generate.js", async (original) => ({
     const { loadSpec } = await import("./validate.js");
     const { generateApp } = await import("@smithable/adapter-tanstack");
     const { cardFiles } = await import("./card.js");
-    const { templateKitRevision } = await import("./maintenance.js");
-    const { VERSION } = await import("./version.js");
+    const { engineRecord } = await import("./maintenance.js");
     const { ir, auth, content, ux } = loadSpec(dir, { out: () => {}, err: () => {} });
     if (!ir || !auth) return 1;
     for (const file of generateApp(ir, {
-      smithableVersion: VERSION,
-      kitRevision: templateKitRevision,
+      ...engineRecord,
       auth,
       cardFiles: cardFiles(dir, content ?? {}),
       ...(content ? { content } : {}),

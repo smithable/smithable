@@ -40,6 +40,14 @@ Formatting follows the language for what the app writes (a date in a mail, a num
 
 A language is a file in the repository, reviewed by a reader of it, never generated at build time: the first time a model writes `sv.ts` from `en.ts` (one call, about 600 strings, under a euro), then a person corrects it and it is kept. The booking starter in Swedish is the check that it is complete: a test renders its pages and mails and fails on any English word from `en.ts` found in them.
 
+What Smithable itself needs of a language has one place too (2026-12-26): `packages/core/src/languages/<code>.ts`, data only. It holds the language's names, the short words that tell a description's language, how it writes numbers, a show window's words, "Contact us", the words of a request and of a question about rights, and the words Studio's search reads as the docs' English ones. Core, `ai`, `index` and Studio read it and keep no list of their own. So a new language is:
+
+1. `packages/adapter-tanstack/templates/src/kit/words/<code>.ts`, the app's words;
+2. `packages/core/src/languages/<code>.ts`, the rest, and its line in `packages/core/src/languages.ts`;
+3. its names in `packages/ai/src/read-description.ts`, which imports nothing.
+
+A part left out fails the build; one left empty fails `language-parts.test.ts`, which names it. The kit's words are held by `generate.test.ts` and the names in step 3 by `language-added.test.ts`.
+
 A first build from a Swedish description sets `language: sv` before the model answers (the same short-word count that tells an English description apart, `packages/ai/src/language.ts`, now knows Swedish; `setLanguage sv` is the draft's first operation, applied by Smithable, and the prompt lists it as applied) and the model writes the labels, texts and `pluralLabel`s in Swedish; the reader without a model (`read-description.ts`) leaves it `en` and the maker sets it in Builder's Look tab or the content file. The plural warning sits on the model's entry in the content file when it has one, else on the `language` key.
 
 ## 5. What this is not

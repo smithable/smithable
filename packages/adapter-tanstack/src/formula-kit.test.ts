@@ -9,6 +9,8 @@ type Op = "=" | "<>" | "<" | ">" | "<=" | ">=";
 const { F } = (await import(path)) as {
   F: {
     compare(op: Op, a: unknown, b: unknown): boolean;
+    decimal(value: number): number;
+    SUM(values: number[]): number;
     TODAY(): string;
     NOW(): string;
     DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): string;
@@ -49,6 +51,33 @@ describe("compare", () => {
   test("a date-time before NOW() is overdue", () => {
     expect(F.compare("<", new Date(Date.now() - 60_000), F.NOW())).toBe(true);
     expect(F.compare("<", new Date(Date.now() + 60_000), F.NOW())).toBe(false);
+  });
+});
+
+describe("a number to nine decimals", () => {
+  test("a sum compares as it is written", () => {
+    const sum = F.SUM([0.1, 0.7]);
+    expect(F.compare(">=", sum, 0.8)).toBe(true);
+    expect(F.compare(">", 0.8, sum)).toBe(false);
+    expect(holds(sum, 0.8)).toBe(EQUAL);
+    expect(holds(0.8, sum)).toBe(EQUAL);
+    expect(holds(F.SUM([-0.1, -0.7]), -0.8)).toBe(EQUAL);
+  });
+
+  test("the ninth decimal still tells two numbers apart", () => {
+    expect(holds(0.800000001, 0.8)).toBe(MORE);
+    expect(holds(0.799999999, 0.8)).toBe(LESS);
+  });
+
+  test.each([
+    [F.SUM([0.1, 0.7]), 0.8],
+    [F.SUM([7, 7, 9.1, 9.3, 7.6]) - 40, 0],
+    [40 - F.SUM([7, 7, 9.1, 9.3, 7.6]), 0],
+    [1 / 3, 0.333333333],
+    [-2.5, -2.5],
+    [123456789, 123456789],
+  ])("%d is %d", (value, expected) => {
+    expect(F.decimal(value)).toBe(expected);
   });
 });
 

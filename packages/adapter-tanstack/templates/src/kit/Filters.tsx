@@ -72,6 +72,17 @@ export interface SortUi {
   label: string;
 }
 
+/** A field in "Sort by", both ways, in words that fit what it holds. */
+export const bothWays = (
+  key: string,
+  label: string,
+  kind: keyof typeof w.sortWays = "text",
+): SortUi[] =>
+  [key, `-${key}`].map((value, i) => ({
+    value,
+    label: `${tx(label)}, ${w.sortWays[kind][i]}`,
+  }));
+
 /** A filter's state in the address: chips as "a,b", a range as "from..to", a toggle as "true". */
 export type FilterValues = Record<string, string | undefined>;
 
@@ -408,7 +419,7 @@ function Panel({
         {at && (
           <>
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">{title}</h2>
+              <h2 className="text-lg">{title}</h2>
               <button
                 type="button"
                 aria-label={w.close}
@@ -475,7 +486,7 @@ function Sheet({
         {open && (
           <div className="flex min-h-0 w-full flex-col">
             <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
-              <h2 id={id} className="text-xl font-semibold">
+              <h2 id={id} className="text-xl">
                 {w.filters}
               </h2>
               <button
@@ -568,7 +579,7 @@ function Own({ alone, ...field }: FieldProps & { alone: boolean }) {
 }
 
 const CHIP =
-  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[color:var(--choice-border,var(--border))] px-3 py-1 text-sm pointer-coarse:min-h-11";
+  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-input px-3 py-1 text-sm pointer-coarse:min-h-11";
 const CHOSEN = "border-primary bg-primary text-primary-foreground";
 
 /** One of a few, as chips: arrow keys move between them, as between any radio buttons. */
@@ -659,7 +670,7 @@ function Field({ grouped = false, ...field }: FieldProps & { grouped?: boolean }
     const lost = !!value && !known;
     return (
       <div className="flex flex-col gap-1">
-        <Label htmlFor={id} className={cn(!grouped && "sr-only")}>
+        <Label htmlFor={id} className={cn(!grouped && "sr-only w-px")}>
           {filter.label}
         </Label>
         <Combobox

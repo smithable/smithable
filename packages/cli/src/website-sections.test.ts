@@ -49,7 +49,7 @@ function place(full: boolean) {
   expect(access.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   expect(access.auth?.public.create).toEqual(["WebsiteEnquiry"]);
   expect(access.auth?.public.read).toEqual([]);
-  const visit = made.pages.find((p) => p.route === (full ? "/visit" : "/website2"));
+  const visit = made.pages.find((p) => p.route === (full ? "/visit" : "/contact"));
   expect(visit?.sections.map((s) => s.kind)).toEqual(
     full ? ["hero", "contact", "features", "footer"] : ["hero", "contact", "footer"],
   );
@@ -157,7 +157,7 @@ const intro = "<h1>Workshop</h1><p>Oak tables</p>";
         return made.pages;
       };
       const phone = placeHome(`${intro}<a href="tel:+15550123">Call</a>`);
-      const contact = phone.find((p) => p.route === "/website-contact");
+      const contact = phone.find((p) => p.route === "/contact");
       expect(contact?.sections.some((s) => s.kind === "contact")).toBe(true);
       expect(
         phone.some((p) => p.sections[0]?.kind === "hero" && p.sections[0].button === contact?.id),
@@ -240,18 +240,64 @@ test("a sample makes no page or section of filler, and grants nothing for it (T3
 test("a sample's form gets its page only where a visitor cannot write yet", () => {
   const [first, second] = [write("/a"), write("/b")];
   const made = sample(draft, [filler("/"), first, second]);
-  // The second form, like the filler, has nothing new; the first keeps the address it had.
+  // The second form, like the filler, has nothing new; the first is the contact page, whatever the
+  // site called it.
   expect(made.left).toEqual([2]);
-  const form = made.ir.pages.find((p) => p.route === "/website2");
+  const form = made.ir.pages.find((p) => p.route === "/contact");
   expect(form?.sections.map((s) => s.kind)).toEqual(["hero", "contact", "footer"]);
   expect(made.menu).toContain(form?.id);
   expect(made.now?.create).toEqual(["WebsiteEnquiry"]);
   expect(made.content.get(["pages", form?.id ?? "", "title"])).toBe("Get in touch");
 
+  // The draft's own page at /contact, no landing page, keeps it: the form's page stands beside it.
+  const taken = sample(
+    {
+      ...draft,
+      "smithable.yml": draft["smithable.yml"].replace(
+        /^pages:\n/m,
+        "pages:\n  contact: { sections: { about: { text } } }\n",
+      ),
+    },
+    [filler("/"), first],
+  );
+  expect(taken.ir.pages.find((p) => p.sections.some((s) => s.form))?.route).toBe("/contact-us");
+
   const has = sample(withForm, [filler("/"), first]);
   expect(has.left).toEqual([1]);
   expect(has.ir.models.map((m) => m.name)).toEqual(["Message"]);
   expect(has.now).toEqual(has.was);
+});
+
+test("what visitors send by an added form is read on a page of the administrators (T5349)", () => {
+  const signedIn = {
+    ...draft,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [a@example.com]\npublic: { pages: [home, info] }\n",
+  };
+  const unseen = (files: Record<string, string>, ir: Parameters<typeof validateAuth>[1]) =>
+    validateAuth(
+      { path: "smithable.auth.yml", text: files["smithable.auth.yml"] ?? "" },
+      ir,
+    ).diagnostics.filter((d) => d.code === "public-create-unseen");
+  const made = sample(signedIn, [filler("/"), write("/a")]);
+  const page = made.ir.pages.find((p) => p.id === "enquiries");
+  expect(page?.pattern).toEqual({ kind: "data", models: ["WebsiteEnquiry"], all: false });
+  expect(made.menu).toContain("enquiries");
+  expect(made.now?.pages).not.toContain("enquiries");
+  expect(made.now?.create).toEqual(["WebsiteEnquiry"]);
+  expect(unseen(made.placed, made.ir)).toEqual([]);
+  // A page of all the data shows it already, and an app without sign-in has nobody to show it to.
+  const admin = {
+    ...signedIn,
+    "smithable.yml": `${draft["smithable.yml"]}  admin: { data: all }\n`,
+  };
+  const has = sample(admin, [filler("/"), write("/a")]);
+  expect(has.now?.create).toEqual(["WebsiteEnquiry"]);
+  expect(has.ir.pages.map((p) => p.id)).not.toContain("enquiries");
+  const open = sample(draft, [filler("/"), write("/a")]);
+  expect(open.ir.pages.map((p) => p.id)).not.toContain("enquiries");
+  // There the check says so, with what can be done.
+  expect(unseen(open.placed, open.ir)).toHaveLength(1);
 });
 
 test("a sample's main action leads to the form that is there, or where the draft said", () => {

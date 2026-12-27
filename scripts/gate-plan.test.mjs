@@ -280,7 +280,7 @@ test("test files alone run no browser check, and vitest only the changed ones", 
   const snap = "packages/look-editor/src/__snapshots__/a.test.ts.snap";
   assert.match(run([snap], { today }), /visual=yes why=row 8/);
   // Not run by lint, so not a test file here: today's rows decide.
-  for (const path of ["scripts/release-review-browser.test.mjs", "scripts/claude-route.test.mjs"])
+  for (const path of ["scripts/release-review-browser.test.mjs", "scripts/staged-upgrade.test.mjs"])
     assert.doesNotMatch(run([path], { today }), /row 8/, path);
   assert.deepEqual(testsAlone(["packages/core/src/a.test.ts", "scripts/verify.test.mjs", ""]), [
     "packages/core/src/a.test.ts",

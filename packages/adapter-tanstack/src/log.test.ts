@@ -1,5 +1,5 @@
-/// <reference types="node" />
 import { afterEach, expect, test, vi } from "vitest";
+import { TEMPLATES } from "./templates.gen.js";
 
 // access.ts (the refusal's Conflict) imports the router for its redirect, which tests do not need.
 vi.mock("@tanstack/react-router", () => ({ redirect: () => undefined }));
@@ -105,6 +105,51 @@ test("a request that throws still has its access line; an all-zero id is not con
     path: "/boom",
   });
   expect(written[0]?.trace).not.toBe("0".repeat(32));
+});
+
+test("a request the browser left is a 499, no error; another error is a 500 all the same", async () => {
+  const left = new AbortController();
+  const gone = new Request("http://app.test/customers", { signal: left.signal });
+  const written = await lines(() =>
+    expect(
+      trace.traced(gone, undefined, async () => {
+        left.abort(new Error("aborted"));
+        throw gone.signal.reason;
+      }),
+    ).rejects.toThrow("aborted"),
+  );
+  expect(written).toHaveLength(1);
+  expect(written[0]).toMatchObject({ log: "access", status: 499, path: "/customers" });
+  expect(written[0]).not.toHaveProperty("error");
+  const fault = new TypeError("broken");
+  const broken = await lines(() =>
+    expect(
+      trace.traced(gone, undefined, async () => {
+        throw fault;
+      }),
+    ).rejects.toBe(fault),
+  );
+  expect(broken[0]).toMatchObject({ status: 500, error: "TypeError" });
+});
+
+test("the server gives a left request's error the status that keeps its stack out of the log", () => {
+  const server = TEMPLATES["server.mjs"] ?? "";
+  const from = server.indexOf("function markLeft(");
+  const markLeft = new Function(
+    `${server.slice(from, server.indexOf("\n}\n", from) + 2)}; return markLeft;`,
+  )() as (request: { signal: AbortSignal }) => void;
+  // Left while it is answered, before the server came to it, and with no error named.
+  const during = new AbortController();
+  markLeft(during);
+  expect(during.signal.aborted).toBe(false);
+  during.abort(new Error("aborted"));
+  const before = AbortSignal.abort(new Error("aborted"));
+  markLeft({ signal: before });
+  const unnamed = new AbortController();
+  markLeft(unnamed);
+  unnamed.abort();
+  for (const { reason } of [during.signal, before, unnamed.signal]) expect(reason.status).toBe(499);
+  expect(server).toMatch(/async \(request, next\) => \{\s+markLeft\(request\);/);
 });
 
 test("the access line never holds a sent document's link (record-documents.md §5)", () => {

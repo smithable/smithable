@@ -189,8 +189,12 @@ test("addTimer, setTimer and removeTimer write the section; a listening outgoing
     "  payroll:\n    run: closePayroll\n    every: month\n    at: 06:00\n",
   );
   expect(moved.files.spec).not.toContain("cron:");
-  const quiet = applyOperation({ spec }, "setTimer", { name: "remind", where: "none" as never });
-  expect(quiet.ok && quiet.files.spec).not.toContain("where: { status: confirmed }");
+  // `--where none` on the command line arrives as a pair with nothing after it.
+  for (const where of [{ none: "" }, {}]) {
+    const quiet = applyOperation({ spec }, "setTimer", { name: "remind", where });
+    if (!quiet.ok) throw new Error(quiet.message);
+    expect(quiet.files.spec).not.toContain("where: { status: confirmed }");
+  }
   expect(applyOperation({ spec }, "removeTimer", { name: "remind" })).toMatchObject({
     ok: false,
     message: expect.stringContaining('"reminder" under outgoing listens to the timer "remind"'),

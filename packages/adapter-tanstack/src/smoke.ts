@@ -67,7 +67,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -156,7 +156,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -174,13 +174,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });`
     : ""

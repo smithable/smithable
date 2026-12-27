@@ -17,7 +17,8 @@ export async function checkStudioHistory(page, phone, evidence) {
   const history = changes.getByRole("list", { name: "Version history", exact: true });
   const rows = history.getByRole("listitem");
   await rows.first().getByText("Current version", { exact: true }).waitFor();
-  assert.equal(before.canRedo, true);
+  // The change undone last is a whole file saved in Code, which Redo cannot make again.
+  assert.equal(before.canRedo, false);
   assert.equal(before.trace[0].isUndo, true);
   assert.deepEqual(
     await history.locator("time").evaluateAll((times) => times.map((time) => time.dateTime)),

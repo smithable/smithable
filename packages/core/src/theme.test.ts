@@ -392,3 +392,13 @@ test("the primary as text reads at 4.5:1 on every surface, and a readable primar
   );
   expect(primaryText(clear)).toBe(clear.primary);
 });
+
+test("a quote left open is reported where it opens, in one line of text", () => {
+  const { theme, diagnostics } = parse(
+    'smithableTheme: 0.1\nlight:\n  background: "#ffffff\n  foreground: "#111111"\n  primary: "#224466"\n',
+  );
+  expect(theme).toBeUndefined();
+  expect(diagnostics).toMatchObject([
+    { code: "yaml", line: 3, column: 15, message: 'Missing closing "quote' },
+  ]);
+});

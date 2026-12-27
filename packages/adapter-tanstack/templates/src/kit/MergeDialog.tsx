@@ -146,9 +146,7 @@ export function MergeDialog({
       },
       (error) =>
         current &&
-        setFailure(
-          refusalText(error, w.somethingWentWrong, { label: ui.label, fields: ui.fields }),
-        ),
+        setFailure(refusalText(error, w.tryAgain, { label: ui.label, fields: ui.fields })),
     );
     return () => {
       current = false;
@@ -188,7 +186,13 @@ export function MergeDialog({
         ...(into === "new" ? { made: Number(made) } : {}),
       });
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ui.label, fields: ui.fields }));
+      setFailure(
+        refusalText(error, w.tryAgain, {
+          label: ui.label,
+          fields: ui.fields,
+          changes: true,
+        }),
+      );
     }
     setBusy(false);
   };
@@ -202,14 +206,14 @@ export function MergeDialog({
     >
       <Card className="space-y-4 rounded-xl p-card text-left">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{tx(label)}</h2>
+          <h2 className="text-lg">{tx(label)}</h2>
           {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
         </div>
         {into === "chosen" && (
           <label className="grid gap-1 text-sm">
             <span className="font-medium">{w.mergeKeeps}</span>
             <select
-              className="h-9 rounded-md border bg-background px-2"
+              className="h-9 rounded-md border border-input bg-background px-2"
               value={kept}
               disabled={busy}
               onChange={(e) => setKept(Number(e.target.value))}
@@ -331,6 +335,7 @@ export function MergeButton({
 }) {
   const [open, setOpen] = useState<MergeSide[]>();
   const [choices, setChoices] = useState<{ value: number; label: string }[]>();
+  const [target, setTarget] = useState("");
   const [failure, setFailure] = useState<string>();
   const picker = useRef<HTMLDialogElement>(null);
   const start = async () => {
@@ -339,6 +344,7 @@ export function MergeButton({
     if (!into) return;
     try {
       const all = await into.loadOptions();
+      setTarget("");
       setChoices(
         all
           .map((o) => ({ value: Number(o.value), label: o.label }))
@@ -347,7 +353,7 @@ export function MergeButton({
       picker.current?.showModal();
     } catch (error) {
       setFailure(
-        refusalText(error, w.somethingWentWrong, {
+        refusalText(error, w.tryAgain, {
           label: dialog.ui.label,
           fields: dialog.ui.fields,
         }),
@@ -375,18 +381,12 @@ export function MergeButton({
           className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg font-semibold">{w.mergeIntoWhich(dialog.ui.label)}</h2>
+            <h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>
             <select
               aria-label={w.mergeIntoWhich(dialog.ui.label)}
-              className="h-9 w-full rounded-md border bg-background px-2"
-              defaultValue=""
-              onChange={(e) => {
-                const picked = choices?.find((c) => c.value === Number(e.target.value));
-                if (!picked) return;
-                picker.current?.close();
-                // The record picked stays: this one merges into it.
-                setOpen([{ id: picked.value, title: picked.label }, into.record]);
-              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-2"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
             >
               <option value="" disabled>
                 {w.mergeChoose}
@@ -397,9 +397,23 @@ export function MergeButton({
                 </option>
               ))}
             </select>
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => picker.current?.close()}>
                 {w.cancel}
+              </Button>
+              {/* Going on is a press of its own: an arrow key in the closed list already chooses. */}
+              <Button
+                type="button"
+                disabled={!target}
+                onClick={() => {
+                  const picked = choices?.find((c) => c.value === Number(target));
+                  if (!picked) return;
+                  picker.current?.close();
+                  // The record picked stays: this one merges into it.
+                  setOpen([{ id: picked.value, title: picked.label }, into.record]);
+                }}
+              >
+                {w.next}
               </Button>
             </div>
           </Card>

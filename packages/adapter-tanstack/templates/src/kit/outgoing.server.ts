@@ -41,7 +41,7 @@ export interface Recipient {
 
 /** What happened to which record, and how the mail shows it. */
 export interface Happening {
-  /** The entry's name in smithable.yml, e.g. bookingMade. */
+  /** The entry's name in the spec, e.g. bookingMade. */
   entry: string;
   /** The record's model and id; none for a custom action's or custom code's mail. */
   model: string | null;
@@ -224,12 +224,12 @@ export function dayWords(day: string): string {
 /** Live in the app (live.server.ts), where the app has it: told of each mail queued. */
 const hooks = globalThis as {
   /** Push's lane in the outbox, and its Send again (push.server.ts). */
-  smithablePushLane?: (now: number) => Promise<number>;
-  smithablePushAgain?: (id: number) => boolean;
+  appPushLane?: (now: number) => Promise<number>;
+  appPushAgain?: (id: number) => boolean;
   /** Texts' lane and Send again (sms.server.ts). */
-  smithableSmsLane?: (now: number) => Promise<number>;
-  smithableSmsAgain?: (id: number) => boolean;
-  smithableOnQueued?: (
+  appSmsLane?: (now: number) => Promise<number>;
+  appSmsAgain?: (id: number) => boolean;
+  appOnQueued?: (
     proof: { table: "mail" | "push"; id: number },
     to: { id?: string | null; email: string },
     happening: Happening,
@@ -241,6 +241,7 @@ const hooks = globalThis as {
  * whose change it is is not told about their own change; a confirmation of what they created is
  * theirs (`own`). A visitor's change (no one signed in) mails only the app's users, never an
  * address typed into the record: otherwise a contact form would send anyone's text anywhere.
+ * Answers how many it queued.
  */
 export function queueMail(
   tx: Writer,
@@ -248,7 +249,7 @@ export function queueMail(
   happening: Happening,
   to: Recipient[],
   own = false,
-): void {
+): number {
   const thread = happening.thread;
   const text =
     happening.letter !== undefined
@@ -294,7 +295,7 @@ export function queueMail(
       })
       .run() as { lastInsertRowid?: number | bigint } | undefined;
     if (queued?.lastInsertRowid !== undefined)
-      hooks.smithableOnQueued?.(
+      hooks.appOnQueued?.(
         { table: "mail", id: Number(queued.lastInsertRowid) },
         { id: person.id, email },
         happening,
@@ -302,9 +303,28 @@ export function queueMail(
     if (thread && id) thread.keep(id);
   }
   if (sent.size) sendSoon();
+  return sent.size;
 }
 
-/** A contact form's mail in the outbox. The colon keeps it apart: no entry in smithable.yml has one. */
+/**
+ * Says in Activity, in the change's transaction, that a mail for a role had nobody to go to: no
+ * user has the role yet, as before the first sign-in. It is not sent later, and to nobody else.
+ */
+export function mailedNobody(
+  tx: Parameters<typeof audit>[0],
+  viewer: Viewer | null,
+  happening: Pick<Happening, "entry" | "model" | "record">,
+  role: string,
+): void {
+  audit(tx, viewer, {
+    action: "mail to nobody",
+    model: happening.model ?? undefined,
+    record: happening.record ?? undefined,
+    details: { outgoing: happening.entry, role },
+  });
+}
+
+/** A contact form's mail in the outbox. The colon keeps it apart: no entry in the spec has one. */
 const CONTACT = ":contact";
 
 /**
@@ -395,9 +415,9 @@ type Outbox = {
    */
   unrecorded?: Set<string>;
 };
-const everyInstance = globalThis as { smithableOutbox?: Outbox };
-everyInstance.smithableOutbox ??= { sending: false, timers: [] };
-const outbox = everyInstance.smithableOutbox;
+const everyInstance = globalThis as { appOutbox?: Outbox };
+everyInstance.appOutbox ??= { sending: false, timers: [] };
+const outbox = everyInstance.appOutbox;
 
 /** Sends a bounded batch of each transport; each has its own process-wide guard. */
 export async function sendDue(now = Date.now()): Promise<number> {
@@ -405,8 +425,8 @@ export async function sendDue(now = Date.now()): Promise<number> {
     sendMails(now),
     drainCalls(now),
     // Pushes, where the app has them (src/kit/push.server.ts gives its lane when loaded).
-    hooks.smithablePushLane?.(now) ?? Promise.resolve(0),
-    hooks.smithableSmsLane?.(now) ?? Promise.resolve(0),
+    hooks.appPushLane?.(now) ?? Promise.resolve(0),
+    hooks.appSmsLane?.(now) ?? Promise.resolve(0),
   ]);
   const failure = results.find((r) => r.status === "rejected");
   if (failure?.status === "rejected") throw failure.reason;
@@ -839,11 +859,11 @@ export function sendAgain(
 ): void {
   if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
   if ("push" in again) {
-    if (hooks.smithablePushAgain?.(again.push)) sendSoon();
+    if (hooks.appPushAgain?.(again.push)) sendSoon();
     return;
   }
   if ("sms" in again) {
-    if (hooks.smithableSmsAgain?.(again.sms)) sendSoon();
+    if (hooks.appSmsAgain?.(again.sms)) sendSoon();
     return;
   }
   const fresh = {

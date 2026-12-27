@@ -89,7 +89,7 @@ export function writeExplicit(
       const long = map(spec.get([...path, "order"]));
       if (!long) continue;
       const parts: string[] = [];
-      for (const k of ["price", "quantity", "available"] as const) {
+      for (const k of ["price", "quantity", "available", "wanted", "group"] as const) {
         const value = p[k];
         if (value && long[k] === undefined) {
           long[k] = value;

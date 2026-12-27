@@ -22,6 +22,7 @@ import {
   recognitionOf,
 } from "./dictation";
 import { Shown } from "./Inspector";
+import { refusalText } from "./refusal";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
 
@@ -256,8 +257,7 @@ function AskPanel({
       heard.current = [];
       setQuestion("");
     } catch (error) {
-      const failed = error instanceof Error ? error.message : String(error);
-      keep(asker, { question: q, failed });
+      keep(asker, { question: q, failed: refusalText(error, w.tryAgain) });
     } finally {
       setBusy(false);
     }

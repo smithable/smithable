@@ -1,5 +1,6 @@
 // A landing page's looks in the ux file (../ux.ts): its header's, and each of its sections' by
 // the section's kind, with the list page a stage hero shows.
+
 import { isScalar, isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
@@ -7,12 +8,12 @@ import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
+import { missingIn, missingName } from "../plain.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
-import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
-import { cardLine, weekBy } from "./fields.js";
+import { cardLine, datesBy, weekBy } from "./fields.js";
 
 /**
  * The list page a stage hero shows (look-breadth §3): the one named, if it is a list everyone
@@ -165,7 +166,9 @@ export function readSectionLooks(
         entry.keyNode,
         "unknown-section",
         `${page.id} has no section named "${entry.key}".`,
-        didYouMean(
+        ...missingIn(
+          page.id,
+          "section",
           entry.key,
           sections.map((s) => s.name),
         ),
@@ -209,7 +212,8 @@ export function readSectionLooks(
               modelAt,
               "unknown-model",
               `There is no model named "${name}".`,
-              didYouMean(
+              ...missingName(
+                "model",
                 name,
                 ir.models.map((m) => m.name),
               ),
@@ -237,21 +241,23 @@ export function readSectionLooks(
         ctx.error(
           option.value,
           "invalid-value",
-          `The text of ${at.replace("the look of ", "")} stands on the picture; brand or dark keeps it readable.`,
+          `The text of ${at.replace("the look of ", "")} stands on the picture; brand, dark or paper keeps it readable.`,
         );
         continue;
       }
-      if (
-        values === "text" || values === "fields"
-          ? typeof value !== "string" || !value.trim()
-          : !values?.includes(value as string | number | boolean)
-      ) {
+      const text = values === "text" || values === "fields" || values === "unit";
+      const valid = text
+        ? (values === "unit" && value === false) || (typeof value === "string" && !!value.trim())
+        : values?.includes(value as string | number | boolean);
+      if (!valid) {
         ctx.error(
           option.value,
           "invalid-value",
-          values === "text" || values === "fields"
-            ? `"${option.key}" of ${at} is a text.`
-            : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
+          values === "unit"
+            ? `"${option.key}" of ${at} is a unit or false.`
+            : text
+              ? `"${option.key}" of ${at} is a text.`
+              : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
         );
         continue;
       }
@@ -377,20 +383,40 @@ export function readSectionLooks(
         "invalid-value",
         `"columns" of ${at} is for cards and a grid; a list, a ledger or a week is one row per record.`,
       );
-    // A week places each record by a date: the one `by` names, else the model's first.
+    if (
+      section.kind === "records" &&
+      look.heading === "aside" &&
+      (look.columns ?? 0) > 3 &&
+      ["cards", "grid", "dates"].includes(look.layout ?? "cards")
+    )
+      ctx.warning(
+        options.find((option) => option.key === "columns")?.value ?? entry.value,
+        "invalid-value",
+        `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`,
+      );
+    // A week and dates place each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);
-      if (look.by !== undefined && look.layout !== "week") {
-        ctx.error(entry.value, "invalid-key", `"by" goes with layout: week.`);
+      if (look.figure !== undefined && look.layout !== "ledger" && look.layout !== "dates") {
+        ctx.error(entry.value, "invalid-key", `"figure" goes with layout: ledger or dates.`);
+        delete look.figure;
+      }
+      if (look.by !== undefined && look.layout !== "week" && look.layout !== "dates") {
+        ctx.error(entry.value, "invalid-key", `"by" goes with layout: week or dates.`);
         delete look.by;
-      } else if (look.layout === "week" && model && !weekBy(model, look.by)) {
+      } else if (
+        model &&
+        ((look.layout === "week" && !weekBy(model, look.by)) ||
+          (look.layout === "dates" && !datesBy(model, look)))
+      ) {
+        const stored = look.layout === "dates" ? "stored " : "";
         ctx.error(
           options.find((option) => option.key === (look.by === undefined ? "layout" : "by"))
             ?.value ?? entry.value,
           "invalid-value",
           look.by === undefined
-            ? `A week needs a date to place each record by; ${model.name} has none.`
-            : `"by" needs a date or date-time field of ${model.name}: ${look.by} is not one.`,
+            ? `${stored ? "Dates need" : "A week needs"} a ${stored}date to place each record by; ${model.name} has none.`
+            : `"by" needs a ${stored}date or date-time field of ${model.name}: ${look.by} is not one.`,
         );
         delete look.by;
       }
@@ -404,6 +430,18 @@ export function readSectionLooks(
             : `"line" needs a field of ${model.name} shown as words, a number or a date: ${look.line} is not one.`,
         );
         delete look.line;
+      }
+      // An end is asked for in the query, so a computed one would end the record at its start.
+      if (look.layout === "dates" && model && Array.isArray(look.line)) {
+        const [first, end] = cardLine(model, look.line) ?? [];
+        if (end?.formula && first === datesBy(model, look)?.starts) {
+          ctx.error(
+            options.find((option) => option.key === "line")?.value ?? entry.value,
+            "invalid-value",
+            `"line" of dates needs a stored end: ${end.name} of ${model.name} is computed.`,
+          );
+          delete look.line;
+        }
       }
     }
     // A mediaText's field is dark, on an inverse band; a call to action's light field is on the

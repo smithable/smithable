@@ -1,0 +1,8 @@
+id: own-records
+title: A list filtered by the person who owns the record did not open, an own record that refers to one its owner may not read could not be saved, and a list of mine went by who made the record.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

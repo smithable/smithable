@@ -154,7 +154,7 @@ The list guards against mistakes. It is not a sandbox: code that wants to get ro
 
 - **Mail:** `sendMail({ to, subject, text })` from `#/kit/mail` (the app kit: the small library every generated app carries in `src/kit/`) sends at once through the app's mail settings (`SMTP_URL`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`; the sender is `MAIL_FROM`). Without them the mail is written to the outbox folder (`data/mail/outbox`), where a test can read it with `outbox()` from the same file.
 - **Web calls:** plain `fetch`. On smithable.ai every call leaves through the service's gateway, which checks where it goes against the app's level and counts it towards the day's limit ([mail and calls out](outgoing.md)).
-- **Through the outbox:** `tell` and `tellMail` from `#/kit/tell.server` give your code what an [outgoing](outgoing.md) entry gives: a queue, retries for a day, a line in Activity and **Send again**. `tell(target, body)` calls one of the targets the spec's outgoing section names (`to:`), with the body as JSON, signed with the target's secret; the target's address and secret stay settings, so where the app may call stays the administrator's. `tellMail(to, subject, text)` mails an address or a role (every user who has it); in a visitor's request it mails a role only, never an address, since the code might pass on what a stranger typed. Use `fetch` when the code needs the answer at once.
+- **Through the outbox:** `tell` and `tellMail` from `#/kit/tell.server` give your code what an [outgoing](outgoing.md) entry gives: a queue, retries for a day, a line in Activity and **Send again**. `tell(target, body)` calls one of the targets the spec's outgoing section names (`to:`), with the body as JSON, signed with the target's secret; the target's address and secret stay settings, so where the app may call stays the administrator's. `tellMail(to, subject, text)` mails an address or a role (every user who has it); in a visitor's request it mails a role only, never an address, since the code might pass on what a stranger typed. A timer or a daily job may mail an address, and Activity names it. Use `fetch` when the code needs the answer at once.
 
   ```ts
   import { tell, tellMail } from "#/kit/tell.server";
@@ -183,7 +183,7 @@ export const hooks: Hooks = {
 };
 ```
 
-`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
+`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. If the app stops between the save and the hook, that hook is not run later: what must not be lost belongs in an [outgoing](outgoing.md) entry, queued in the same step as the change, or in a [timer](timers.md) that looks for what is still undone. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
 
 ## Custom pages and sections
 
@@ -202,7 +202,31 @@ $ smithable op addCustomPage planner Planner
 $ smithable op addSection home uptime --custom Uptime
 ```
 
-The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. To read records, a component calls a server function that uses the generated data functions with the signed-in person, so access rules hold. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+
+A section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` exports `load`, which is given who is asking:
+
+```ts
+import type { Caller } from "#/generated/use/caller.server";
+import { components } from "#/generated/use/component.server";
+
+export async function load(caller: Caller | null) {
+  return { services: await components.list(caller) };
+}
+```
+
+Run `smithable generate` once after making the file. The page then calls `load` on the server and gives the component what it returns, as `data`:
+
+```tsx
+import type { CustomSectionProps } from "#/generated/custom";
+import type { load } from "./Uptime.load.server";
+
+type Props = CustomSectionProps & { data: Awaited<ReturnType<typeof load>> };
+```
+
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own, or a section that asks again while it is open, calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+
+A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 
 `smithable customize page:<page>` takes a different route: it moves a generated list page into `src/custom/pages/` as yours to change.
 

@@ -1,15 +1,40 @@
 // Small pieces of generated code that several data functions share: conditions, the with
 // clause, a search word, and a composed name's first part.
 
-import { type ModelIR, type SpecIR, USER_MODEL, type UxIR } from "@smithable/core";
+import { type FieldIR, type ModelIR, type SpecIR, USER_MODEL, type UxIR } from "@smithable/core";
 import { linesParts, nameFunction } from "../names.js";
 import { composedName, modelNamed, titleField } from "../shared.js";
 
-/** One `where` entry as SQL: equality, or `inArray` for a list of choice values. */
-export const fits = (table: string, [k, v]: [string, string | boolean | string[]]) =>
+/**
+ * What a condition wants of a stored field, as SQL: equality, or `inArray` for a list of choice
+ * values. A yes/no left empty is no, here as in wantedCode and the kit's fits (T5079).
+ */
+export const wantedSql = (column: string, v: string | boolean | string[], field?: FieldIR) =>
   Array.isArray(v)
-    ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-    : `eq(${table}.${k}, ${JSON.stringify(v)})`;
+    ? `inArray(${column}, ${JSON.stringify(v)})`
+    : v === false && !field?.required
+      ? `or(eq(${column}, false), isNull(${column}))`
+      : `eq(${column}, ${JSON.stringify(v)})`;
+
+/** The same of one value in a record already read, as code: no value is no, and is empty text. */
+export const wantedCode = (value: string, v: string | boolean) =>
+  v === false
+    ? `!${value}`
+    : v === ""
+      ? `(${value} ?? "") === ""`
+      : `${value} === ${JSON.stringify(v)}`;
+
+/** One `where` entry as SQL on the model's table. */
+export const fits = (
+  table: string,
+  [k, v]: [string, string | boolean | string[]],
+  model: ModelIR,
+) =>
+  wantedSql(
+    `${table}.${k}`,
+    v,
+    model.fields.find((f) => f.name === k),
+  );
 
 export const withClause = (entries: string[], indent: string) =>
   entries.length ? `\n${indent}with: { ${entries.join(", ")} },` : "";

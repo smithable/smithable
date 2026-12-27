@@ -43,7 +43,10 @@ test("each reference is checked against its target's read rule, in lists, a reco
   expect(notes).toContain('"project", (ids, c = projectData.readable(viewer))');
   expect(notes).toMatch(/= noteData\.shownRefs\(viewer, await db\.query\.notes\.findMany/);
   expect(notes).toContain("fetched && noteData.shownRefs(viewer, [fetched])[0]");
-  expect(notes).toContain("and(inArray(schema.folders.id, ids), folderData.readable(viewer))");
+  // A figure's groups are named by parts of the ids, each under the same rule.
+  expect(notes).toMatch(
+    /byParts\(ids, \(part\) => .*and\(inArray\(schema\.folders\.id, part\), folderData\.readable\(viewer\)\)/,
+  );
   // A record's list: the listed records' references are checked too.
   expect(file("src/generated/folder.server.ts")).toContain(
     "folderData.shownRefs(viewer, [{ ...fetched, notes: noteData.shownRefs(viewer, fetched.notes) }])[0]",

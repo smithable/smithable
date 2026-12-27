@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
-import { openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
+import { leaveField, openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
 
 // A real app and preview runtime: navigation reports are observed, never substituted.
 test("No code follows real preview navigation without losing edits or opening hidden windows", {
@@ -35,7 +35,7 @@ test("No code follows real preview navigation without losing edits or opening hi
       action: "cancelOrder",
       on: "Order",
       when: { status: "draft" },
-      set: { status: "canceled" },
+      set: { status: "cancelled" },
     });
     const project = await (await fetch(`${base}/api/project`)).json();
     browser = await chromium.launch();
@@ -120,7 +120,7 @@ test("No code follows real preview navigation without losing edits or opening hi
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -345,7 +345,8 @@ test("No code follows real preview navigation without losing edits or opening hi
     await addTimer.getByRole("button", { name: "Add timer", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("[data-no-code] fieldset:disabled"));
     await navigateInApp("/orders");
-    await outside();
+    // Look is off while the save is held here, so this one does not wait for it as outside() does.
+    await page.getByRole("button", { name: "Look", exact: true }).focus();
     assert.equal(await context(), "customers", "following left a pending save");
     resume();
     await followed("orders");

@@ -28,7 +28,7 @@ packages/adapter-tanstack/src/actions/**
 packages/adapter-tanstack/src/generate.ts
 packages/adapter-tanstack/templates/src/kit/page-guard.ts
 # the owner and guard helpers, what each role may call through the API, and the pages' guards
-packages/adapter-tanstack/src/shared.ts
+packages/adapter-tanstack/src/owners.ts
 packages/adapter-tanstack/src/api/**
 packages/adapter-tanstack/src/pages/**
 # legal text written into generated apps: the privacy sentences and the consent bar's words, the

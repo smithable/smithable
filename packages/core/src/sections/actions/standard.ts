@@ -1,4 +1,5 @@
 // A standard action (../actions.ts): it sets, adds or copies records, with no code.
+
 import { isScalar, type ParsedNode } from "yaml";
 import { readCondition } from "../../condition.js";
 import {
@@ -16,11 +17,11 @@ import {
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
-  storesFiles,
-  storesPictures,
   USER_MODEL,
+  uploadKind,
 } from "../../ir.js";
-import { capitalize } from "../../naming.js";
+import { article, capitalize } from "../../naming.js";
+import { missingIn } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
 import { readSetValue } from "../field-type.js";
 
@@ -28,9 +29,8 @@ import { readSetValue } from "../field-type.js";
 function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation") return "it is a reference";
-  if (storesPictures(field)) return "it is a picture";
-  if (storesFiles(field)) return "it is a document";
-  return undefined;
+  const kind = uploadKind(field);
+  return kind && `it is a ${kind}`;
 }
 
 export function readStandardAction(
@@ -179,7 +179,7 @@ export function readStandardAction(
       ctx.error(
         at,
         "invalid-add",
-        `Adding a ${key} needs a value for ${missing.map((f) => f.name).join(", ")}, or ask for ${missing.length > 1 ? "them" : "it"} (a key with no value).`,
+        `Adding ${article(key)} needs a value for ${missing.map((f) => f.name).join(", ")}, or ask for ${missing.length > 1 ? "them" : "it"} (a key with no value).`,
       );
       failed = true;
       continue;
@@ -254,17 +254,17 @@ function requiredBy(
 }
 
 /**
- * Why a record of `model` cannot be copied by an action, if it cannot: a required picture (a copy
- * starts without), or a required unique field the copy does not give a new value. `values` are
- * the copy's own; a list's records (none) get nothing asked.
+ * Why a record of `model` cannot be copied by an action, if it cannot: a required uploaded file
+ * (a copy starts without: notCopied), or a required unique field the copy does not give a new
+ * value. `values` are the copy's own; a list's records (none) get nothing asked.
  */
 function copyGap(model: ModelIR, values: ActionValueIR[] | undefined): string | undefined {
   for (const f of model.fields) {
-    if (!f.required || f.formula) continue;
-    if (storesPictures(f))
-      return `${model.name}.${f.name} is a required picture, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
-    if (storesFiles(f))
-      return `${model.name}.${f.name} is a required document, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
+    // A number counting up is the copy's own already.
+    if (!f.required || f.formula || f.sequence) continue;
+    const kind = uploadKind(f);
+    if (kind)
+      return `${model.name}.${f.name} is a required ${kind}, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
     const given = values?.find((v) => v.field === f.name);
     if (f.unique && !(given && ("formula" in given || "asked" in given)))
       return values
@@ -306,7 +306,9 @@ function readWith(
         at,
         "invalid-copy",
         `"with" of ${where}: ${model.name} has no list named "${name}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "list",
           name,
           model.fields.filter((f) => f.type.kind === "relation" && f.type.many).map((f) => f.name),
         ),
@@ -347,7 +349,9 @@ export function readValues(
         at,
         "unknown-field",
         `${what}: ${target.name} has no field named "${key}".`,
-        didYouMean(
+        ...missingIn(
+          target.name,
+          "field",
           key,
           target.fields.filter((f) => !unsettable(f)).map((f) => f.name),
         ),
@@ -402,6 +406,12 @@ export function readValues(
       continue;
     }
     const set = readSetValue(ctx, value, what, field, raw, record, models);
+    if (set && field.sequence)
+      ctx.warning(
+        at,
+        "sequence-assignment",
+        `${what}: the app counts up ${target.name}.${key} and ignores this value. Leave the field out of the action.`,
+      );
     if (set) values.push(set);
   }
   return values;

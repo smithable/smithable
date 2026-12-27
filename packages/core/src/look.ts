@@ -177,7 +177,7 @@ export function sameLookTheme(a: ThemeIR, b: ThemeIR): boolean {
       : value && typeof value === "object"
         ? Object.fromEntries(
             Object.entries(value)
-              .sort(([x], [y]) => x.localeCompare(y))
+              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
               .map(([key, item]) => [key, stable(item)]),
           )
         : value;

@@ -1,8 +1,17 @@
-import { checkKeys, mapEntries, readBoolean, readString } from "../context.js";
+import {
+  checkKeys,
+  mapEntries,
+  type ParseContext,
+  readBoolean,
+  readString,
+  TAKEN_NAME,
+} from "../context.js";
 import type { QueryIR } from "../ir.js";
+import { plural } from "../naming.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
+import { noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
+import { FIELD_NAME_PATTERN, nameRule, RESERVED_WORDS } from "./names.js";
 import { readSemanticText, TEXT_KEYS } from "./text.js";
 import { textSchema } from "./text-schema.js";
 import { checkNewName, writtenOf } from "./written-code.js";
@@ -41,11 +50,9 @@ const addQuery: Operation<{ query: string; returns: string; intent?: string }> =
   apply({ spec }, { query, returns, intent }, ir) {
     if (!FIELD_NAME_PATTERN.test(query))
       throw new OperationError(`Query name "${query}" must be camelCase, like "churnRisk".`);
-    if (ir.queries.some((q) => q.name === query))
-      throw new OperationError(`Query "${query}" already exists.`);
+    if (ir.queries.some((q) => q.name === query)) throw taken("query", query);
     const model = returns.replace(/\[\]$/, "");
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     const value = { custom: true, returns: `${model}[]`, ...(intent ? { intent } : {}) };
     if (spec.has(["queries"])) spec.add(["queries"], query, value);
     else spec.add([], "queries", { [query]: value });
@@ -68,8 +75,7 @@ const removeQuery: Operation<{ query: string }> = {
   describe: ({ query }) => `Remove query ${query}`,
   destructive: () => false,
   apply({ spec, written }, { query }, ir) {
-    if (!ir.queries.some((q) => q.name === query))
-      throw new OperationError(`There is no query named "${query}".`);
+    if (!ir.queries.some((q) => q.name === query)) throw noSuch("query", query, ir);
     for (const { id, pattern } of ir.pages) {
       const tile =
         pattern.kind === "dashboard" ? pattern.items.find((i) => i.query === query) : undefined;
@@ -175,8 +181,25 @@ export const queriesSection: SpecSection<"queries"> = {
         continue;
       }
       ctx.reference("model", model, returns?.value ?? keyNode);
+      ctx.mark(`query:${key}`, keyNode);
+      // Kept even when refused, as an action is.
       queries.push({ name: key, custom: true, returns: model, ...readSemanticText(ctx, known) });
     }
+    checkQueryNames(ctx, queries);
     return queries;
   },
 };
+
+/** Refuses a query named as a word the code reserves (its function has its name), with a name that fits. */
+function checkQueryNames(ctx: ParseContext, queries: QueryIR[]): void {
+  for (const { name, returns } of queries) {
+    if (!RESERVED_WORDS.has(name)) continue;
+    const better = `${name}${plural(returns)}`;
+    const fits = !queries.some((q) => q.name === better);
+    ctx.error(
+      ctx.at(`query:${name}`),
+      TAKEN_NAME,
+      `Query name "${name}" is a word the code reserves: ${fits ? `name the query "${better}"` : "choose another name"}.`,
+    );
+  }
+}

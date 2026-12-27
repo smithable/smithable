@@ -41,17 +41,36 @@ writeFileSync(
   `#!${process.execPath}
 const answers = JSON.parse(process.env.ANSWERS);
 const path = process.argv[3];
-// As a GitHub that does not answer in time: "all" of it, or the runs' jobs only.
-if (process.env.STALL === "all" || (process.env.STALL === "jobs" && path.includes("/jobs"))) setInterval(() => {}, 1000);
-else answered();
-function answered() {
 const answer = answers[path.match(/runs\\/(\\d+)\\/jobs/)?.[1] ?? "runs"];
 if (!answer) { console.error("HTTP 502"); process.exit(1); }
 console.log(JSON.stringify(answer));
-}
 `,
 );
 chmodSync(join(dir, "gh"), 0o755);
+
+// For the deadline cases, Git still uses the real history. GitHub either spends part of the shared
+// budget answering the run list or stalls until its subprocess deadline, regardless of host load.
+const deadlineFixture = join(dir, "deadline.mjs");
+writeFileSync(
+  deadlineFixture,
+  `import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const { execFileSync } = childProcess;
+let now = 0;
+Date.now = () => now;
+childProcess.execFileSync = (command, args, options) => {
+  if (command !== "gh") return execFileSync(command, args, options);
+  console.error("deadline " + JSON.stringify([options.timeout, options.killSignal]));
+  if (process.env.STALL === "all" || args[1].includes("/jobs")) {
+    now += options.timeout;
+    throw new Error("GitHub timed out");
+  }
+  now += 1000;
+  return JSON.stringify(JSON.parse(process.env.ANSWERS).runs);
+};
+syncBuiltinESMExports();
+`,
+);
 
 /** Each run: its commit, what its full-result says (undefined: it has none) and what else it is. */
 function range(runs, { before = d, readable = true, stall = "", limit } = {}) {
@@ -72,7 +91,8 @@ function range(runs, { before = d, readable = true, stall = "", limit } = {}) {
       answers[id + 1] = { jobs: result ? [{ name: "full-result", conclusion: result }] : [] };
   const summary = join(dir, "summary");
   writeFileSync(summary, "");
-  const run = spawnSync(process.execPath, [script], {
+  const args = stall ? ["--import", deadlineFixture, script] : [script];
+  const run = spawnSync(process.execPath, args, {
     cwd: dir,
     encoding: "utf8",
     env: {
@@ -84,8 +104,9 @@ function range(runs, { before = d, readable = true, stall = "", limit } = {}) {
       STALL: stall,
       ...(limit ? { COVERED_RANGE_MS: String(limit) } : {}),
     },
-    timeout: 30_000,
+    timeout: 120_000,
   });
+  assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr);
   return { said: run.stdout.trim(), errors: run.stderr, summary: readFileSync(summary, "utf8") };
 }
@@ -158,11 +179,12 @@ test("a GitHub that does not answer in time gives the short range, however many 
   // A hundred runs on earlier commits: asked one after the other, each would have to be waited for.
   const many = Array.from({ length: 100 }, (_, i) => [[a, b, c][i % 3], "success"]);
   for (const stall of ["all", "jobs"]) {
-    const from = Date.now();
     const { said, errors } = range(many, { stall, limit: 1500 });
     assert.equal(said, `${d}..${e}`);
     assert.match(errors, /main's runs could not be read/);
-    assert.ok(Date.now() - from < 15_000, `${stall}: ${Date.now() - from} ms`);
+    const deadlines = [...errors.matchAll(/^deadline (.*)$/gm)].map(([, line]) => JSON.parse(line));
+    const first = [1500, "SIGKILL"];
+    assert.deepEqual(deadlines, stall === "all" ? [first] : [first, [500, "SIGKILL"]], stall);
   }
 });
 

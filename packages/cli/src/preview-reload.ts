@@ -25,6 +25,7 @@ function ownMaps<T extends object>(original: T, filled: boolean): T {
 
 /** The parts of Vite's dev server the plugin uses. */
 export interface DevServer {
+  config?: { plugins?: readonly { name: string; watchChange?: unknown }[] };
   watcher: { on(event: string, listener: (file: string) => void): void };
   /** Node's HTTP server under the dev server; none in middleware mode. */
   httpServer?: UpgradeServer | null;
@@ -142,7 +143,8 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
 }
 
 /**
- * Writes the dev server's watcher has not reported (T2369): a compiled file whose stamp moved.
+ * Writes the dev server has not taken in: its watcher has not reported them (T2369), or Vite still
+ * waits for a plugin before it drops its copies (T5297). They are the compiled files whose stamp moved.
  * Its modules are dropped in the browser's environments, and the server side starts again from
  * the files, so the reload that follows renders what is on disk.
  */

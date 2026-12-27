@@ -12,6 +12,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { momentText } from "./moments.js";
 import { sampleRows } from "./sample-data.js";
 import { dependencyOrder } from "./schema.js";
 import {
@@ -32,7 +33,7 @@ type Value = FieldValue | null | FieldValue[];
  * Date, a reference as the id its record got (the example's own ids are mapped), a list of ids
  * each mapped.
  */
-function valueCode(field: FieldIR, value: Value, viewer: string): string {
+function valueCode(field: FieldIR, value: Value, viewer: string, ir: SpecIR): string {
   if (value === null || value === undefined) return "null";
   if (field.type.kind === "relation") {
     if (field.type.model === USER_MODEL) return viewer;
@@ -41,7 +42,7 @@ function valueCode(field: FieldIR, value: Value, viewer: string): string {
       ? `[${value.map((v) => `id(${JSON.stringify(target)}, ${JSON.stringify(v)})`).join(", ")}]`
       : `id(${JSON.stringify(target)}, ${JSON.stringify(value)})`;
   }
-  return storedLiteral(field, value);
+  return storedLiteral(field, value, ir.app.timezone);
 }
 
 /**
@@ -64,7 +65,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
       .filter((f) => !f.formula && !(f.type.kind === "relation" && f.type.many))
       .flatMap((f) => {
         if (f.name in row)
-          return [`${dataKey(f)}: ${valueCode(f, row[f.name] as Value, "viewer.id")}`];
+          return [`${dataKey(f)}: ${valueCode(f, row[f.name] as Value, "viewer.id", ir)}`];
         if (!f.required || f.default !== undefined) return [];
         if (f.type.kind === "relation")
           return [
@@ -72,7 +73,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
           ];
         const value = sample[f.name] ?? null;
         return [
-          `${dataKey(f)}: ${f.type.kind === "scalar" && f.type.name === "datetime" && value !== null ? `new Date(${JSON.stringify(value)})` : JSON.stringify(value)}`,
+          `${dataKey(f)}: ${f.type.kind === "scalar" && f.type.name === "datetime" && value !== null ? storedLiteral(f, value, ir.app.timezone) : JSON.stringify(value)}`,
         ];
       });
     const owner = signedIn && creatorOwned(model) ? `, ${ownerKey(model)}: viewer.id` : "";
@@ -85,7 +86,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
     );
     const input = Object.entries(example.input ?? {}).map(([name, value]) => {
       const field = action.input.find((f) => f.name === name) as FieldIR;
-      return `${name}: ${valueCode(field, value, "viewer.id")}`;
+      return `${name}: ${valueCode(field, value, "viewer.id", ir)}`;
     });
     const run = `${a.run}(viewer, { ${input.join(", ")} } as never)`;
     const output =
@@ -95,7 +96,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
           ? `  expect(await ${run}).toMatchObject({ ${Object.entries(example.output)
               .map(([name, value]) => {
                 const field = (action.output ?? []).find((f) => f.name === name) as FieldIR;
-                return `${name}: ${valueCode(field, value, "viewer.id")}`;
+                return `${name}: ${valueCode(field, value, "viewer.id", ir)}`;
               })
               .join(", ")} });`
           : `  await ${run};`;
@@ -107,7 +108,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
           .filter(([key]) => key !== "id")
           .map(([key, value]) => {
             const field = model.fields.find((f) => f.name === key) as FieldIR;
-            return `${dataKey(field)}: ${valueCode(field, value, "viewer.id")}`;
+            return `${dataKey(field)}: ${valueCode(field, value, "viewer.id", ir)}`;
           });
         return row.id === undefined
           ? `  expect(named(${JSON.stringify(name)}, db.select().from(${tableRef(model)}).all(), { ${fields.join(", ")} }), ${JSON.stringify(`no ${name} with ${JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => k !== "id")))}`)}).toBe(true);`
@@ -125,7 +126,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
                 if (key === "id")
                   return `id: id(${JSON.stringify(name)}, ${JSON.stringify(value)})`;
                 const field = model.fields.find((f) => f.name === key) as FieldIR;
-                return `${dataKey(field)}: ${valueCode(field, value, "viewer.id")}`;
+                return `${dataKey(field)}: ${valueCode(field, value, "viewer.id", ir)}`;
               })
               .join(", ")} }`,
         )
@@ -136,7 +137,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
       ...(example.now ? [`at ${example.now}`] : []),
     ].join(", ");
     return `test(${JSON.stringify(`example ${i + 1} of ${action.name}${said ? ` (${said})` : ""}`)}, async () => {
-${example.now ? `  vi.useFakeTimers({ now: new Date(${JSON.stringify(example.now.length === 10 ? `${example.now}T00:00:00Z` : example.now)}), toFake: ["Date"] });\n` : ""}  empty();
+${example.now ? `  vi.useFakeTimers({ now: new Date(${JSON.stringify(momentText(example.now, ir.app.timezone))}), toFake: ["Date"] });\n` : ""}  empty();
   const viewer = person(${JSON.stringify(example.as ?? "admin")});
 ${seeded.join("\n")}
 ${example.nothingElse ? "  const before = snapshot();\n" : ""}${output}

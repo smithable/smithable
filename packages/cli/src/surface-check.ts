@@ -60,14 +60,19 @@ export function* nodes(root: Node, parent?: Node): Generator<[Node, Node | undef
   }
 }
 
-export const program = (text: string, tsx: boolean): Node =>
+export const program = (text: string, tsx: boolean, dts = false): Node =>
   parse(text, {
     sourceType: "module",
-    plugins: tsx ? ["typescript", "jsx"] : ["typescript"],
+    // Statements that only declare, and code among them, which a type check does not refuse there.
+    errorRecovery: dts,
+    plugins: tsx ? ["typescript", "jsx"] : [["typescript", { dts }]],
   }).program as unknown as Node;
 
 const CODE = /\.[cm]?[jt]sx?$/;
-export const isCode = (path: string) => CODE.test(path) && !/\.d\.[cm]?ts$/.test(path);
+const TYPES = /\.d\.[cm]?ts$/;
+/** Whether it is a file of types (.d.ts): it is read only when a file takes it as code. */
+export const isTypes = (path: string) => TYPES.test(path);
+export const isCode = (path: string) => CODE.test(path) && !isTypes(path);
 const isTest = (path: string) => /\.(?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(path);
 
 /** The text an expression is, when it is written out. */
@@ -102,10 +107,19 @@ export function moduleOf(specifier: string, from: string): string {
   return file.startsWith("src/") ? `#/${file.slice(4)}` : `./${file}`;
 }
 const own = (module: string) => module.startsWith("src/custom/");
+/** The drawing components, Smithable's and what the project adds beside them. */
+export const DRAWN = "src/components/ui/";
+/** What a component there may use beside the surface: one another, and what Smithable's own use. */
+const draws = (module: string) =>
+  module.startsWith("#/components/ui/") ||
+  module === "#/lib/utils" ||
+  module === "class-variance-authority";
 const ofApp = (module: string) => module.startsWith("#/") || module.startsWith("./");
 
 interface Taken extends Import {
   line: number;
+  /** Written as a type (`import type`): nothing of the file runs. */
+  type?: true;
 }
 
 const identifier = (node: unknown, name?: string) =>
@@ -178,7 +192,8 @@ function globbed(args: Node[], path: string, tests: readonly string[]): string |
   if (moved || given.some((g) => g === undefined))
     return "uses import.meta.glob with addresses or options that are not written out, so what it takes cannot be read. Write them as plain text, without base.";
   // Alternatives may lead out of the folder ("./{../../db,parts}/*.ts").
-  if (!taken.every((g) => own(at(g)) && !/[{(].*\.\./.test(g)))
+  const inside = (g: string) => own(at(g)) || (path.startsWith(DRAWN) && at(g).startsWith(DRAWN));
+  if (!taken.every((g) => inside(g) && !/[{(].*\.\./.test(g)))
     return "uses import.meta.glob on files outside src/custom/. Import each file it needs by name.";
   const test = isTest(path) ? undefined : takes(tests)[0];
   return (
@@ -197,16 +212,17 @@ function read(
   globs: { line: number; takes: (paths: readonly string[]) => string[] }[];
   outside: { line: number; what: string; says: string }[];
 } {
-  const tree = program(file.text, /x$/.test(file.path));
+  const tree = program(file.text, /x$/.test(file.path), TYPES.test(file.path));
   const all = [...nodes(tree)];
   const taken: Taken[] = [];
   const globs: ReturnType<typeof read>["globs"] = [];
   const outside: { line: number; what: string; says: string }[] = [];
-  const take = (node: Node, specifier: string, name?: string) =>
+  const take = (node: Node, specifier: string, name?: string, type = false) =>
     taken.push({
       line: lineOf(node),
       module: moduleOf(specifier, file.path),
       ...(name === undefined ? {} : { name }),
+      ...(type ? { type } : {}),
     });
   const unread = (node: Node, what: string) =>
     outside.push({
@@ -245,6 +261,7 @@ function read(
               : s.type === "ImportSpecifier"
                 ? exported(s.imported)
                 : "default",
+            node.importKind === "type",
           );
         break;
       }
@@ -254,18 +271,23 @@ function read(
         const specifiers = node.specifiers as Node[];
         if (!specifiers.length) take(node, from);
         for (const s of specifiers)
-          take(s, from, s.type === "ExportSpecifier" ? exported(s.local) : "*");
+          take(
+            s,
+            from,
+            s.type === "ExportSpecifier" ? exported(s.local) : "*",
+            node.exportKind === "type",
+          );
         break;
       }
       case "ExportAllDeclaration":
-        take(node, (node.source as Node).value as string, "*");
+        take(node, (node.source as Node).value as string, "*", node.exportKind === "type");
         break;
       case "TSImportType": {
         const from = literal(node.argument);
         let name = node.qualifier;
         while (isNode(name) && name.type === "TSQualifiedName") name = name.left;
         if (from === undefined) unread(node, "dynamic import");
-        else take(node, from, isNode(name) ? (name.name as string) : "*");
+        else take(node, from, isNode(name) ? (name.name as string) : "*", true);
         break;
       }
       case "ImportExpression":
@@ -492,7 +514,9 @@ function allowed(
   rules: Rules,
   file: string,
 ): true | { names: string[] } | false {
-  if (own(module)) return !isTest(module) || isTest(file);
+  const theirs = own(module) || module.startsWith("#/components/ui/");
+  if (theirs && isTest(module)) return isTest(file);
+  if (own(module) || (file.startsWith(DRAWN) && draws(module))) return true;
   // A library a customized page starts with may be used whole: its icons are chosen freely.
   for (const start of rules.pages.get(file) ?? [])
     if (start.module === module && (!ofApp(module) || start.name === name)) return true;
@@ -531,7 +555,8 @@ function instead({ module, name }: Import, taken: readonly Taken[], rules: Rules
   const generated = /^#\/generated\/([\w.-]+)$/.exec(module)?.[1];
   const model = generated && modelOfFile(ir, generated);
   if (model) return `Custom code reads and changes these records through ${model}.`;
-  if (own(module)) return "Only a test may import a test.";
+  if (own(module) || (isTest(module) && module.startsWith("#/components/ui/")))
+    return "Only a test may import a test.";
   if (rules.surface.some((e) => e.test && e.module === module)) return "It is for tests only.";
   if (module.startsWith("node:") || NODE.has(module.split("/")[0] as string))
     return "Custom code has no files or processes of its own: a file is a record's file field.";
@@ -541,44 +566,68 @@ function instead({ module, name }: Import, taken: readonly Taken[], rules: Rules
 }
 const NODE = new Set(builtinModules);
 
+/**
+ * The files whose code may run: those of code, and a file of types (.d.ts) that one of them takes
+ * other than as a type, since a bundler runs what is in it.
+ */
+function running(files: readonly SourceText[]): SourceText[] {
+  const run = files.filter((f) => isCode(f.path));
+  const rest = files.filter((f) => !isCode(f.path));
+  for (const file of run) {
+    if (!rest.length) break;
+    let found: ReturnType<typeof read>;
+    try {
+      found = read(file);
+    } catch {
+      continue;
+    }
+    for (const types of [...rest])
+      if (
+        found.taken.some((t) => !t.type && t.module === moduleOf(`/${types.path}`, file.path)) ||
+        found.globs.some((g) => g.takes([types.path]).length)
+      )
+        run.push(...rest.splice(rest.indexOf(types), 1));
+  }
+  return run;
+}
+
 /** Everything in the files that is not on the surface, in the order of the files and lines. */
 export function outsideOf(files: readonly SourceText[], rules: Rules): Outside[] {
   const tests = files.map((f) => f.path).filter(isTest);
-  return files
-    .filter((f) => isCode(f.path))
-    .flatMap((file) => {
-      let found: ReturnType<typeof read>;
-      try {
-        found = read(file, tests);
-      } catch (error) {
-        const line = (error as { loc?: { line: number } }).loc?.line ?? 1;
-        return [
-          { file: file.path, line, what: "cannot be read", says: "cannot be read as TypeScript." },
-        ];
-      }
-      const seen = new Set<string>();
+  return running(files).flatMap((file) => {
+    let found: ReturnType<typeof read>;
+    try {
+      found = read(file, tests);
+    } catch (error) {
+      const line = (error as { loc?: { line: number } }).loc?.line ?? 1;
       return [
-        ...found.outside,
-        ...found.taken.flatMap((taken) => {
-          const may = allowed(taken, rules, file.path);
-          if (may === true) return [];
-          const { module, name } = taken;
-          const what = name === undefined ? module : `${module} ${name}`;
-          const says =
-            may === false
-              ? `uses ${module}. ${instead(taken, found.taken, rules)}`
-              : name === "*"
-                ? `takes all of ${module} at once. Import by name what it needs${may.names.length ? `: ${may.names.join(", ")}` : ""}.`
-                : may.names.length
-                  ? `uses ${name} from ${module}. Custom code may use ${may.names.join(", ")} from it.`
-                  : `uses ${name} from ${module}, which has nothing for custom code. Change records through #/generated/use/<model>.server.`;
-          return [{ line: taken.line, what, says }];
-        }),
-      ]
-        .filter(({ what }) => !seen.has(what) && seen.add(what))
-        .sort((a, b) => a.line - b.line)
-        .map((o) => ({ file: file.path, ...o }));
-    });
+        { file: file.path, line, what: "cannot be read", says: "cannot be read as TypeScript." },
+      ];
+    }
+    const seen = new Set<string>();
+    return [
+      ...found.outside,
+      ...found.taken.flatMap((taken) => {
+        const may = allowed(taken, rules, file.path);
+        // A file of types may name any type: what takes it is held to what it gives.
+        if (may === true || (taken.type && isTypes(file.path))) return [];
+        const { module, name } = taken;
+        const what = name === undefined ? module : `${module} ${name}`;
+        const says =
+          may === false
+            ? `uses ${module}. ${instead(taken, found.taken, rules)}`
+            : name === "*"
+              ? `takes all of ${module} at once. Import by name what it needs${may.names.length ? `: ${may.names.join(", ")}` : ""}.`
+              : may.names.length
+                ? `uses ${name} from ${module}. Custom code may use ${may.names.join(", ")} from it.`
+                : `uses ${name} from ${module}, which has nothing for custom code. Change records through #/generated/use/<model>.server.`;
+        return [{ line: taken.line, what, says }];
+      }),
+    ]
+      .filter(({ what }) => !seen.has(what) && seen.add(what))
+      .sort((a, b) => a.line - b.line)
+      .map((o) => ({ file: file.path, ...o }));
+  });
 }
 
 /** "src/custom/actions/plan.ts:3 uses #/db. Custom code reads …" */

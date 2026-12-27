@@ -2,10 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
+import { keptFingerprint, type OperationArgs } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
+import type { AskedApart } from "./op-flags.js";
 import { projectRevision } from "./project-revision.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -40,7 +42,7 @@ test("Studio shows changed data impact before accepting a destructive confirmati
     const insert = db.prepare(`INSERT INTO "${table}" (name, "${column}") VALUES (?, ?)`);
     insert.run("First", "A note");
     const prompt = async (yes: boolean, digest?: string) => {
-      const offered = vi.fn<(digest: string, impact: string) => void>();
+      const offered = vi.fn<(digest: string, impact: string, apart: AskedApart) => void>();
       const code = await runOperation(
         dir,
         captureIo(),
@@ -53,6 +55,11 @@ test("Studio shows changed data impact before accepting a destructive confirmati
     const first = await prompt(true);
     expect(first.code).toBe(1);
     expect(first.offered?.[1]).toContain("1 of 1");
+    // Beside it, the loss in names and counts, and whether records open to visitors, said either way.
+    expect(first.offered?.[2]).toEqual({
+      opens: false,
+      inNames: "this deletes the note column; 1 of 1 items have a value for it.",
+    });
     insert.run("Second", "Another note");
     const stale = await prompt(true, first.offered?.[0]);
     expect(stale.code).toBe(1);
@@ -64,6 +71,99 @@ test("Studio shows changed data impact before accepting a destructive confirmati
   } finally {
     db.close();
   }
+});
+
+test("the loss in names alone never has a person's words, and says that something is left out", async () => {
+  const dir = project();
+  const says = "A member can cancel until the class starts, and not after.";
+  const answers = {
+    says,
+    about: "Booking.capacity.cancelUntil",
+    as: "member",
+    examples: [
+      { at: "10 minutes before session.startsAt", answer: "allowed" as const },
+      { at: "session.startsAt", answer: "refused" as const },
+    ],
+  };
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, startsAt: datetime!, capacity: int! } }
+  Booking:
+    fields: { session: Session!, note: text, status: draft | sent }
+    capacity: { per: session, max: session.capacity, cancelUntil: session.startsAt }
+pages:
+  bookings: { crud: Booking }
+  sessions: { crud: Session }
+`,
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: member\nroles:\n  admin: all\n  member: { pages: [bookings], create: [Booking] }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.kept.yml"),
+    `smithableKept: 0.1
+rules:
+  lateCancel:
+    says: ${says}
+    about: ${answers.about}
+    as: member
+    examples:
+${answers.examples.map((e) => `      - { at: ${e.at}, then: ${e.answer} }\n`).join("")}    confirmed: { of: ${keptFingerprint(answers)}, on: 2026-12-22 }
+`,
+  );
+  expect(git(dir, ["add", "-A"]).ok).toBe(true);
+  expect(git(dir, ["commit", "-m", "A rule is kept"]).ok).toBe(true);
+  const asked = async (name: string, args: OperationArgs) => {
+    const offer = vi.fn<(digest: string, impact: string, apart: AskedApart) => void>();
+    // A plan that is not this change's: whatever the change is, it is asked about.
+    const confirmation = { project: "studio", digest: "0".repeat(12), mediaChoice: false, offer };
+    const io = captureIo();
+    expect(await runOperation(dir, io, name, args, { yes: true, confirmation })).toBe(1);
+    const [, impact, apart] = offer.mock.calls[0] ?? [];
+    expect(impact, io.stderr).toBeDefined();
+    return { impact, ...apart };
+  };
+  const kept = await asked("setCapacity", {
+    model: "Booking",
+    per: "session",
+    max: "session.capacity",
+    cancelUntil: "24 hours before session.startsAt",
+  });
+  expect(kept.impact).toContain(says);
+  expect(kept.inNames).not.toContain("cancel until");
+  expect(kept.inNames).toContain("A rule the app's owner keeps is affected: Studio shows which.");
+  const choice = await asked("changeField", {
+    model: "Booking",
+    field: "status",
+    type: "sent | paid",
+    renames: ["draft=sent"],
+  });
+  expect(choice.inNames).toContain("Booking.status: draft becomes sent.");
+  const filled = await asked("addField", {
+    model: "Booking",
+    field: "house",
+    type: "string = Shoes off",
+  });
+  expect(filled.impact).toContain("Shoes off");
+  expect(filled.inNames).toBe(
+    "This takes nothing away. It affects more than that: Studio shows what.",
+  );
+  // Added and then changed in one list: the default is not said as the change of the field is.
+  const both = await asked("batch", {
+    operations: [
+      { op: "addField", args: { model: "Booking", field: "house", type: "string = Shoes off" } },
+      { op: "changeField", args: { model: "Booking", field: "house", type: "text = Shoes off" } },
+    ],
+  });
+  expect(both.impact).toContain("Shoes off");
+  expect(both.inNames).toContain("Booking.house changes;");
+  expect(both.inNames).not.toContain("Shoes off");
+  const page = await asked("removePage", { page: "sessions" });
+  expect(page.inNames).toMatch(/^This takes away the page sessions\./);
 });
 
 test("a whole-file Studio save and a batch containing one require the draft's source revision", async () => {

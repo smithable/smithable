@@ -27,11 +27,11 @@ export type PushReaders = Record<
   (viewer: Viewer, id: number) => boolean | Promise<boolean>
 >;
 const state = globalThis as {
-  smithablePushReaders?: PushReaders;
-  smithablePushLane?: (now: number) => Promise<number>;
-  smithablePushAgain?: (id: number) => boolean;
-  smithablePushSending?: boolean;
-  smithableOnQueued?: (
+  appPushReaders?: PushReaders;
+  appPushLane?: (now: number) => Promise<number>;
+  appPushAgain?: (id: number) => boolean;
+  appPushSending?: boolean;
+  appOnQueued?: (
     proof: { table: "mail" | "push"; id: number },
     to: { id?: string | null; email: string },
     happening: Happening,
@@ -40,7 +40,7 @@ const state = globalThis as {
 
 /** The read checks by model, given by the generated outgoing module. */
 export function pushReaders(readers: PushReaders): void {
-  state.smithablePushReaders = readers;
+  state.appPushReaders = readers;
 }
 
 /**
@@ -120,7 +120,7 @@ export function queuePush(
       .get();
     wanted ||= Boolean(on);
     if (row)
-      state.smithableOnQueued?.(
+      state.appOnQueued?.(
         { table: "push", id: row.id },
         { id, email: person.email ?? "" },
         happening,
@@ -141,8 +141,8 @@ async function endpointRefusal(endpoint: string): Promise<string | undefined> {
 
 /** The pushes due, to each browser of each person: true when one was tried. */
 async function sendPushes(now: number): Promise<number> {
-  if (state.smithablePushSending) return 0;
-  state.smithablePushSending = true;
+  if (state.appPushSending) return 0;
+  state.appPushSending = true;
   try {
     const due = db
       .select()
@@ -160,7 +160,7 @@ async function sendPushes(now: number): Promise<number> {
     for (const row of due) await sendOne(row, now);
     return due.length;
   } finally {
-    state.smithablePushSending = false;
+    state.appPushSending = false;
   }
 }
 
@@ -178,7 +178,7 @@ async function sendOne(row: typeof outgoingPush.$inferSelect, now: number): Prom
     .from(user)
     .where(eq(user.id, row.userId))
     .get();
-  const read = row.model ? state.smithablePushReaders?.[row.model] : undefined;
+  const read = row.model ? state.appPushReaders?.[row.model] : undefined;
   // Still turned on: turning it off stops what is queued too, also a retry or Send again.
   const on = db
     .select({ id: notificationChoices.id })
@@ -269,8 +269,8 @@ async function sendOne(row: typeof outgoingPush.$inferSelect, now: number): Prom
   } else done({ nextAt: new Date(now + pauseAfter(tries)), error, delivered: [...delivered] });
 }
 
-state.smithablePushLane = sendPushes;
-state.smithablePushAgain = (id) =>
+state.appPushLane = sendPushes;
+state.appPushAgain = (id) =>
   db
     .update(outgoingPush)
     .set({ failedAt: null, error: null, tries: 0, createdAt: new Date(), nextAt: new Date() })

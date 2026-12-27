@@ -1,11 +1,11 @@
 import "yaml";
 import type { ParsedNode } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
-import { checkKeys, mapEntries, type ParseContext, readBoolean } from "../context.js";
+import { checkKeys, mapEntries, type ParseContext, readBoolean, TAKEN_NAME } from "../context.js";
 import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import "../ir.js";
-import type { ActionIR, ModelIR, StandardActionIR } from "../ir.js";
-import { capitalize } from "../naming.js";
+import type { ActionIR, ModelIR, SpecIR, StandardActionIR } from "../ir.js";
+import { capitalize, uncapitalize } from "../naming.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import "../suggest.js";
 import { actionOperations } from "./action-operations.js";
@@ -216,10 +216,11 @@ export const actionsSection: SpecSection<"actions"> = {
       },
     },
   },
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
+    const { actions } = written;
     // An example's records are by model: they follow the model's rename.
     if (effect.kind === "rename-model")
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom) continue;
         (action.examples ?? []).forEach((example, i) => {
           for (const part of ["given", "after"] as const)
@@ -234,7 +235,7 @@ export const actionsSection: SpecSection<"actions"> = {
     // examples' records follow the rename too, and one naming the removed field is refused.
     if (effect.kind === "rename-field" || effect.kind === "remove-field") {
       const field = effect.kind === "rename-field" ? effect.from : effect.field;
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom) continue;
         const examples = action.examples ?? [];
         for (let i = 0; i < examples.length; i++)
@@ -251,7 +252,7 @@ export const actionsSection: SpecSection<"actions"> = {
             }
           }
       }
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom || !action.touches) continue;
         const written = action.touches.writes.some(
           (w) => w.model === effect.model && w.fields?.includes(field),
@@ -270,7 +271,7 @@ export const actionsSection: SpecSection<"actions"> = {
         );
       }
     }
-    const standard = ir.actions.filter((a): a is StandardActionIR => !a.custom);
+    const standard = actions.filter((a): a is StandardActionIR => !a.custom);
     // The values an action writes to records of a model: its own `set`, or what it adds.
     const writes = (action: StandardActionIR, model: string) => [
       ...(action.on === model ? [{ path: ["set"], values: action.set }] : []),
@@ -395,7 +396,6 @@ export const actionsSection: SpecSection<"actions"> = {
     if (node === undefined) return [];
     const actions: ActionIR[] = [];
     const entries = mapEntries(ctx, node, `"actions"`) ?? [];
-    const taken = new Set(entries.map((e) => e.key));
     for (const { key, keyNode, value } of entries) {
       if (!FIELD_NAME_PATTERN.test(key)) {
         ctx.error(keyNode, "invalid-name", nameRule("action", key));
@@ -404,30 +404,37 @@ export const actionsSection: SpecSection<"actions"> = {
       ctx.define("action", key);
       const action = readAction(ctx, key, keyNode, value, parsed.models ?? []);
       if (!action) continue;
-      // A name the app's code cannot take as its own (A 159): refused with a name that fits.
-      const models = (parsed.models ?? []).map((m) => m.name);
-      const clash = models.find((m) => m.charAt(0).toLowerCase() + m.slice(1) === key);
-      if (RESERVED_WORDS.has(key) || clash) {
-        const better = `${key}${("on" in action && action.on) || "Action"}`;
-        const fits =
-          !RESERVED_WORDS.has(better) &&
-          !taken.has(better) &&
-          !models.some((m) => m.charAt(0).toLowerCase() + m.slice(1) === better);
-        const why = clash
-          ? `is also the name of the model ${clash}`
-          : "is a word the code reserves";
-        ctx.error(
-          keyNode,
-          "invalid-name",
-          `Action name "${key}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
-        );
-      }
+      ctx.mark(`action:${key}`, keyNode);
       // Kept even when refused, so what refers to it finds it: the error alone stops the build.
       actions.push(action);
     }
     return actions;
   },
 };
+
+/** Refuses an action named as a word the code reserves or as a model (A 159), with a name that fits. */
+export function checkActionNames(ctx: ParseContext, parsed: Partial<SpecIR>): void {
+  const models = parsed.models ?? [];
+  const actions = parsed.actions ?? [];
+  const modelNamed = (name: string) => models.find((m) => uncapitalize(m.name) === name)?.name;
+  for (const action of actions) {
+    const clash = modelNamed(action.name);
+    const why = clash
+      ? `is also the name of the model ${clash}`
+      : RESERVED_WORDS.has(action.name)
+        ? "is a word the code reserves"
+        : undefined;
+    if (!why) continue;
+    const better = `${action.name}${("on" in action && action.on) || "Action"}`;
+    const fits =
+      !RESERVED_WORDS.has(better) && !modelNamed(better) && !actions.some((a) => a.name === better);
+    ctx.error(
+      ctx.at(`action:${action.name}`),
+      TAKEN_NAME,
+      `Action name "${action.name}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
+    );
+  }
+}
 
 function readAction(
   ctx: ParseContext,

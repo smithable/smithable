@@ -1,8 +1,14 @@
 import { expect, test } from "vitest";
+import { describedWith } from "./clarify.js";
 import { draftProjectByOperations, weigh } from "./draft-operations.js";
 import { photosToAdd, unkeptPromises } from "./promises.js";
 import type { Provider } from "./provider.js";
+import { visitorsQuestion } from "./read-description.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
+
+// This test runs in Node, while the package's types target the browser.
+type CpuUsage = { user: number; system: number };
+declare const process: { threadCpuUsage(previous?: CpuUsage): CpuUsage };
 
 const SPEC = `smithable: 0.1
 app:
@@ -30,8 +36,8 @@ public:
 `;
 /** A site with nothing on it, so whatever a text promises is missing. */
 const bare = { "smithable.yml": SPEC, "smithable.auth.yml": AUTH };
-const names = (files: Record<string, string>, text: string) =>
-  unkeptPromises(files, text).map((u) => u.what);
+const names = (files: Record<string, string>, text: string, teamSendsForm?: boolean) =>
+  unkeptPromises(files, text, teamSendsForm).map((u) => u.what);
 
 const CONTACT = "your contact details";
 const FORM = "a form for visitors to write to you";
@@ -114,6 +120,48 @@ test.each([
   "En hemsida för min hund utan bilder.",
 ])("not a promise: %s", (text) => {
   expect(names(bare, text)).toEqual([]);
+});
+
+// Who sends it is the model's reading (clarifyProject), never the rule's: words alone cannot tell.
+test.each([
+  "Visitors can browse the catalogue, and our volunteers submit the contact form.",
+  "Visitors read our news and our new drivers can fill in the feedback form.",
+  "A public site. Our volunteers send an enquiry when stock is low.",
+  "Besökare ser katalogen, och våra volontärer kan skicka en förfrågan.",
+  "Visitors can use the catalogue and our volunteers submit the contact form.",
+  "Besökare kan använda katalogen och våra volontärer skickar en förfrågan.",
+  "Besökare ser katalogen och våra volontärer brukar skicka en förfrågan.",
+  "Visitors browse the catalogue, and our family submits the contact form.",
+  "Visitors browse the catalogue, and our volunteers usually have to fill in the form.",
+  "Visitors browse the catalogue, and our volunteers review and submit the contact form.",
+  "Visitors browse the catalogue, and our family reviews and submits the contact form.",
+  "Visitors browse, and our volunteer can review and submit the contact form.",
+  "Visitors browse, and our volunteers read the rules and then fill in the contact form.",
+  "Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.",
+  "Our volunteers submit the contact form while visitors browse the catalogue.",
+  "Our volunteers submit the contact form, and visitors browse the catalogue.",
+  "Våra volontärer skickar en förfrågan medan besökare ser katalogen.",
+  "Visitors can browse the catalogue, and volunteers submit the contact form.",
+  "Volunteers submit the contact form while visitors browse the catalogue.",
+])("no form for visitors, read as the team's own to send: %s", (text) => {
+  expect(names(bare, text, true)).toEqual([]);
+});
+
+test("a form read as the team's takes back that form alone, and never against an answer", () => {
+  const text = "Visitors see our contact details, and our volunteers submit the contact form.";
+  expect(names(bare, text)).toEqual([CONTACT, FORM]);
+  expect(names(bare, text, true)).toEqual([CONTACT]);
+  const { question, options } = visitorsQuestion();
+  const send = options.find((o) => /form/i.test(o)) ?? "";
+  expect(send).not.toBe("");
+  for (const answer of [
+    { question, answer: send },
+    { question: "Should visitors get a contact form?", answer: "Yes" },
+    { question: "Who else writes to you?", answer: "Visitors send an enquiry" },
+  ])
+    expect(names(bare, describedWith(text, [answer]), true)).toEqual([CONTACT, FORM]);
+  const no = { question: "Should visitors get a contact form?", answer: "No" };
+  expect(names(bare, describedWith(text, [no]), true)).toEqual([CONTACT]);
 });
 
 test("in an app for a team alone, contact details are its records'", () => {
@@ -374,7 +422,7 @@ test("photos that only a private record has a place for are named by it, not pas
 
 type Answer = { op: string; args: Record<string, unknown> }[] | string;
 /** The roofer's draft from these answers, one a round and none after them, and what was asked. */
-async function drafted(answers: Answer[], description = ROOFER) {
+async function drafted(answers: Answer[], description = ROOFER, teamSendsForm = false) {
   const prompts: string[] = [];
   const provider: Provider = {
     name: "fixture",
@@ -388,7 +436,11 @@ async function drafted(answers: Answer[], description = ROOFER) {
       return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
     },
   };
-  const draft = await draftProjectByOperations({ description, providers: [provider] });
+  const draft = await draftProjectByOperations({
+    description,
+    providers: [provider],
+    teamSendsForm,
+  });
   if (draft.kind !== "draft") throw new Error(draft.message);
   return {
     prompts,
@@ -443,6 +495,16 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   const kept = await drafted([FIRST]);
   expect(kept.prompts).toHaveLength(2);
   expect(kept.missing).toEqual([CONTACT, FORM, PHOTOS]);
+});
+
+test("a form read as the team's own to send is not asked of the draft", async () => {
+  const close = { op: "setPublic", args: { ...PUBLIC, create: [] } };
+  const { prompts, auth } = await drafted([FIRST, [close], [ADD_PHOTOS]], undefined, true);
+  // What the draft lets visitors add with no form is a flaw, as where no form is named.
+  expect(prompts[1]).toContain("Visitors may add an Enquiry, but no public page has a form for it");
+  expect(prompts[2]).toContain(`not in the app: ${PHOTOS}`);
+  for (const prompt of prompts) expect(prompt).not.toContain(`not in the app: ${FORM}`);
+  expect(auth).not.toContain("Enquiry");
 });
 
 test("a remedy that is refused goes back with the reason, twice at most", async () => {
@@ -716,14 +778,14 @@ test("only what stands in the way of the form it adds is taken away", async () =
   expect(again.spec).toContain("reach");
   expect(again.spec).toContain("photos: pictures");
   // Nor does a working form go for another one.
-  const ask = { op: "addModel", args: { model: "Ask", fields: { text: "text!" } } };
+  const ask = { op: "addModel", args: { model: "Question", fields: { text: "text!" } } };
   const swapped = await drafted([
     [
       ...FIRST,
       UNLINK,
       ADD_FORM,
       ask,
-      { op: "addPage", args: { page: "asks", model: "Ask" } },
+      { op: "addPage", args: { page: "asks", model: "Question" } },
       { op: "addSectionsPage", args: { page: "about" } },
       {
         op: "addSection",
@@ -731,13 +793,16 @@ test("only what stands in the way of the form it adds is taken away", async () =
       },
       {
         op: "setPublic",
-        args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Ask"] },
+        args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Question"] },
       },
     ],
     [],
     [
       { op: "removeSection", args: { page: "home", section: "contact" } },
-      { op: "addSection", args: { page: "home", section: "ask", kind: "contact", form: "Ask" } },
+      {
+        op: "addSection",
+        args: { page: "home", section: "ask", kind: "contact", form: "Question" },
+      },
       ADD_PHOTOS,
     ],
   ]);
@@ -920,8 +985,9 @@ test("a long description hides nothing that comes after it", () => {
 });
 
 test("a long description is read quickly, whatever it holds", () => {
-  const start = Date.now();
+  const start = process.threadCpuUsage();
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
-  expect(Date.now() - start).toBeLessThan(3000);
+  const { user, system } = process.threadCpuUsage(start);
+  expect(user + system).toBeLessThan(3_000_000);
 });

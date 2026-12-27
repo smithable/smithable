@@ -10,7 +10,9 @@ const files = import.meta.glob("../../../../examples/booking/smithable*.yml", {
 }) as Record<string, string>;
 const file = (name: string) =>
   Object.entries(files).find(([path]) => path.endsWith(`/${name}`))?.[1] as string;
-const ir = validateSpec({ path: "smithable.yml", text: file("smithable.yml") }).ir;
+// Without the section of coming sessions, so that a list stands nowhere on home but in the stage.
+const text = file("smithable.yml").replace(/^ {6}coming: .*\n/m, "");
+const ir = validateSpec({ path: "smithable.yml", text }).ir;
 if (!ir) throw new Error("the booking starter does not read");
 const auth = validateAuth(
   { path: "smithable.auth.yml", text: file("smithable.auth.yml") },

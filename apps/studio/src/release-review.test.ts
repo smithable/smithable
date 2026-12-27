@@ -74,6 +74,23 @@ test("the owner's own files are named, and never hold up publishing", () => {
     ).toBe(false);
 });
 
+test("names an upgrade left are told, on the hosted service too, and are no open item", () => {
+  const some = { ...fixture(), leftNames: ["Client (once Customer)"] };
+  for (const hosted of [false, true]) {
+    expect(reviewSections(some, { hosted }).find((s) => s.id === "left-names")).toMatchObject({
+      state: "suggestion",
+      summary: "some history stayed under an old name",
+    });
+    expect(needsLook(some, { hosted })).toBe(needsLook(fixture(), { hosted }));
+  }
+  for (const leftNames of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(leftNames ? { leftNames } : {}) }).some(
+        (s) => s.id === "left-names",
+      ),
+    ).toBe(false);
+});
+
 test("a kept rule is told as it stands, and never holds up publishing", () => {
   const at = (state: string) => {
     const rules = [{ rule: "late", asked: "Not after.", state, says: "It could." }];
@@ -290,7 +307,7 @@ test("the way to publishing says how many items are open, and lists the access l
     privacy: [],
   };
   const open = openItems(review, { hosted: true });
-  expect(open.map((item) => item.title)).toEqual(["Wider access than usual", "Privacy page"]);
+  expect(open.map((item) => item.title)).toEqual(["Broad access", "Privacy page"]);
   expect(open[0]?.lines).toEqual(review.warnings);
   // What may be lost is said in its own words, not only that the records changed.
   const removed = { ...fixture(), migrations: ["Removed field Customer.note."] };

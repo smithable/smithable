@@ -30,6 +30,14 @@ const OCCUPATION_TRAINING =
 /** Names of lessons and ways to pay that no rule builds, each whole and as it stands. */
 const PHRASES = new Set(["pass plus", "pay as you learn", "show me tell me"]);
 
+/**
+ * A link's or a picture's icon, as a site builder labels it ("Grey Instagram Icon"), each whole and
+ * as it stands: a colour alone is a last name ("Anna Grey"), so a network or "social" must be there.
+ */
+const ICON =
+  /^(?:(?:black|blue|dark|gray|grey|light|white) )?(?:(?:facebook|instagram|linkedin|pinterest|tiktok|tripadvisor|twitter|whatsapp|youtube)(?: social)?|social|social media) (?:icon|logo)$/iu;
+export const isIconLabel = (label: string) => ICON.test(label);
+
 /** "Contact Us Before it is too late": a call to write, whose last two words are no name. */
 export const CONTACT_US = /^contact us (?:before|now|today)$/iu;
 

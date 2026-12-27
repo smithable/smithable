@@ -1,12 +1,16 @@
 // Smithable app kit: dashboard tiles. A number, and a bar chart with one bar per month.
 // To change one, copy this file into src/custom/components/ and edit the copy.
+
+import { useEffect, useRef, useState } from "react";
 import { Card } from "#/components/ui/card";
 import { AppLink } from "./AppLink";
 import type { Bucket } from "./aggregate";
 import { compactText, dayText, instantText, moneyText, numberText } from "./format";
 import { type AppUi, textMarker } from "./model";
+import { now } from "./now";
 import { dateText, whenOf } from "./time-text";
 import { w } from "./words";
+import { wallTime } from "./zoned";
 
 type Kind = "money" | "int" | "decimal";
 
@@ -19,7 +23,7 @@ export function formatNumber(
 ): string {
   if (value === null) return "—";
   if (kind === "money") return moneyText(value, app.currency, compact);
-  if (compact && Math.abs(value) >= 1e4) return compactText(value);
+  if (compact && Math.abs(value) >= 1e3) return compactText(value);
   return numberText(value, { max: kind === "int" ? 0 : 2 });
 }
 
@@ -32,28 +36,67 @@ export function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. */
+/**
+ * A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. A week
+ * or a month of another year than this one has that year too: in `name`, the whole name, and apart
+ * from `short` as `year`, for a line of its own under a mark, where the room is narrow.
+ */
 export function bucketName(
   key: string,
-  period?: "week" | "month" | "quarter" | "year",
-  labels?: Record<string, string>,
-): string {
-  return period === "week"
-    ? dateText(whenOf(key))
-    : period === "month"
-      ? w.monthsShort[Number(key.slice(5, 7)) - 1]
-      : period === "quarter"
-        ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
-        : period === "year"
-          ? key
-          : (labels?.[key] ?? key);
+  period: "week" | "month" | "quarter" | "year" | undefined,
+  labels: Record<string, string> | undefined,
+  timeZone: string | undefined,
+): { name: string; short: string; year?: string } {
+  if (period === "week" || period === "month") {
+    const text = (year: boolean) =>
+      period === "week"
+        ? dateText(whenOf(key), { year })
+        : `${w.monthsShort[Number(key.slice(5, 7)) - 1]}${year ? ` ${key.slice(0, 4)}` : ""}`;
+    const other = key.slice(0, 4) !== wallTime(now(), timeZone).slice(0, 4);
+    return { name: text(other), short: text(false), ...(other ? { year: key.slice(0, 4) } : {}) };
+  }
+  const name =
+    period === "quarter"
+      ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
+      : period === "year"
+        ? key
+        : (labels?.[key] ?? key);
+  return { name, short: name };
 }
 
-/** Bars with their values written on them, so the chart reads without a pointer or color. */
 /** A chart section's title, marked as its text (the preview picks the section by it). */
 export const chartTitle = (texts: string | undefined) =>
   texts ? textMarker(`${texts}.title`) : {};
 
+export function ChartValues({
+  rows,
+  shown,
+  open,
+}: {
+  rows: { key: string; name: string; value: number | null }[];
+  shown: (value: number | null) => string;
+  open?: boolean;
+}) {
+  return (
+    <details open={open} className="mt-4 text-sm">
+      <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
+      <table className="mt-2 w-full">
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key}>
+              <th scope="row" className="py-1 text-left font-normal">
+                {row.name}
+              </th>
+              <td className="py-1 text-right tabular-nums">{shown(row.value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/** Bars around a shared zero line, with their values written on them. */
 export function BarChart({
   label,
   kind,
@@ -76,40 +119,122 @@ export function BarChart({
   /** A chart section's: where its texts are kept, so its title is marked as one. */
   texts?: string;
 }) {
-  const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
-  const named = (key: string) => bucketName(key, period, labels);
+  const values = bars.map((bar) => bar.value ?? 0);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const span = high - low || 1;
+  const percent = (value: number) => `${(value / span) * 100}%`;
+  const shown = (value: number | null) => formatNumber(kind, value, app);
+  const named = bars.map((bar) => ({
+    ...bar,
+    ...bucketName(bar.key, period, labels, app.timeZone),
+  }));
+  const dated = named.some((bar) => bar.year);
+  const dense = named.length > 5;
+  const currency = dense && kind === "money" ? (app.currency ?? "EUR") : undefined;
+  const figureClass = `whitespace-nowrap font-semibold tabular-nums ${dense ? "text-[10px]" : "text-xs"}`;
+  const hasBars = bars.length > 0;
+  const plot = useRef<HTMLDivElement>(null);
+  const [canScroll, setCanScroll] = useState(false);
+  useEffect(() => {
+    if (!hasBars) return;
+    const viewport = plot.current;
+    const columns = viewport?.firstElementChild;
+    if (!viewport || !columns) return;
+    const measure = () => setCanScroll(viewport.scrollWidth > viewport.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(columns);
+    measure();
+    return () => observer.disconnect();
+  }, [hasBars]);
   return (
     <Card data-kit="tile" className="p-card">
-      <h2 className="font-semibold" {...chartTitle(texts)}>
-        {label}
-      </h2>
-      {bars.length === 0 ? (
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h2 className="font-semibold" {...chartTitle(texts)}>
+          {label}
+        </h2>
+        {currency && <span className="text-xs text-muted-foreground">{currency}</span>}
+      </div>
+      {!hasBars ? (
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
-        <ol className="mt-6 flex h-56 items-end gap-2 sm:gap-4">
-          {bars.map((bar) => (
-            <li
-              key={bar.key}
-              className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+        <>
+          {/* Start time charts at their right edge while keeping the bars in chronological order. */}
+          <div ref={plot} dir={period ? "rtl" : undefined} className="mt-6 overflow-x-auto">
+            <ol
+              dir={period ? "ltr" : undefined}
+              className={`flex h-56 items-end ${period ? "w-max min-w-full" : ""}`}
             >
-              <span className="text-xs font-semibold tabular-nums">
-                {formatNumber(kind, bar.value, app, true)}
-              </span>
-              <span
-                aria-hidden
-                className="w-full max-w-16 rounded-t-md bg-chart-1"
-                style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
-              />
-              {/* A long name is cut to its bar's width; the whole name on hover. */}
-              <span
-                className="w-full truncate text-center text-xs text-muted-foreground"
-                title={named(bar.key)}
-              >
-                {named(bar.key)}
-              </span>
-            </li>
-          ))}
-        </ol>
+              {named.map((bar) => {
+                const value = bar.value ?? 0;
+                const negative = value < 0;
+                const figure =
+                  currency && bar.value !== null
+                    ? compactText(bar.value / 100)
+                    : formatNumber(kind, bar.value, app, dense);
+                return (
+                  <li
+                    key={bar.key}
+                    className={`flex h-full flex-1 flex-col pt-5 ${dense ? "px-px" : "px-1 sm:px-2"}`}
+                  >
+                    {/* Reserve the figure's width even though its visible copy sits above or below the bar. */}
+                    <span
+                      aria-hidden
+                      className={`invisible h-0 ${figureClass} ${period === "month" ? "min-w-8" : ""}`}
+                    >
+                      {figure}
+                    </span>
+                    <span className={`relative flex-1 ${low < 0 ? "mb-5" : ""}`}>
+                      {low < 0 && (
+                        <span
+                          aria-hidden
+                          className="absolute inset-x-0 border-t border-border"
+                          style={{ bottom: percent(-low) }}
+                        />
+                      )}
+                      <span
+                        className="absolute inset-x-0"
+                        style={{
+                          height: percent(Math.abs(value)),
+                          bottom: percent(Math.min(value, 0) - low),
+                        }}
+                      >
+                        <span
+                          aria-hidden
+                          className={`mx-auto block h-full w-full max-w-16 bg-chart-1 ${negative ? "rounded-b-md" : "rounded-t-md"}`}
+                        />
+                        <span
+                          data-part="bar-figure"
+                          role="img"
+                          aria-label={shown(bar.value)}
+                          title={shown(bar.value)}
+                          className={`absolute inset-x-0 text-center ${figureClass} ${negative ? "top-full pt-1" : "bottom-full pb-1"}`}
+                        >
+                          {figure}
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      className="mt-1 w-0 min-w-full text-center text-xs text-muted-foreground"
+                      title={bar.name}
+                    >
+                      <span className="block truncate">{bar.short}</span>
+                      {/* Every bar has the line when one does, so the baselines stay aligned. */}
+                      {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+          {canScroll && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {period ? w.chartEarlier : w.chartMore}
+            </p>
+          )}
+          <ChartValues rows={named} shown={shown} />
+        </>
       )}
     </Card>
   );
@@ -200,8 +325,7 @@ export function RecentChanges({
           {lines.map((line) => (
             <li key={line.id} className="flex items-baseline justify-between gap-3 py-2">
               <span className="min-w-0">
-                <span className="font-medium">{line.who}</span>{" "}
-                {line.action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()}
+                <span className="font-medium">{line.who}</span> {line.action}
                 {line.record ? <> {line.record}</> : null}
               </span>
               <time

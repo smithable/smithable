@@ -1,9 +1,23 @@
-import { type FieldIR, kebab, type ModelIR, type SpecIR, titleField } from "@smithable/core";
-import { aggregatedLists, formulaCompiler, formulasName, withFormulasName } from "./formulas.js";
+import {
+  type Condition,
+  camel,
+  type FieldIR,
+  kebab,
+  type ModelIR,
+  type NamePartIR,
+  type PaymentIR,
+  type SpecIR,
+  titleField,
+  USER_MODEL,
+} from "@smithable/core";
+import { liveListWith, windowedLists } from "./data.js";
+import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
+import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
 import {
   dataKey,
   HEADER,
+  inert,
   modelNamed,
   names,
   SCHEMA_IMPORT,
@@ -12,6 +26,18 @@ import {
   tableNames,
   tableRef,
 } from "./shared.js";
+
+/**
+ * A payment's or its refund's condition as the kit's fits reads it on a record: a reference by its
+ * stored key, which holds something (any) or nothing (none).
+ */
+const onRow = (condition: Condition, model: ModelIR): Condition =>
+  Object.fromEntries(
+    Object.entries(condition).map(([name, wanted]) => {
+      const field = model.fields.find((f) => f.name === name);
+      return field?.type.kind === "relation" ? [dataKey(field), wanted === "any"] : [name, wanted];
+    }),
+  );
 
 /**
  * Payments (docs/design/payments.md): the app's own part of the kit's flow. For each payments
@@ -25,6 +51,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   const withFormulas = new Set<ModelIR>();
   let usesF = false;
   let usesFits = false;
+  let usesTime = false;
   const told = new Set<string>();
   const entries = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
@@ -34,13 +61,21 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
-      if (!("formula" in v)) return [`${dataKey(field)}: ${storedLiteral(field, v.value)}`];
+      if (!("formula" in v))
+        return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
       const code = stored(field, compile(v.formula, model, "before"));
       const datetime = field.type.kind === "scalar" && field.type.name === "datetime";
       return [`${dataKey(field)}: ${datetime ? `new Date(${code})` : code}`];
     });
     for (const m of imports) formulas.add(m);
+    // The lists the set's formulas add up, themselves or through a computed field: the record is
+    // then read with them, or every total would be 0 (T5293).
+    const worksOut = (p.paid?.set ?? []).flatMap((v) => {
+      const field = "formula" in v && model.fields.find((f) => f.name === v.field);
+      return field ? [{ ...field, formula: v.formula }] : [];
+    });
+    const adds = Object.keys(listTree(model, ir, worksOut)).length > 0;
     const tells = toldAbout(ir, model.name);
     if (tells) told.add(model.name);
     // What points to a held record (an order's lines) goes with it when it is released.
@@ -53,29 +88,38 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     );
     const changes = [...(model.heldByPayment ? ["payHeldAt: null"] : []), ...set];
     const amount = model.fields.find((f) => f.name === p.amount) as FieldIR;
-    const when = p.when === "created" ? undefined : p.when;
+    const when = p.when === "created" ? undefined : onRow(p.when, model);
+    const refund = p.refund && {
+      ...p.refund,
+      ...(p.refund.when ? { when: onRow(p.refund.when, model) } : {}),
+    };
+    // A condition on a worked-out field is checked on the record with its formulas, as it was
+    // offered; the stored row does not have it (T5079).
+    const worked = (c: Condition | undefined) =>
+      Object.keys(c ?? {}).some((name) => model.fields.find((f) => f.name === name)?.formula);
     // Paying for an existing record: it must still ask, for the amount paid (§4.3, §4.6).
-    const lists = aggregatedLists(model);
-    if (when) {
-      usesFits = true;
-      if (amount.formula) withFormulas.add(model);
-    }
-    // The amount the record asks for now: a worked-out one read with what it is worked out from.
-    const now = amount.formula
-      ? `${withFormulasName(model)}(tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.map((l) => `${l}: true`).join(", ")} }` : ""} }).sync() ?? before)`
-      : "before";
+    const computes = (when && amount.formula) || worked(when) || worked(refund?.when);
+    const read = listTree(model, ir, [...model.fields, ...worksOut]);
+    const lists = Object.entries(read).map(([list, under]) => liveListWith(model, list, ir, under));
+    if (when) usesFits = true;
+    if (computes) withFormulas.add(model);
+    if ((computes || adds) && windowedLists(model, ir, read)) usesTime = true;
+    const whole = `tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync()`;
+    // The record as it asks now, a worked-out amount or condition read with what it is worked out from.
+    const asking = (row: string) =>
+      amount.formula || worked(when) ? `${withFormulasName(model)}(${row})` : "before";
     const asks = when
       ? `
-      if (!fits(${JSON.stringify(when)}, before)) return "the record no longer asks";
-      const now = ${now};
+      const now = ${asking(adds ? "before" : `${whole} ?? before`)};
+      if (!fits(${JSON.stringify(when)}, now)) return "the record no longer asks";
       if (Math.round(Number(now.${dataKey(amount)} ?? 0)) !== amount) return "amount differs";`
       : "";
     return `  ${p.name}: {
     model: ${JSON.stringify(model.name)},
     created: ${created},
-    amount: ${JSON.stringify(dataKey(amount))},${when ? `\n    when: ${JSON.stringify(when)},` : ""}${p.refund ? `\n    refund: ${JSON.stringify(p.refund)},` : ""}
+    amount: ${JSON.stringify(dataKey(amount))},${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
     paid(tx, record${when ? ", amount" : ""}) {
-      const before = tx.select().from(${table}).where(eq(${table}.id, record)).get();
+      const before = ${adds ? whole : `tx.select().from(${table}).where(eq(${table}.id, record)).get()`};
       if (!before) return "the record is gone";${asks}
       ${
         changes.length
@@ -104,14 +148,20 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     }
     },
     read(tx, record) {
-      return tx.select().from(${table}).where(eq(${table}.id, record)).get();
+      ${
+        worked(refund?.when)
+          ? `const row = ${whole};
+      return row && ${withFormulasName(model)}(row);`
+          : `return tx.select().from(${table}).where(eq(${table}.id, record)).get();`
+      }
     },${
       when
         ? `
     due(tx, record) {
       const before = tx.select().from(${table}).where(eq(${table}.id, record)).get();
-      if (!before || !fits(${JSON.stringify(when)}, before)) return undefined;
-      const now = ${now};
+      if (!before) return undefined;
+      const now = ${asking(`${whole} ?? before`)};
+      if (!fits(${JSON.stringify(when)}, now)) return undefined;
       return Math.round(Number(now.${dataKey(amount)} ?? 0));
     },`
         : ""
@@ -137,8 +187,8 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
-/** The provider smithable.context.yml names; the fake when it names none (a release then takes no payments). */
+${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+/** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 
 ${
@@ -155,7 +205,7 @@ ${entries.join("\n")}
 }
 
 /** The pay-to-create entry of a model, if its records are paid to be made. */
-export const payToCreate = (ir: SpecIR, model: ModelIR) =>
+export const payToCreate = (ir: SpecIR, model: ModelIR): PaymentIR | undefined =>
   ir.payments.find((p) => p.on === model.name && p.when === "created");
 
 /**
@@ -163,16 +213,11 @@ export const payToCreate = (ir: SpecIR, model: ModelIR) =>
  * page. Each answers the browser that started the payment only (a cookie bound to the Payment).
  */
 export function paymentsFunctions(ir: SpecIR, t: Texts, links = false): string {
-  // Each entry's record, read as the viewer may (its access and its condition of reading), and
-  // what the payer sees at the provider.
+  // Each entry's record, read as the viewer may (its access and its condition of reading).
   const readers = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
     const n = names(model, t);
     return `  ${p.name}: async (viewer, id) => (await import("${n.module}.server")).${n.data}.get(viewer, id),`;
-  });
-  const describers = ir.payments.map((p) => {
-    const model = modelNamed(ir, p.on);
-    return `  ${p.name}: (row) => ${describeCode(model, p.description, "row", titleField(model))},`;
   });
   return `${HEADER}// Payments (payments.md §4.1–4.2, §4.4): Pay and Refund, the return page and the fake provider's page.
 import { createServerFn } from "@tanstack/react-start";
@@ -187,10 +232,6 @@ const id = z.number().int().positive();
 type Row = Record<string, unknown> & { id: number };
 const READ: Record<string, (viewer: Viewer | null, id: number) => Promise<Row | null>> = {
 ${readers.join("\n")}
-};
-// biome-ignore lint/suspicious/noExplicitAny: a record's fields, as its data module reads them
-const DESCRIBE: Record<string, (row: any) => string> = {
-${describers.join("\n")}
 };
 
 async function writer() {
@@ -208,7 +249,8 @@ export const payRecord = createServerFn({ method: "POST" })
     const row = read && (await read(viewer, data.id));
     if (!row) throw new AccessDenied(viewer !== null);
     const { startPayment } = await import("#/kit/payments.server");
-    return startPayment(data.entry, row, DESCRIBE[data.entry]?.(row) ?? "");
+    const { describePayment } = await import("./payments.text.server");
+    return startPayment(data.entry, row, describePayment[data.entry]?.(row) ?? "");
   });
 
 ${
@@ -223,7 +265,8 @@ export const payLinkPage = createServerFn()
     const headers = getRequestHeaders();
     viewAllowed(headers, undefined, w.payLinkViews);
     const { payLinkShown } = await import("#/kit/pay-link.server");
-    const shown = payLinkShown(token, DESCRIBE);
+    const { describePayment } = await import("./payments.text.server");
+    const shown = payLinkShown(token, describePayment);
     if (!shown) viewMissed(headers);
     return shown;
   });
@@ -236,11 +279,12 @@ export const payWithLink = createServerFn({ method: "POST" })
     writeAllowed(await currentViewer(), headers);
     viewAllowed(headers, undefined, w.payLinkViews);
     const { payByLink, payLinkShown } = await import("#/kit/pay-link.server");
-    if (!payLinkShown(token, DESCRIBE)) {
+    const { describePayment } = await import("./payments.text.server");
+    if (!payLinkShown(token, describePayment)) {
       viewMissed(headers);
       throw new AccessDenied(false);
     }
-    return payByLink(token, DESCRIBE);
+    return payByLink(token, describePayment);
   });
 
 `
@@ -476,27 +520,105 @@ export const Route = createFileRoute("/incoming/payments-${name}")({
 }
 
 /**
- * What the payer sees at the provider, as code over `row`: the entry's text with the record's
- * fields, or its title. Literal text is escaped, so a description cannot break the code.
+ * src/generated/payments.text.server.ts: what the payer sees at the provider, by payments entry: its
+ * text with the record's fields and those of a record one reference away, or the record's title.
+ * Literal text is escaped, so a description cannot break the code.
  */
-export function describeCode(
-  model: ModelIR,
-  text: string | undefined,
-  row: string,
-  titleKey: string | undefined,
-): string {
-  const value = (name: string) => {
-    const field = model.fields.find((x) => x.name === name);
-    if (!field || field.type.kind === "relation") return undefined;
-    const read = `${row}.${dataKey(field)}`;
-    return field.type.kind === "scalar" && field.type.name === "money"
-      ? `\${(Number(${read} ?? 0) / 100).toFixed(2)}`
-      : `\${String(${read} ?? "")}`;
+export function paymentTextModule(ir: SpecIR, t: Texts): string {
+  // The models read for a text, each with the fields it needs beside its title.
+  const read = new Map<ModelIR, NamePartIR[]>();
+  const rowOf = (model: ModelIR, id: string, part?: NamePartIR) => {
+    read.set(model, [...(read.get(model) ?? []), ...(part ? [part] : [])]);
+    return `${camel(model.name)}Row(tx, ${id})`;
   };
-  if (!text)
-    return titleKey && titleKey !== "id" ? `String(${row}.${titleKey} ?? "")` : `String(${row}.id)`;
-  const filled = text
-    .replace(/[\\`$]/g, (c) => `\\${c}`)
-    .replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (all, name: string) => value(name) ?? all);
-  return `\`${filled}\``;
+  const title = (model: ModelIR, row: string) =>
+    composed(model)
+      ? `${nameFunction(model)}(${row})`
+      : `String(${row}.${titleField(model)} ?? "")`;
+  const named = new Set<ModelIR>();
+  // A reference by its record's title; nothing for none, and for one in the trash.
+  const refTitle = (field: FieldIR, row: string) => {
+    if (field.type.kind !== "relation") return '""';
+    if (field.type.model === USER_MODEL) return `${row}?.${field.name}?.name ?? ""`;
+    const target = modelNamed(ir, field.type.model);
+    if (composed(target)) named.add(target);
+    const ref = `${row}?.${field.name}`;
+    return `${ref}${target.trash ? ` && !${ref}.deletedAt` : ""} ? ${title(target, `${row}.${field.name}`)} : ""`;
+  };
+  const scalar = (field: FieldIR, at: string, own = true) =>
+    field.type.kind === "scalar" && field.type.name === "money"
+      ? `${own ? "" : `${at} == null ? "" : `}(Number(${at} ?? 0) / 100).toFixed(2)`
+      : `String(${at} ?? "")`;
+  const entries = ir.payments.map((p) => {
+    const model = modelNamed(ir, p.on);
+    // The records the text reads, each once: this one with its references, then those.
+    const lines = new Map<string, string>();
+    const own = (part?: NamePartIR) => {
+      lines.set("own", `const own = ${rowOf(model, "row.id", part)};`);
+      return "own";
+    };
+    const ownTitle = () => {
+      if (!composed(model)) return title(model, "row");
+      named.add(model);
+      return `${own()} ? ${title(model, "own")} : ""`;
+    };
+    const value = (first: string, second?: string): string | undefined => {
+      if (first === "title" && !second) return ownTitle();
+      const field = model.fields.find((f) => f.name === first);
+      if (!field) return undefined;
+      if (!second)
+        return field.type.kind === "relation"
+          ? refTitle(field, own({ field: first }))
+          : scalar(field, `row.${dataKey(field)}`);
+      if (field.type.kind !== "relation" || field.type.many) return undefined;
+      if (field.type.model === USER_MODEL)
+        // Their name alone: a text never tells the payer somebody's address.
+        return second === "name"
+          ? `${own({ through: first, field: second })}?.${first}?.name ?? ""`
+          : undefined;
+      const target = modelNamed(ir, field.type.model);
+      const f = target.fields.find((x) => x.name === second);
+      if (!f) return undefined;
+      own({ field: first });
+      const at = `${first}Record`;
+      lines.set(at, `const ${at} = ${rowOf(target, `own?.${first}?.id`, { field: second })};`);
+      return f.type.kind === "relation" ? refTitle(f, at) : scalar(f, `${at}?.${second}`, false);
+    };
+    const text = p.description
+      ? `\`${p.description
+          .replace(/[\\`$]/g, (c) => `\\${c}`)
+          .replace(
+            /\{\s*([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\s*\}/g,
+            (all, first: string, second?: string) => {
+              const code = value(first, second);
+              return code ? `\${${code}}` : all;
+            },
+          )}\``
+      : ownTitle();
+    const reads = [...lines.values()];
+    const given = reads.length ? "row, tx = db" : /\brow\./.test(text) ? "row" : "";
+    return `  ${p.name}: (${given}) => ${reads.length ? `{\n    ${reads.join("\n    ")}\n    return ${text};\n  }` : text},`;
+  });
+  const rows = [...read].map(([model, parts]) => {
+    const columns = nameColumns(ir, model, model.trash ? ", deletedAt: true" : "", parts);
+    return `
+/** What a text shows of one ${inert(t.modelLabel(model).toLowerCase())}${model.trash ? "; nothing of one in the trash" : ""}. */
+function ${camel(model.name)}Row(tx: Tx, id: number | undefined) {
+  if (id === undefined) return undefined;
+  const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id), ...${columns} }).sync();
+  return ${model.trash ? "row?.deletedAt ? undefined : row" : "row"};
+}
+`;
+  });
+  return `${HEADER}// What the payer sees at the provider (payments.md §3.1), by payments entry.
+import ${rows.length ? "" : "type "}{ db } from "#/db";
+${[...named].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}
+type Tx = Pick<typeof db, "query">;
+${rows.join("")}
+/** \`row\` is the record as its data module reads it; \`tx\` the transaction it was made in, if any. */
+// biome-ignore lint/suspicious/noExplicitAny: a record's fields, as its data module reads them
+export const describePayment: Record<string, (row: any, tx?: Tx) => string> = {
+${entries.join("\n")}
+};
+`;
 }

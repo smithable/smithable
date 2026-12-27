@@ -78,7 +78,9 @@ test("a fix affects an app by its kit files, packages or features, read from the
   expect(affects(barbers, fix({ features: ["section:outgoing"] }))).toMatchObject({
     answer: "yes",
   });
-  expect(affects(crm, fix({ features: ["section:outgoing"] }))).toMatchObject({ answer: "no" });
+  expect(affects(project("records"), fix({ features: ["section:outgoing"] }))).toMatchObject({
+    answer: "no",
+  });
   expect(affects(crm, fix({ features: ["any"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["field:reference"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "yes" });
@@ -100,6 +102,20 @@ test("a fix affects an app by its kit files, packages or features, read from the
   expect(affects(crm, touching)).toEqual({
     answer: "yes",
     reason: "The app has a custom action with touches.",
+  });
+  // A list only when a condition closes it.
+  const closing = fix({ features: ["list:locked"] });
+  writeFileSync(spec, before);
+  expect(affects(crm, closing)).toMatchObject({ answer: "no" });
+  const list = /^( +)orders: (Order\[\])(?= )/m;
+  expect(before).toMatch(list);
+  writeFileSync(
+    spec,
+    before.replace(list, '$1orders: { type: "$2", locked: { segment: enterprise } }'),
+  );
+  expect(affects(crm, closing)).toEqual({
+    answer: "yes",
+    reason: "The app has a list that is locked by a condition.",
   });
   writeFileSync(spec, before);
   mkdirSync(join(crm, "src", "kit"), { recursive: true });

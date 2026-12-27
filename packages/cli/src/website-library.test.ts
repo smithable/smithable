@@ -5,7 +5,7 @@ import { YamlEditor } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import type { VersionEntry } from "./picture-style.js";
 import { taggedContent } from "./picture-style.js";
 import { type PlacedPicture, placePictures } from "./pictures.js";
@@ -14,7 +14,6 @@ import { parseSitePersonalMap, projectSitePersonal } from "./site-personal.js";
 import { STARTER_ASSETS, STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { writeAssetManifest } from "./website-assets.js";
 import type { WebsiteContext } from "./website-context.js";
 import {
@@ -147,8 +146,7 @@ async function build(change: Change = {}) {
   writeAssetManifest(dir, placed.assets);
   const { ir, auth, content, ux } = load();
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),

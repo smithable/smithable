@@ -225,6 +225,7 @@ export const SCALAR_TYPES = [
   "pictures",
   "file",
   "files",
+  "sound",
 ] as const;
 
 export type ScalarType = (typeof SCALAR_TYPES)[number];
@@ -368,6 +369,8 @@ export interface FieldIR extends SemanticText {
   /**
    * `locked`: read-only while the record fits the condition (as it is before the change), and
    * after it is made for `true`; an action's `set` may still change it (record-rules.md §2).
+   * On a list, always a condition: while the record fits it, no record is added to the list,
+   * changed, moved or deleted (closed-lines.md; `closedLists`).
    */
   locked?: true | Condition;
   /** `required: <condition>`: must have a value while the record fits it (record-rules.md §3). */
@@ -429,6 +432,10 @@ export interface PageIR extends SemanticText {
         hours?: Hours;
         /** Minutes from now to the earliest time a customer may want the order. */
         lead?: number;
+        /** The date-and-time field of `ask` that is when the order is wanted: held to `lead` and `hours`. */
+        wanted?: string;
+        /** from's choice field the page shows its records under, if it has one. */
+        group?: string;
         /** from's price (its one money field) and, if it has one, its yes/no field `available`. */
         price: string;
         available?: string;
@@ -687,7 +694,7 @@ export interface CustomActionIR extends ActionBase {
   /**
    * The code's contract (docs/design/intents.md §6): the models it reads, and the models, or
    * fields of them, it writes. The generated server function hands the code data functions for
-   * those alone, a fence; Studio says it in words.
+   * those alone, and what it writes is held when it runs too; Studio says it in words.
    */
   touches?: { reads: string[]; writes: { model: string; fields?: string[] }[] };
   /** The outgoing entries the code may fire. */
@@ -1104,34 +1111,62 @@ export function titleFieldByRule(model: ModelIR): string {
   );
 }
 
+/** A long text, which a card can say under its title (cardText). */
+export const isLongText = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
+
 /** A field that stores a picture (a file with its description and size). */
-export const isPicture = (f: FieldIR): boolean =>
+export const isPicture = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "picture";
 
 /** A field that stores several pictures (up to PICTURES_MAX; the first is the cover). */
-export const isPictures = (f: FieldIR): boolean =>
+export const isPictures = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "pictures";
 
 /** A field that stores one picture or several. */
-export const storesPictures = (f: FieldIR): boolean => isPicture(f) || isPictures(f);
+export const storesPictures = (f: Pick<FieldIR, "type">): boolean => isPicture(f) || isPictures(f);
 
 /** How many pictures a `pictures` field holds at most. */
 export const PICTURES_MAX = 10;
 
 /** A field that stores one document (a file with its name, kind and size). */
-export const isFile = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "file";
+export const isFile = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "file";
 
 /** A field that stores several documents (up to FILES_MAX). */
-export const isFiles = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "files";
+export const isFiles = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "files";
 
-/** A field that stores one document or several. */
-export const storesFiles = (f: FieldIR): boolean => isFile(f) || isFiles(f);
+/** A field that stores one sound (docs/design/sound.md): a file as a document is, played on its page. */
+export const isSound = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "sound";
+
+/** A field that stores a file sent as it is: a document or a sound, one or several. */
+export const storesFiles = (f: Pick<FieldIR, "type">): boolean =>
+  isFile(f) || isFiles(f) || isSound(f);
 
 /** How many documents a `files` field holds at most. */
 export const FILES_MAX = 10;
 
-/** A field whose value is an uploaded file: a picture or a document, one or several. */
-export const isUpload = (f: FieldIR): boolean => storesPictures(f) || storesFiles(f);
+/** A field whose value is an uploaded file: a picture, a document or a sound, one or several. */
+export const isUpload = (f: Pick<FieldIR, "type">): boolean => storesPictures(f) || storesFiles(f);
+
+/** What an uploaded file is called in a sentence; undefined for a field that holds none. */
+export const uploadKind = (f: FieldIR): "picture" | "sound" | "document" | undefined =>
+  storesPictures(f) ? "picture" : isSound(f) ? "sound" : storesFiles(f) ? "document" : undefined;
+
+/**
+ * Why a new record made from another (an action's copy, a split) starts without this field's
+ * value; undefined when it takes it. The one rule for what is allowed and what is generated.
+ */
+export function notCopied(f: FieldIR): string | undefined {
+  if (f.formula) return "it is computed";
+  if (f.type.kind === "relation" && f.type.many) return "it is a list";
+  if (f.unique) return "it is unique, so the new record gets its own";
+  if (f.sequence) return "the app gives it";
+  const kind = uploadKind(f);
+  return kind && `it is a ${kind}`;
+}
 
 // Payments (docs/design/payments.md §3, §4.3).
 

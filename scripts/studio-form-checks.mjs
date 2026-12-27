@@ -15,6 +15,16 @@ export async function openPreviewAddress(page) {
   return page.getByRole("combobox", { name: "Preview address", exact: true });
 }
 
+/**
+ * Leaves the field being typed in, by moving to the toolbar's Look. Look is off while an earlier
+ * change is still being saved, and a button that is off takes no focus: the field would never be
+ * left, and what was typed never written (T5297).
+ */
+export async function leaveField(page) {
+  const look = page.getByRole("button", { name: "Look", exact: true });
+  await look.and(page.locator(":enabled")).focus();
+}
+
 export async function toolbarAction(page, name) {
   const header = page.locator("[data-studio-header]");
   await header.waitFor();

@@ -10,6 +10,7 @@ import {
   type Read,
   readAdvisories,
 } from "./advisories.js";
+import { goBackFirst } from "./ask.js";
 import { appName } from "./build.js";
 import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
 import { customNew, ownSources } from "./custom-code.js";
@@ -17,6 +18,8 @@ import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import { notAProject } from "./needs-project.js";
+import type { GoBack } from "./op-flags.js";
 import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
@@ -773,6 +776,12 @@ export function customCodeCommand(
   io: Io,
   { noPlugins = false, refusesOwn = false }: { noPlugins?: boolean; refusesOwn?: boolean } = {},
 ): number {
+  // Not checked, so 2 as for a spec with errors: 1 means something was found.
+  const missing = notAProject(dir, "smithable.yml");
+  if (missing) {
+    io.err(missing);
+    return 2;
+  }
   if (noPlugins && declaredPlugins(isDirectory(dir) ? dir : dirname(dir)).length) {
     io.err(
       "The app's own code was not checked: the project declares plugins, and none is run here.\n",
@@ -830,6 +839,9 @@ export async function checks(
   return results;
 }
 
+/** Names each check as it starts. */
+const saying = (io: Io) => (what: string) => io.out(`  ${what}…\n`);
+
 export function report(io: Io, level: Level, results: Result[]): number {
   io.out(`Security check (${level}):\n`);
   for (const r of results) {
@@ -859,7 +871,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
   const revision = releaseRevision(dir);
   const run = beginChecks(dir, level, revision);
   if (level !== "release") {
-    const results = await checks(dir, level);
+    const results = await checks(dir, level, undefined, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   }
@@ -908,9 +920,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
       } catch {}
       await new Promise((r) => setTimeout(r, 500));
     }
-    const results = await checks(dir, level, { image: name, url }, (what) =>
-      io.out(`  ${what}…\n`),
-    );
+    const results = await checks(dir, level, { image: name, url }, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   } finally {
@@ -926,7 +936,9 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
  * old key in the history, or an advisory with no fix, is no reason to stay without the fixes
  * there are. One commit, undoable.
  */
-export function updateSecurity(dir: string, io: Io): Promise<number> {
+export async function updateSecurity(dir: string, io: Io, goBack?: GoBack): Promise<number> {
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
   return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
 }
 
@@ -938,7 +950,8 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   return withProjectWrites(dir, io, async (writes) => {
-    const before = await scans(dir);
+    io.out("Checking the app as it is, to compare with:\n");
+    const before = await scans(dir, saying(io));
     // The hosted service tells the two refusals apart by their first sentence.
     const mayInstall = () => {
       const packages = maliciousPackages(dir);
@@ -952,7 +965,8 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
     };
     if ((await generate(dir, io, { tools: true, force: false, writes, mayInstall })) !== 0)
       return 1;
-    const after = await checks(dir, "normal");
+    io.out("Checking the app with the update:\n");
+    const after = await checks(dir, "normal", undefined, saying(io));
     report(io, "normal", after);
     const { refused, carried } = worsened(before, after);
     if (refused.length) {

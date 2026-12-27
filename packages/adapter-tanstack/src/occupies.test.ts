@@ -69,9 +69,12 @@ test("the time a record takes is checked in its write's transaction, and a move 
   expect(data).toMatch(
     /row = db\.transaction\(\(tx\) => \{\n(?:\s+guard\?\.\(tx\);\n)?\s+values = \w+\.checkCreate\(tx, viewer, values\);/,
   );
-  expect(data).toContain('checkTime(tx, { status: "requested", ...values });');
+  // What is given as undefined is stored as the default, so that is what is checked.
+  expect(data).toContain(
+    'checkTime(tx, { status: "requested", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });',
+  );
   expect(data).toContain('["barberId", "startsAt", "serviceId", "status"].some((k) => k in moving');
-  expect(data).toContain("checkTime(tx, { ...before, ...updated }, id);");
+  expect(data).toContain("checkTime(tx, { ...before, ...moving }, id);");
   expect(data).toContain("throw new Conflict(`not-free:");
 });
 
@@ -98,6 +101,87 @@ test("the picker's free times, and the owner's Cancel inside its window", () => 
   expect(file("src/kit/slots.ts")).toBeDefined();
 });
 
+test("a booking owned by an address is cancelled by whoever proved the address", () => {
+  const data = generate(
+    SPEC.replace("  Appointment:\n", "  Appointment:\n    ownedBy: contact\n").replace(
+      /( {2}Appointment:\n[\s\S]*? {4}fields:\n)/,
+      "$1      contact: email!\n",
+    ),
+  )("src/generated/appointment.server.ts");
+  expect(data).toContain(
+    "if (!row || addressOwner(row.contact, viewer) !== viewer.id || !holdsTime(row)) return null;",
+  );
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /if \(!row \|\| row\.\w+ !== viewer\.id \|\| !holdsTime\(row\)\) return null;/,
+  );
+});
+
+test("a start that has passed is refused, but to who may change everyone's", () => {
+  const data = file("src/generated/appointment.server.ts") ?? "";
+  expect(data).toContain(
+    "if (row.startsAt == null || !holdsTime(row) || allows(appointmentAccess.write, viewer)) return;",
+  );
+  expect(data).toContain(
+    'if (new Date(row.startsAt as Date | string | number).getTime() < now().getTime()) throw new Conflict("time-passed");',
+  );
+  // A new one, and one whose start is moved; a change of anything else asks nothing of the clock.
+  // Before the free times, or the refusal would offer others that have passed.
+  expect(data).toMatch(/checkPast\(viewer, \{ status: "requested".*\);\n\s+checkTime\(tx, /);
+  expect(data).toMatch(
+    /if \(moving\.startsAt !== undefined && .*\)\n\s+checkPast\(viewer, \{ \.\.\.before, \.\.\.moving \}\);/,
+  );
+});
+
+test("time off laid over booked visits is asked about with how many, and ends after it starts", () => {
+  const client = file("src/generated/time-off.ts") ?? "";
+  expect(client).toContain(
+    'asks: asksBooked(timeOffBooked, { resource: "barberId", from: "from", until: "until" })',
+  );
+  expect(client).toContain(
+    "if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;",
+  );
+  expect(client).toContain(
+    "return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);",
+  );
+  expect(client).toContain('import { appointmentData } from "./appointment.server";');
+  const data = file("src/generated/time-off.server.ts") ?? "";
+  expect(data).toContain('throw new BadInput(w.comesAfter("Until", "From"));');
+  expect(data).toContain(
+    "const [from, until] = [updated.from ?? before.from, updated.until ?? before.until];",
+  );
+  // Only a time away asks.
+  expect(file("src/generated/appointment.ts")).not.toContain("asksBooked");
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /bookedUnder\(viewer: Viewer \| null, resource: number.*\n {4}if \(!barberData\.canRead\(viewer, resource\)\) return 0;/,
+  );
+});
+
+test("a booking being moved is not in its own way, for who may read it", () => {
+  const data = file("src/generated/appointment.server.ts") ?? "";
+  expect(data).toContain(
+    "const own = input.record !== undefined && appointmentData.canRead(viewer, input.record) ? input.record : undefined;",
+  );
+  expect(data).toContain("takenOf(db, resource, from, until, own)");
+  expect(file("src/generated/appointment.ts")).toContain(
+    "record: z.number().int().positive().optional() })",
+  );
+});
+
+test("a length the app fills in reaches the picker, and a booking changed keeps its own", () => {
+  const fixed = generate(
+    SPEC.replace(
+      "      name: string!\n      status",
+      "      minutes: { type: int!, default: 120, by: app }\n      name: string!\n      status",
+    ).replace("duration: service.minutes\n      while", "duration: minutes\n      while"),
+  );
+  expect(fixed("src/generated/appointment.ts")).toContain(
+    'bindSlots(appointmentTimes, { resource: "barberId", length: "minutes", minutes: 120 })',
+  );
+  expect(fixed("src/generated/appointment.server.ts")).toContain(
+    "const minutes = (own === undefined ? undefined : db.select({ n: schema.appointments.minutes }).from(schema.appointments).where(eq(schema.appointments.id, own)).get()?.n) ?? input.length;",
+  );
+});
+
 test("the calendar has a day view with a column for each barber", () => {
   const route = file("src/routes/day/index.tsx") ?? "";
   expect(route).toContain("lane: row.barberId,");
@@ -110,8 +194,8 @@ test("the calendar has a day view with a column for each barber", () => {
 
 test("the access test books a time the schedule has, and the same time twice is refused", () => {
   const access = file("src/generated/access.test.ts") ?? "";
-  // Monday 12 January 2026 opens at 09:00; a service of thirty minutes fits it.
-  expect(access).toContain('startsAt: instantOf("2026-01-12T09:00", app.timeZone)');
+  // Monday 12 January 2099 opens at 09:00; a service of thirty minutes fits it.
+  expect(access).toContain('startsAt: instantOf("2099-01-12T09:00", app.timeZone)');
   expect(access).toMatch(/function serviceValues[\s\S]*?minutes: 30,/);
   expect(access).toContain('describe("Appointment takes its barber\'s time", () => {');
   expect(access).toContain(".rejects.toThrow(/^not-free:/);");
@@ -194,5 +278,55 @@ test("closesChanges: a custom action granted by name writes through its own gran
   );
   expect(server).toContain(
     "appointmentData.remove(accepted(viewer as Caller | null), id, undefined, undefined, true)",
+  );
+});
+
+test("closesChanges: an update by grant is held to the fields its contract names, a reference by its key", () => {
+  const custom = generate(
+    SPEC.replace("cancelUntil: 12h\n", "cancelUntil: 12h\n      closesChanges: true\n").replace(
+      "pages:\n",
+      "actions:\n  tidy:\n    custom: true\n    touches: { writes: [Appointment.barber] }\npages:\n",
+    ),
+  );
+  const server = custom("src/generated/actions/tidy.server.ts") ?? "";
+  expect(server).toContain('id, contracted("Appointment", "update", values), undefined');
+  expect(server).toContain('{ action: "tidy", writes: { Appointment: ["barberId"] } }');
+});
+
+test("an appointment that comes back or moves with a merge finds its time free, whatever the hours are now", () => {
+  const appointment = generate(
+    `${SPEC.replace(/ {2}(Appointment|Barber):\n/g, "$&    trash: true\n")}actions:
+  joinBarbers: { merge: Barber }
+`,
+  );
+  const data = appointment("src/generated/appointment.server.ts") as string;
+  expect(data).toContain(
+    "function checkTime(tx: Tx, row: Record<string, unknown>, except?: number, was = false) {",
+  );
+  expect(data).toContain("fitsTime(was ? ANY_TIME : SCHEDULE,");
+  expect(data).toContain("checkTime(tx, values, id, true);");
+  expect(data).toContain("appointmentData.checkPlace(tx, row.id);");
+  expect(data).toContain('import { now } from "#/kit/now";');
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    'if (m.model === "Appointment" && m.key === "barberId") appointmentData.checkPlace(tx, m.id);',
+  );
+  // Its form says how many before it is pressed, counted as the check counts.
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    'const overlaps = appointmentData.overlapping(raw.map((r) => r.id), plan.moved.filter((m) => m.model === "Appointment" && m.key === "barberId").map((m) => m.id));',
+  );
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    "refused: overlaps ? w.mergeOverlaps(overlaps) : null,",
+  );
+  expect(data).toContain("resources.flatMap((r) => takenOf(tx, r, from, until, id))");
+  // The undo of a merge too, on the other module, imported once.
+  const barber = appointment("src/generated/barber.server.ts") as string;
+  expect(barber).toContain('if (d.model === "Appointment") appointmentData.checkPlace(tx, d.id);');
+  expect(barber.match(/^import .*\bappointmentData\b/gm)).toHaveLength(1);
+  expect(appointment("src/generated/access.test.ts")).toContain(
+    'expect(() => appointmentData.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);',
+  );
+  // Without either, the check is as it was.
+  expect(file("src/generated/appointment.server.ts")).not.toMatch(
+    /checkPlace|ANY_TIME|overlapping/,
   );
 });

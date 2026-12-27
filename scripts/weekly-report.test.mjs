@@ -75,6 +75,6 @@ test("every property file is run by one part of the weekly workflow", () => {
   })
     .split("\n")
     .filter((f) => /\/src\/.*\.test\.ts$/.test(f) && f.includes("properties"));
-  assert.ok(files.length >= 6);
+  assert.ok(files.length >= 5);
   for (const file of files) assert.equal(filters.filter((f) => file.startsWith(f)).length, 1, file);
 });

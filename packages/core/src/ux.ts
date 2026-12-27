@@ -1,3 +1,4 @@
+import { plainly, plainMissingIn } from "./plain.js";
 import { recordSummary, type SummaryFields } from "./record-emphasis.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
@@ -10,6 +11,7 @@ import "./brand.js";
 import { checkKeys, mapEntries, type ParseContext, readBoolean, readString } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { reportOtherVersion } from "./format-version.js";
 import type { NamePartIR, PageIR, SpecIR } from "./ir.js";
 import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-defaults.js";
 import { pageModel } from "./patterns.js";
@@ -41,8 +43,12 @@ export {
   type Control,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
+  datesBy,
   inlineFields,
+  modelCardText,
   notPickable,
   orderOnly,
   RECORD_LISTS,
@@ -52,12 +58,15 @@ export {
 } from "./ux/fields.js";
 export { ICONS, type Icon, pageIcon } from "./ux/icons.js";
 export {
+  LIST_READ_KEYS,
+  type ListReadIR,
   READ_KEYS,
   READ_OPENS,
   READ_SECONDS,
   READ_TURNS,
   type ReadIR,
   readableParts,
+  screenFields,
 } from "./ux/read.js";
 export { stagePage } from "./ux/sections.js";
 export { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./ux/theme.js";
@@ -76,7 +85,7 @@ import {
 import { type Control, type RecordList, recordPicture } from "./ux/fields.js";
 import type { Icon } from "./ux/icons.js";
 import { readMenu, readPages } from "./ux/pages.js";
-import type { ReadIR } from "./ux/read.js";
+import type { ListReadIR, ReadIR } from "./ux/read.js";
 import { dropUndrawnCards, headerPair, inheritPageCards, inheritPageField } from "./ux/sections.js";
 import { readTheme } from "./ux/theme.js";
 
@@ -227,6 +236,11 @@ export interface PageUx {
   /** The picture field on top of each card: unsaid, the model's first (cardCover). Cards only. */
   cover?: string;
   /**
+   * The long text each card says under its title, or false for none: unsaid, the model's first required one
+   * (cardText). A phone shows cards of a table too.
+   */
+  cardText?: string | false;
+  /**
    * `picture`: a card's picture opens whole, and steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger. Cards only, on a model with a picture.
    */
@@ -236,6 +250,8 @@ export interface PageUx {
    * or the model's first picture. Unsaid, none.
    */
   mark?: "initials" | "picture";
+  /** Field order and record mark overrides for the narrow cards of a list. */
+  phone?: { fields?: string[]; mark?: "initials" | "picture" | "none" };
   /** Each row's actions as buttons (unsaid) or in a "…" menu at the row's end. */
   rowActions?: "menu";
   /** The form's fields in this order; fields not listed follow. */
@@ -286,6 +302,8 @@ export interface PageUx {
   recordFirst?: "thread";
   /** The record's parts read one at a time (docs/design/reading-view.md §3.1). */
   recordRead?: ReadIR;
+  /** The list's records read one after another (docs/design/reading-view.md §3.2). */
+  listRead?: ListReadIR;
   /** The line under a record's name on cards and in pickers (record-names.md §3): a name part. */
   subtitle?: NamePartIR;
   /** Smaller parts after the subtitle. */
@@ -305,6 +323,8 @@ export interface SectionLook {
   image?: "left" | "right";
   columns?: number;
   highlight?: string;
+  /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
+  heading?: "above" | "aside";
   band?: Band;
   /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
    * inverse mediaText, a call to action. */
@@ -313,8 +333,9 @@ export interface SectionLook {
   cards?: string;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
-  /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
-  overlay?: "brand" | "dark";
+  /** A cover or photo hero's wash over its picture: the brand's, a dark scrim (look-gap §4), or
+   * paper, the page's own background. */
+  overlay?: "brand" | "dark" | "paper";
   /** A hero's line over its title from the contact section: its city, or its hours' first line. */
   eyebrow?: "address" | "hours";
   /** A hero's height: only its content's, or the window's under the header (A 215). */
@@ -328,6 +349,8 @@ export interface SectionLook {
   stage?: string;
   /** A week's date field: each record under its day (A 215); unsaid, the model's first date. */
   by?: string;
+  /** A ledger's unit after a number, or false to omit the figure, including money. */
+  figure?: string | false;
   /**
    * A records card's second line, under its title: the field it shows, or two dates, from the first
    * to the second; unsaid, none.
@@ -460,11 +483,9 @@ export function validateUx(
     ? (version.value.source ?? String(version.value.value))
     : undefined;
   if (versionText !== UX_VERSION) {
-    ctx.error(
-      version?.value ?? root,
-      "invalid-version",
-      `The ux file must start with "smithableUx: ${UX_VERSION}".`,
-    );
+    const at = version?.value ?? root;
+    if (!reportOtherVersion(ctx, at, "ux file", versionText, UX_VERSION))
+      ctx.error(at, "invalid-version", `The ux file must start with "smithableUx: ${UX_VERSION}".`);
     return done();
   }
   ctx.prepared = prepareUxDefaults(doc, ir, themes);
@@ -674,6 +695,7 @@ export function validateUx(
               "unknown-value",
               `${entry.key} has no value "${choice.key}".`,
               didYouMean(choice.key, values) ?? `Its values: ${values.join(", ")}.`,
+              plainly(plainMissingIn(field.name, "choice", choice.key, values)),
             );
           } else if (tone !== undefined && !(TONES as readonly string[]).includes(tone)) {
             ctx.error(

@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
+import { BETA } from "./beta.js";
+import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
@@ -39,7 +41,7 @@ import {
 import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
-import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
+import { removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -51,6 +53,8 @@ export interface Replacement {
   instructions?: string;
   starter?: string;
   answers?: string;
+  /** Who sends the forms the description names, as the questions step read it. */
+  teamSendsForm?: boolean;
   /** The app's name as the person typed it, and their address as its administrator. */
   name?: string;
   admin?: string;
@@ -137,8 +141,14 @@ function installed(dir: string): string {
 
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
+/**
+ * The hosted service's facts, which belong to the workspace too: the service writes them before the
+ * app comes in, and Studio reads from them where to publish and that records stay test data (T5325).
+ */
+const HOST_FACTS = join(BETA);
 const stays = (path: string) =>
   path === PREVIEW_CONFIG ||
+  path === HOST_FACTS ||
   path === MAKING ||
   ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
@@ -229,16 +239,6 @@ function syncHere(from: string, dir: string): string[] {
   };
   prune("");
   return changed.map((path) => path.split(sep).join("/"));
-}
-
-/**
- * Has a running preview open the database again: its file was replaced, and the server side
- * still holds the old one. The module that opens it is marked as changed, so the dev server
- * loads the app's server side anew. The connection it had stays open on the file that is gone
- * until the preview's process ends: one, for a replacement.
- */
-export function reopenDatabase(dir: string): void {
-  markChanged(join(dir, "src", "db", "index.ts"));
 }
 
 type Arrival = (paths: Set<string>) => Promise<number>;
@@ -406,8 +406,10 @@ export async function replaceProject(
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
         ...options,
+        policyDir: dir,
         describe: to.describe,
         answers: to.answers,
+        teamSendsForm: to.teamSendsForm,
         instructions: to.instructions,
         ...(control
           ? {
@@ -482,6 +484,7 @@ export async function replaceProject(
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
+          policyDir: dir,
           // What was closed to visitors is said here too, as with a draft (T4951).
           onDraft: (files, assumptions) => progress("building", files, assumptions),
           // What was answered keeps the starter as private as it would the draft (T4951).

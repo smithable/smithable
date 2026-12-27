@@ -96,9 +96,11 @@ test("an answer whose body stalls after its headers still ends at the deadline",
   timeout: 60_000,
 }, async (t) => {
   const given = deadlines(t);
+  const sent = [];
   const server = createServer((req, res) => {
     res.writeHead(404, { "content-type": "text/html" });
     res.write("<p>Not");
+    sent.push(req.url);
   });
   await new Promise((done) => server.listen(0, done));
   t.after(() => {
@@ -115,5 +117,7 @@ test("an answer whose body stalls after its headers still ends at the deadline",
     deadline: 2000,
   });
   assert.deepEqual(given(), [2000, 2000]);
+  // A deadline that ran out before the headers came leaves the same file, and tells nothing here.
+  assert.ok(sent.includes("/preview/x"), "the page's headers were not sent before the deadline");
   assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });

@@ -337,7 +337,14 @@
                   "id",
                   "owner",
                   "createdAt",
-                  "updatedAt"
+                  "updatedAt",
+                  "constructor",
+                  "hasOwnProperty",
+                  "isPrototypeOf",
+                  "propertyIsEnumerable",
+                  "toLocaleString",
+                  "toString",
+                  "valueOf"
                 ]
               }
             },
@@ -345,7 +352,7 @@
               "oneOf": [
                 {
                   "type": "string",
-                  "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files)!?(?:\\s+unique)?(?:\\s*=\\s*\\S.*)?|[A-Z][A-Za-z0-9]*!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
+                  "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?(?:\\s+unique)?(?:\\s*=\\s*\\S.*)?|[A-Z][A-Za-z0-9]*!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
                   "description": "A type with optional \"!\" (required), \"unique\" and \"= default\", e.g. \"string!\" or \"int! = 60\". Or choices: \"draft | sent | paid\" (the first is the default)."
                 },
                 {
@@ -357,7 +364,7 @@
                   "properties": {
                     "type": {
                       "type": "string",
-                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files)!?|[A-Z][A-Za-z0-9]*!?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
+                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?|[A-Z][A-Za-z0-9]*!?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
                       "description": "What the field holds: a type (string, money, date, …), another model (Customer, or Order[] for all that refer here), or choices (\"draft | sent | paid\")."
                     },
                     "required": {
@@ -385,9 +392,10 @@
                     },
                     "by": {
                       "enum": [
-                        "app"
+                        "app",
+                        "person"
                       ],
-                      "description": "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it."
+                      "description": "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it. person: the one who adds the record picks it."
                     },
                     "sequence": {
                       "type": "boolean",
@@ -398,7 +406,7 @@
                         "boolean",
                         "object"
                       ],
-                      "description": "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it.",
+                      "description": "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it. On a list, a condition only: while the record fits it, no record is added to the list, changed, moved or deleted.",
                       "additionalProperties": {
                         "oneOf": [
                           {
@@ -1875,7 +1883,7 @@
           "route": {
             "type": "string",
             "pattern": "^\\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$",
-            "description": "Defaults to / plus the page name."
+            "description": "Defaults to / plus the page name in kebab-case."
           },
           "crud": {
             "type": "string",
@@ -2853,6 +2861,14 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Minutes from now to the earliest time a customer may want the order."
+              },
+              "wanted": {
+                "type": "string",
+                "description": "The date-and-time field in \"ask\" that is when the order is wanted, when there are several: it is held to \"lead\" and \"hours\"; none for no such field."
+              },
+              "group": {
+                "type": "string",
+                "description": "The choice field of \"from\" the page shows its records under, when it has several (else its first); none for one list."
               }
             }
           },
@@ -3094,7 +3110,7 @@
       }
     },
     "navigation": {
-      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing and onboarding pages, in order.",
+      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing, onboarding, legal and order pages, in order.",
       "oneOf": [
         {
           "type": "array",

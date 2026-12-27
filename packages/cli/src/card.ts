@@ -15,7 +15,7 @@ import { hashFile, readRecord } from "./generate.js";
 import { git, ownRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 
 const FORMATS = ["md", "html", "json"] as const;
@@ -30,7 +30,7 @@ export function card(
     io.err(`card writes md, html or json, not "${options.format}".\n`);
     return 2;
   }
-  const { ir, auth, content = emptyContent(), path } = loadSpec(dir, io);
+  const { ir, auth, content = emptyContent(), path } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const root = dirname(path);
   const languages = [content.language, ...(content.languages ?? [])];

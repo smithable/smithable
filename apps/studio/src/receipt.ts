@@ -10,7 +10,7 @@ import type { TraceEntry } from "./api";
 type Spent = {
   model?: string;
   costs: Map<string, number>;
-  /** One of the models said nothing of what it spent (a coder of your own): unknown, never 0. */
+  /** What one of the models spent is unknown (a coder of your own, a model without a known price): never 0. */
   unreported?: boolean;
 };
 
@@ -52,7 +52,7 @@ export function receipt(group: TraceEntry[]): string {
     if (e.engine === "generator" || e.isUndo) continue;
     const by = e.model ?? e.engine;
     const said = (e.cost ?? 0) > 0 || e.engine !== "frontier model";
-    if (!said && !e.operation) unreported = true;
+    if (e.cost === undefined || (!said && !e.operation)) unreported = true;
     models.set(by, said || models.get(by) === true);
     const currency = e.currency ?? "EUR";
     costs.set(currency, (costs.get(currency) ?? 0) + (e.cost ?? 0));
@@ -72,7 +72,11 @@ function spentOn(usage: string): Spent {
     const currency = symbol === "$" ? "USD" : "EUR";
     costs.set(currency, (costs.get(currency) ?? 0) + Number(amount));
   }
-  return { model: /\(([^)]+)\)/.exec(usage)?.[1] ?? usage.split(" (")[0], costs };
+  return {
+    model: /\(([^)]+)\)/.exec(usage)?.[1] ?? usage.split(" (")[0],
+    costs,
+    unreported: / [·+] unknown cost/.test(usage),
+  };
 }
 
 /** The receipt of a request from its usage line: done, still a proposal, or nothing changed. */

@@ -1,4 +1,5 @@
 // A page's sections (../page-operations.ts): adding, removing and moving one, and changing its kind.
+
 import { validateAuth } from "../../auth.js";
 import { conditionArgs } from "../../condition.js";
 import { sectionTextKeys } from "../../content.js";
@@ -6,6 +7,8 @@ import type { YamlEditor, YamlValue } from "../../edit.js";
 import { type PageIR, SECTION_KINDS } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { isOwnSection, LANDING_SECTIONS, partSections } from "../../patterns.js";
+import { noSection, noSuch, plainMissingIn, takenIn } from "../../plain.js";
+import { nearOrNames } from "../../suggest.js";
 import { checkFieldArg, FIELD_ARG, type FieldArg } from "../model-operations.js";
 import { componentName, sectionsPath } from "./shared.js";
 
@@ -167,13 +170,23 @@ export const addSection: Operation<{
     ir,
   ) {
     const existing = ir.pages.find((p) => p.id === page);
-    if (!existing) throw new OperationError(`There is no page named "${page}".`);
+    if (!existing) throw noSuch("page", page, ir);
     if (existing.sections.some((s) => s.name === section))
-      throw new OperationError(`The ${page} page already has a section named "${section}".`);
+      throw takenIn(
+        page,
+        "section",
+        section,
+        `The ${page} page already has a section named "${section}".`,
+      );
     if (custom) componentName(custom);
     if ([records, custom, text, kind, calculator].filter(Boolean).length > 1)
       throw new OperationError(
         "A section shows records, or is text, a calculator or custom, or of a kind: one of them.",
+        {
+          hint: "Add a section for each.",
+          plain:
+            "A new section shows one thing only, such as records or a text. Ask for each as a section of its own.",
+        },
       );
     if (before && after)
       throw new OperationError("A section goes above one (before) or below one (after), not both.");
@@ -247,9 +260,15 @@ function placeSection(
   if (other) {
     // Placed where it was asked: among the sections as written.
     const names = Object.keys((spec.get(path) ?? {}) as object);
-    if (!names.includes(other) || other === section)
+    // The new section is written by now, and cannot be placed by itself.
+    const anchors = names.filter((name) => name !== section);
+    if (!anchors.includes(other))
       throw new OperationError(
         `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
+        {
+          hint: nearOrNames(other, anchors, `sections of ${page} to place it by`),
+          plain: plainMissingIn(page, "section", other, anchors),
+        },
       );
     spec.move(path, section, where.before ? { before: where.before } : { after: other });
   } else {
@@ -334,9 +353,14 @@ export const addChartSection: Operation<{
     ir,
   ) {
     const existing = ir.pages.find((p) => p.id === page);
-    if (!existing) throw new OperationError(`There is no page named "${page}".`);
+    if (!existing) throw noSuch("page", page, ir);
     if (existing.sections.some((s) => s.name === section))
-      throw new OperationError(`The ${page} page already has a section named "${section}".`);
+      throw takenIn(
+        page,
+        "section",
+        section,
+        `The ${page} page already has a section named "${section}".`,
+      );
     if (before && after)
       throw new OperationError("A section goes above one (before) or below one (after), not both.");
     const chart = {
@@ -373,8 +397,7 @@ export const removeSection: Operation<{ page: string; section: string }> = {
   apply({ spec }, { page, section }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const found = existing?.sections.find((s) => s.name === section);
-    if (!existing || !found)
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !found) throw noSection(page, section, ir);
     if (isOwnSection(found))
       throw new OperationError(
         `The ${section} section is the ${page} page's own, as a ${existing.pattern.kind} page; remove the page or change its kind instead.`,
@@ -444,15 +467,13 @@ export const moveSection: Operation<{
       }
     }
     const names = written && typeof written === "object" ? Object.keys(written as object) : [];
-    if (!existing || !names.includes(section))
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !names.includes(section)) throw noSection(page, section, ir);
     if ((before ? 1 : 0) + (after ? 1 : 0) !== 1)
       throw new OperationError(
         "Say which section it goes above (before) or below (after), one of them.",
       );
     const other = (before ?? after) as string;
-    if (!names.includes(other))
-      throw new OperationError(`The ${page} page has no section named "${other}".`);
+    if (!names.includes(other)) throw noSection(page, other, ir);
     if (other === section) throw new OperationError("A section cannot be moved beside itself.");
     spec.move(sectionsPath(existing), section, before ? { before } : { after: other });
     return [];
@@ -508,8 +529,7 @@ export const changeSectionKind: Operation<{
   apply({ spec, content }, { page, section, kind, records, custom, calculator }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const found = existing?.sections.find((s) => s.name === section);
-    if (!existing || !found)
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !found) throw noSection(page, section, ir);
     if (isOwnSection(found))
       throw new OperationError(
         `The ${section} section is the ${page} page's own, as a ${existing.pattern.kind} page; it has no other kind.`,

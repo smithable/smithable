@@ -4,7 +4,7 @@
 // logs or custom code. `smithable affected <id> --json` and `smithable fixes --json`.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCALAR_TYPES, YamlEditor } from "@smithable/core";
+import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
 import { loadSpec } from "./validate.js";
@@ -106,7 +106,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (feature === "any" || feature === "action:touches") return true;
+  if (["any", "action:touches", "list:locked"].includes(feature)) return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -186,14 +186,16 @@ const FEATURE_WORDS = (feature: string) => {
             ? `the ${value} section`
             : kind === "action"
               ? "a custom action with touches"
-              : `the ${value} theme`;
+              : kind === "list"
+                ? "a list that is locked by a condition"
+                : `the ${value} theme`;
 };
 
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
  * section:<name> (non-empty), action:touches (a custom action whose contract names what it
- * touches), theme:<preset> (the app's theme, or a page's own; a page theme
+ * touches), list:locked (a list with a condition in `locked`), theme:<preset> (the app's theme, or a page's own; a page theme
  * that names no preset keeps the app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
  */
@@ -234,6 +236,7 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         ? Object.keys(plugin).length > 0
         : plugin !== undefined;
   }
+  if (kind === "list") return closedLists(ir).length > 0;
   if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
     return (
@@ -283,14 +286,17 @@ export function fixesCommand(io: Io, json: boolean): number {
  * `destructive`, which is never applied automatically. Anything not known to be safe counts as
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
-export function migrationKind(sql: string[]): Fix["migration"] {
+export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
   // Comments out first, then every statement on its own, wherever its semicolon is.
   const statements = sql
     .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
     .map((s) => s.trim())
     .filter(Boolean);
   if (statements.length === 0) return "none";
+  // Rows given the names the build before already looks them up by: it runs on them as well.
+  const names = new Set(carried.map((s) => s.replace(/--.*$/gm, "").replace(/;\s*$/, "").trim()));
   const adds = (s: string) =>
+    names.has(s) ||
     /^CREATE TABLE\b/i.test(s) ||
     /^CREATE INDEX\b/i.test(s) ||
     (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&

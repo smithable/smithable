@@ -3,7 +3,14 @@
 // the public conditions), never from a second reading of the files. Studio's Who can asks it for
 // a cell's "Why?", an assistant for "why can X do Y". Each reason names the setting that decided
 // it as a path in its file, so the asker can be taken there.
-import { actionAccess, modelAccess, pageAccess, reviewRoles } from "./access.js";
+import {
+  actionAccess,
+  modelAccess,
+  ownedThrough,
+  pageAccess,
+  readAccess,
+  reviewRoles,
+} from "./access.js";
 import type { AuthIR, GrantKey, RoleIR } from "./auth.js";
 import { conditionText } from "./condition.js";
 import type {
@@ -25,7 +32,8 @@ export interface AccessScenario {
   record?: "own" | "another's" | "ownerless";
   /**
    * The record's values a condition may read (a public `where`, an action's `when`); a field
-   * left out is unknown, and the answer is then conditional on it.
+   * left out is unknown, and the answer is then conditional on it. A reference is null when empty,
+   * "ME()" when it is the person asking, else anything else (an id).
    */
   values?: Record<string, string | boolean | null | undefined>;
 }
@@ -103,7 +111,7 @@ export function explainAccess(
       if (!model) throw new Error(`There is no model named "${resource.model}".`);
       if (verb === "open" || verb === "run")
         throw new Error(`Records are not ${verb}: read, create, write, delete or review them.`);
-      return explainModel(model, auth, role, scenario, verb);
+      return explainModel(model, ir.models, auth, role, scenario, verb);
     }
     case "action": {
       const action = ir.actions.find((a) => a.name === resource.action);
@@ -169,11 +177,23 @@ function whose(model: ModelIR, kind: NonNullable<AccessScenario["record"]>): Acc
   return inSpec(path, `This ${record(model.name)} has no owner.`);
 }
 
+/** Whether a reference is what a condition wants of it: empty, set, the asker's own, or not theirs. */
+const refers = (wanted: Condition[string], value: string | boolean | null) =>
+  wanted === "none"
+    ? value === null
+    : wanted === "any"
+      ? value !== null
+      : (value === "ME()") === (wanted === "ME()");
+
 /**
  * Whether the values fit the condition, as the generated app tests a stored row (a yes/no field
- * that is false or empty is no); undefined while a field it reads is unknown.
+ * that is false or empty is no, no value is empty text); undefined while a field it reads is unknown.
  */
-function fits(condition: Condition, values: AccessScenario["values"]): boolean | undefined {
+function fits(
+  condition: Condition,
+  values: AccessScenario["values"],
+  model: ModelIR,
+): boolean | undefined {
   let unknown = false;
   for (const [field, wanted] of Object.entries(condition)) {
     const value = values?.[field];
@@ -182,13 +202,11 @@ function fits(condition: Condition, values: AccessScenario["values"]): boolean |
       continue;
     }
     const ok =
-      typeof wanted === "boolean"
-        ? wanted
-          ? value === true
-          : !value
-        : Array.isArray(wanted)
-          ? wanted.includes(String(value))
-          : value === wanted;
+      model.fields.find((f) => f.name === field)?.type.kind === "relation"
+        ? refers(wanted, value)
+        : typeof wanted === "boolean"
+          ? (value === true) === wanted
+          : [wanted].flat().includes(String(value ?? ""));
     if (!ok) return false;
   }
   return unknown ? undefined : true;
@@ -199,18 +217,18 @@ function onCondition(
   reasons: AccessReason[],
   condition: Condition,
   scenario: AccessScenario,
-  model: string,
+  model: ModelIR,
   at: AccessReason["at"],
   only: string,
 ): AccessExplanation {
-  const fit = fits(condition, scenario.values);
+  const fit = fits(condition, scenario.values, model);
   const text = conditionText(condition);
   if (fit === true)
-    return allowed(...reasons, { at, text: `This ${record(model)} fits: ${text}.` });
+    return allowed(...reasons, { at, text: `This ${record(model.name)} fits: ${text}.` });
   if (fit === false)
     return denied(...reasons, {
       at,
-      text: `This ${record(model)} does not fit: ${only} only where ${text}.`,
+      text: `This ${record(model.name)} does not fit: ${only} only where ${text}.`,
     });
   return conditional(...reasons, { at, text: `${capitalize(only)} only where ${text}.` });
 }
@@ -259,13 +277,14 @@ function explainPage(page: PageIR, auth: AuthIR, role: RoleIR | undefined): Acce
 
 function explainModel(
   model: ModelIR,
+  models: ModelIR[],
   auth: AuthIR,
   role: RoleIR | undefined,
   scenario: AccessScenario,
   verb: AccessOperation | "review",
 ): AccessExplanation {
   if (verb === "review") return explainReview(model, auth, role);
-  if (verb === "read") return explainRead(model, auth, role, scenario);
+  if (verb === "read") return explainRead(model, models, auth, role, scenario);
   if (verb === "create") return explainCreate(model, auth, role);
   return explainChange(model, auth, role, scenario, verb);
 }
@@ -287,6 +306,7 @@ function explainReview(model: ModelIR, auth: AuthIR, role: RoleIR | undefined): 
 
 function explainRead(
   model: ModelIR,
+  models: ModelIR[],
   auth: AuthIR,
   role: RoleIR | undefined,
   scenario: AccessScenario,
@@ -307,7 +327,7 @@ function explainRead(
       `Anyone may read ${what} without signing in: public.read names ${model.name}${a.where ? ", with a condition" : ""}.`,
     );
     return a.where
-      ? onCondition([open], a.where, scenario, model.name, whereAt, `anyone reads ${what}`)
+      ? onCondition([open], a.where, scenario, model, whereAt, `anyone reads ${what}`)
       : allowed(open);
   }
   if (a.roles.includes(role.name)) {
@@ -329,18 +349,35 @@ function explainRead(
         `Anyone may read ${what}, signed in or not: public.read names ${model.name}.`,
       ),
     );
+  // Read with the record it belongs to (support-portal-path.md §2).
+  const above = ownedThrough(model, models);
+  const over = readAccess(model, models, auth);
+  const withIt = (text: string) => inSpec(`models.${model.name}.ownedBy`, text);
+  if (above && over.roles.includes(role.name))
+    return allowed(
+      withIt(
+        `Whoever may read a ${record(above.name)} reads its ${what}, and ${role.name} may read every ${record(above.name)}.`,
+      ),
+    );
   const own = inAuth(
     "defaultAccess",
     `With defaultAccess private, ${role.name} sees only their own ${what}: its read grant does not name ${model.name}.`,
   );
   if (scenario.record === "own") return allowed(own, whose(model, "own"));
+  if (above && over.through)
+    return conditional(
+      own,
+      withIt(
+        `Whoever may read a ${record(above.name)} reads its ${what}: anyone may where ${conditionText(over.through)}.`,
+      ),
+    );
   if (scenario.record === undefined) {
     if (a.where) {
       const open = inAuth(
         "public.read",
         `Also the ${what} anyone may read, where ${conditionText(a.where)}.`,
       );
-      if (fits(a.where, scenario.values) === true)
+      if (fits(a.where, scenario.values, model) === true)
         return allowed(own, open, {
           at: whereAt,
           text: `This ${record(model.name)} fits: ${conditionText(a.where)}.`,
@@ -351,7 +388,7 @@ function explainRead(
   }
   const reasons = [own, whose(model, scenario.record)];
   if (a.where)
-    return onCondition(reasons, a.where, scenario, model.name, whereAt, `anyone reads ${what}`);
+    return onCondition(reasons, a.where, scenario, model, whereAt, `anyone reads ${what}`);
   return denied(...reasons);
 }
 
@@ -610,7 +647,7 @@ function onWhen(
 ): AccessExplanation {
   if (!action.when) return allowed(...reasons);
   const at = { file: "smithable.yml" as const, path: `actions.${action.name}.when` };
-  const fit = fits(action.when, scenario.values);
+  const fit = fits(action.when, scenario.values, model);
   const text = conditionText(action.when);
   if (fit === true)
     return allowed(...reasons, { at, text: `This ${record(model.name)} fits: ${text}.` });

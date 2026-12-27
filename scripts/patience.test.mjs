@@ -52,6 +52,8 @@ test("a server that refuses is asked again", ENDS, async (t) => {
 
 test("a server that has ended is not waited for", ENDS, async (t) => {
   const { url, asked } = await serving(t, 0);
+  const { mock } = t.mock.method(globalThis, "setTimeout");
   assert.equal(await answers(url, { gone: () => true }), false);
   assert.equal(asked.times, 0);
+  assert.equal(mock.callCount(), 0);
 });

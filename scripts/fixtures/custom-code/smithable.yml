@@ -1,8 +1,9 @@
 smithable: 0.1
-app: { name: Order Desk }
+app: { name: Order Desk, currency: EUR }
 models:
   Customer:
-    fields: { name: string!, note: text }
+    # One was a sound, the other is one still: what is stored of either is the same (T5064).
+    fields: { name: string!, note: text, greeting: sound, memo: file }
   Order:
     fields:
       number: string!
@@ -15,7 +16,40 @@ models:
   # A model whose file name is one the folder of use modules has for its own.
   Caller:
     fields: { phone: phone! }
+  # A visit is its technician's, who may not read the site; a rental is its renter's, one step away.
+  Site: { fields: { name: string! } }
+  Visit:
+    ownedBy: technician
+    fields: { title: string!, site: Site!, technician: User!, checker: User!, helper: User, report: text }
+  Call: { fields: { visit: Visit!, taker: User } }
+  Renter:
+    ownedBy: email
+    fields: { name: string!, email: email! }
+  Rental:
+    ownedBy: renter
+    fields: { title: string!, renter: Renter! }
+  # Seats of one course for several guests of the same person, and a stay known by an address.
+  Course: { fields: { title: string!, seats: int! = 5 } }
+  Seat:
+    ownedBy: guest
+    fields: { course: Course!, guest: Renter! }
+    capacity: { per: course, max: course.seats }
+  Room:
+    fields: { name: string! }
+    schedule: { hours: { mon-sun: "00:00-24:00" } }
+  Stay:
+    ownedBy: contact
+    fields:
+      room: Room!
+      startsAt: datetime!
+      minutes: { type: int!, default: 30 }
+      contact: email!
+      status: { type: booked | cancelled, default: booked }
+    occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
 actions:
+  # Asks for a person of a visit; it writes a call too, which names one of its own.
+  handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
+  sendBack: { on: Visit, set: { helper: ME() } }
   closeOrder:
     custom: true
     input: { order: 'Order!' }
@@ -66,5 +100,20 @@ pages:
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
+  visits: { crud: Visit, filters: [technician], actions: [handOver, sendBack] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
+  courses: { crud: Course }
+  seats: { crud: Seat }
+  rooms: { crud: Room }
+  stays: { crud: Stay }
   people: { users: manage }
 ledger: { on: Order }
+payments:
+  orderPayment:
+    on: Order
+    amount: total
+    when: { status: open }
+    paid: { set: { paid: true } }
+    description: "Order {number}"

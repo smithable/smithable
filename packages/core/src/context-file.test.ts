@@ -26,7 +26,7 @@ test("smithable.context.yml is checked against its schema, each problem on its k
   ]);
 });
 
-test("an operation cannot leave smithable.context.yml invalid", () => {
+test("an operation cannot leave smithable.context.yml with errors, also when it had them", () => {
   const spec = Object.values(
     import.meta.glob("../../../examples/crm/smithable.yml", {
       query: "?raw",
@@ -41,7 +41,7 @@ test("an operation cannot leave smithable.context.yml invalid", () => {
   });
   expect(result).toMatchObject({
     ok: false,
-    message: "setPackage would make smithable.context.yml invalid.",
+    message: "smithable.context.yml had errors before this change; fix them first.",
   });
 });
 

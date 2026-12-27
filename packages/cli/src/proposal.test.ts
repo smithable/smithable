@@ -70,7 +70,7 @@ test("a reload steps to the next hero as one change, and undo puts the first bac
       "smithable: Reload the picture hero.webp",
     );
     expect(said.join("")).toContain("Undo puts the last one back");
-    expect(undo(p.dir, io)).toBe(0);
+    expect(await undo(p.dir, io)).toBe(0);
     expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
     expect(proposalOf(p.dir).pictures[0]?.seed).toBeUndefined();
   } finally {
@@ -89,7 +89,7 @@ test("a project with no history yet gets its start, and the reload is still one 
       "smithable: Reload the picture hero.webp",
       "smithable: start of history",
     ]);
-    expect(undo(p.dir, io)).toBe(0);
+    expect(await undo(p.dir, io)).toBe(0);
     expect(readFileSync(join(p.images, "hero.webp"), "utf8")).toBe(before);
   } finally {
     rmSync(p.dir, { recursive: true, force: true });
@@ -260,7 +260,7 @@ test("new sample records keep the model's pictures, say their usage and undo as 
     expect(after).toMatch(/file: dish-1\.webp\s+alt: A soup photographed\s+generated: false/);
     expect(said.join("")).toContain("tokens");
     expect(asked.join("")).toContain("A bistro");
-    expect(undo(dir, io)).toBe(0);
+    expect(await undo(dir, io)).toBe(0);
     expect(readFileSync(join(dir, "samples/Dish.yml"), "utf8")).toBe(before);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -349,7 +349,7 @@ test("new records of a model others name move those references to the new record
       "# Kept as written\n- name: Old soup\n  chef: Dan\n- name: Old pie\n  chef: Cleo\n",
     );
     expect(loadSpec(dir, io).ir, said.join("")).toBeTruthy();
-    expect(undo(dir, io)).toBe(0);
+    expect(await undo(dir, io)).toBe(0);
     expect(readFileSync(join(dir, "samples/Dish.yml"), "utf8")).toContain("chef: Bo");
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -488,7 +488,7 @@ pages:
     expect(readFileSync(join(p.dir, "smithable.content.yml"), "utf8")).toContain(
       `Coffee ${next?.entry}`,
     );
-    expect(undo(p.dir, io)).toBe(0);
+    expect(await undo(p.dir, io)).toBe(0);
     expect(assetReview(p.dir).manifestDigest).toBe(before.manifestDigest);
     expect(proposalOf(p.dir).pictures[0]?.file).toBe(file);
     writeFileSync(join(p.images, file), "changed");

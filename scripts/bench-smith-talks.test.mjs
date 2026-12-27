@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test } from "vitest";
 import { cached, openAICompatible } from "../packages/ai/dist/index.js";
 import { applyOperations, YamlEditor } from "../packages/core/dist/index.js";
 import { budgetGuard, replayOnly, runTalk } from "./bench-smith-talks.mjs";
@@ -53,7 +53,7 @@ test("a person reads Smith's answers, applies a real proposal and undoes it", as
     );
     assert.ok(
       model.requests.some((request) =>
-        request.messages.some((message) => message.content.includes("The conversation so far:")),
+        request.messages.some((message) => message.content.includes("The conversation so far")),
       ),
     );
   } finally {

@@ -10,7 +10,7 @@
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
 # and the generated-code snapshot test for a change to the kit templates. A change that selects no
-# test runs none (the scripts' own tests are part of lint), and so does a list
+# test runs none (a change to the scripts has their own tests in lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
@@ -35,7 +35,21 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # ways to have one without a long wait are named in the refusal; pnpm is told not to refresh a copied installation.
 want=
 [ ! -f .node-version ] || want=$(tr -d 'v \n' < .node-version | cut -d. -f1)
-have=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)
+major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null; }
+have=$(major node)
+# A worker's shell has another Node first (T5981): the newest fnm one of the wanted major goes first
+# on PATH, for this run alone.
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+  fnm=${FNM_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/fnm}
+  # Newest first; one half installed or broken is passed over.
+  while IFS= read -r found; do
+    [ -x "$found/node" ] && [ "$(major "$found/node")" = "$want" ] || continue
+    echo "verify: this shell runs Node ${have:-none}: using Node $want from $found for this run."
+    PATH="$found:$PATH" have=$want
+    export PATH
+    break
+  done < <(printf '%s\n' "$fnm"/node-versions/v"$want".*/installation/bin | sort -rV)
+fi
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   echo "verify: this shell runs Node ${have:-none}, CI and .node-version say $want: put Node $want first on PATH (\"fnm use\" in this worktree, or \"fnm exec --using=$want scripts/verify.sh\"), then run verify again." >&2
   exit 1
@@ -114,7 +128,7 @@ changed_checks() {
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest base list changed name status=0
+  local rest base list changed outside driving name status=0 tests
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
@@ -126,14 +140,23 @@ lint() {
     gently pnpm lint
     return
   fi
-  # T5033: three tests of the scripts and hooks took an hour of a loaded machine, merge-green's alone longer
-  # than all the rest of lint. A change that touches nothing they drive leaves them to CI. Deleted files count.
-  if changed=$(changed_files) &&
-    ! grep -qE '^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$' <<<"$changed"; then
-    for name in merge-green pre-push verify; do
-      rest=${rest/" scripts/$name.test.mjs"/}
-    done
-    echo "verify: the change touches no script, hook or workflow: the tests of merge-green, the push hook and verify are left to CI."
+  # T5674: the scripts' own tests (the lint line's last part, node --test) take far longer than the rest of lint,
+  # so a change to no script, workflow, hook or package file leaves them all to CI. Deleted files count.
+  # T5033, T5676: the three slowest drive none of Studio's walks, their studio-*-checks.mjs or the fixtures; a
+  # change to those alone runs the rest. A list that cannot be made runs all of them.
+  outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
+  driving='^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$'
+  tests='^(.+) && node --test [^&|;]*$'
+  if changed=$(changed_files); then
+    if ! grep -E "$driving" <<<"$changed" >/dev/null && [[ $rest =~ $tests ]]; then
+      rest=${BASH_REMATCH[1]}
+      echo "verify: the change touches no script, workflow, hook or package file: the scripts' own tests are left to CI."
+    elif ! grep -vE "$outside" <<<"$changed" | grep -E "$driving" >/dev/null; then
+      for name in merge-green pre-push verify; do
+        rest=${rest/" scripts/$name.test.mjs"/}
+      done
+      echo "verify: the change touches nothing that the tests of merge-green, the push hook and verify drive: they are left to CI."
+    fi
   fi
   # Let xargs size each call to the system's argument limit. The prefix also keeps a
   # filename beginning with a dash from becoming an option.

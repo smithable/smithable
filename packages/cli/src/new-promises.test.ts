@@ -1,7 +1,7 @@
 import { type Assumption, describedWith, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
-import { create } from "./new.js";
-import { missingAssumption, photosAssumption } from "./new-promises.js";
+import { create, openQuestions } from "./new.js";
+import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-promises.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 
@@ -129,4 +129,96 @@ test("new --describe says what its first version lacks, after the model had its 
   expect(shown.map((a) => a.chosen)).toEqual(expect.arrayContaining([missing, photos]));
   expect(told.join("")).toContain(missing);
   expect(told.join("")).toContain(photos);
+});
+
+test("a form the model read as the team's own to send is not said to be missing", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const describe = "Visitors read our news and our new drivers can fill in the feedback form.";
+  const operations = [
+    { op: "setApp", args: { name: "Hikers", description: "A hiking club's news." } },
+    { op: "addModel", args: { model: "Post", fields: { name: "string!", about: "text" } } },
+    { op: "addPage", args: { page: "posts", model: "Post" } },
+    { op: "addLandingPage", args: { page: "home" } },
+    { op: "setPublic", args: { pages: ["home", "posts"], read: ["Post"] } },
+  ];
+  let side = "team";
+  calls.complete.mockImplementation(async ({ system }: { system: string }) => {
+    const answer = system.includes('"senders"')
+      ? { starter: "records", senders: [{ who: "our new drivers", side }], questions: [] }
+      : { operations };
+    return { text: JSON.stringify(answer), model: "fixture", inputTokens: 1, outputTokens: 1 };
+  });
+  const said = async (options: Parameters<typeof create>[3], starter?: string) => {
+    let shown: Assumption[] = [];
+    const io = { out: () => {}, err: () => {} };
+    await create(`${tempDir("smithable-senders-")}/app`, io, starter, {
+      describe,
+      installed: true,
+      sampleData: false,
+      onDraft: (_, assumptions) => {
+        shown = assumptions ?? [];
+      },
+      ...options,
+    });
+    return shown.map((a) => a.chosen).join(" ");
+  };
+  const missing = "a form for visitors to write to you";
+  try {
+    expect(await said({ yes: true, unattended: true })).not.toContain(missing);
+    // Studio reads the description first, and the draft is told.
+    const { teamSendsForm } = await openQuestions(describe, undefined, ".");
+    expect(teamSendsForm).toBe(true);
+    expect(await said({ yes: true, teamSendsForm }, "records")).not.toContain(missing);
+    // Not read, or read as anybody else's: as the words alone read.
+    expect(await said({ yes: true }, "records")).toContain(missing);
+    side = "outside";
+    expect(await said({ yes: true, unattended: true })).toContain(missing);
+    expect(await openQuestions(describe, undefined, ".")).not.toHaveProperty("teamSendsForm");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("what a page tells of and the app has no place for is named, a true service too (T5398)", () => {
+  const shop = (items: string) => ({
+    "smithable.yml": `smithable: 0.1
+app: { name: Shop }
+models:
+  Message:
+    fields: { name: text, email: email, body: text }
+pages:
+  home: { route: /, landing: { hero: , features: , contact: { form: Message } } }
+  messages: { crud: Message }
+`,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\npublic: { pages: [home], create: [Message] }\n",
+    "smithable.content.yml": `smithableContent: 0.1
+pages:
+  home:
+    hero: { title: Flavours and cakes }
+    features: { title: Our flavours, items: [${items}] }
+`,
+  });
+  const said = (items: string) => textOnlyAssumption(shop(items))?.chosen;
+  const enquiry = "{ title: Product enquiries, text: Ask us with the contact form. }";
+  expect(said(enquiry)).toBeUndefined();
+  expect(
+    said(
+      `{ title: Flavours, text: Browse them all. }, { title: Cake gallery, text: Look at the cakes. }, ${enquiry}`,
+    ),
+  ).toBe(
+    "They tell of “Flavours” and “Cake gallery”. The app has no page for them: they are text only.",
+  );
+  expect(said("{ title: Payroll, text: Every month. }")).toBe(
+    "They tell of “Payroll”. The app has no page for it: it is text only.",
+  );
+  // The same item once the app has a place for it, by the page's name or its title.
+  const files = shop("{ title: Cake gallery, text: Look at the cakes. }");
+  const page = (id: string) =>
+    files["smithable.yml"].replace(
+      "  messages:",
+      `  ${id}: { route: /x, landing: { gallery: } }\n  messages:`,
+    );
+  expect(textOnlyAssumption({ ...files, "smithable.yml": page("pictures") })).toBeUndefined();
+  expect(textOnlyAssumption({ ...files, "smithable.yml": page("cakes") })).toBeUndefined();
 });

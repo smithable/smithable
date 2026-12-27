@@ -14,7 +14,8 @@ import {
 } from "@smithable/core";
 import "./database.js";
 import "./generate.js";
-import "./git.js";
+import { HistoryError } from "./git.js";
+import { seeHelp, unknownOperation } from "./help.js";
 import "./import.js";
 import "./io.js";
 import type { Io } from "./io.js";
@@ -54,13 +55,17 @@ export function op(
   const plugins = loadPlugins(dir);
   const operation = name === undefined ? undefined : findOperation(name, plugins);
   if (!operation) {
-    // `smithable op` alone lists the operations (docs/site/start-local.md): a use, so on stdout and
-    // status 0; an unknown name is a usage error, the same list on stderr with status 2.
-    const say = name === undefined ? io.out : io.err;
-    say(`${name ? `Unknown operation "${name}". ` : ""}Available operations:\n`);
-    for (const o of operationsFor(plugins))
-      say(`  ${o.name} ${o.positional.map((p) => `<${p}>`).join(" ")}  ${o.summary}\n`);
-    return name === undefined ? 0 : 2;
+    const operations = operationsFor(plugins);
+    // An unknown name is a usage error: the nearest one, and not the whole list.
+    if (name !== undefined) {
+      io.err(unknownOperation(name, operations));
+      return 2;
+    }
+    // `smithable op` alone lists the operations (docs/site/start-local.md).
+    io.out("Available operations:\n");
+    for (const o of operations)
+      io.out(`  ${o.name} ${o.positional.map((p) => `<${p}>`).join(" ")}  ${o.summary}\n`);
+    return 0;
   }
   // A word "@path" stands for that file's text (a theme file for addTheme).
   const fileWords = new Set<number>();
@@ -125,7 +130,14 @@ export function op(
       );
     });
   }
-  return runOperation(dir, io, operation.name, args, flags);
+  const code = runOperation(dir, io, operation.name, args, flags);
+  const required = (operation.schema.required as string[] | undefined) ?? [];
+  if (required.every((key) => args[key] !== undefined)) return code;
+  // An argument left out: after the operation's refusal, where its arguments are listed.
+  return code.then((ended) => {
+    if (ended !== 0) io.err(seeHelp(`op ${operation.name}`));
+    return ended;
+  });
 }
 
 export async function runFilesChange(
@@ -191,7 +203,14 @@ export async function withOperationMutation(
         : Promise.resolve(1),
     );
   } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    if (
+      !(
+        error instanceof ProjectBusyError ||
+        error instanceof ProjectLockError ||
+        error instanceof HistoryError
+      )
+    )
+      throw error;
     io.err(`${error.message}\n`);
     return 1;
   }

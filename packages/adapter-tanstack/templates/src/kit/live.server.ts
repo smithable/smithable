@@ -40,12 +40,12 @@ interface Live {
   soon?: ReturnType<typeof setTimeout>;
   readers?: Readers;
 }
-const everyInstance = globalThis as { smithableLive?: Live };
-everyInstance.smithableLive ??= { streams: new Map(), pending: [] };
-const live = everyInstance.smithableLive;
+const everyInstance = globalThis as { appLive?: Live };
+everyInstance.appLive ??= { streams: new Map(), pending: [] };
+const live = everyInstance.appLive;
 
 // The outbox tells of each mail it queues; a record's mail is an event for its recipient.
-(globalThis as { smithableOnQueued?: unknown }).smithableOnQueued = (
+(globalThis as { appOnQueued?: unknown }).appOnQueued = (
   proof: { table: "mail" | "push"; id: number },
   to: { id?: string | null; email: string },
   happening: Happening,
@@ -134,7 +134,7 @@ async function announce(pending: Live["pending"]): Promise<void> {
   }
 }
 
-/** The person's stream of events (`/events`): open while the session is and the page listens. */
+/** The person's stream of events (`/api/live`): open while the session is and the page listens. */
 export function openStream(
   personId: string,
   alive: () => Promise<boolean>,

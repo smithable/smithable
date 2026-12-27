@@ -25,7 +25,13 @@ export {
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
-import { CONTACT_US, isServicePhrase, isServiceWord, saysWhich } from "./site-personal-service.js";
+import {
+  CONTACT_US,
+  isIconLabel,
+  isServicePhrase,
+  isServiceWord,
+  saysWhich,
+} from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -466,7 +472,7 @@ export function projectSitePersonal(
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
   evidence = false;
-  for (const name of labels) if (!isServicePhrase(name)) add("name", name);
+  for (const name of labels) if (!isServicePhrase(name) && !isIconLabel(name)) add("name", name);
   for (const { kind, original } of [...pending.values()].sort((a, b) =>
     keyed(map.key, a.kind, canonical(a.original)).localeCompare(
       keyed(map.key, b.kind, canonical(b.original)),

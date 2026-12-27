@@ -278,12 +278,6 @@
             "regular",
             "bold"
           ]
-        },
-        "choices": {
-          "enum": [
-            "quiet",
-            "edged"
-          ]
         }
       }
     },
@@ -965,7 +959,8 @@
                 "overlay": {
                   "enum": [
                     "brand",
-                    "dark"
+                    "dark",
+                    "paper"
                   ]
                 },
                 "eyebrow": {
@@ -1055,7 +1050,8 @@
                     "list",
                     "grid",
                     "ledger",
-                    "week"
+                    "week",
+                    "dates"
                   ]
                 },
                 "columns": {
@@ -1073,6 +1069,12 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
                   ]
                 },
                 "cards": {
@@ -1168,6 +1170,12 @@
                   "enum": [
                     1,
                     2
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
                   ]
                 },
                 "band": {

@@ -1,0 +1,24 @@
+smithable: 0.1
+app:
+  name: Fields with a type that reads and something else that does not
+models:
+  Task:
+    fields:
+      status: { type: open | done, default: closed }          # expect: invalid-default
+      count: int! = many                                      # expect: invalid-default
+      size: { type: int = 3 }                                 # expect: invalid-field
+      due: { type: date, default: [today] }                   # expect: invalid-default
+      start: { type: date, default: "TODAY((" }               # expect: invalid-formula
+      project: { type: Project, default: ME() }               # expect: invalid-default
+      points: { type: int!, by: app, default: many }          # expect: invalid-default
+      photo: picture unique                                   # expect: invalid-field
+  Project:
+    review: [photo]                                           # expect: review-not-file
+    fields:
+      name: string!
+      tasks: Task[]
+actions:
+  finish: { on: Task, when: { status: open }, set: { status: done } }
+  reopen: { on: Task, when: { status: closed }, set: { status: open } }  # expect: unknown-value
+pages:
+  tasks: { crud: Task, filters: [status, count, size, due, start, project] }

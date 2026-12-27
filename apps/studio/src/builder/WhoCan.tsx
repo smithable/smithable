@@ -19,13 +19,14 @@ import type { Spec } from "../engine";
 import { Button, cx, Input, Select } from "../ui";
 import { AreaSection } from "./areas";
 import type { Run } from "./ChangeForms";
-import { PendingInput, usePendingEdit } from "./pending-edit";
+import { PendingInput, typed, useBoxText, usePendingEdit } from "./pending-edit";
 import { AREAS } from "./SpecForm";
 import { WhyAccess } from "./WhyAccess";
 import {
   actionsQuestion,
   adminPage,
   cellSentence,
+  domainsIn,
   type GrantEdit,
   type GridWarning,
   grantChoices,
@@ -39,6 +40,7 @@ import {
   roleWarnings,
   roleWords,
   ruleChange,
+  sameDomains,
   ticked,
   visitorSentence,
   warningText,
@@ -85,14 +87,18 @@ export function WhoCan({
     return (
       <p className="p-3 text-sm text-quiet">
         {ir
-          ? "This app has no sign-in yet."
+          ? "This app has no sign-in yet. Ask Smith to add it."
           : "The app's description has a mistake; ask Smith to fix it."}
       </p>
     );
   const others = authText
-    ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).diagnostics.filter(
-        (d) => !GRID_CODES.includes(d.code),
-      )
+    ? [
+        ...new Set(
+          validateAuth({ path: "smithable.auth.yml", text: authText }, ir)
+            .diagnostics.filter((d) => !GRID_CODES.includes(d.code))
+            .map((d) => d.plain?.message ?? "Open Code to review the sign-in and access settings."),
+        ),
+      ]
     : [];
   // Simple first: sign-in, a sentence for each role and for visitors, the roles and Ask; every
   // grant per kind of record, page and action is Advanced, closed until asked for (A 166). Both
@@ -150,8 +156,8 @@ export function WhoCan({
           <WhyAccess ir={ir} auth={auth} />
           {others.length > 0 && (
             <ul aria-label="Other notes on who can" className="space-y-1 text-xs text-muted">
-              {others.map((d) => (
-                <li key={`${d.code}:${d.message}`}>{d.message}</li>
+              {others.map((note) => (
+                <li key={note}>{note}</li>
               ))}
             </ul>
           )}
@@ -259,21 +265,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
+export function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
   const signIn = auth.signIn;
-  const [domains, setDomains] = useState(
-    signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", "),
-  );
-  const domainList = [
-    ...new Set(
-      domains
-        .toLowerCase()
-        .split(/[\s,]+/)
-        .filter((domain) => domain && domain !== "none"),
-    ),
-  ];
   const written = signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", ");
-  usePendingEdit(domainList.join(", ") !== written);
+  // Follows the file, an undo or a change from elsewhere too, until something is typed (T5151).
+  const [domains, setDomains] = useBoxText(written, sameDomains);
   if (signIn === "none")
     return (
       <Block title="Sign-in">
@@ -283,8 +279,9 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
       </Block>
     );
   const saveDomains = () => {
-    if (domainList.join(", ") !== written)
-      void run("setDomains", { domains: domainList.length ? domainList : ["none"] });
+    if (!typed(domains, sameDomains)) return;
+    const list = domainsIn(domains.text);
+    void run("setDomains", { domains: list.length ? list : ["none"] });
   };
   return (
     <Block title="Sign-in">
@@ -328,9 +325,12 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
         <span>Only these email domains</span>
         <Input
           aria-label="Only these email domains"
-          value={domains}
+          value={domains.text}
           placeholder="Any domain"
-          onChange={(e) => setDomains(e.target.value)}
+          onChange={(e) => {
+            const text = e.target.value;
+            setDomains((box) => ({ ...box, text }));
+          }}
           onBlur={saveDomains}
           onKeyDown={(e) => {
             if (e.key === "Enter") saveDomains();
@@ -948,10 +948,7 @@ function Roles({ auth, run }: { auth: AuthIR; run: Run }) {
           />
         </div>
       )}
-      <p className="text-xs text-muted">
-        Keys for other programs are not people: set what they reach in Code mode, in
-        smithable.auth.yml (api).
-      </p>
+      <p className="text-xs text-muted">Set what other programs can reach in Code mode.</p>
     </Block>
   );
 }
@@ -1092,11 +1089,9 @@ function Assistant({
         </>
       )}
       <p className="text-xs text-muted">
-        {who === "anyone"
-          ? "Visitors are answered by the wording rules only, never by a model. "
-          : ""}
-        On the hosted service a question uses the owner's allowance, about €0.001 on the current
-        model; a self-hosted app sets ASSISTANT_URL, ASSISTANT_KEY and ASSISTANT_MODEL.
+        {who === "anyone" && "Visitors get answers from the app's built-in rules. "}
+        On smithable.ai, questions use the app owner's allowance. If you host your own app, connect
+        Ask to an AI service in your server settings.
       </p>
     </Block>
   );

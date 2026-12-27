@@ -1,43 +1,52 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { samplePeople } from "@smithable/adapter-tanstack";
+import { recordTable, SIGN_IN_ROWS, samplePeople } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
   applyOperations,
   BATCH_STEPS,
   broughtMedia,
+  type Consequence,
   checkOf,
-  editAsRename,
+  type Effect,
+  editRename,
   findOperation,
   formatDiagnostic,
+  humanize,
   KEPT_PATH,
   kebab,
   type OperationArgs,
   type OperationResult,
   PEOPLE_PATH,
+  plainReason,
   refusedArgs,
   resolveLook,
   type SpecIR,
   sectionImages,
   setCheck,
   slotName,
+  specBefore,
   translationPath,
   validateAuth,
   validateContent,
   validatePeople,
-  validateSpec,
   validateUx,
   verificationBefore,
 } from "@smithable/core";
+import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
+  type ImportedRows,
+  keepForPerson,
+  migratedSince,
   pruneSnapshots,
   restoreDatabase,
   snapshotBeforeRepeat,
   snapshotDatabase,
+  snapshotRows,
 } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
@@ -45,11 +54,14 @@ import {
   ensureRepository,
   git,
   ownRepository,
+  ROUTE_TREE,
   trailer,
   uncommittedRefusal,
 } from "./git.js";
+import { handEdits } from "./hand-edits.js";
 import {
   dropImport,
+  importFileRefusal,
   importOwner,
   insertImport,
   keepImport,
@@ -63,25 +75,39 @@ import {
   choicesInUse,
   dataImpact,
   lostFields,
+  namesIn,
   outsideBounds,
   requiredButEmpty,
+  requiredElsewhere,
+  rolesTaken,
+  samplesWithout,
 } from "./op-data.js";
-import { AUTH, CONTENT, projectFiles, queryRemovalArgs, SPEC, UX } from "./op-files.js";
-import type { OpFlags } from "./op-flags.js";
+import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
+import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
-import { recordRule } from "./rules.js";
-import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
+import { ProjectWrites } from "./project-writes.js";
+import { RULE_BASELINE, recordRules } from "./rules.js";
+import {
+  runtimeContinues,
+  runtimeMatches,
+  runtimePreflight,
+  writtenByUpdate,
+} from "./runtime-preflight.js";
+import { specOf, specOptions } from "./spec-of.js";
+import { migrationsOf } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
+import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
 import {
   browserNotRun,
   countConsequences,
   countModels,
+  countsSaidAfter,
   customUsers,
   dataCheck,
   environment,
@@ -100,6 +126,42 @@ const OPLOG = ".smithable/oplog.jsonl";
  * uncommitted edits) is the person's to act on, and is not.
  */
 export const FAILED = -1;
+
+/** The pages and sections a change takes away, by their names. */
+const namesGone = (effects: Effect[]): string[] =>
+  effects.flatMap((e) =>
+    e.kind === "remove-page"
+      ? [`This takes away the page ${e.page}.`]
+      : e.kind === "remove-section"
+        ? [`This takes away the section ${e.section} of ${e.page}.`]
+        : [],
+  );
+
+/**
+ * What a change does beside its loss, for a caller who may not read the app's texts: that there is
+ * more, never the words. A removed field's own line only says the loss again, and a changed one's
+ * holds its choices and a count, so it is said. A new field's default is no such line, also where
+ * the same list of changes changes that field after.
+ */
+function besides(consequences: Consequence[], effects: Effect[]): string[] {
+  const field = (kind: "remove-field" | "change-field", c: Consequence) =>
+    c.about === "records" &&
+    !c.fills &&
+    effects.some((e) => e.kind === kind && e.model === c.model && e.field === c.field);
+  const more = consequences.some(
+    (c) =>
+      !["kept", "media"].includes(c.about) &&
+      !field("remove-field", c) &&
+      !field("change-field", c),
+  );
+  return [
+    ...consequences.filter((c) => field("change-field", c)).map((c) => c.says),
+    consequences.some((c) => c.about === "kept")
+      ? "A rule the app's owner keeps is affected: Studio shows which."
+      : "",
+    more ? "It affects more than that: Studio shows what." : "",
+  ];
+}
 
 export async function applyAndCheckpoint(
   dir: string,
@@ -128,9 +190,9 @@ export async function applyAndCheckpoint(
   }
   const wholeFile = (op: string, input: OperationArgs) =>
     op === "editSpec" && typeof input?.text === "string";
-  const replacesFile =
-    !!flags.confirmation &&
-    (wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args)));
+  const replacesSpec =
+    wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args));
+  const replacesFile = !!flags.confirmation && replacesSpec;
   if (replacesFile && !flags.expectedRevision) {
     io.err("Saving a whole file requires the project revision the draft was opened on.\n");
     return 1;
@@ -159,6 +221,13 @@ export async function applyAndCheckpoint(
   }
   if (batch?.some((step) => step.op === "applyTheme")) {
     io.err("applyTheme is already atomic; run it as a single operation.\n");
+    return 2;
+  }
+  // Undo takes back one import by its own records, and its file is kept out of the history.
+  if (batch?.some((step) => step.op === "importRecords")) {
+    io.err(
+      "Records are imported on their own, not in a list of changes, so that each import can be undone: run importRecords by itself. Nothing was changed.\n",
+    );
     return 2;
   }
   if (
@@ -201,12 +270,19 @@ export async function applyAndCheckpoint(
       return 0;
     }
   }
+  const pastCutOff = () => {
+    const went = recoverOrAsk(dir, io, { ...flags, plan: flags.confirmation?.digest });
+    if (went === "answered" && flags.confirmation) {
+      const { digest: _, ...unanswered } = flags.confirmation;
+      flags = { ...flags, yes: false, confirmation: unanswered };
+    }
+    return went !== "stop";
+  };
   // An interruption after publishing the runtime leaves its commit at HEAD. First recover a
   // possible half-written app edit on top of it, then use the runtime commit's original revision.
   const revisionMoved = !!requestedRevision && projectRevision(dir) !== requestedRevision;
   if (revisionMoved && name !== "applyTheme" && runtimeMatches(dir, requestedRevision)) {
-    const recovered = recoverCutOff(dir);
-    if (recovered) io.err(recovered);
+    if (!pastCutOff()) return 1;
   }
   const resumedRuntime = revisionMoved && runtimeContinues(dir, requestedRevision);
   if (revisionMoved && !resumedRuntime) {
@@ -224,19 +300,20 @@ export async function applyAndCheckpoint(
     return 0;
   }
   // Recover the prior authored operation before evaluating drift against its generation lock.
-  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
-  if (recovered) io.err(recovered);
-  if (replacesFile && recovered && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
+  const cutOff = name !== "applyTheme" && stillCutOff(dir);
+  if (cutOff && !pastCutOff()) return 1;
+  // Not put back whole: this change would go on from files and a database that do not belong together.
+  if (name !== "applyTheme" && stillCutOff(dir)) return 1;
+  if (replacesFile && cutOff && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  const runtime = await runtimePreflight(
-    dir,
-    io,
-    flags.setup,
-    flags.runtimeChecking,
-    flags.runtimeProgress,
-  );
+  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
+  // started for it and no runtime update made (docs/design/import-file-in-project.md).
+  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
+  const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
+    ? { ok: true }
+    : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
@@ -246,6 +323,16 @@ export async function applyAndCheckpoint(
     return FAILED;
   }
   if (runtime.update || resumedRuntime) {
+    // A whole file as it was before the update would take out again what the update wrote there.
+    const stale = Object.keys(writtenByUpdate(dir)).find(
+      (file) => plan?.files[file] !== undefined || (replacesSpec && file === "smithable.yml"),
+    );
+    if (stale) {
+      io.err(
+        `The app's update wrote in ${stale} what was left to a rule before. Your change was not made: reload, then make it again.\n`,
+      );
+      return 1;
+    }
     const revision = projectRevision(dir);
     if (
       (flags.projectCheck && !flags.projectCheck()) ||
@@ -274,12 +361,24 @@ export async function applyAndCheckpoint(
     plan = built;
   }
   lap("start");
-  if (name !== "applyTheme") ensureRepository(dir);
+  if (name !== "applyTheme" && !onlyShows) {
+    // Before the first commit of a new history too, which takes every file in the folder.
+    const inTheWay =
+      operation?.name === "importRecords" && typeof args.from === "string"
+        ? importFileRefusal(dir, args.from)
+        : undefined;
+    if (inTheWay) {
+      io.err(inTheWay);
+      return 1;
+    }
+    ensureRepository(dir);
+  }
   lap("repository");
   const own = ownRepository(dir);
-  const refused = own
-    ? uncommittedRefusal(dir, "so the operation can be undone on its own")
-    : undefined;
+  const refused =
+    own && !onlyShows
+      ? uncommittedRefusal(dir, "so the operation can be undone on its own")
+      : undefined;
   // Only the project's own repository, clean at the start, has nothing staged of someone else's:
   // its rollback may unstage, and only it gets a marker (T1996).
   const startedClean = own && !refused;
@@ -295,11 +394,13 @@ export async function applyAndCheckpoint(
   const contextPath = join(dir, "smithable.context.yml");
   const peoplePath = join(dir, PEOPLE_PATH);
   const keptPath = join(dir, KEPT_PATH);
-  const files = projectFiles(dir, plugins);
+  const read = projectFiles(dir, plugins);
+  const files = { ...read, ...(name === "editSpec" ? lastValidSpec(dir, read) : {}) };
   // An edit of the whole spec that only renames a key is the rename operation (core does the
   // same inside applyOperation); recorded as that, so the history says what happened.
+  const asked = { name: operation?.name ?? name, args };
   if (operation?.name === "editSpec" && typeof args.text === "string" && !args.file) {
-    const rename = editAsRename(files.spec, args.text);
+    const rename = editRename(files, args.text);
     const renamer = rename && findOperation(rename.op, plugins);
     if (rename && renamer) {
       operation = renamer;
@@ -310,7 +411,7 @@ export async function applyAndCheckpoint(
     ? planResult(files, plan)
     : batch
       ? applyOperations(files, batch)
-      : applyOperation(files, operation?.name ?? name, args);
+      : applyOperation(files, asked.name, asked.args);
   // The group's one line in the history (and the undo's), not one per step.
   if (result.ok && label) result.description = label;
   const depth = flags.verify ?? "change";
@@ -327,7 +428,9 @@ export async function applyAndCheckpoint(
   out.r = result;
   if (!result.ok) {
     result.verification = verifyBefore();
-    io.err(`${result.message}\n`);
+    io.err(`${result.message}\n${result.hint ? `    hint: ${result.hint}\n` : ""}`);
+    const plain = plainReason(result);
+    if (plain && flags.outcome) flags.outcome.plain = plain;
     for (const d of result.diagnostics) io.err(`${formatDiagnostic(d)}\n`);
     // A refusal, said in words: not a failure to report (only what throws below is one).
     return 1;
@@ -365,10 +468,21 @@ export async function applyAndCheckpoint(
       return 1;
     }
   }
-  const before = validateSpec({ path: SPEC, text: files.spec }, { plugins: files.plugins })
-    .ir as SpecIR;
-  const after = validateSpec({ path: SPEC, text: result.files.spec }, { plugins: files.plugins })
-    .ir as SpecIR;
+  const after = specOf({ ...result.files, plugins: files.plugins }) as SpecIR;
+  // A mended file with nothing to compare with: core asks first, and nothing here is counted.
+  const before = specBefore(files, specOptions(files))?.ir ?? after;
+  // What was edited by hand before this change would go into its migration, unasked. A change that
+  // puts back what the edit took is the way on.
+  const byHand = handEdits(dir, before);
+  if (
+    byHand &&
+    (handEdits(dir, after) ||
+      result.effects.some((e) => e.kind === "rename-field" || e.kind === "rename-model"))
+  ) {
+    result.verification = verifyBefore();
+    io.err(byHand);
+    return 1;
+  }
   const v = verifyBefore();
   result.verification = v;
   // The written code of an action or a query goes or moves with it.
@@ -383,25 +497,57 @@ export async function applyAndCheckpoint(
     if (!v.consequences.some((c) => c.says === says))
       v.consequences.push({ about: "custom-code", says, undo: "full" });
   }
-  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
+  // Records opened to visitors ask as a loss does: said in the question, so not again under it.
+  const opens = v.consequences.filter((c) => c.asks).map((c) => c.says);
+  const consequences = flags.confirmation
+    ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
+    : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
-  const destructive = plan ? lost.length > 0 : result.destructive;
+  const asks = plan?.asks ?? [];
+  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
+  // A role people hold is a loss for them, whichever change takes it away.
+  const taken =
+    result.files.auth === files.auth
+      ? []
+      : rolesTaken(
+          dir,
+          auth,
+          result.files.auth
+            ? validateAuth({ path: AUTH, text: result.files.auth }, after).auth
+            : undefined,
+        );
+  for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
+  const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
+  const elsewhere = requiredElsewhere(before, after, result.effects);
+  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
       : undefined;
-  const required = requiredButEmpty(dir, before, after, result.effects);
+  const names = namesIn(result.effects);
+  // Of the records and of the samples, both said at once. A plan brings its own samples with it.
+  const required =
+    [
+      requiredButEmpty(dir, before, after, result.effects) ??
+        requiredMisfits(dir, before, after, names),
+      plan ? undefined : samplesWithout(dir, before, after, result.effects),
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
   // Records already outside a field's narrowed bounds (T758): said with the change, not refused;
   // they keep their values until edited, when the new bounds apply.
   for (const says of outsideBounds(dir, before, after))
     v.consequences.push({ about: "records", says, undo: "full" });
-  const blocker = required ?? choicesInUse(dir, before, after, result.effects);
+  const blocker =
+    required ??
+    trashStillNeeded(dir, before, result.effects) ??
+    choicesInUse(dir, before, after, result.effects);
   lap("required but empty");
   if (blocker) {
     setCheck(v, "spec", "passed", "The spec and its companion files have no errors.");
@@ -411,10 +557,10 @@ export async function applyAndCheckpoint(
     io.err(`${blocker}\n`);
     return 1;
   }
+  for (const says of elsewhere) v.consequences.push({ about: "records", says, undo: "full" });
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
-  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
   const prepared =
     importing &&
     prepareImport(
@@ -432,6 +578,14 @@ export async function applyAndCheckpoint(
         line: 0,
         message: `No user "${flags.owner ?? process.env.SMITHABLE_IMPORT_OWNER}" has signed in to the app.`,
       });
+    // An owner every record needs is whoever imports: with nobody, no record can go in.
+    const { model } = prepared;
+    const owned = model.fields.find((f) => f.name === model.ownedBy);
+    if (!owner && owned?.required && model.ownerKind === "user")
+      prepared.refusals.push({
+        line: 0,
+        message: `Every ${humanize(model.name).toLowerCase()} needs its "${owned.name}", the one who imports, and no admin has signed in to the app yet.`,
+      });
     prepared.shown += `\n${owner ? `They will belong to ${owner.email}.` : "They will belong to no one (no admin has signed in yet)."}`;
     if (prepared.refusals.length || importing.dryRun) {
       const problems = prepared.refusals.length
@@ -442,7 +596,8 @@ export async function applyAndCheckpoint(
     }
   }
   // A picture style: every file fetched and checked before anything is written, or nothing is.
-  const placing = result.effects.find((e) => e.kind === "place-pictures");
+  // Of several in a batch the last is the style the app then has.
+  const placing = result.effects.findLast((e) => e.kind === "place-pictures");
   const recolourRevision = placing?.recolour ? projectRevision(dir) : undefined;
   let recolour: InkWashColours | undefined;
   if (placing?.recolour) {
@@ -501,19 +656,21 @@ export async function applyAndCheckpoint(
       ? `this takes the stored file out of ${places.join(", ")}; the photo library keeps it, and undo puts it back.`
       : "";
     // The operation's own loss is said whenever it has one, a stored file's beside it.
-    const data = plan || !result.mediaOnly;
-    const effect = destructive
-      ? [
-          data
-            ? plan
-              ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`
-              : dataImpact(dir, result.effects, args)
-            : "",
-          media,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : "";
+    const data = destroys && (plan || !result.mediaOnly);
+    const loses = !data
+      ? ""
+      : plan
+        ? [
+            ...(lost.length
+              ? [
+                  `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`,
+                ]
+              : []),
+            ...asks.map((a) => a.says),
+          ].join(" Also ")
+        : dataImpact(dir, before, after, result.effects, args);
+    const sentences = (all: string[]) => all.filter(Boolean).join(" ");
+    const effect = destructive ? sentences([loses, media, ...taken, ...opens, ...elsewhere]) : "";
     const impact = effect ? `${result.description}: ${effect}` : result.description;
     const pictureChoice =
       name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
@@ -541,11 +698,21 @@ export async function applyAndCheckpoint(
             ]),
           ]),
         )
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
-        confirmation.offer(digest, shown);
+        confirmation.offer(digest, shown, {
+          opens: opens.length > 0,
+          inNames: sentences([
+            sentences([...namesGone(result.effects), loses, media, ...taken, ...elsewhere]) ||
+              "This takes nothing away.",
+            ...besides(consequences, result.effects),
+          ]),
+        });
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
-        io.err(`${shown}\n`);
+        io.err(
+          flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,
+        );
         return 1;
       }
     } else if (!flags.yes) {
@@ -632,6 +799,28 @@ export async function applyAndCheckpoint(
       return ["(the source files could not be read)"];
     }
   };
+  /** A failed change left its files, so its marker stays: the next change tries to put it back. */
+  let leftAsIs = false;
+  // What the change itself wrote in the database beside its migration. Until either is in, the
+  // database is as people left it, with what they entered meanwhile, and a failure leaves it so: a
+  // migration and an import are a transaction each, which takes itself back.
+  let wrote: "import" | "rows" | undefined;
+  let imported: ImportedRows | undefined;
+  /** What people entered since the change began goes with a database that is put back: said here. */
+  const enteredMeanwhile = (): string => {
+    let [some, one] = ["Anything", true];
+    try {
+      const { tables, unknown, reshaped } = snapshotRows(dir, id, imported, SIGN_IN_ROWS);
+      const n = tables.reduce((sum, t) => sum + t.added + t.changed, 0);
+      if (wrote !== "rows" && !unknown.length && !reshaped.length) {
+        if (!n) return "";
+        [some, one] = n === 1 ? ["1 record", true] : [`${n} records`, false];
+      }
+    } catch {
+      // Not to be told: said as something that may be.
+    }
+    return `${some} added or changed in the running app while the change ran ${one ? "is" : "are"} gone: the development database is as it was before the change.\n`;
+  };
   const fail = (message: string) => {
     if (name === "applyTheme" && sourceMoved()) {
       io.err(
@@ -639,14 +828,45 @@ export async function applyAndCheckpoint(
       );
       return FAILED;
     }
+    // Everything not committed goes, whoever wrote it: kept on a ref first, or left where it is.
+    const kept = keepFailed(dir, id);
+    if (kept === undefined) {
+      leftAsIs = true;
+      io.err(
+        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${keepForPerson(dir, id)}.` : ""}\n`,
+      );
+      return FAILED;
+    }
+    // Asked before the files go back: the migrations that ran are among them.
+    const goesBack = snapshot && (wrote !== undefined || migratedSince(dir, id));
+    const entered = goesBack ? enteredMeanwhile() : "";
     // A tree that had someone's edits at the start keeps what it kept before (staged ones).
     const discarded = discardChanges(dir, startedClean);
-    if (snapshot) restoreDatabase(dir, id);
-    if (prepared) dropImport(dir, id);
-    if (discarded && flags.outcome) flags.outcome.rolledBack = true;
+    let ahead: string | undefined;
+    try {
+      if (goesBack) restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
+    } catch (error) {
+      // The marker stays, so that the next change puts the database back before anything else.
+      leftAsIs = true;
+      ahead = error instanceof Error ? error.message : String(error);
+    }
+    if (prepared && !ahead) dropImport(dir, id);
+    if (discarded && !ahead && flags.outcome) flags.outcome.rolledBack = true;
+    // Before the failure's own line, which stays the last: a report takes that one.
+    if (kept)
+      io.err(
+        `The project's files as they were when the change failed, with anything else written meanwhile, are kept in ${kept} (git show ${kept}:<file>).\n`,
+      );
+    if (ahead) {
+      io.err(
+        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${keepForPerson(dir, id)}.`}\n`,
+      );
+      return FAILED;
+    }
+    if (entered) io.err(entered);
     io.err(
       discarded
-        ? `${message} Nothing was changed.\n`
+        ? `${message} ${entered ? "The project's files were restored." : "Nothing was changed."}\n`
         : `${message} Its files could not all be put back: look at git status, then commit or discard them.\n`,
     );
     return FAILED;
@@ -671,6 +891,8 @@ export async function applyAndCheckpoint(
   // Not for a theme Apply: it may run on a tree with edits, and never touches another's marker.
   const began =
     startedClean && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
+  // What the change writes, so that its commit takes that and nothing else; a theme Apply has its own.
+  const writes = themeWrites ? undefined : new ProjectWrites(dir);
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
@@ -697,23 +919,33 @@ export async function applyAndCheckpoint(
     for (const file of placed?.texts ?? [])
       changes.push({ path: join(dir, file.path), data: file.text || null });
     // One child for all of them where the project has its own user.
-    changeTree(changes);
+    if (writes) writes.change(changes);
+    else changeTree(changes);
     if (placed) {
+      if (began && placed.swaps.length) markWrite(dir);
       const reseeded = reseedPictures(dir, placed.swaps);
+      if (reseeded) wrote = "rows";
       if (placed.asDrawn) io.out(`${placed.asDrawn}\n`);
       io.out(
         `Pictures placed: ${placed.files.length ? placed.files.map((f) => f.path.replace("public/images/", "")).join(", ") : "none needed changing"}.${placed.kept.length ? ` Your own pictures stay: ${placed.kept.join(", ")}.` : ""}${reseeded ? ` Sample records with the new pictures: ${reseeded}.` : ""}\n`,
       );
     }
     // A plan's files are written as they are: its samples already follow its own names.
-    if (!plan) followInSamples(dir, result.effects);
+    if (!plan) {
+      const samples = result.effects.flatMap((e) =>
+        e.kind === "rename-model" ? [e.from, e.to] : "model" in e ? [e.model] : [],
+      );
+      const finish = writes?.watch(() => samples.map((m) => join(dir, "samples", `${m}.yml`)));
+      followInSamples(dir, result.effects);
+      finish?.();
+    }
     // The imported file is kept beside the checkpoint; the log names it instead of holding it.
     const recordedArgs = plan
       ? plan.recorded.args
       : prepared && operation?.name === "importRecords"
         ? { ...args, text: undefined, from: keepImport(dir, id, prepared.text) }
         : operation?.name === "editSpec"
-          ? (queryRemovalArgs(args) ?? { ...(args.file ? { file: args.file } : {}) })
+          ? editedPart(args)
           : args;
     const recordedName = plan ? plan.recorded.op : (operation?.name ?? name);
     changeTree([
@@ -754,6 +986,11 @@ export async function applyAndCheckpoint(
       renames,
       values,
       models,
+      converts: conversions(before, after, names),
+      fill: [...conversionFills(before, after, names), ...requiredFills(before, after, names)],
+      ...(plan?.recorded.op === "undo"
+        ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
+        : {}),
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -761,6 +998,7 @@ export async function applyAndCheckpoint(
       onlyChanged: true,
       force: false,
       migration,
+      ...(writes ? { writes } : {}),
     });
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
@@ -774,9 +1012,14 @@ export async function applyAndCheckpoint(
       // may be from before it. Asked while the database is still as the refusal found it.
       const { undoableChanges } = await import("./undo.js");
       const { repeated } = migration;
-      const copy = repeated !== undefined && undoableChanges(dir)[0]?.snapshot;
+      let copy: string | undefined;
+      try {
+        if (repeated !== undefined) copy = undoableChanges(dir)[0]?.snapshot;
+      } catch {
+        // A history that cannot be read names no way out; the failed change still goes back.
+      }
       return fail(
-        copy && snapshotBeforeRepeat(dir, copy, repeated)
+        copy && repeated !== undefined && snapshotBeforeRepeat(dir, copy, repeated)
           ? "Migrating the development database failed. Undo of the newest change is a way out: it puts back the database from before that change, so records added or edited since then go, and it says first how many."
           : "Migrating the development database failed.",
       );
@@ -810,8 +1053,8 @@ export async function applyAndCheckpoint(
           : [],
       ),
     );
-    if (args.trash === false && typeof args.model === "string") mayLose.add(args.model);
-    for (const key of lost) mayLose.add(key);
+    for (const key of trashMayLose(before, result.effects)) mayLose.add(key);
+    for (const key of [...lost, ...asks.map((a) => a.key)]) mayLose.add(key);
     const data = dataCheck(
       countedBefore,
       countModels(dir, after, v.changed.models),
@@ -828,9 +1071,9 @@ export async function applyAndCheckpoint(
     }
     lap("data and type check");
 
-    for (const effect of result.effects) {
-      if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
-    }
+    const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
+    followLast(dir, result.effects, after);
+    finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
       const listed = (text = "") =>
@@ -839,17 +1082,27 @@ export async function applyAndCheckpoint(
       const gone = listed(files.people).filter(
         (was) => !now.some((is) => is.id === was.id && is.name === was.name),
       );
-      if (gone.length)
+      if (began && gone.length) markWrite(dir);
+      if (
+        gone.length &&
         endSessions(
           dir,
           gone.map((person) => person.id),
-        );
+        )
+      )
+        wrote = "rows";
     }
-    if (prepared && auth) insertImport(dir, prepared, before, auth, owner?.id ?? null);
+    if (prepared && auth) {
+      const at = Date.now();
+      if (began) markWrite(dir);
+      insertImport(dir, prepared, before, auth, owner?.id ?? null, at);
+      imported = { table: recordTable(prepared.model), at };
+      wrote = "import";
+    }
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
       if (sourceMoved()) return fail("The project changed while its checkpoint was staged.");
-    } else git(dir, ["add", "-A"]);
+    }
     // A whole edited spec is in the diff; the trailer stays short.
     const recorded = recordedArgs;
     // A theme Apply's request id and the source revision it was made against: the host's
@@ -861,13 +1114,20 @@ export async function applyAndCheckpoint(
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).
     const lookOnly = name === "applyTheme" || name === "removeLookOverride";
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\nSmithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
-    const commit = git(dir, ["commit", "-q", "-m", message]);
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    // The log is only ever added to, and the route tree is Studio's generated file, which the
+    // preview may have written first (uncommittedRefusal): both as they are now.
+    const commit: ReturnType<ProjectWrites["commitWritten"]> = writes
+      ? writes.commitWritten(message, [OPLOG, ROUTE_TREE])
+      : git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+    if (flags.outcome) flags.outcome.change = v.revision;
+    countsSaidAfter(v.consequences);
     lap("commit");
-    // Undo goes back through recent changes: their snapshots stay, older ones go.
+    // Undo goes back through recent changes: their snapshots stay, older ones go. Those a message
+    // named to a person stay too, the newest of them (database.ts).
     const recent = git(dir, [
       "log",
       "-50",
@@ -900,6 +1160,10 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    if (commit.behind)
+      io.err(
+        `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,
+      );
     if (written.gone.length) {
       const to = [...written.moved].map(([from, path]) => `${from} is now ${path}`);
       const taken = written.gone.filter((path) => !written.moved.has(path));
@@ -918,11 +1182,55 @@ export async function applyAndCheckpoint(
       io.err(`The change was committed, but what followed stopped (${why}).\n`);
       return 1;
     }
-    return fail(
-      `The change stopped halfway (${why}), so it is rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
-    );
+    return fail(`The change stopped halfway (${why}), so it is rolled back.`);
   } finally {
-    if (began) endOp(dir);
+    if (began && !leftAsIs) endOp(dir);
+  }
+}
+
+/** The last of what a change's effects ask of this host. */
+function followLast(dir: string, effects: readonly Effect[], after: SpecIR): void {
+  recordRules(dir, effects, after);
+  for (const effect of effects) accountedFor(effect);
+}
+
+/**
+ * The one place that names every kind of effect: a new one does not compile until it is here,
+ * with where it is followed or among those that need nothing.
+ */
+function accountedFor(effect: Effect): void {
+  switch (effect.kind) {
+    // The recorded texts (recordRules), once for all of a change's effects.
+    case "rule-identified":
+      return;
+    // Followed by name in applyAndCheckpoint, which refuses or prepares them before the first write.
+    case "import-records":
+    case "place-pictures":
+    case "ai-badge-off":
+      return;
+    // The code written for it went or moved with the change's files (moveCode).
+    case "remove-action":
+    case "remove-query":
+    case "rename-action":
+    case "rename-query":
+      return;
+    // The samples (followInSamples), the migration and the data check took these from the effects.
+    case "rename-model":
+    case "rename-field":
+    case "remove-field":
+    case "change-field":
+    case "remove-trash":
+      return;
+    // Nothing for the host: the files core gave say it all, and generate goes by them.
+    case "remove-model":
+    case "rename-page":
+    case "move-page":
+    case "remove-page":
+    case "remove-section":
+    case "remove-outgoing":
+      return;
+    default:
+      effect satisfies never;
   }
 }
 

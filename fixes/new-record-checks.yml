@@ -1,0 +1,8 @@
+id: new-record-checks
+title: A new record was held to a limit it does not count towards, or asked for a value the app works out itself.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:models]
+migration: none

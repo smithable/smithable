@@ -1,5 +1,5 @@
 import type { FieldIR, ModelIR, SpecIR } from "@smithable/core";
-import { camel, isMoney, kebab } from "@smithable/core";
+import { camel, isMoney, isUpload, kebab } from "@smithable/core";
 
 // The formula tree comes from @smithable/core's parser; only its shape is needed here.
 type Expr = NonNullable<FieldIR["formula"]>;
@@ -87,8 +87,8 @@ export function ${withFormulasName(model)}<T extends Row>(row: T): ${withType} {
 
 /**
  * A Vitest test per example: the formula must give the expected value. A decimal is not compared
- * exactly, since 0.1 + 0.2 is not exactly 0.3: it is compared to as many digits after the point as
- * the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
+ * exactly, since an example may give 1 / 3 as 0.33: it is compared to as many digits after the
+ * point as the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
  * 0.3333 holds it to four digits.
  */
 export function formulasTestSource(model: ModelIR): string | undefined {
@@ -128,17 +128,67 @@ ${byField.join("\n\n")}
 `;
 }
 
-/** Lists that aggregates in the model's formulas read, e.g. "lines" for SUM(lines.amount). */
-export function aggregatedLists(model: ModelIR): string[] {
-  const found = new Set<string>();
+type Aggregate = Extract<Expr, { kind: "aggregate" }>;
+
+/** The aggregates the fields' formulas take, those of the model's other computed fields they read too. */
+function aggregatesOf(model: ModelIR, fields: FieldIR[]): Aggregate[] {
+  const found: Aggregate[] = [];
+  const reading = fields.filter((f) => f.formula);
   const visit = (e: unknown): void => {
     if (!e || typeof e !== "object") return;
-    const node = e as { kind?: string; list?: string };
-    if (node.kind === "aggregate" && node.list) found.add(node.list);
+    const node = e as Expr;
+    if (node.kind === "aggregate") found.push(node);
+    if (node.kind === "field") {
+      const own = model.fields.find((f) => f.name === node.name);
+      if (own?.formula && !reading.includes(own)) reading.push(own);
+    }
     for (const value of Object.values(e)) visit(value);
   };
-  for (const field of model.fields) visit(field.formula);
-  return [...found];
+  // Grows as a formula names another computed field.
+  for (const field of reading) visit(field.formula);
+  return found;
+}
+
+/** Lists that aggregates in the model's formulas read, e.g. "lines" for SUM(lines.amount). */
+export const aggregatedLists = (model: ModelIR): string[] => [
+  ...new Set(aggregatesOf(model, model.fields).map((a) => a.list)),
+];
+
+/** The computed fields that need a list of the record's, themselves or through another: its totals. */
+export const totalsOf = (model: ModelIR): FieldIR[] =>
+  model.fields.filter((f) => f.formula && aggregatesOf(model, [f]).length > 0);
+
+/** The model a list field lists. */
+export function listedModel(model: ModelIR, list: string, ir: SpecIR): ModelIR | undefined {
+  const type = model.fields.find((f) => f.name === list)?.type;
+  return type?.kind === "relation" ? ir.models.find((m) => m.name === type.model) : undefined;
+}
+
+/** Lists by name, each with the lists its own records are loaded with. */
+export interface ListTree {
+  [list: string]: ListTree;
+}
+
+/**
+ * The lists the fields' formulas read, each with what its records' own totals are worked out from:
+ * a customer's orders with their lines, for SUM(orders.total). It ends: a formula that comes back
+ * to itself through a list is refused by validation (formula-cycle).
+ */
+export function listTree(model: ModelIR, ir: SpecIR, fields = model.fields): ListTree {
+  const tree: ListTree = {};
+  for (const { name, list, field } of aggregatesOf(model, fields)) {
+    const listed = listedModel(model, list, ir);
+    // COUNT counts the records, whatever they hold.
+    const read = name === "COUNT" ? undefined : listed?.fields.find((f) => f.name === field);
+    tree[list] = joined(tree[list] ?? {}, listed && read ? listTree(listed, ir, [read]) : {});
+  }
+  return tree;
+}
+
+function joined(a: ListTree, b: ListTree): ListTree {
+  const both = { ...a };
+  for (const [list, under] of Object.entries(b)) both[list] = joined(both[list] ?? {}, under);
+  return both;
 }
 
 /**
@@ -152,12 +202,18 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
 
   const modelNamed = (name: string) => ir.models.find((m) => m.name === name) as ModelIR;
 
-  /** A field of a record in formula units. */
-  const fieldValue = (owner: ModelIR, name: string, row: string): string => {
+  /** A field of a record in formula units; `listed`: of a record in a list. */
+  const fieldValue = (owner: ModelIR, name: string, row: string, listed = false): string => {
     const field = owner.fields.find((f) => f.name === name) as FieldIR;
     // A computed field is read through its formula; another model's formulas are imported.
     if (field.formula && owner !== home) imports.add(owner);
-    const raw = field.formula ? `${formulasName(owner)}.${name}(${row})` : `${row}.${name}`;
+    const worked = `${formulasName(owner)}.${name}(${row})`;
+    // A listed record as a page shows it carries its total without the list it was worked out from.
+    const raw = !field.formula
+      ? `${row}.${name}`
+      : listed && totalsOf(owner).includes(field)
+        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${worked})`
+        : worked;
     if (field.type.kind === "choice") return `F.t(${raw})`;
     if (field.type.kind !== "scalar") return raw;
     switch (field.type.name) {
@@ -240,7 +296,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         if (e.name === "COUNT") return `${items}.length`;
         depth++;
         const item = `x${depth}`;
-        const value = fieldValue(target, e.field as string, item);
+        const value = fieldValue(target, e.field as string, item, true);
         const result =
           e.name === "LAST" || e.name === "FIRST"
             ? `(F.${e.name}(${items}, (${item}) => ${value})${emptyOf(target, e.field as string)})`
@@ -260,13 +316,13 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     if (field.type.kind !== "scalar") return "";
     if (["int", "decimal", "money"].includes(field.type.name)) return " ?? 0";
     if (field.type.name === "bool") return " ?? false";
-    if (["date", "datetime", "picture", "pictures", "file", "files"].includes(field.type.name))
-      return "";
+    if (["date", "datetime"].includes(field.type.name) || isUpload(field)) return "";
     return ' ?? ""';
   };
 
-  /** A computed value converted back to stored units. */
-  const stored = (field: FieldIR, code: string) => (isMoney(field) ? `F.toCents(${code})` : code);
+  /** A computed value converted back to stored units: money in cents, a decimal to nine decimals. */
+  const stored = (field: FieldIR, code: string) =>
+    isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
   return { compile, stored, imports };
 }

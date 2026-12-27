@@ -4,6 +4,7 @@
 
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
+  type AskAround,
   type Assumption,
   api,
   type Project,
@@ -11,14 +12,15 @@ import {
   type StyleProposal,
   type TraceEntry,
 } from "../api";
-import { boxTakesAsked } from "../asked";
+import { boxTakesAsked, nextWaiting } from "../asked";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
 import { type ReportOf, ReportThis } from "../Feedback";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
+import { asksForIdea } from "../ideas";
 import { usageReceipt } from "../receipt";
-import { plainFailure } from "../refusal";
+import { plainFailure, plainRefusal } from "../refusal";
 import { afterEdit, type Heard } from "../speech/heard";
 import {
   afterTypedEdit,
@@ -31,8 +33,10 @@ import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
+import type { Ideas } from "../useIdeas";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
+import { askInOrder } from "./ask-order";
 import {
   feedbackRequest,
   followUp,
@@ -43,8 +47,9 @@ import {
 } from "./ask-rules";
 import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
-import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
+import type { DocsHit } from "./docs-search";
 import { useHistoryFlow } from "./HistoryFlow";
+import { IdeaLine } from "./Ideas";
 import {
   AssumptionLine,
   answerFirst,
@@ -106,6 +111,7 @@ export interface SpeechInput {
 
 export function Ask({
   ai,
+  aiUnread,
   aiEu,
   aiPrivacy,
   onWhichAi,
@@ -114,6 +120,7 @@ export function Ask({
   show,
   stage = "window",
   previewRuns = false,
+  previewStuck = false,
   onClose,
   beta,
   guide,
@@ -135,6 +142,7 @@ export function Ask({
   onLook,
   trace,
   ready,
+  ideas,
   peopleRunning = false,
   onShowChanges,
   onFeedback,
@@ -192,6 +200,8 @@ export function Ask({
   stage?: "overlay" | "panel" | "window";
   /** The preview runs: the overlay's last part offers Show me the app. */
   previewRuns?: boolean;
+  /** The preview did not come after its tries: the last part offers Studio without it. */
+  previewStuck?: boolean;
   /** Show me the app: the overlay closes. */
   onClose?: () => void;
   /** What the draft assumed, asked at the part each concerns (smith-first.md §4). */
@@ -200,6 +210,8 @@ export function Ask({
   improvements?: Project["improvements"];
   /** Where Smith's requests may go, for his AI notice (legal-1.0 U6); empty: no model in use. */
   ai?: string[];
+  /** Why the AI policy cannot be read: the notice says it, and no model is asked. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU (the service says so): the notice says it. */
   aiEu?: true;
   /** The privacy page covering Smith's model (the hosted service's); none self-hosted. */
@@ -232,6 +244,8 @@ export function Ask({
    * a way to each part, the advice notes with their fixes, where the app is published.
    */
   ready?: Ready;
+  /** Smith's ideas for the app, held by Studio so they outlive this panel's moves. */
+  ideas?: Ideas;
 }) {
   const scope = helpRequest !== undefined ? ("reference-help" as const) : undefined;
   // A request half written stays when the person looks elsewhere (another tab, a mode) and
@@ -243,6 +257,8 @@ export function Ask({
     if (draft && (draft.key === draftKey || draft.key === draftFrom)) return draft.text;
     return readAskDraft(draftFrom ?? draftKey);
   });
+  const requestNow = useRef(request);
+  requestNow.current = request;
   const draftRevision = useRef(0);
   // The words heard so far and not final yet, shown at the end of the box (T4350), followed through typed edits.
   const interimNow = useRef<Interim>(noInterim());
@@ -326,19 +342,29 @@ export function Ask({
   // The next waiting request, once the app is in place and the box is free: out of the list
   // first, so another page does not take it too.
   const taking = useRef(false);
-  // Only a page someone is looking at takes it, so two open tabs do not both take the first.
-  const next =
-    !guiding && !making && !busy && !proposal && document.visibilityState === "visible"
-      ? waiting[0]
-      : undefined;
+  /** The waiting request that could not be taken: left alone until the person sends something. */
+  const notTaken = useRef<string>(undefined);
   useEffect(() => {
+    // Only a page someone is looking at takes it, so two open tabs do not both take the first.
+    if (guiding || making || busy || proposal || document.visibilityState !== "visible") return;
+    const next = nextWaiting(waiting, requestNow.current, notTaken.current);
     if (next === undefined || taking.current) return;
     taking.current = true;
+    requestNow.current = next;
     setRequest(next);
     const revision = draftRevision.current;
     void api
       .waiting({ remove: 0 })
-      .then(() => propose(next, revision))
+      .then(
+        () => propose(next, revision),
+        (error: Error) => {
+          notTaken.current = next;
+          clearRequest(revision);
+          setOutput(
+            `I could not start on your waiting request "${next}" (${error.message}). I try it again after the next thing you send me, or when you reload the page.`,
+          );
+        },
+      )
       .finally(() => {
         taking.current = false;
       });
@@ -420,37 +446,12 @@ export function Ask({
     setOutput("");
     setLocal(undefined);
     setDocs(undefined);
-    // Smith looks in the docs for every request (studio-v3.md §2, T755): the parts found go with
-    // it so the model answers from them (A 152), and are shown beside the answer to a question.
     // Only the latest question's hits are shown, however the index's loading falls.
     const asked = ++docsAsked.current;
-    const question = asksTheDocs(text);
-    let found: DocsHit[] = [];
-    if (trace) {
-      // A question's search phrases from the cheapest model, asked beside the index (T755).
-      const phrases = question ? api.docsPhrases(text) : Promise.resolve([] as string[]);
-      const searched = Promise.all([docsIndex(), phrases]).then(
-        ([index, words]) => {
-          // A question gets five parts, a change three: its prompt is small (T844 D).
-          const hits = searchDocs(index, text, words, question ? 5 : 3);
-          if (question && asked === docsAsked.current) setDocs(hits);
-          return hits;
-        },
-        () => {
-          if (question && asked === docsAsked.current) setDocs("unreachable");
-          return [];
-        },
-      );
-      // The question waits a moment for the docs, not longer: Smith answers without them then.
-      found = await Promise.race([
-        searched,
-        new Promise<DocsHit[]>((done) => setTimeout(() => done([]), 2500)),
-      ]);
-    }
     try {
       const sent = `${Date.now()}-${Math.random()}`;
       setTurn(sent);
-      const next = await api.ask(text, {
+      const around: AskAround = {
         turn: sent,
         scope,
         conversation: [
@@ -461,10 +462,14 @@ export function Ask({
             : []),
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
-        docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
         ...(place ? { place } : {}),
         ...(dictated ? { dictated: true } : {}),
-      });
+      };
+      const next = trace
+        ? await askInOrder(text, around, (found) => {
+            if (asked === docsAsked.current) setDocs(found);
+          })
+        : await api.ask(text, { ...around, docs: [] });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
       setProposal(next);
@@ -478,7 +483,7 @@ export function Ask({
           : next.kind === "none"
             ? next.reason
             : next.kind === "failed"
-              ? plainFailure(next.message)
+              ? plainFailure(next)
               : next.kind === "paused"
                 ? pausedWords(next.paused)
                 : undefined;
@@ -516,8 +521,6 @@ export function Ask({
   // Speech (smith-speech.md, step 1): what is heard goes into the box, and is sent a moment
   // after listening ends during a call unless the box is touched meanwhile.
   const sendLater = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const requestNow = useRef(request);
-  requestNow.current = request;
   const sendNow = useRef<() => void>(() => {});
   const guidingNow = useRef(guiding);
   guidingNow.current = guiding;
@@ -627,8 +630,11 @@ export function Ask({
           ? [
               `${usageReceipt(proposal.usage, "done")}.`,
               ...((proposal.kind === "change" && proposal.warnings) || []),
+              ...(result.recovered ? [result.recovered] : []),
             ].join(" ")
-          : result.output,
+          : result.ok
+            ? result.output
+            : plainRefusal(result),
       );
       if (result.retry) return;
       // The part of a plan is in: what is left of it is asked about next, with the request it is of.
@@ -672,7 +678,14 @@ export function Ask({
     setBuilding(true);
     try {
       const result = await api.buildPlan(id, scope);
-      setOutput(result.ok ? `Done. ${result.output}` : "");
+      // Not now, to the question about an interrupted change: the plan stands.
+      if (result.cutOff) {
+        setOutput(result.output);
+        return;
+      }
+      setOutput(
+        result.ok ? [`Done. ${result.output}`, result.recovered].filter(Boolean).join(" ") : "",
+      );
       setProposal(
         result.ok
           ? undefined
@@ -776,6 +789,19 @@ export function Ask({
                       : docs || local
                         ? "pointing"
                         : "waiting";
+  // An idea never comes unasked while Smith answers, waits for one, or has something to say first.
+  if (ideas)
+    ideas.smithTaken.current =
+      !questionVisible ||
+      quiet ||
+      busy ||
+      history.busy ||
+      history.waiting ||
+      Boolean(
+        proposal || asking || optionalQuestion || request.trim() || waiting.length || asked,
+      ) ||
+      speech.listening ||
+      speech.call !== "idle";
   const box = useRef<HTMLTextAreaElement>(null);
   // Offered words wait until the box is shown, takes typing and no waiting request is due.
   const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
@@ -819,7 +845,7 @@ export function Ask({
               onStyle?.(placed, asked);
             } else {
               dismissQuestion(proposal.id);
-              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed.message));
+              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed));
             }
           },
           (error: Error) => setOutput(error.message),
@@ -835,8 +861,11 @@ export function Ask({
   const holding = busy || history.busy;
   const send = () => {
     if (guiding || holding || !request.trim()) return;
+    notTaken.current = undefined;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    ideas?.acted();
+    ideas?.clear();
     if (proposal?.kind === "question") {
       answerQuestion(request.trim());
       return;
@@ -861,6 +890,13 @@ export function Ask({
     if (said !== undefined && onFeedback) {
       setRequest("");
       onFeedback(said);
+      return;
+    }
+    if (!making && ideas && asksForIdea(request)) {
+      setRequest("");
+      setLocal(undefined);
+      setOutput("");
+      void ideas.ask();
       return;
     }
     if (!making && history.interrupt(request.trim())) {
@@ -1059,7 +1095,15 @@ export function Ask({
       )}
       <ChatLog label="Conversation with Smith">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
-        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} onOpenChange={onWhichAi} />}
+        {ai && (
+          <AiNotice
+            to={ai}
+            unread={aiUnread}
+            eu={Boolean(aiEu)}
+            privacy={aiPrivacy}
+            onOpenChange={onWhichAi}
+          />
+        )}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
@@ -1082,6 +1126,7 @@ export function Ask({
             overlay={overlay}
             runsAt={runsLine ? runsAt : undefined}
             previewRuns={previewRuns}
+            previewStuck={previewStuck}
             onNext={show.next}
             onSkip={show.stop}
             onShow={onClose}
@@ -1156,8 +1201,15 @@ export function Ask({
                   speech.stopSpeaking();
                   last.current = undefined;
                   setRequest("");
-                } else if (trace)
-                  say(request.trim(), proposal.kind === "plan" ? leftOut(proposal) : "Discarded.");
+                } else {
+                  if (trace)
+                    say(
+                      request.trim(),
+                      proposal.kind === "plan" ? leftOut(proposal) : "Discarded.",
+                    );
+                  // The discarded request's own words do not hold up the ones that wait.
+                  if (waiting.length > 0) clearRequest(proposalRevision.current);
+                }
                 setProposal(undefined);
               }}
               onPart={() => void takePart()}
@@ -1254,6 +1306,20 @@ export function Ask({
           <StudioQuestionCard question={optionalQuestion} stopSpeaking={speech.stopSpeaking} />
         )}
         {history.view}
+        {ideas?.view && !making && !quiet && (
+          <IdeaLine
+            view={ideas.view}
+            notes={ready?.notes ?? []}
+            disabled={holding || Boolean(proposal)}
+            onOpen={() => void ideas.open()}
+            onPass={() => void ideas.pass()}
+            onAdd={(answer) => {
+              onBeginChange?.();
+              void ideas.add(answer);
+            }}
+            onNotes={() => setLocal("next")}
+          />
+        )}
         {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
         {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
       </ChatLog>
@@ -1371,7 +1437,14 @@ export function Ask({
                 resting={!busy && Boolean(request.trim())}
                 leftOpen={leftOpen}
                 onReask={setReasked}
+                ideas={ideas !== undefined}
                 onPick={(prompt) => {
+                  ideas?.clear();
+                  if (prompt === "idea") {
+                    setLocal(undefined);
+                    void ideas?.ask();
+                    return;
+                  }
                   // The box gets the start of the request and the cursor after it.
                   if (prompt === "add") {
                     setRequest("Help me add ");

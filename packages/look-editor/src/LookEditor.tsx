@@ -3,7 +3,7 @@
 // beside it on request), the fit lines and the problems under it. A change
 // computes the theme's CSS here and posts it to every frame (the preview's runtime swaps it in);
 // nothing is regenerated until Save adds the theme.
-import { themeCss } from "@smithable/adapter-tanstack";
+import { themeCss } from "@smithable/adapter-tanstack/themes";
 import {
   builtInThemes,
   contrast,

@@ -53,7 +53,7 @@ export function Review({
       )}
       {decided.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold">{w.reviewDecided}</h2>
+          <h2 className="text-lg">{w.reviewDecided}</h2>
           <ul className="divide-y rounded-md border text-sm">
             {decided.map((item) => (
               <li key={item.id} data-part="decided" className="flex flex-wrap gap-x-3 px-4 py-2">
@@ -134,7 +134,7 @@ function Waiting({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={500}
-              className="mt-1 block w-full rounded-md border bg-background p-2"
+              className="mt-1 block w-full rounded-md border border-input bg-background p-2"
             />
           </label>
           <div className="flex gap-2">

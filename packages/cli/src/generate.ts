@@ -1,43 +1,62 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type ColumnConversion,
+  type ColumnFill,
+  convertColumns,
   copyKeptColumns,
+  customPageSource,
   dropTakenColumn,
   dropTakenTablesSql,
+  emptyTrashSql,
+  fillColumns,
   generateApp,
   inTurn,
-  quoteReferences,
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
   STACK_PROFILE,
+  trashKinds,
+  wholeReferences,
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
+import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
+import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
-import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
+import { looseColumns } from "./loose-columns.js";
+import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
-import { treeText } from "./secrets.js";
+import { readTreeText, treeText } from "./secrets.js";
+import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
-import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
+import {
+  changeTree,
+  copyCoderPackages,
+  removeTree,
+  type TreeChange,
+  writeTreeFile,
+} from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
+/** A line stands alone in these, so what one lacks can be said line by line. */
+const IGNORE_FILES = new Set([".gitignore", ".dockerignore"]);
 // These stubs import a per-concept generated contract. Incoming stubs use the
 // app's database and shared kit; custom pages and sections use shared props.
 const CONTRACT_STUB = /^src\/custom\/(actions|queries)\/[a-z][a-z0-9-]*\.ts$/;
@@ -47,6 +66,8 @@ interface FileRecord {
   files: Record<string, string>;
   /** Stubs actually created by the generator and their original content hashes. */
   contractStubs?: Record<string, string>;
+  /** Customized pages: each copy's file and the hash of the page Smithable would write there now. */
+  copies?: Record<string, string>;
 }
 
 export interface GenerateFlags {
@@ -58,6 +79,8 @@ export interface GenerateFlags {
   force: boolean;
   /** Hand-edited files that may be overwritten anyway, because their edit moved elsewhere. */
   overwrite?: string[];
+  /** Hand-edited files left as they are, and still recorded as edited: their edit moves next. */
+  keep?: string[];
   /** How to create the migration; operations know about renames and apply it right away. */
   migration?: MigrationPlan;
   /**
@@ -67,6 +90,8 @@ export interface GenerateFlags {
   mayInstall?: () => boolean;
   /** Move the app to this Smithable's stack profile (`smithable upgrade`, which checks it). */
   upgrade?: boolean;
+  /** Statements for a migration of their own, before what the schema needs (carried-names.ts). */
+  carried?: string[];
   /**
    * The packages are in place already and are not this project's to install: its node_modules
    * is a link to another project's with the same packages (an app made beside the one it will
@@ -95,8 +120,18 @@ export interface MigrationPlan {
   models?: { from: string; to: string }[];
   /** A choice field's values that go, and what the records holding them get ("" clears). */
   values?: { model: string; field: string; from: string; to: string }[];
+  /** An undo's required columns, and what records without a value get (fillColumns). */
+  fill?: ColumnFill[];
+  /** The fields that change type, and what their values become (convert-fields.ts). */
+  converts?: ColumnConversion[];
+  /** The kinds of record after the change, for a trash that goes (trash-off.ts). */
+  kinds?: Record<string, string[]>;
+  /** An undo's: the migrations of the change it takes back (taken-back.ts). */
+  takesBack?: string[];
   /** Apply the migration to the dev database now. */
   apply: boolean;
+  /** Run a change and its undo as well, which are else not run: a trial on real records. */
+  trial?: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
   /**
@@ -143,14 +178,15 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
   const files = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     // The same reading as the privacy page's review (privacy-review.ts), so they agree.
     ...contextFacts(contextText),
     ...(Object.keys(packages).length ? { packages } : {}),
     auth,
     ...(plugins?.length ? { plugins } : {}),
     customPages: customPages(dir),
+    ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
+    sectionLoads: sectionLoads(dir),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
@@ -158,6 +194,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),
   });
+  // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
+  const lost = flags.force ? undefined : lostRecord(dir);
+  if (lost) {
+    io.err(lost);
+    return 1;
+  }
   const previous = readRecord(dir);
 
   // Never overwrite or delete a Smithable-owned file that was edited by hand. A file that is
@@ -173,11 +215,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       return text !== writing.get(path) && !(path === OLD_CARD_PATH && text === OLD_CARD);
     })
     .map(([path]) => path)
-    .filter((path) => !flags.overwrite?.includes(path));
+    .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
-        "Move the changes into smithable.yml or src/custom/, or run with --force to overwrite them.\n" +
+        "Move the changes into smithable.yml or src/custom/. To give an edit up, run this in the app's folder, then run this again: the files are written anew, and Git's history keeps your edit.\n" +
+        `  ${giveUp(edited)}\n` +
         edited
           .flatMap((path) => {
             // A page's list route: the edit can move into a custom page.
@@ -189,6 +232,32 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
           })
           .join(""),
     );
+    return 1;
+  }
+
+  // Nor a file of the project's own where Smithable now makes one of the same name: no record
+  // says that Smithable wrote it. One that is already what is written now loses nothing.
+  const own = files
+    .filter(({ path, zone, content }) => {
+      if (zone === "scaffold" || zone === "custom" || Object.hasOwn(previous.files, path))
+        return false;
+      if (flags.overwrite?.includes(path)) return false;
+      const stat = statSync(join(dir, path), { throwIfNoEntry: false });
+      return stat && !(stat.isFile() && readFileSync(join(dir, path), "utf8") === content);
+    })
+    .map((f) => f.path);
+  if (own.length > 0 && !flags.force) {
+    io.err(
+      `These files are the project's own, and Smithable now makes files with the same names:\n${own.map((p) => `  ${p}\n`).join("")}` +
+        "Nothing was written. Give yours another name (code of your own belongs in src/custom/), or run with --force to replace them.\n",
+    );
+    return 1;
+  }
+
+  // An operation applies its own migration, and has asked this of the spec before it.
+  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir);
+  if (byHand) {
+    io.err(byHand);
     return 1;
   }
 
@@ -214,6 +283,15 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
         contractStubs[file.path] = hash(file.content);
         changes.push({ path, data: file.content, fresh: true });
       } else {
+        // The project's own since it was made: an upgrade says what a new app's has that it lacks.
+        if (flags.upgrade && IGNORE_FILES.has(file.path)) {
+          const own = ownFile(path)?.text;
+          const lacking = own === undefined ? [] : linesLacking(own, file.content);
+          if (lacking.length)
+            io.out(
+              `${file.path} is yours and was not changed. A new app's also has: ${lacking.join(", ")}\n`,
+            );
+        }
         if (existsSync(path)) continue;
         changes.push({ path, data: file.content });
       }
@@ -221,7 +299,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       changed.push(file.path);
       continue;
     }
-    next.files[file.path] = hash(file.content);
+    const recorded = flags.keep?.includes(file.path) ? previous.files[file.path] : undefined;
+    next.files[file.path] = recorded ?? hash(file.content);
+    if (recorded) continue;
     if (existsSync(path) && readFileSync(path, "utf8") === file.content) continue;
     changes.push({ path, data: file.content });
     written++;
@@ -266,6 +346,25 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     return 1;
   }
   next.contractStubs = contractStubs;
+  const customized = new Set(customPages(dir));
+  next.copies = Object.fromEntries(
+    ir.pages
+      .filter(
+        (p) =>
+          customized.has(p.id) && (p.pattern.kind === "crud" || p.pattern.kind === "dashboard"),
+      )
+      .map((p) => [
+        `src/custom/pages/${p.id}.tsx`,
+        hash(
+          customPageSource(ir, p.id, {
+            smithableVersion: "",
+            auth,
+            ...(content ? { content } : {}),
+            ...(ux ? { ux } : {}),
+          }),
+        ),
+      ]),
+  );
   for (const path of removed) changes.push({ path: join(dir, path), data: null });
   for (const [path, sha256] of removedStubs) {
     changes.push({ path: join(dir, path), data: null, removeIf: { root: dir, sha256 } });
@@ -293,6 +392,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     flags.installed,
     flags.writes,
     flags.mayInstall,
+    flags.carried,
   );
 }
 
@@ -379,6 +479,7 @@ export async function runTools(
   installed = false,
   writes?: ProjectWrites,
   mayInstall?: () => boolean,
+  carried?: string[],
 ): Promise<number> {
   const needs = (test: (path: string) => boolean) => !changed || changed.some(test);
   const reason = installed
@@ -388,7 +489,9 @@ export async function runTools(
   const schema =
     needs((p) => p === "src/db/schema.ts") ||
     (migration?.renames.length ?? 0) > 0 ||
-    (migration?.models?.length ?? 0) > 0;
+    (migration?.models?.length ?? 0) > 0 ||
+    // A text and a date have the same column: only the values change.
+    (migration?.converts?.length ?? 0) > 0;
 
   const run = (args: string[]) => {
     const [command, rest] =
@@ -414,7 +517,10 @@ export async function runTools(
   }
   // A failed install is timed too: the change that is put back says how long it tried.
   const finishInstall =
-    install && writes ? writes.watch(() => [join(dir, "pnpm-lock.yaml")]) : undefined;
+    install && writes
+      ? // pnpm may edit the workspace file as well (applyOverrides).
+        writes.watch(() => ["pnpm-lock.yaml", "pnpm-workspace.yaml"].map((f) => join(dir, f)))
+      : undefined;
   let ok: boolean;
   try {
     if (!install) ok = true;
@@ -445,18 +551,28 @@ export async function runTools(
         );
         return 1;
       }
+      const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
+      const kinds = ir ? trashKinds(ir) : {};
+      if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
       if (made === undefined) {
-        if (!migrate(dir, migration, run)) return 1;
-        // drizzle-kit stamps the clock, which may have been put back since the last migration.
-        try {
-          raiseJournalTimes(journal, known);
-        } catch (error) {
-          io.err(
-            `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
-          );
-          return 1;
-        }
+        const whole = stagedMigrations(dir, (stage) => {
+          const out = ["--out", `${STAGE}/drizzle`, ...KIT];
+          const kit = (args: string[]) => run(["exec", "drizzle-kit", "generate", ...out, ...args]);
+          if (!migrate(stage, migration, kit, carried, kinds)) return false;
+          // drizzle-kit stamps the clock, which may have been put back since the last migration.
+          try {
+            raiseJournalTimes(join(stage, "drizzle", "meta", "_journal.json"), known);
+          } catch (error) {
+            io.err(
+              `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
+            );
+            return false;
+          }
+          sayTakenBack(stage, known, migration?.takesBack);
+          return true;
+        });
+        if (!whole) return 1;
       }
     } finally {
       finish?.();
@@ -472,22 +588,34 @@ export async function runTools(
   }
   lap("route generator");
   if (schema && migration?.apply) {
-    // Here, or (undefined) by the app's own database module, in a process of its own.
-    let applied = await steps.applyMigrations();
-    if (applied === undefined) {
-      applied = run(["exec", "tsx", "src/db/index.ts"]);
-      // The app's own startup ran them in a process of its own: success only once a read-only
-      // look says every journal entry is in the database; not known is not a success.
-      if (applied && (await steps.verifyMigrations()) !== true) {
-        io.err("Could not confirm that every migration was applied; the change is stopped.\n");
-        applied = false;
-      }
-    }
+    const applied = await applyPending(dir, io, steps, migration);
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;
     lap("migration");
   }
   return 0;
+}
+
+/** Brings the dev database up to date with the project's migrations. */
+export async function applyPending(
+  dir: string,
+  io: Io,
+  steps = stepsFor(dir, io),
+  migration?: MigrationPlan,
+): Promise<boolean> {
+  // Here, or (undefined) by the app's own database module, in a process of its own.
+  const applied = await steps.applyMigrations(migration);
+  if (applied !== undefined) return applied;
+  const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
+  if (exec(command, args, dir) !== 0) {
+    io.err("`pnpm exec tsx src/db/index.ts` failed.\n");
+    return false;
+  }
+  // The app's own startup ran them in a process of its own: success only once a read-only
+  // look says every journal entry is in the database; not known is not a success.
+  if ((await steps.verifyMigrations()) === true) return true;
+  io.err("Could not confirm that every migration was applied; the change is stopped.\n");
+  return false;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -535,6 +663,55 @@ function migrationOutputs(dir: string, journal: string): string[] {
   }
 }
 
+/** Where drizzle-kit's command line writes, and what it is told of the app, as createMigration has it. */
+const STAGE = "data/.smithable/migrating";
+const KIT = ["--dialect", "sqlite", "--schema", "./src/db/schema.ts", "--casing", "snake_case"];
+
+/**
+ * Has migrations made in a copy of the project's own, and moves in what is new, the journal last.
+ * drizzle-kit lists a migration before it is whole (a rename is written into an empty one), and the
+ * app's server may start at any moment and apply what is listed (T5788). The journal is renamed into
+ * place, never read half; where the move stops before that, what it brought goes again (T5796).
+ */
+function stagedMigrations(dir: string, make: (stage: string) => boolean): boolean {
+  const [stage, own] = [join(dir, STAGE), join(dir, "drizzle")];
+  const made = join(stage, "drizzle");
+  removeTree(stage);
+  try {
+    if (existsSync(own)) copyCoderPackages(own, made);
+    if (!make(stage)) return false;
+    const files = existsSync(made)
+      ? readdirSync(made, { recursive: true, encoding: "utf8" }).filter((f) =>
+          /\.(sql|json)$/.test(f),
+        )
+      : [];
+    const journal = join("meta", "_journal.json");
+    const beside = join(own, `${journal}.new`);
+    const changes = [...files.filter((f) => f !== journal), journal].flatMap((file) => {
+      const [path, data] = [join(own, file), readTreeText(join(made, file))];
+      if (data === undefined || data === readTreeText(path)) return [];
+      return file === journal
+        ? [
+            { path: beside, data },
+            { path, from: beside },
+          ]
+        : [{ path, data }];
+    });
+    const fresh = changes.map(({ path }) => path).filter((path) => !existsSync(path));
+    try {
+      changeTree(changes);
+    } catch (error) {
+      // Not when the journal is in place and lists them: the child that moved them can end badly after.
+      if (readTreeText(join(own, journal)) !== readTreeText(join(made, journal)))
+        changeTree([...fresh, beside].map((path) => ({ path, data: null })));
+      throw error;
+    }
+    return true;
+  } finally {
+    removeTree(stage);
+  }
+}
+
 /**
  * Creates the migration for a schema change: drizzle-kit, with renames as custom SQL, when
  * drizzle-kit's API does not load here (tool-steps' createMigration does it in this process).
@@ -544,16 +721,23 @@ function migrationOutputs(dir: string, journal: string): string[] {
 function migrate(
   dir: string,
   migration: MigrationPlan | undefined,
-  run: (args: string[]) => boolean,
+  /** drizzle-kit's `generate`, with these options. */
+  kit: (args: string[]) => boolean,
+  carried: string[] = [],
+  kinds: Record<string, string[]> = {},
 ): boolean {
+  if (carried.length) {
+    if (!kit(["--custom", "--name", "carry_names"])) return false;
+    writeTreeFile(
+      join(dir, "drizzle", `${latestMigration(dir)}.sql`),
+      carried.join("\n--> statement-breakpoint\n"),
+    );
+  }
   // A renamed model becomes a custom migration with RENAME TABLE (and its indexes under their
   // new names), the snapshot describing the renamed tables, so drizzle-kit never sees a dropped
   // table and a new one.
   for (const renamed of inTurn(migration?.models ?? [])) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A newer model on the name goes first (an older version applied).
@@ -570,34 +754,26 @@ function migrate(
   // A rename becomes a custom migration with RENAME COLUMN, so drizzle-kit never sees a
   // drop plus an add (which it would ask about) and the data is kept.
   for (const rename of inTurn(migration?.renames ?? [], (r) => r.model)) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A rename back onto a name a newer column has taken drops that column first.
     const taken = dropTakenColumn(treeText(snapshot), rename.model, rename.to, rename.reference);
+    const before = taken?.snapshot ?? treeText(snapshot);
     writeTreeFile(
       join(dir, "drizzle", `${tag}.sql`),
       [
         ...(taken?.sql ?? []),
-        renameColumnSql(rename.model, rename.from, rename.to, rename.reference),
+        ...renameColumnSql(before, rename.model, rename.from, rename.to, rename.reference),
       ].join("--> statement-breakpoint\n"),
     );
     writeTreeFile(
       snapshot,
-      renameInSnapshot(
-        taken?.snapshot ?? treeText(snapshot),
-        rename.model,
-        rename.from,
-        rename.to,
-        rename.reference,
-      ),
+      renameInSnapshot(before, rename.model, rename.from, rename.to, rename.reference),
     );
   }
   const name = migration ? ["--name", migration.name] : [];
-  // The new migration, if any, with its references quoted (quoteReferences) and a rebuilt table
+  // The new migration, if any, with its references whole (wholeReferences) and a rebuilt table
   // copying only the columns it had (copyKeptColumns).
   const newest = () => {
     try {
@@ -607,20 +783,49 @@ function migrate(
     }
   };
   const before = newest();
-  if (!run(["exec", "drizzle-kit", "generate", ...name])) return false;
+  // A unique field's values are converted in a rebuilt table: drizzle-kit reads the snapshot that
+  // says so, which is then put back as it was.
+  const last = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
+  const was = last && existsSync(last) ? treeText(last) : undefined;
+  if (last && was) writeTreeFile(last, rebuiltFor(was, migration?.converts));
+  const ran = kit(name);
+  if (last && was) writeTreeFile(last, was);
+  if (!ran) return false;
   let tag = newest();
+  // Values converted where no table is rebuilt (convertColumns).
+  let own = convertColumns([], migration?.converts, migration?.fill);
   if (tag && tag !== before) {
     const file = join(dir, "drizzle", `${tag}.sql`);
-    const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
-    const sql = quoteReferences(treeText(file));
-    writeTreeFile(file, from && existsSync(from) ? copyKeptColumns(sql, treeText(from)) : sql);
+    const now = JSON.parse(
+      treeText(join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`)),
+    ) as Parameters<typeof wholeReferences>[1];
+    const sql = wholeReferences(treeText(file), now);
+    const fills = [...(migration?.fill ?? [])];
+    if (was && sql.includes("`__new_"))
+      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), was));
+    const [text = "", ...rest] = convertColumns(
+      [fillColumns(was ? copyKeptColumns(sql, was) : sql, fills)],
+      migration?.converts,
+      migration?.fill,
+    );
+    own = rest;
+    // A trash that goes is emptied while its columns still say what is in it.
+    const emptied = was ? emptyTrashSql(was, now, kinds) : [];
+    writeTreeFile(file, [...emptied, text].join("--> statement-breakpoint\n"));
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
-  const updates = valueSql(migration);
+  const updates = [...own, ...valueSql(migration)];
+  // An undo with nothing to write is written all the same (nothingSql).
+  if (!updates.length && before && tag === before) {
+    const place = journalTags(dir).length;
+    const tables = tablesAt(dir, place - 1);
+    if (tables && takesBackLine(dir, place, migration?.takesBack, tables))
+      updates.push(...nothingSql(tables));
+  }
   if (updates.length) {
     if (!tag || tag === before) {
-      if (!run(["exec", "drizzle-kit", "generate", "--custom", ...name])) return false;
+      if (!kit(["--custom", ...name])) return false;
       tag = newest();
     }
     const file = join(dir, "drizzle", `${tag}.sql`);
@@ -660,12 +865,16 @@ export function declaredPackages(dir: string): Record<string, string> | string {
 
 /** The tag of the newest migration, e.g. "0003_rename_notes". */
 function latestMigration(dir: string): string {
+  const last = journalTags(dir).at(-1);
+  if (!last) throw new Error("No migrations found.");
+  return last;
+}
+
+function journalTags(dir: string): string[] {
   const journal = JSON.parse(treeText(join(dir, "drizzle", "meta", "_journal.json"))) as {
     entries: { tag: string }[];
   };
-  const last = journal.entries[journal.entries.length - 1];
-  if (!last) throw new Error("No migrations found.");
-  return last.tag;
+  return journal.entries.map((e) => e.tag);
 }
 
 /** The app card's server function as it was written before it moved to src/lib (T1236). */
@@ -684,24 +893,56 @@ export const appCard = createServerFn().handler(async () => {
 });
 `;
 
+/**
+ * Why the record of what Smithable wrote cannot be used in a project that must have one, or
+ * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
+ * project that was generated before, as its lock says, readable or not.
+ */
+function lostRecord(dir: string): string | undefined {
+  const there = existsSync(join(dir, RECORD));
+  if (there ? savedRecord(dir) : !existsSync(join(dir, "smithable.lock"))) return undefined;
+  return (
+    `${RECORD} ${there ? "cannot be read" : "is missing"}: it says which files Smithable wrote, and without it your edits of them cannot be told from Smithable's own text. Nothing was written.\n` +
+    `Get it back from Git (git checkout HEAD -- ${RECORD}), or run with --force to write every file of Smithable's anew.\n`
+  );
+}
+
 export function readRecord(dir: string): FileRecord {
+  return savedRecord(dir) ?? { files: {} };
+}
+
+/** The record as saved; undefined when there is none, or any part of it is not what one holds. */
+function savedRecord(dir: string): FileRecord | undefined {
   try {
-    const saved = JSON.parse(treeText(join(dir, RECORD))) as {
-      files: Record<string, string> | { path: string; sha256: string }[];
-      contractStubs?: { path: string; sha256: string }[];
-    };
-    // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
-    return {
-      files: Array.isArray(saved.files)
-        ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
-        : saved.files,
-      ...(Array.isArray(saved.contractStubs)
-        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
-        : {}),
-    };
+    const saved = JSON.parse(treeText(join(dir, RECORD)));
+    const files = hashes(saved?.files);
+    const contractStubs = saved?.contractStubs && hashes(saved.contractStubs);
+    const copies = saved?.copies && hashes(saved.copies);
+    if (!files || (saved.contractStubs !== undefined && !contractStubs)) return undefined;
+    if (saved.copies !== undefined && !copies) return undefined;
+    return { files, ...(contractStubs ? { contractStubs } : {}), ...(copies ? { copies } : {}) };
   } catch {
-    return { files: {} };
+    return undefined;
   }
+}
+
+/**
+ * Paths and their hashes: a list of { path, sha256 }; records written before 2026-09-28 map paths
+ * to hashes. Undefined when an entry is neither.
+ */
+function hashes(saved: unknown): Record<string, string> | undefined {
+  if (!saved || typeof saved !== "object") return undefined;
+  const entries: unknown[][] = Array.isArray(saved)
+    ? saved.map((f) => [f?.path, f?.sha256])
+    : Object.entries(saved);
+  const whole = entries.every(
+    ([path, sha256]) =>
+      typeof path === "string" &&
+      path !== "" &&
+      typeof sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(sha256),
+  );
+  return whole ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -709,12 +950,16 @@ export function readRecord(dir: string): FileRecord {
  * like an API key to secret scanners, and a finding must be avoided, not suppressed.
  */
 function serializeRecord(record: FileRecord): string {
-  const files = Object.entries(record.files).map(([path, sha256]) => ({ path, sha256 }));
-  const contractStubs = Object.entries(record.contractStubs ?? {}).map(([path, sha256]) => ({
-    path,
-    sha256,
-  }));
-  return `${JSON.stringify(contractStubs.length ? { files, contractStubs } : { files }, null, 2)}\n`;
+  const entries = (map: Record<string, string> = {}) =>
+    Object.entries(map).map(([path, sha256]) => ({ path, sha256 }));
+  const contractStubs = entries(record.contractStubs);
+  const copies = entries(record.copies);
+  const saved = {
+    files: entries(record.files),
+    ...(contractStubs.length ? { contractStubs } : {}),
+    ...(copies.length ? { copies } : {}),
+  };
+  return `${JSON.stringify(saved, null, 2)}\n`;
 }
 
 function hash(text: string | Buffer): string {
@@ -725,12 +970,29 @@ export function hashFile(path: string): string {
   return hash(readFileSync(path, "utf8"));
 }
 
-/** Pages with their own component in src/custom/pages/<page>.tsx. */
-export function customPages(dir: string): string[] {
-  const pages = join(dir, "src", "custom", "pages");
-  if (!existsSync(pages)) return [];
-  return readdirSync(pages)
-    .filter((f) => f.endsWith(".tsx"))
-    .map((f) => f.slice(0, -4))
+/**
+ * The commands that give up hand edits, committed or not: the edit is committed first, so Git keeps
+ * it, then the files are removed. Only these paths go into the commits, whatever else is staged, and
+ * each is taken as it is written ("[id].tsx" is one file).
+ */
+function giveUp(paths: string[]): string {
+  const these = paths.map((p) => `':(literal)${p.replaceAll("'", "'\\''")}'`).join(" ");
+  return `git add -- ${these} && (git diff --cached --quiet -- ${these} || git commit -qm "Keep hand edits" -- ${these}) && git rm -q -- ${these} && git commit -qm "Give up hand edits" -- ${these}`;
+}
+
+/** The names of the files in a folder of src/custom/ that end so, without the end. */
+function customNames(dir: string, folder: string, end: string): string[] {
+  const at = join(dir, "src", "custom", folder);
+  if (!existsSync(at)) return [];
+  return readdirSync(at)
+    .filter((f) => f.endsWith(end))
+    .map((f) => f.slice(0, -end.length))
     .sort();
 }
+
+/** Pages with their own component in src/custom/pages/<page>.tsx. */
+export const customPages = (dir: string): string[] => customNames(dir, "pages", ".tsx");
+
+/** Sections of the project's own that load records: src/custom/sections/<Component>.load.server.ts. */
+export const sectionLoads = (dir: string): string[] =>
+  customNames(dir, "sections", ".load.server.ts");

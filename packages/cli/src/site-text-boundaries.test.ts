@@ -71,6 +71,25 @@ test("separate buttons, links, headings and captions make no name", () => {
     expect(names(body), body).toEqual([]);
 });
 
+test("two labels only a screen reader says make no name (T5341)", () => {
+  const close = '<button aria-label="Close"><svg></svg></button>';
+  for (const body of [
+    `<p>Our team</p><img src="/a.jpg" alt="Photo">${close}<a aria-label="Show more" href="/b"></a>`,
+    `<dialog aria-label="Photo">${close}<img src="/a.jpg" alt=""></dialog><a aria-label="Show more" href="/b"></a>`,
+  ])
+    expect(names(body), body).toEqual([]);
+  // What is no label is read as before, and so is a label after any other attribute.
+  for (const body of [
+    '<button aria-label="Owner">x</button><button aria-label="Anna Berglund">y</button>',
+    '<button aria-label="Owner Anna">x</button><button aria-label="Berglund">y</button>',
+    '<img src="/a.jpg" alt="Owner Anna"><button aria-label="Berglund has run it">y</button>',
+  ])
+    expect(names(body), body).toContainEqual(expect.stringContaining("Anna Berglund"));
+  // A page that writes a mark itself is read as before.
+  const own = page(`<img alt="${MARK} x">${close}<a aria-label="Show more"></a>`);
+  expect(visibleSourceText(own)).toContain("Close Show more");
+});
+
 test("a name held before is still held", () => {
   for (const body of held)
     expect(names(body), body).toContainEqual(expect.stringContaining("Anna Berglund"));

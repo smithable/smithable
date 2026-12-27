@@ -7,13 +7,14 @@ import {
   type CalculatorIR,
   type FieldIR,
   type FieldValue,
+  isSound,
   storesFiles,
   storesPictures,
 } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
 import type { JsonSchema } from "../section.js";
-import { checkModelFormulas, readField } from "../sections/models.js";
+import { checkExampleValue, checkModelFormulas, readField } from "../sections/models.js";
 import { calculatorOperations } from "../sections/page-operations.js";
 import { didYouMean } from "../suggest.js";
 
@@ -66,10 +67,17 @@ export function readCalculator(
     ctx.error(node, "missing-key", `${capitalize(where)} needs "fields": its inputs and results.`);
     return undefined;
   }
+  // Judged by its own fields: a model's field that cannot be read says nothing about these.
+  const unreadField = ctx.unreadField;
+  ctx.unreadField = false;
+  let unread = false;
   const fields: FieldIR[] = [];
   for (const entry of mapEntries(ctx, fieldsEntry.value, `the fields of ${where}`) ?? []) {
     const field = readField(ctx, name, entry);
-    if (!field) continue;
+    if (!field) {
+      unread = true;
+      continue;
+    }
     const fieldWhere = `field "${name}.${field.name}"`;
     const unfit =
       field.type.kind === "relation"
@@ -77,7 +85,7 @@ export function readCalculator(
         : storesPictures(field)
           ? "cannot be a picture"
           : storesFiles(field)
-            ? "cannot be a document"
+            ? `cannot be a ${isSound(field) ? "sound" : "document"}`
             : field.unique
               ? "cannot be unique"
               : field.required && !field.formula
@@ -89,10 +97,12 @@ export function readCalculator(
         "invalid-field",
         `${capitalize(fieldWhere)} in a calculator ${unfit}.`,
       );
+      unread = true;
       continue;
     }
     fields.push(field);
   }
+  ctx.unreadField = unread;
   if (!fields.some((f) => f.formula))
     ctx.warning(
       fieldsEntry.keyNode,
@@ -143,9 +153,16 @@ export function readCalculator(
             continue;
           }
           const value = isScalarNode(v.value) ? v.value.value : undefined;
-          if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
-            values[v.key] = value;
-          else
+          if (
+            typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean"
+          ) {
+            if (
+              checkExampleValue(ctx, v.value, `"${v.key}" in an example of ${where}`, field, value)
+            )
+              values[v.key] = value;
+          } else
             ctx.error(
               v.value,
               "invalid-value",
@@ -161,6 +178,7 @@ export function readCalculator(
   }
   // The formulas, defaults and cycles, as for a model, over the calculator's own fields.
   checkModelFormulas(ctx, { name, fields }, []);
+  ctx.unreadField = unreadField;
   return { fields, examples };
 }
 

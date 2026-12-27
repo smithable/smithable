@@ -34,4 +34,4 @@ pages:
       aside: summary
 
 tones:
-  Order.status: { shipped: success, canceled: danger }
+  Order.status: { shipped: success, cancelled: danger }

@@ -59,7 +59,7 @@ export function Wizard({
   kind,
   run,
   words,
-  models = [],
+  models,
   onClose,
   closeFromDialog,
   onCreated,
@@ -70,7 +70,7 @@ export function Wizard({
   run: Run;
   words?: Words;
   /** The app's kinds of record: a proposed action on one shows its condition and values as rows. */
-  models?: ModelIR[];
+  models: ModelIR[];
   onClose: () => void;
   closeFromDialog?: RefObject<DraftClose | undefined>;
   /** A reference creator returns a successful, explicitly chosen creation instead of closing. */
@@ -180,7 +180,7 @@ export function Wizard({
       if (!edited) {
         const result = await api.applyProposal(proposal.id);
         ok = result.ok;
-        if (!ok) setRefused(plainRefusal(result.output));
+        if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).
       else {
@@ -194,7 +194,7 @@ export function Wizard({
       }
     } catch (error) {
       ok = false;
-      setRefused(plainRefusal(error instanceof Error ? error.message : String(error)));
+      setRefused(plainRefusal({ output: error instanceof Error ? error.message : String(error) }));
     } finally {
       committing.current = false;
       setCreating(false);
@@ -336,7 +336,7 @@ export function Wizard({
                   onChange={(event) => setChosen(event.target.value)}
                   className="block rounded border border-line px-2 py-1"
                 >
-                  <option value="">Choose the item for this reference</option>
+                  <option value="">Choose what this links to</option>
                   {creations.map((name) => (
                     <option key={name} value={name}>
                       {name}

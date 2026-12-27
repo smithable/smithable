@@ -2,14 +2,17 @@
 import { emptyContent, emptyUx, type PageIR, type SpecIR } from "@smithable/core";
 import {
   attr,
+  type Called,
   crudModel,
   type GenerateOptions,
   guard,
   HEADER,
+  importedAs,
   importList,
   indexPath,
   type Texts,
   texts,
+  withOwnNames,
 } from "../shared.js";
 import { dashboardParts, dashboardRoute } from "./dashboard.js";
 import { listParts, listRoute } from "./list.js";
@@ -165,20 +168,30 @@ export function customRoute(
   page: PageIR & { pattern: { kind: "custom"; component: string } },
   t: Texts,
 ): string {
-  const c = page.pattern.component;
-  const imports = importList()
-    .add("@tanstack/react-router", "createFileRoute")
-    .add("#/generated/pages", "pageAccess")
-    .add("#/kit/page-guard", "guardPage")
-    .add(`#/custom/pages/${c}`, c);
-  return `${HEADER}${imports.render()}
+  const { component } = page.pattern;
+  const write = (called: Called) => {
+    const c = called(component);
+    const imports = importList()
+      .add("@tanstack/react-router", "createFileRoute")
+      .add("#/generated/pages", "pageAccess")
+      .add("#/kit/page-guard", "guardPage")
+      .add(`#/custom/pages/${component}`, importedAs(component, called));
+    return `${HEADER}${imports.render()}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  component: () => (
     <${c} page=${attr(page.id)} ${t.pageHeader(page.id, 6)} />
   ),
 });
 `;
+  };
+  return withOwnNames([component], "own", write, (code) => code);
 }
+
+/** A part a component's first file imports: under another name where the component has its name. */
+const beside = (component: string, part: string) =>
+  part === component
+    ? { from: `${part} as Kit${part}`, as: `Kit${part}` }
+    : { from: part, as: part };
 
 /** The props Smithable passes to a custom page or section, so a renamed text fails to type-check. */
 export const CUSTOM_PROPS = `${HEADER}/** What a page of your own (src/custom/pages/) is given: its name and texts. */
@@ -189,7 +202,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -203,17 +219,19 @@ export interface CustomSectionProps {
 /** A custom page's component as it starts: the page's title and a note where to write it. */
 export const customPageStub = (
   component: string,
+  header = beside(component, "PageHeader"),
+  props = beside(component, "CustomPageProps"),
 ) => `// Your page. Smithable created this file once and never changes it; the route around it (access,
 // menu, texts) is generated from smithable.yml. Read data inside a createServerFn with the
 // functions in #/generated/use/<model>.server, passing them await currentCaller() from
 // #/generated/use/caller.server: they apply the access rules.
-import type { CustomPageProps } from "#/generated/custom";
-import { PageHeader } from "#/kit/AppShell";
+import type { ${props.from} } from "#/generated/custom";
+import { ${header.from} } from "#/kit/AppShell";
 
-export function ${component}({ page, title, subtitle }: CustomPageProps) {
+export function ${component}({ page, title, subtitle }: ${props.as}) {
   return (
     <>
-      <PageHeader page={page} title={title} subtitle={subtitle} />
+      <${header.as} page={page} title={title} subtitle={subtitle} />
       <p className="text-muted-foreground">This page is yours: write it in src/custom/pages/${component}.tsx.</p>
     </>
   );
@@ -223,16 +241,21 @@ export function ${component}({ page, title, subtitle }: CustomPageProps) {
 /** A custom landing section's component as it starts: its title and text in the kit's frame. */
 export const customSectionStub = (
   component: string,
+  frame = beside(component, "Section"),
+  props = beside(component, "CustomSectionProps"),
 ) => `// Your landing section. Smithable created this file once and never changes it; its place on the
-// page and its texts come from smithable.yml and smithable.content.yml.
-import type { CustomSectionProps } from "#/generated/custom";
-import { Section } from "#/kit/Landing";
+// page and its texts come from smithable.yml and smithable.content.yml. To show records, export
+// \`async function load(caller: Caller | null)\` from ${component}.load.server.ts beside this file,
+// reading them with the functions in #/generated/use/<model>.server, and run smithable generate:
+// the page then gives this component what it returns, as \`data\`.
+import type { ${props.from} } from "#/generated/custom";
+import { ${frame.from} } from "#/kit/Landing";
 
-export function ${component}({ name, texts, title, text }: CustomSectionProps) {
+export function ${component}({ name, texts, title, text }: ${props.as}) {
   return (
-    <Section id={name} texts={texts} title={title} text={text}>
+    <${frame.as} id={name} texts={texts} title={title} text={text}>
       <p className="text-muted-foreground">This section is yours: write it in src/custom/sections/${component}.tsx.</p>
-    </Section>
+    </${frame.as}>
   );
 }
 `;

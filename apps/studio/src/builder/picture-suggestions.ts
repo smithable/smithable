@@ -94,10 +94,10 @@ export async function readSuggestions(subject: string, fetcher: Fetch = fetch) {
 /** Why a Keep was refused, in the owner's words. */
 const REFUSED: Record<string, string> = {
   "not-offered": "That picture is no longer offered.",
-  "account-full": "Your library is full: delete a file first.",
+  "account-full": "The media library is full: delete a file first.",
   busy: "The library is busy: try again in a moment.",
   stale: "That picture changed since you saw it. Look at it again before keeping it.",
-  conflict: "Your library holds another copy under this picture's name.",
+  conflict: "The media library holds another copy under this picture's name.",
 };
 const COULD_NOT = "The picture could not be kept: try again.";
 

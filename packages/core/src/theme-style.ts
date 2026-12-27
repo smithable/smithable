@@ -118,12 +118,7 @@ export interface ThemeStyle {
     /** The lines between rows and sections. */
     dividers: "light" | "strong" | "none";
   };
-  buttons: {
-    shape: "rounded" | "pill" | "square";
-    weight: "regular" | "bold";
-    /** The edge of a choice to click (a filter chip, a free time): the dividers' line, or a field's. */
-    choices: "quiet" | "edged";
-  };
+  buttons: { shape: "rounded" | "pill" | "square"; weight: "regular" | "bold" };
   pictures: {
     /** The theme's radius, none, or a circle (for marks and portraits). */
     corners: "theme" | "square" | "round";
@@ -148,7 +143,7 @@ export const DEFAULT_STYLE: ThemeStyle = {
   },
   labels: { case: "none", tracking: "normal" },
   surfaces: { cards: "bordered", sections: "open", dividers: "light", bands: "soft" },
-  buttons: { shape: "rounded", weight: "regular", choices: "quiet" },
+  buttons: { shape: "rounded", weight: "regular" },
   pictures: { corners: "theme", frame: "none", treatment: "natural" },
   tables: { numbers: "normal", rows: "lined" },
   texture: "none",
@@ -170,11 +165,7 @@ export const STYLE_VALUES = {
     dividers: ["light", "strong", "none"],
     bands: ["soft", "strong"],
   },
-  buttons: {
-    shape: ["rounded", "pill", "square"],
-    weight: ["regular", "bold"],
-    choices: ["quiet", "edged"],
-  },
+  buttons: { shape: ["rounded", "pill", "square"], weight: ["regular", "bold"] },
   pictures: {
     corners: ["theme", "square", "round"],
     frame: ["none", "border"],
@@ -206,7 +197,7 @@ export function themeFaces(style: ThemeStyle, body: string): string[] {
 }
 
 /**
- * The style fields of a theme file, over `base` (the defaults, or a preset's shape). `font` is
+ * The style fields of a theme file, over the defaults. `font` is
  * the body font the file named the old way, if any; `fonts.body` says the same. Problems are
  * reported on `ctx`.
  */
@@ -214,20 +205,15 @@ export function readStyle(
   ctx: ParseContext,
   byKey: Map<string, Entry>,
   font: string | undefined,
-  base: ThemeStyle = DEFAULT_STYLE,
 ): { body: string | undefined; style: ThemeStyle } {
   const style: ThemeStyle = {
-    ...(base.headingFont ? { headingFont: base.headingFont } : {}),
-    ...(base.labelsFont ? { labelsFont: base.labelsFont } : {}),
-    ...(base.brandFont ? { brandFont: base.brandFont } : {}),
-    ...(base.cardsFont ? { cardsFont: base.cardsFont } : {}),
-    headings: { ...base.headings },
-    labels: { ...base.labels },
-    surfaces: { ...base.surfaces },
-    buttons: { ...base.buttons },
-    pictures: { ...base.pictures },
-    tables: { ...base.tables },
-    texture: base.texture,
+    headings: { ...DEFAULT_STYLE.headings },
+    labels: { ...DEFAULT_STYLE.labels },
+    surfaces: { ...DEFAULT_STYLE.surfaces },
+    buttons: { ...DEFAULT_STYLE.buttons },
+    pictures: { ...DEFAULT_STYLE.pictures },
+    tables: { ...DEFAULT_STYLE.tables },
+    texture: DEFAULT_STYLE.texture,
   };
   const fontOf = (node: unknown, what: string) => {
     const name = readString(ctx, node as never, what);

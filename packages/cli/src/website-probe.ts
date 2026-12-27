@@ -20,13 +20,51 @@ const cased = (letters: string, like: string) =>
 export const serialized = (value: unknown) =>
   JSON.stringify(value, (_key, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
 
-export function wordProbe(words: Iterable<string>, inputs: unknown) {
+/**
+ * How a held word is stood in for: everywhere; everywhere but inside a longer word of an object's
+ * key ("the" in `theme`, "com" in `incoming`), which the compiler reads by name; or not at all.
+ */
+export type Swap = "all" | "not-in-keys" | "none";
+
+/**
+ * Whether the stretch is only a piece of a longer word, small letters running on before or after
+ * it. "Show" of `showOnSite` is a word of its own, and so is one with a plural ending, which the
+ * compiler may take off.
+ */
+const insideWord = (text: string, start: number, end: number) =>
+  (/\p{L}$/u.test(text.slice(0, start)) && /^\p{Ll}/u.test(text.slice(start))) ||
+  /^\p{Ll}/u.test(text.slice(end).replace(/^e?s(?!\p{Ll})/u, ""));
+
+/** Every string in a value but its objects' keys, and those keys. */
+function textsOf(value: unknown) {
+  const keys = new Set<string>();
+  const values: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") values.push(v);
+    else if (v instanceof Map || v instanceof Set) for (const each of v) walk(each);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v !== null && typeof v === "object")
+      for (const [k, each] of Object.entries(v)) {
+        keys.add(k);
+        walk(each);
+      }
+  };
+  walk(value);
+  return { keys: [...keys], values: folded(JSON.stringify(values)) };
+}
+
+export function wordProbe(
+  words: Iterable<string>,
+  inputs: unknown,
+  /** A word not swapped still stands in the inputs, so it is never proven. */
+  how: (word: string) => Swap = () => "all",
+) {
   const all = [...new Set([...words].map(folded))];
   const held = folded(serialized(inputs));
   // Longest first, so a word inside another is not taken out of it. Under three letters a stand-in
   // would hit too much of the spec: those are checked as ever.
   const swapped = all
-    .filter((word) => /^[a-z]{3,}$/.test(word) && held.includes(word))
+    .filter((word) => /^[a-z]{3,}$/.test(word) && held.includes(word) && how(word) !== "none")
     .sort((a, b) => b.length - a.length);
   // Same length and first letter, so that sorting and line wrapping stay as they were.
   const standIns = swapped.map((word, i) =>
@@ -34,7 +72,23 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
   );
   if (new Set(standIns).size !== standIns.length) return undefined;
 
-  const swap = (text: string) => {
+  /** Whether a word may stay at this place of a key: a piece of a longer one, never itself. */
+  const stays = (word: string, key: string, start: number, end: number) =>
+    how(word) === "not-in-keys" && insideWord(key, start, end);
+  /** Whether any of the inputs, swapped, still holds a word where it may be read as one. */
+  const holds = (probed: unknown) => {
+    const { keys, values } = textsOf(probed);
+    return (word: string) =>
+      values.includes(word) ||
+      keys.some((key) => {
+        const plain = folded(key);
+        for (let i = plain.indexOf(word); i >= 0; i = plain.indexOf(word, i + 1))
+          if (plain.length !== key.length || !stays(word, key, i, i + word.length)) return true;
+        return false;
+      });
+  };
+
+  const swap = (text: string, key = false) => {
     // The text without accents and capitals, and where each of its letters stands in the text.
     let plain = "";
     const at: number[] = [];
@@ -52,8 +106,11 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     swapped.forEach((word, index) => {
       for (let i = plain.indexOf(word); i >= 0; i = plain.indexOf(word, i + 1)) {
         if (taken.subarray(i, i + word.length).includes(1)) continue;
+        const start = at[i] as number;
+        const end = at[i + word.length] as number;
+        if (key && stays(word, text, start, end)) continue;
         taken.fill(1, i, i + word.length);
-        found.push({ start: at[i] as number, end: at[i + word.length] as number, word: index });
+        found.push({ start, end, word: index });
       }
     });
     let out = "";
@@ -78,7 +135,7 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null)
       throw new Error("The compiler's inputs could not be probed.");
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [swap(k), copy(v)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [swap(k, true), copy(v)])) as T;
   };
   const back = new RegExp(standIns.join("|"), "giu");
   // With no held word in the inputs there is nothing to swap, and the output is its own probe.
@@ -89,12 +146,13 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
         )
       : text;
   return {
+    swapped,
     copy,
     restore,
     /** The words no probed input holds any more: where one stands, the engine wrote it. */
     proven(probed: unknown): Set<string> {
-      const left = folded(serialized(probed));
-      return new Set(all.filter((word) => !left.includes(word)));
+      const left = holds(probed);
+      return new Set(all.filter((word) => !left(word)));
     },
     /**
      * Whether a stretch of the probed output is made of words the engine wrote, each of them; a
@@ -104,10 +162,10 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
      * an input may be behind is of unsure origin, and is not the engine's.
      */
     ownWords(probed: unknown): (stretch: string) => boolean {
-      const left = folded(serialized(probed));
+      const left = holds(probed);
       const plural = (word: string) =>
-        [/s$/, /es$/].some((end) => end.test(word) && left.includes(word.replace(end, ""))) ||
-        (word.endsWith("ies") && left.includes(`${word.slice(0, -3)}y`));
+        [/s$/, /es$/].some((end) => end.test(word) && left(word.replace(end, ""))) ||
+        (word.endsWith("ies") && left(`${word.slice(0, -3)}y`));
       const own = new Set([...this.proven(probed)].filter((word) => !plural(word)));
       const part = "\\p{L}\\p{Ll}+";
       const whole = new RegExp(`^${part}(?:(?:[\\s._-]+|(?=\\p{Lu}))${part})*$`, "u");

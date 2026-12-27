@@ -1,5 +1,6 @@
 // The page keys of the ux file (../ux.ts): one reader per key in a table, then a page's checks
 // across its keys.
+
 import { type Document, isScalar, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import {
@@ -10,10 +11,19 @@ import {
   readNameList,
   readString,
 } from "../context.js";
-import type { FieldIR, ModelIR, PageIR, PatternOf, SpecIR } from "../ir.js";
+import {
+  type FieldIR,
+  isLongText,
+  type ModelIR,
+  type PageIR,
+  type PatternOf,
+  type SpecIR,
+  storesPictures,
+} from "../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
 import { pageModel } from "../patterns.js";
+import { missingIn, missingName } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 import type { ThemeIR } from "../theme.js";
 import type { MenuUx, PageUx, UxIR } from "../ux.js";
@@ -21,6 +31,7 @@ import { MENU_PLACEMENTS, MENU_TONES } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
 import { CONTROLS, type Control, controlUnfit, notPickable } from "./fields.js";
 import { ICONS, type Icon } from "./icons.js";
+import { readListReading } from "./read.js";
 import { readRecord, readSections } from "./record.js";
 import { dropUndrawnCards, readHeaderLook, readSectionLooks } from "./sections.js";
 import { readTheme } from "./theme.js";
@@ -56,7 +67,7 @@ interface PageRead extends PagesContext {
   model: ModelIR | undefined;
   calculator: PatternOf<"calculator">["calculator"] | undefined;
   /** What the page's fields belong to, as messages name it. */
-  owner: string | undefined;
+  owner: string;
   fields: FieldIR[];
   where: string;
   result: PageUx;
@@ -212,7 +223,9 @@ function readCalendar(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${model?.name} has no field named "${first}".`,
-          didYouMean(
+          ...missingIn(
+            model?.name ?? page.key,
+            "field",
             first,
             own.map((f) => f.name),
           ),
@@ -231,7 +244,12 @@ function readCalendar(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${through?.name} has no field named "${second}".`,
-          didYouMean(second ?? "", through?.fields.map((f) => f.name) ?? []),
+          ...missingIn(
+            through?.name ?? page.key,
+            "field",
+            second ?? "",
+            through?.fields.map((f) => f.name) ?? [],
+          ),
         );
       else if (choice.type.kind !== "choice" || choice.formula)
         ctx.error(
@@ -272,7 +290,9 @@ function readCalendar(read: PageRead, part: Entry): void {
             entry.value,
             "unknown-field",
             `${model?.name} has no field named "${name}".`,
-            didYouMean(
+            ...missingIn(
+              model?.name ?? page.key,
+              "field",
               name,
               own.map((f) => f.name),
             ),
@@ -376,7 +396,7 @@ function readFilters(read: PageRead, part: Entry): void {
             entry.keyNode,
             "unknown-filter",
             `${page.key} has no filter named "${name}" to pick; its filters are ${offered.length ? offered.join(", ") : "none"} (smithable.yml).`,
-            didYouMean(name, offered),
+            ...missingIn(page.key, "filter", name, offered),
           );
           continue;
         }
@@ -405,7 +425,7 @@ function readFilters(read: PageRead, part: Entry): void {
           at,
           "unknown-filter",
           `${page.key} has no filter named "${name}" to show first; its filters are ${offered.length ? offered.join(", ") : "none"} (smithable.yml).`,
-          didYouMean(name, offered),
+          ...missingIn(page.key, "filter", name, offered),
         );
       else if (!shown.includes(name)) shown.push(name);
     }
@@ -477,24 +497,88 @@ function readIcon(read: PageRead, part: Entry): void {
   else if (icon !== undefined) result.icon = icon as Icon;
 }
 
+function readTableMark(read: PageRead, node: ParsedNode | null, where: string) {
+  const { ctx, fields, owner } = read;
+  const mark = readString(ctx, node, `"mark" of ${where}`);
+  if (mark === "initials" || mark === "none") return mark;
+  if (mark === "picture") {
+    const picture = fields.some((f) => !f.formula && storesPictures(f));
+    if (picture) return mark;
+    ctx.error(
+      node,
+      "invalid-value",
+      `${owner} has no picture field to show; "initials" works for any model.`,
+    );
+  } else if (mark !== undefined) {
+    ctx.error(node, "invalid-value", `"mark" of ${where} is initials, picture or none.`);
+  }
+  return undefined;
+}
+
+function readPhoneCards(read: PageRead, option: Entry): void {
+  const { ctx, names, spec, where, result } = read;
+  if (spec.pattern.kind !== "crud") {
+    ctx.error(
+      option.keyNode,
+      "invalid-key",
+      `A phone card override needs a list page; ${where} is not one.`,
+    );
+    return;
+  }
+  const at = `the phone cards of ${where}`;
+  const phone: NonNullable<PageUx["phone"]> = {};
+  for (const setting of checkKeys(ctx, mapEntries(ctx, option.value, at) ?? [], at, {
+    allowed: ["fields", "mark"],
+  })) {
+    if (setting.key === "fields")
+      phone.fields = [...new Set(names(setting.value, `the fields of ${at}`, true))];
+    if (setting.key === "mark") phone.mark = readTableMark(read, setting.value, at);
+  }
+  if (phone.fields || phone.mark) result.phone = phone;
+}
+
 function readTable(read: PageRead, part: Entry): void {
-  const { ctx, model, owner, fields, where, result, cardOnly, names } = read;
+  const { ctx, spec, model, owner, fields, where, result, cardOnly, names } = read;
   const partWhere = `the table of ${where}`;
+  let totalsAt: ParsedNode | null = null;
   for (const option of checkKeys(ctx, mapEntries(ctx, part.value, partWhere) ?? [], partWhere, {
-    allowed: ["columns", "below", "sort", "view", "cover", "open", "totals", "mark", "actions"],
+    allowed: [
+      "columns",
+      "below",
+      "sort",
+      "view",
+      "text",
+      "cover",
+      "open",
+      "totals",
+      "mark",
+      "phone",
+      "actions",
+      "read",
+    ],
     later: ["pageSize"],
   })) {
     if (option.key === "sort") {
       const sort = readString(ctx, option.value, `"sort" of ${where}`);
       if (sort === undefined) continue;
       const name = sort.replace(/^-/, "");
+      const order = spec.pattern.kind === "order" ? spec.pattern : undefined;
       if (fields.some((f) => f.name === name)) result.sort = sort;
+      else if (order)
+        ctx.error(
+          option.value,
+          "invalid-key",
+          `An order page has no order of its own: ${where} shows ${order.from} as its list page does.`,
+          `Sort the list page of ${order.from} instead.`,
+        );
       else
         ctx.error(
           option.value,
           "unknown-field",
           `${owner} has no field named "${name}" to sort by.`,
-          didYouMean(
+          ...missingIn(
+            owner,
+            "field",
             name,
             fields.map((f) => f.name),
           ),
@@ -504,6 +588,35 @@ function readTable(read: PageRead, part: Entry): void {
       if (view === "table" || view === "cards") result.view = view;
       else if (view !== undefined)
         ctx.error(option.value, "invalid-value", `"view" is table or cards.`);
+    } else if (option.key === "text") {
+      // What each card says under its title: a long text, named, or false for none, which no field
+      // can be called; unsaid, by rule (cardText).
+      if (isScalar(option.value) && option.value.value === false) {
+        result.cardText = false;
+        continue;
+      }
+      const text = readString(ctx, option.value, `"text" of ${where}`);
+      if (text === undefined) continue;
+      const field = fields.find((f) => f.name === text);
+      if (field && isLongText(field)) result.cardText = text;
+      else if (field)
+        ctx.error(
+          option.value,
+          "invalid-value",
+          `A card's text is a long text (text or markdown); "${text}" is not one. "columns" shows the other fields.`,
+        );
+      else
+        ctx.error(
+          option.value,
+          "unknown-field",
+          `${owner} has no field named "${text}" to show on its cards; false shows no text.`,
+          ...missingIn(
+            owner,
+            "field",
+            text,
+            fields.map((f) => f.name),
+          ),
+        );
     } else if (option.key === "cover") {
       // The picture on top of each card: a picture field, named; unsaid, the first (cardCover).
       const cover = readString(ctx, option.value, `"cover" of ${where}`);
@@ -514,16 +627,14 @@ function readTable(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${owner} has no field named "${cover}" to show on its cards.`,
-          didYouMean(
+          ...missingIn(
+            owner,
+            "field",
             cover,
             fields.map((f) => f.name),
           ),
         );
-      else if (
-        field.formula ||
-        field.type.kind !== "scalar" ||
-        (field.type.name !== "picture" && field.type.name !== "pictures")
-      )
+      else if (field.formula || !storesPictures(field))
         ctx.error(
           option.value,
           "invalid-value",
@@ -536,12 +647,7 @@ function readTable(read: PageRead, part: Entry): void {
     } else if (option.key === "open") {
       // A card's picture opens whole: the model needs a picture to show.
       const open = readString(ctx, option.value, `"open" of ${where}`);
-      const picture = fields.some(
-        (f) =>
-          !f.formula &&
-          f.type.kind === "scalar" &&
-          (f.type.name === "picture" || f.type.name === "pictures"),
-      );
+      const picture = fields.some((f) => !f.formula && storesPictures(f));
       if (open === "picture" && picture) {
         result.open = open;
         cardOnly.push({ key: "open", node: option.keyNode });
@@ -554,27 +660,10 @@ function readTable(read: PageRead, part: Entry): void {
       else if (open !== undefined)
         ctx.error(option.value, "invalid-value", `"open" of ${where} is picture.`);
     } else if (option.key === "mark") {
-      // A picture mark needs a picture to show: the model's first picture field.
-      const mark = readString(ctx, option.value, `"mark" of ${where}`);
-      const picture = fields.some(
-        (f) =>
-          !f.formula &&
-          f.type.kind === "scalar" &&
-          (f.type.name === "picture" || f.type.name === "pictures"),
-      );
-      if (mark === "initials" || (mark === "picture" && picture)) result.mark = mark;
-      else if (mark === "picture")
-        ctx.error(
-          option.value,
-          "invalid-value",
-          `${owner} has no picture field to show; "initials" works for any model.`,
-        );
-      else if (mark !== undefined && mark !== "none")
-        ctx.error(
-          option.value,
-          "invalid-value",
-          `"mark" of ${where} is initials, picture or none.`,
-        );
+      const mark = readTableMark(read, option.value, where);
+      if (mark && mark !== "none") result.mark = mark;
+    } else if (option.key === "phone") {
+      readPhoneCards(read, option);
     } else if (option.key === "actions") {
       const actions = readString(ctx, option.value, `"actions" of ${where}`);
       if (actions === "menu") result.rowActions = "menu";
@@ -584,6 +673,9 @@ function readTable(read: PageRead, part: Entry): void {
           "invalid-value",
           `"actions" of ${where} is below (buttons in the row) or menu.`,
         );
+    } else if (option.key === "read") {
+      const listed = readListReading(ctx, option.value, model, where);
+      if (listed) result.listRead = listed;
     } else if (option.key === "columns")
       result.columns = names(option.value, `the columns of ${where}`, true);
     else if (option.key === "totals") {
@@ -595,7 +687,9 @@ function readTable(read: PageRead, part: Entry): void {
             at,
             "unknown-field",
             `${owner} has no field named "${name}" to total.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),
@@ -617,6 +711,7 @@ function readTable(read: PageRead, part: Entry): void {
         else if (!totals.includes(name)) totals.push(name);
       }
       if (totals.length) result.totals = totals;
+      totalsAt = option.value;
     } else if (option.key === "below") {
       result.below = {};
       for (const pair of mapEntries(ctx, option.value, `"below" of ${where}`) ?? []) {
@@ -626,7 +721,9 @@ function readTable(read: PageRead, part: Entry): void {
             at,
             "unknown-field",
             `${model?.name} has no field named "${name}" to show.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),
@@ -639,6 +736,15 @@ function readTable(read: PageRead, part: Entry): void {
       }
     }
   }
+  // A total stands under its column, and in the line under cards with the columns' names.
+  const apart = result.totals?.filter((name) => result.columns && !result.columns.includes(name));
+  if (totalsAt && apart?.length)
+    ctx.warning(
+      totalsAt,
+      "total-without-column",
+      `${where} totals ${apart.join(" and ")}, which ${apart.length > 1 ? "are no columns" : "is no column"} of it, so the total is not shown.`,
+      `Add ${apart.join(" and ")} to "columns", or take ${apart.length > 1 ? "them" : "it"} out of "totals".`,
+    );
 }
 
 function readForm(read: PageRead, part: Entry): void {
@@ -668,7 +774,9 @@ function readForm(read: PageRead, part: Entry): void {
             pair.keyNode,
             "unknown-field",
             `${owner} has no field named "${pair.key}".`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               pair.key,
               fields.map((f) => f.name),
             ),
@@ -820,7 +928,8 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
         page.keyNode,
         "unknown-page",
         `There is no page named "${page.key}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "page",
           page.key,
           ir.pages.map((p) => p.id),
         ),
@@ -830,7 +939,7 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
     const model = ir.models.find((m) => m.name === pageModel(spec));
     // A calculator's fields are the page's own (docs/design/calculator.md).
     const calculator = spec.pattern.kind === "calculator" ? spec.pattern.calculator : undefined;
-    const owner = model?.name ?? (calculator ? page.key : undefined);
+    const owner = model?.name ?? (calculator ? page.key : `The page "${page.key}"`);
     const fields = (model?.fields ?? calculator?.fields ?? []).filter(
       (f) => !(f.type.kind === "relation" && f.type.many),
     );
@@ -844,7 +953,9 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
             at,
             "unknown-field",
             `${owner} has no field named "${name}" to show.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),

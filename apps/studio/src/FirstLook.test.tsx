@@ -7,7 +7,7 @@ import { FirstLook } from "./FirstLook";
 import { lookSeed, themeChosen } from "./first-look";
 
 vi.mock("./api", () => ({ api: { pictureStyles: () => new Promise(() => {}) } }));
-vi.mock("@smithable/adapter-tanstack", () => ({}));
+vi.mock("@smithable/adapter-tanstack/themes", () => ({}));
 
 const names = ["nordic", "craft", "navy", "editorial"];
 const project = {
