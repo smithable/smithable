@@ -61,6 +61,40 @@ function inventory() {
 // A reviewed link from an entry to an observable check in scripts/test-apps.mjs.
 // The third column is the ID passed to specFailed in the running flow.
 const checks = [
+  ["ultra", "workshopAccessFlow", "card-adapter", ["smithable.context.yml.adapter"]],
+  ["ultra", "workshopAccessFlow", "card-database", ["smithable.context.yml.database"]],
+  ["booking", "teachFlow", "subscriber-form", ["smithable.context.yml.plugins"]],
+  [
+    "status",
+    "analyticsFlow",
+    "plausible-counter",
+    ["smithable.context.yml.analytics", "smithable.context.yml.analytics.plausible"],
+  ],
+  ["status", "analyticsFlow", "google-counter", ["smithable.context.yml.analytics.google"]],
+  ["status", "analyticsFlow", "umami-counter", ["smithable.context.yml.analytics.umami"]],
+  ["status", "analyticsFlow", "fathom-counter", ["smithable.context.yml.analytics.fathom"]],
+  [
+    "ultra",
+    "paymentRoutingFlow",
+    "fake-checkout",
+    ["smithable.context.yml.payments.provider=fake"],
+  ],
+  [
+    "ultra",
+    "paymentRoutingFlow",
+    "stripe-checkout",
+    [
+      "smithable.context.yml.payments",
+      "smithable.context.yml.payments.provider",
+      "smithable.context.yml.payments.provider=stripe",
+    ],
+  ],
+  [
+    "ultra",
+    "paymentRoutingFlow",
+    "mollie-checkout",
+    ["smithable.context.yml.payments.provider=mollie"],
+  ],
   ["records", "publicAskFlow", "visitor-ask", ["smithable.auth.yml.assistant.for=anyone"]],
   ["records", "publicAskFlow", "member-all", ["smithable.auth.yml.roles.*=all"]],
   ["ultra", "reviewAndAskFlow", "review-all", ["smithable.auth.yml.roles.*.review=all"]],
