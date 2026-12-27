@@ -1,10 +1,11 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { captureIo } from "./test-io.js";
 
-const examples = new URL("../../../examples/", import.meta.url).pathname;
+const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
 
 // What `validate` may warn of in each example, read whole: its companion files and samples too.
 // A starter's administrator is a made-up address, which `smithable new` replaces, and its privacy
