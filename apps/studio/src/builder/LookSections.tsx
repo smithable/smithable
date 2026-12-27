@@ -220,63 +220,63 @@ export const figureChoice = (figure: string | false | undefined): Figure =>
 export const figureValue = (choice: Figure, unit = ""): string =>
   choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
 
+/** A ledger's `figure` as the file holds it: a unit's text (any text), false, or no key. */
+type Stored = string | false | undefined;
+
 /**
- * What the control knows beyond the file: a value on its way there; for "with a unit" picked
- * before one is typed, what the file was to say when it was picked; and a unit whose save was
- * refused, which stays in the box.
+ * What the control knows beyond the file: what a save on its way will leave there; for "with a
+ * unit" picked before one is typed, what the file was to say when it was picked; and a unit
+ * whose save was refused, which stays in the box.
  */
-export type FigureState = { sent?: string; asked?: string; draft?: string };
+export type FigureState = { sent?: { figure: Stored }; asked?: { over: Stored }; draft?: string };
 type Step = { state: FigureState; send?: string };
 
-/** What the file will say once the save on its way is in, as setSectionLook's value. */
-const coming = ({ sent }: FigureState, figure: string | false | undefined) =>
-  sent ?? (figure === false ? "false" : (figure ?? "default"));
-const said = (value: string) =>
-  value === "false" ? false : value === "default" ? undefined : value;
+const coming = ({ sent }: FigureState, figure: Stored) => (sent ? sent.figure : figure);
 
-export function figureView(state: FigureState, figure: string | false | undefined) {
-  if (state.sent === undefined && state.draft !== undefined)
+/** What setSectionLook writes for a value sent to it: three of its words are not units. */
+const written = (value: string): Stored =>
+  value === "false" ? false : value === "default" || value === "inherit" ? undefined : value;
+
+export function figureView(state: FigureState, figure: Stored) {
+  if (!state.sent && state.draft !== undefined)
     return { choice: "unit" as const, unit: state.draft };
-  const value = coming(state, figure);
-  const shown = figureChoice(said(value));
+  const will = coming(state, figure);
   return {
-    choice: state.asked === value ? ("unit" as const) : shown,
-    unit: shown === "unit" ? value : "",
+    choice: state.asked && state.asked.over === will ? ("unit" as const) : figureChoice(will),
+    unit: typeof will === "string" ? will : "",
   };
 }
 
+/** A unit not in the file yet: on its way there, or refused. */
+export const figureUnsaved = ({ sent, draft }: FigureState) =>
+  draft !== undefined || typeof sent?.figure === "string";
+
 /** The choice picked in the list. A unit has nothing to write until one is typed. */
-export function figurePick(
-  state: FigureState,
-  figure: string | false | undefined,
-  next: Figure,
-): Step {
+export function figurePick(state: FigureState, figure: Stored, next: Figure): Step {
   const will = coming(state, figure);
   if (next === "unit")
     return {
-      state: { sent: state.sent, asked: figureChoice(said(will)) === "unit" ? undefined : will },
+      state: { sent: state.sent, asked: typeof will === "string" ? undefined : { over: will } },
     };
-  const value = figureValue(next);
-  if (value === will) return { state: { sent: state.sent } };
-  return { state: { sent: value }, send: value };
+  const left = next === "none" ? false : undefined;
+  if (left === will) return { state: { sent: state.sent } };
+  return { state: { sent: { figure: left } }, send: figureValue(next) };
 }
 
 /** The last save sent is answered: saved and read again, or refused. */
 export function figureAnswered({ asked }: FigureState, value: string, ok: boolean): FigureState {
-  return !ok && figureChoice(said(value)) === "unit" ? { draft: value } : { asked };
+  return !ok && typeof written(value) === "string" ? { draft: value } : { asked };
 }
 
 /** The unit box left. Empty, it takes a unit away and touches nothing else. */
-export function figureTyped(
-  state: FigureState,
-  figure: string | false | undefined,
-  text: string,
-): Step {
+export function figureTyped(state: FigureState, figure: Stored, text: string): Step {
   const will = coming(state, figure);
-  const value = figureValue("unit", text);
-  if (value === will || (value === "default" && figureChoice(said(will)) !== "unit"))
+  const unit = text.trim();
+  // As it was: the unit the file will hold, or an empty box where it will hold none.
+  if (unit === (typeof will === "string" ? will.trim() : ""))
     return figurePick({ sent: state.sent }, figure, "unit");
-  return { state: { sent: value }, send: value };
+  const value = figureValue("unit", unit);
+  return { state: { sent: { figure: written(value) } }, send: value };
 }
 
 /** A ledger row's figure: the number, the number with a unit (then typed), or none. */
@@ -294,8 +294,8 @@ export function FigureChoice({
   const [state, setState] = useState<FigureState>({});
   const sends = useRef(0);
   const { choice, unit } = figureView(state, figure);
-  // The box takes a refused unit as its saved text; it is not saved.
-  usePendingEdit(state.draft !== undefined);
+  // The box takes a unit on its way, or a refused one, as its saved text; neither is saved yet.
+  usePendingEdit(figureUnsaved(state));
   const label = `Figure of ${section}`;
   const apply = ({ state: next, send: value }: Step) => {
     setState(next);

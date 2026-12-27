@@ -9,6 +9,7 @@ import {
   figureChoice,
   figurePick,
   figureTyped,
+  figureUnsaved,
   figureValue,
   figureView,
 } from "./LookSections";
@@ -73,10 +74,10 @@ function events(figure: string | false | undefined, ...steps: Event[]) {
   const sent: string[] = [];
   for (const [kind, what] of steps) {
     if (kind === "answer") {
+      const saving = state.sent;
       state = figureAnswered(state, sent.at(-1) as string, what);
       // Saved: the file says it now.
-      if (what) figure = sent.at(-1) === "false" ? false : sent.at(-1);
-      if (figure === "default") figure = undefined;
+      if (what && saving) figure = saving.figure;
       continue;
     }
     const step =
@@ -144,4 +145,82 @@ test("a refused unit stays in the box, and leaving the box again sends it again"
 test("the empty box stays open when the save before it is in", () => {
   const open = events("min", ["pick", "none"], ["pick", "unit"], ["answer", true]);
   expect(open).toEqual({ sent: ["false"], choice: "unit", unit: "" });
+});
+
+// The file may hold these words as a unit's text; only what is sent reads them as commands.
+test("a unit that reads like a command is a unit: shown, left alone, and taken away", () => {
+  for (const figure of ["false", "default"]) {
+    const still = events(figure, ["leave", figure]);
+    expect(still).toEqual({ sent: [], choice: "unit", unit: figure });
+    expect(events(figure, ["pick", "none"]).sent).toEqual(["false"]);
+    expect(events(figure, ["pick", "number"]).sent).toEqual(["default"]);
+    expect(events(figure, ["leave", ""]).sent).toEqual(["default"]);
+    // The same on the real file, the word quoted.
+    const quoted = { ...ultra, ux: ultra.ux.replace("figure: min", `figure: "${figure}"`) };
+    expect(written(quoted).figure).toBe(figure);
+    expect(written(set(quoted, figureValue("none"))).figure).toBe(false);
+    expect(written(set(quoted, figureValue("number")))).not.toHaveProperty("figure");
+  }
+});
+
+test("a unit on its way, or refused, is not saved yet", () => {
+  const sent = figureTyped({}, false, "h");
+  expect(figureUnsaved(sent.state)).toBe(true);
+  expect(figureUnsaved(figureAnswered(sent.state, "h", true))).toBe(false);
+  const refused = figureAnswered(sent.state, "h", false);
+  expect(figureUnsaved(refused)).toBe(true);
+  expect(figureUnsaved(figurePick(refused, false, "none").state)).toBe(false);
+});
+
+test("the word false typed as a unit is the operation's command, and shown as what it does", () => {
+  expect(events("min", ["leave", "false"])).toEqual({ sent: ["false"], choice: "none", unit: "" });
+});
+
+// Every run of up to four events from every kind of stored figure.
+test("in any order, a pick holds, an untouched box writes nothing and a refused unit stays", () => {
+  const all: Event[] = [
+    ["pick", "number"],
+    ["pick", "unit"],
+    ["pick", "none"],
+    ["leave", ""],
+    ["leave", "h"],
+    ["answer", true],
+    ["answer", false],
+  ];
+  let checked = 0;
+  const run = (
+    state: FigureState,
+    figure: string | false | undefined,
+    last: string,
+    path: Event[],
+  ) => {
+    if (path.length === 4) return;
+    for (const event of all) {
+      const [kind, what] = event;
+      const at = JSON.stringify([figure ?? null, ...path, event]);
+      if (kind === "answer") {
+        if (!state.sent) continue;
+        const next = figureAnswered(state, last, what);
+        if (!what && last === "h")
+          expect(figureView(next, figure), at).toEqual({ choice: "unit", unit: "h" });
+        run(next, what ? state.sent.figure : figure, last, [...path, event]);
+        continue;
+      }
+      const shown = figureView(state, figure);
+      const step =
+        kind === "pick" ? figurePick(state, figure, what) : figureTyped(state, figure, what);
+      checked++;
+      if (kind === "pick" && what !== "unit") {
+        expect(figureView(step.state, figure).choice, at).toBe(what);
+        const will = step.state.sent ? step.state.sent.figure : figure;
+        expect(figureChoice(will), at).toBe(what);
+      }
+      if (kind === "leave" && what === shown.unit && state.draft === undefined)
+        expect(step.send, at).toBeUndefined();
+      run(step.state, figure, step.send ?? last, [...path, event]);
+    }
+  };
+  const figures: (string | false | undefined)[] = [undefined, false, "min", "false", "default"];
+  for (const figure of figures) run({}, figure, "", []);
+  expect(checked).toBeGreaterThan(1000);
 });
