@@ -1524,7 +1524,7 @@ export const w = {
           : policy === "eu-only"
             ? "local and EU-hosted models"
             : policy === "custom"
-              ? "providers on the host’s list, local models only without a list"
+              ? "providers named in the context file, otherwise the host’s list or local models if neither has a list"
               : "the best model configured, wherever it runs"
       } for building the app. The host may be stricter.`,
     customMayCall: "Custom code and plugins may call services this card cannot see.",

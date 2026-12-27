@@ -39,8 +39,10 @@ export function projectPolicy(dir: string, env: NodeJS.ProcessEnv = process.env)
       return host === "local-only" ? host : ai.policy;
     case "custom": {
       const names: string[] | undefined = ai.allow;
-      if (typeof host === "string")
-        return names ? { allow: names, limit: "local-only" } : "local-only";
+      if (typeof host === "string") {
+        if (!names) return "local-only";
+        return host === "best-available" ? { allow: names } : { allow: names, limit: host };
+      }
       return names ? { allow: host.allow.filter((name) => names.includes(name)) } : host;
     }
     default:

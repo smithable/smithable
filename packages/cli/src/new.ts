@@ -1667,7 +1667,7 @@ export async function clarify(
   io: Io,
   description: string,
   json: boolean,
-  dir = ".",
+  dir: string,
 ): Promise<number> {
   // A starter's own description asks nothing; a small edit of it only our own question. Neither
   // needs a model.
@@ -1791,8 +1791,8 @@ export function describedStarter(description: string): string {
 export async function openQuestions(
   description: string,
   /** Where a local model's call is, while it reads the description (T2913). */
-  tell?: (progress?: ModelProgress) => void,
-  dir = ".",
+  tell: ((progress?: ModelProgress) => void) | undefined,
+  dir: string,
 ): Promise<{
   starter?: string;
   /** The starter before the description's reading weighed it: what the answers go by (T4980). */

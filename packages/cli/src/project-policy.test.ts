@@ -72,7 +72,10 @@ test.each([
   ["local-only", "best-available", local, false, []],
   ["best-available", "local-only", local, false, []],
   ["custom", "best-available", local, false, []],
-  ["custom, allow: [smithable]", "eu-only", [], false, []],
+  ["custom, allow: [smithable]", "eu-only", ["smithable"], false, []],
+  ["custom, allow: [smithable]", "best-available", ["smithable"], false, []],
+  ["custom, allow: [smithable]", "local-only", [], false, []],
+  ["custom, allow: [local, smithable, claude-code]", "eu-only", eu, false, []],
   ["custom", "allow:smithable,large", ["smithable"], true, []],
   ["custom, allow: [smithable]", "allow:local,smithable,large", ["smithable"], false, []],
   ["custom, allow: [local]", "allow:smithable", [], false, []],
@@ -149,6 +152,7 @@ test.each([
   ["local-only", "best-available", local],
   ["best-available", "local-only", local],
   ["eu-only", "best-available", eu],
+  ["custom, allow: [smithable]", "eu-only", ["smithable"]],
   ["custom, allow: [smithable]", "allow:local,smithable", ["smithable"]],
 ] as const)("builder routes use project %s and host %s", async (file, host, names) => {
   const dir = project(file, host);
@@ -224,4 +228,18 @@ test.each([
   expect(await teach(dir, plugin, "pets", coder)).toBe(1);
   expect(plugin.stderr).toContain("ai.policy");
   expect(coder.run).not.toHaveBeenCalled();
+});
+
+test("translation distinguishes no configured model from models held by policy", async () => {
+  const dir = project("local-only", "best-available");
+  vi.stubEnv("SMITHABLE_LOCAL_MODEL", "");
+  const restricted = captureIo();
+  expect(await translate(dir, restricted, "sv")).toBe(1);
+  expect(restricted.stderr).toContain("Check ai.policy");
+  vi.stubEnv("SMITHABLE_MODEL", "");
+  const missing = captureIo();
+  expect(await translate(dir, missing, "sv")).toBe(1);
+  expect(missing.stderr).toContain("No model is configured");
+  expect(missing.stderr).not.toContain("Check ai.policy");
+  expect(fetch).not.toHaveBeenCalled();
 });

@@ -1465,7 +1465,7 @@ export const w = {
           : policy === "eu-only"
             ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "leverantörer på värdens lista eller, om listan saknas, bara lokala modeller"
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
               : "den bästa tillgängliga modellen, oavsett var den körs"
       }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",

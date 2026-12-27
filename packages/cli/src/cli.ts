@@ -91,7 +91,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     return await commandLine(argv, io);
   } catch (error) {
     if (!(error instanceof PolicyError)) throw error;
-    io.err(error.message + "\n");
+    io.err(`${error.message}\n`);
     return 1;
   }
 }
@@ -615,7 +615,12 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         );
         return 2;
       }
-      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true);
+      return (await import("./new.js")).clarify(
+        io,
+        args.join(" "),
+        values.json === true,
+        values.dir ?? process.cwd(),
+      );
     case "starters": {
       // Each starter with its own description (packages/ai starter-descriptions.ts): the text a
       // start page shows for it, and that builds it without a model.

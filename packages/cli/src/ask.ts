@@ -49,14 +49,14 @@ const LOCAL_URL = "http://localhost:11434/v1";
  * on an EU-hosted OpenAI-compatible endpoint.
  */
 /** The models the project and host allow, cheapest first: every caller's. */
-export function providersFor(env: NodeJS.ProcessEnv = process.env, dir = "."): Provider[] {
+export function providersFor(env: NodeJS.ProcessEnv = process.env, dir: string): Provider[] {
   return route(aiProviders(env), projectPolicy(dir, env));
 }
 
 /** What to set for the models the policy keeps out only because nothing says where they run. */
 export function unsaidLocations(
   env: NodeJS.ProcessEnv = process.env,
-  dir = ".",
+  dir: string,
 ): string | undefined {
   const policy = projectPolicy(dir, env);
   const needed = aiProviders(env)
@@ -213,7 +213,7 @@ function offline(provider: Provider, store: FolderStore, looseLog?: string): Pro
  * provider and its region; none when no model is configured, so Smith answers by rule and nothing
  * leaves Studio.
  */
-export function aiDestinations(env: NodeJS.ProcessEnv = process.env, dir = "."): string[] {
+export function aiDestinations(env: NodeJS.ProcessEnv = process.env, dir: string): string[] {
   const bedrock = env.SMITHABLE_BEDROCK_REGION || env.AWS_REGION || "eu-north-1";
   const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   const where: Record<string, string> = {
@@ -252,7 +252,7 @@ export function aiDestinations(env: NodeJS.ProcessEnv = process.env, dir = "."):
  * when the service says so (ASSISTANT_EU=1, for its EU levels) and its model is the only one the
  * policy allows; the engine never decides it from a region's name.
  */
-export function aiInEu(env: NodeJS.ProcessEnv = process.env, dir = "."): boolean {
+export function aiInEu(env: NodeJS.ProcessEnv = process.env, dir: string): boolean {
   const providers = providersFor(env, dir);
   return (
     env.ASSISTANT_EU?.trim() === "1" &&
@@ -269,7 +269,7 @@ export function aiInEu(env: NodeJS.ProcessEnv = process.env, dir = "."): boolean
  */
 export function speechProviders(
   env: NodeJS.ProcessEnv = process.env,
-  dir = ".",
+  dir: string,
 ): { name: "browser" | "service"; onDeviceOnly?: true }[] {
   const policy = projectPolicy(dir, env);
   if (policy === "local-only" || typeof policy !== "string") return [];

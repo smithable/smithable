@@ -65,7 +65,8 @@ const POLICY: Record<CardFacts["outside"]["aiPolicy"], string> = {
   "local-only": "only local models",
   "eu-only": "local and EU-hosted models",
   "best-available": "the best model configured, wherever it runs",
-  custom: "providers on the host’s list, local models only without a list",
+  custom:
+    "providers named in the context file, otherwise the host’s list or local models if neither has a list",
 };
 
 const ANALYTICS: Record<string, string> = {

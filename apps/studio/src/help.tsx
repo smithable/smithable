@@ -38,7 +38,7 @@ export const HELP = {
   },
   aiPolicy: {
     title: "Where a model may run",
-    text: "The project requests local models, local and EU-hosted models, the best available model, or a custom list. The host may be stricter. A custom policy without a host list allows only local models.",
+    text: "The project requests local models, local and EU-hosted models, the best available model, or a custom list. The host may be stricter. A custom policy uses ai.allow in the context file, otherwise the host’s list. Without either list it allows only local models.",
     links: [["AI in Smithable", `${DOCS}/ai.html`]],
   },
   publish: {

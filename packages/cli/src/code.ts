@@ -231,7 +231,7 @@ export function runCoder(
 }
 
 /** Why no coder may write code here: none is set up, or the AI policy keeps the one there is. */
-export function coderRefusal(coder: Coder | undefined, dir = "."): string | undefined {
+export function coderRefusal(coder: Coder | undefined, dir: string): string | undefined {
   if (!coder)
     return "No coder is set up: set SMITHABLE_CODER=claude-code (see docs/ai.md), or write the code yourself.";
   // The same policy as every model call: a coder elsewhere needs a policy that allows it.

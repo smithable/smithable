@@ -87,7 +87,7 @@ export function withProgress(
 export function nextModelHint(
   asked: Provider[],
   env: NodeJS.ProcessEnv = process.env,
-  dir = ".",
+  dir: string,
 ): string | undefined {
   if (asked.length === 0 || asked.some((p) => p.tier !== "local")) return undefined;
   // Another model the policy allows, left out for another reason (a private website): not this.
