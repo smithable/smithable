@@ -436,6 +436,11 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
   // The closed lists its page says so of: those it would have a button for.
   const noted = adds.filter((a) => shuts.some((c) => c.list === a.list));
+  // Rows edited in place on its page that another record can close too, each on its own.
+  const inPlace = inlineLists(model, ir, ux);
+  const mixed = adds.filter(
+    (a) => inPlace.includes(a.list.name) && closedBy(ir, a.target).some((c) => c.list !== a.list),
+  );
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
@@ -502,8 +507,8 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join("")}${
-  shuts.length || inList
-    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
+  shuts.length || inList || mixed.length
+    ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
 }import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
@@ -611,7 +616,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
@@ -657,6 +662,10 @@ export const ${n.get} = createServerFn()
       }${
         noted.length
           ? `\n      // Said to whoever could add there were it open.\n      listsClosed: { ${noted.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer) ? shut.${a.list.name} : undefined`).join(", ")} },`
+          : ""
+      }${
+        mixed.length
+          ? `\n      // Rows of a list that is open here and closed by another record of theirs: only those can only be read.\n      closedRows: { ${mixed.map((a) => `${a.list.name}: closedRows(viewer, ${JSON.stringify(a.target.name)}, row.${a.list.name}.map((r) => r.id))`).join(", ")} },`
           : ""
       }${
         inList

@@ -163,6 +163,9 @@ locks together.
 - **The page of the closed record:** the list without **Add**, its rows as text, no delete and no
   selection for deleting. Where the list would have its button there is one line: "Closed while
   Status is Sent, Paid or Overdue."
+- **Lines edited in place on an open record,** some of which another record closes (an approved week
+  of an invoice's): those rows are text with the line under them, each by itself; the other rows and
+  the empty one stay as they are.
 - **The page of a line:** shown as to someone who may only read it, with the same line; to one who
   may not read the record that closes it, the words of the refusal, which say nothing of that
   record. An action offered there stays.

@@ -33,7 +33,7 @@ const LINES: Record<string, number> = {
   "Film.tsx": 150,
   "Filters.tsx": 942,
   "ImportDialog.tsx": 285,
-  "InlineRows.tsx": 354,
+  "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
   "Landing.tsx": 3484,

@@ -616,6 +616,11 @@ export function detailRoute(
           create={${changes("values")}}
           update={${changes("id, values")}}
           remove={${changes("id")}}${
+            // A row another record of its own closes can only be read, in an open list too.
+            closedBy(ir, target).some((c) => c.list !== field)
+              ? `\n          closed={closedRows.${field.name}}`
+              : ""
+          }${
             total
               ? `
           sum={{ label: ${n.ui}.fields.find((f) => f.name === "${total.name}")?.label ?? "", value: formatValue(${n.ui}.fields.find((f) => f.name === "${total.name}") as never, row.${total.name}, app) }}`
@@ -832,7 +837,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });

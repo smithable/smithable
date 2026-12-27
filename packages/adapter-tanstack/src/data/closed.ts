@@ -209,14 +209,26 @@ export function listsClosed(model: string, id: number): Record<string, string | 
 }
 
 /**
- * What a record's own page says when the list it is in is closed now, and it can only be read: while
- * what, to who may read the record that closes it; to anyone else no more than the refusal says.
+ * Which of these records are in a list that is closed now, whichever record closes it, each by its id
+ * with what a page says instead of offering a change: while what it is closed, to who may read the
+ * record that closes it; to anyone else no more than the refusal says.
  */
-export function closedIn(viewer: Viewer | null, model: string, id: number): string | undefined {
-  const [row] = rowsOf(db, model, [id]);
-  const closed = row && closedList(db, model, [row]);
-  return closed && (closed.reads(viewer, row[closed.key] as number) ? closed.why() : closed.said());
+export function closedRows(viewer: Viewer | null, model: string, ids: number[]): Record<number, string> {
+  const rows = rowsOf(db, model, ids);
+  const said: Record<number, string> = {};
+  for (const c of CLOSINGS.filter((c) => c.child === model)) {
+    const parents = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
+    const closed = new Map(inParts(parents, (part) => c.closed(db, part)).map((id) => [id, c.reads(viewer, id) ? c.why() : c.said()]));
+    for (const row of rows) {
+      const why = closed.get(row[c.key] as number);
+      if (why) said[row.id as number] ??= why;
+    }
+  }
+  return said;
 }
+
+/** closedRows, for the one record whose own page it is: it can only be read. */
+export const closedIn = (viewer: Viewer | null, model: string, id: number): string | undefined => closedRows(viewer, model, [id])[id];
 
 /** A model's own choices for the reference of a list it closes ("InvoiceLine.invoiceId"), without the records that are closed now. */
 export function openOnly<T extends { value: number }>(model: string, list: string, choices: T[]): T[] {
