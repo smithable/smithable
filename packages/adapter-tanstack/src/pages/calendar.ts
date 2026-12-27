@@ -491,14 +491,18 @@ export function sectionCalendar(
   };
 }
 
-/** The field a calendar places records by, for a model on a calendar (its new form takes it). */
-export function calendarStart(model: ModelIR, ir: GenContext["ir"]): FieldIR | undefined {
-  const page = ir.pages.find(
-    (p) => p.pattern.kind === "calendar" && p.pattern.model === model.name,
-  );
-  const name =
-    page?.pattern.kind === "calendar"
-      ? page.pattern.starts
-      : ir.pages.flatMap(calendarSections).find((s) => s.model === model.name)?.starts;
-  return name === undefined ? undefined : model.fields.find((f) => f.name === name);
+/**
+ * The fields the app's calendars place a model's records by, each once, a calendar page's before a
+ * section's: the model's new form takes any of them, from the calendar it was opened from.
+ */
+export function calendarStarts(model: ModelIR, ir: GenContext["ir"]): FieldIR[] {
+  const names = [
+    ...ir.pages.flatMap((p) =>
+      p.pattern.kind === "calendar" && p.pattern.model === model.name ? [p.pattern.starts] : [],
+    ),
+    ...ir.pages
+      .flatMap(calendarSections)
+      .flatMap((s) => (s.model === model.name ? [s.starts] : [])),
+  ];
+  return [...new Set(names)].flatMap((name) => model.fields.filter((f) => f.name === name));
 }

@@ -198,6 +198,37 @@ pages:
     expect(planning).not.toContain("cards={");
   });
 
+  test("calendars placed by different dates each start a new record with their own", () => {
+    const text = spec
+      .replace("startsAt: datetime!,", "startsAt: datetime!, endsAt: datetime!, held: date,")
+      .replace("view: calendar, where: { status: open }", "view: calendar, starts: startsAt")
+      .replace(
+        "later: { records: Session, view: calendar }",
+        "later: { records: Session, view: calendar, starts: endsAt }\n      days: { records: Session, view: calendar, starts: held }",
+      );
+    const file = page(text);
+    expect(file(route)).toContain('to: "/sessions/new", search: { startsAt: start }');
+    expect(file(route)).toContain('to: "/sessions/new", search: { endsAt: start }');
+    expect(file(route)).toContain('to: "/sessions/new", search: { held: start.slice(0, 10) }');
+    const form = file("src/routes/sessions/new.tsx");
+    expect(form).toContain(
+      "optional({ startsAt: text(s.startsAt, 40), endsAt: text(s.endsAt, 40), held: text(s.held, 40) })",
+    );
+    expect(form).toContain(
+      "...(search.endsAt ? { endsAt: instantOf(search.endsAt, shownZone(app.timeZone)) } : {})",
+    );
+    expect(form).toContain("...(search.held ? { held: search.held } : {})");
+    // Two calendar pages of one model as well.
+    const pages = page(
+      `${spec.slice(0, spec.indexOf("pages:"))}pages:\n  planning: { calendar: { model: Session, starts: startsAt } }\n  ends: { calendar: { model: Session, starts: endsAt } }\n  sessions: { crud: Session }\n`.replace(
+        "startsAt: datetime!,",
+        "startsAt: datetime!, endsAt: datetime!,",
+      ),
+    );
+    expect(pages("src/routes/ends/index.tsx")).toContain("search: { endsAt: start }");
+    expect(pages("src/routes/sessions/new.tsx")).toContain("endsAt: text(s.endsAt, 40)");
+  });
+
   test("the kit's calendar is in an app that draws one, and in no other", () => {
     expect(page()("src/kit/Calendar.tsx")).not.toBe("");
     expect(page(spec.replaceAll("view: calendar", "view: cards"))("src/kit/Calendar.tsx")).toBe("");

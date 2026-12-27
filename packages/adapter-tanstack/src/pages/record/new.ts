@@ -23,7 +23,7 @@ import {
   parentRefs,
   type Texts,
 } from "../../shared.js";
-import { calendarStart } from "../calendar.js";
+import { calendarStarts } from "../calendar.js";
 
 /**
  * The New page's beforeLoad: the page's rule, then the right to add, the one the list shows its New
@@ -60,21 +60,24 @@ export function newRoute(
       ? optionsFor(model, t, ir, auth)
       : undefined;
   // A model on a calendar: the new form can start at the hour chosen there (?startsAt=…).
-  const start = calendarStart(model, ir);
-  const timed = start?.type.kind === "scalar" && start.type.name === "datetime";
+  // Two calendars may place it by different dates: the form takes the one it is opened with.
+  const starts = calendarStarts(model, ir).map(({ name, type }) => ({
+    name,
+    timed: type.kind === "scalar" && type.name === "datetime",
+  }));
+  const timed = starts.some((start) => start.timed);
   // Opened from a record's related list ("Add line" on an invoice): the reference to that record
   // is filled in and fixed (?invoice=12), and the form goes back to it.
   const parents = parentRefs(model, ir);
   const searched = [
-    ...(start ? [`${start.name}: text(s.${start.name}, 40)`] : []),
+    ...starts.map(({ name }) => `${name}: text(s.${name}, 40)`),
     ...parents.map(({ field }) => `${field.name}: count(s.${field.name})`),
   ];
   const presets = [
-    ...(start
-      ? [
-          `...(search.${start.name} ? { ${start.name}: ${timed ? `instantOf(search.${start.name}, shownZone(app.timeZone))` : `search.${start.name}`} } : {})`,
-        ]
-      : []),
+    ...starts.map(
+      ({ name, timed }) =>
+        `...(search.${name} ? { ${name}: ${timed ? `instantOf(search.${name}, shownZone(app.timeZone))` : `search.${name}`} } : {})`,
+    ),
     ...parents.map(
       ({ field }) => `...(search.${field.name} ? { ${dataKey(field)}: search.${field.name} } : {})`,
     ),
@@ -111,7 +114,7 @@ ${options ? `${options.imports.join("\n")}\n` : ""}import { guardPage } from "#/
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
-${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
+${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
 ${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
