@@ -60,6 +60,7 @@ import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
+import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -509,7 +510,7 @@ export function revertedFiles(
     if (base === null || other === null || ours === null) return { conflict: path };
     let scratch: string | undefined;
     try {
-      scratch = scratchDir("smithable-undo-");
+      scratch = scratchDir(scratchPrefix("smithable-undo-"));
       const names = ["ours", "base", "other"].map((n) => join(scratch as string, n));
       writeFileSync(names[0] as string, ours, { flag: "wx" });
       writeFileSync(names[1] as string, base, { flag: "wx" });
@@ -984,7 +985,7 @@ function undoRuntimePackages(dir: string, io: Io, target: Change): boolean {
     const staged = git(dir, ["write-tree"]);
     if (!staged.ok) throw new Error(staged.out);
     // If the installer outlives this process, it only has the staged app to write to.
-    scratch = scratchDir("smithable-runtime-undo-", true);
+    scratch = scratchDir(scratchPrefix("smithable-runtime-undo-"), true);
     const app = join(scratch, "app");
     changeTree([{ path: app, folder: true }]);
     const checkout = git(dir, ["checkout-index", "--all", `--prefix=${app}${sep}`]);

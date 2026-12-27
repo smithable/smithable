@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { CAPTURE_MS, captureProgram, stopCaptureProgram } from "./backup-capture.js";
 import { KEPT, KEPT_UPLOADS, replaceProgram, UNTOUCHED } from "./backup-replace.js";
 import { appName } from "./build.js";
+import { SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import type { Io } from "./io.js";
 import { S3 } from "./s3.js";
 import { childOptions, scratchDir, sealScratch, takeBack } from "./secrets.js";
@@ -481,9 +482,9 @@ function inContainer(name: string, work: (image: string, volume: string) => stri
     .trim()
     .split("|");
   if (!image || !volume) throw new Error(`${name} is not a container with a /data volume.`);
-  // Ctrl-C ends the Docker command that runs, not this process, which has the app to start again.
+  // Keep this process alive on interruption until it has tried to start the app again.
   const stay = () => {};
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stay);
+  for (const signal of SHUTDOWN_SIGNALS) process.on(signal, stay);
   let said: string[] = [];
   const failures: string[] = [];
   const attempt = (step: () => void) => {
@@ -493,20 +494,23 @@ function inContainer(name: string, work: (image: string, volume: string) => stri
       failures.push(error instanceof Error ? error.message : String(error));
     }
   };
-  attempt(() => {
-    docker(["stop", name]);
-    said = work(image, volume);
-  });
-  attempt(() => {
-    try {
-      docker(["start", name]);
-    } catch (error) {
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\nThe app is stopped: start it with docker start ${name}.`,
-      );
-    }
-  });
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stay);
+  try {
+    attempt(() => {
+      docker(["stop", name]);
+      said = work(image, volume);
+    });
+    attempt(() => {
+      try {
+        docker(["start", name]);
+      } catch (error) {
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)}\nThe app is stopped: start it with docker start ${name}.`,
+        );
+      }
+    });
+  } finally {
+    for (const signal of SHUTDOWN_SIGNALS) process.off(signal, stay);
+  }
   if (failures.length) throw new Error(failures.join("\n"));
   return said;
 }

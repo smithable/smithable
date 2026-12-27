@@ -2,8 +2,12 @@ import {
   contrast,
   emptyUx,
   FONTS,
+  gamutMap,
   hexOf,
+  hexToRgb,
+  over,
   parseTheme,
+  rgbToOklch,
   type ThemeIR,
   themeNamed,
   themeNames,
@@ -623,4 +627,99 @@ test("the edge of a filter chip and a free time is clear in every built-in theme
         ).toBeGreaterThanOrEqual(3);
     }
   }
+});
+
+/** The variables of each mode's block for the app's own theme, light then dark. */
+function modes(css: string): ((name: string) => string)[] {
+  const blocks = [...css.matchAll(/^:root(?:\[data-appearance="dark"\])? \{\n([^}]*)\}/gm)].slice(
+    0,
+    2,
+  );
+  expect(blocks).toHaveLength(2);
+  return blocks.map((block) => {
+    const all = [...(block[1] as string).matchAll(/--([\w-]+): ([^;]+);/g)];
+    const vars = new Map(all.map((m) => [m[1] as string, m[2] as string]));
+    // The dark block says only what differs; a missing variable would pass any comparison.
+    const root = [...(blocks[0] as RegExpMatchArray)[1]!.matchAll(/--([\w-]+): ([^;]+);/g)];
+    return (name: string) => {
+      const value = vars.get(name) ?? root.find((m) => m[1] === name)?.[2];
+      if (value === undefined) throw new Error(`no --${name}`);
+      return value;
+    };
+  });
+}
+
+/** A "color-mix(in oklch, var(--x), black|white n%)" as the browser paints it. */
+function hovered(get: (name: string) => string, value: string): string {
+  const found = /color-mix\(in oklch, var\(--([\w-]+)\), (black|white) (\d+)%\)/.exec(value);
+  if (!found) throw new Error(`not a hover mix: ${value}`);
+  const [, name, toward, share] = found;
+  const [l, c, h] = rgbToOklch(hexToRgb(hexOf(get(name as string))));
+  const n = Number(share) / 100;
+  return gamutMap([l * (1 - n) + (toward === "white" ? n : 0), c * (1 - n), h]);
+}
+
+test("a button under the pointer, a hovered row and the glint keep text readable", () => {
+  const looks = themeNames().map((name) => ({
+    ...emptyUx(),
+    theme: { ...emptyUx().theme, preset: name },
+  }));
+  // A brand color too light for white text.
+  looks.push({ ...emptyUx(), theme: { ...emptyUx().theme, primary: "#fde047" } });
+  const low: string[] = [];
+  const primaries = new Set<string>();
+  let flipped = 0;
+  for (const ux of looks) {
+    for (const [i, get] of modes(themeCss(ux)).entries()) {
+      const hex = (name: string) => hexOf(get(name));
+      const at = `${ux.theme.primary ?? ux.theme.preset} ${i ? "dark" : "light"}`;
+      primaries.add(hex("primary"));
+      for (const button of ["primary", "destructive"]) {
+        const text = hex(`${button}-foreground`);
+        const got = contrast(text, hovered(get, get(`${button}-hover`)));
+        if (got < Math.min(4.5, contrast(text, hex(button)))) low.push(`${at} ${button} hover`);
+        if (get(`${button}-hover`).includes(i ? "black" : "white")) flipped++;
+      }
+      // The quieter text of a hovered row: the muted color, or the text's where that would fail.
+      const veil = i ? 0.1 : 0.07;
+      for (const surface of ["card", "background", "muted"]) {
+        const veiled = over(hex("foreground"), hex(surface), veil);
+        const got = contrast(hex("muted-on-hover"), veiled);
+        if (got < Math.min(4.5, contrast(hex("foreground"), veiled))) low.push(`${at} ${surface}`);
+      }
+      // The glint is white: only under a label darker than its button, on the page and its bands.
+      const dark = (label: string, button: string) =>
+        contrast(hex(label), "#000000") < contrast(hex(button), "#000000");
+      for (const [glint, label, button] of [
+        ["button-glint", "primary-foreground", "primary"],
+        ["inverse-glint", "foreground", "background"],
+        ["primary-band-glint", "primary", "primary-foreground"],
+      ] as const)
+        expect(get(glint) !== "transparent", `${at} ${glint}`).toBe(dark(label, button));
+    }
+  }
+  expect(looks.length).toBe(themeNames().length + 1);
+  expect(primaries.size).toBeGreaterThan(40);
+  expect(flipped).toBeGreaterThan(20);
+  expect(low).toEqual([]);
+});
+
+test("the muted text's rule reaches every kind of element that is hovered as a row", () => {
+  const css = TEMPLATES["src/styles.css"] as string;
+  const [, list = ""] =
+    /:is\(([^)]*)\)\.hover\\:bg-hover:hover \{\s*--muted-foreground/.exec(css) ?? [];
+  const reached = list.split(", ");
+  // A table's row, a list's item, and the Card as its component marks itself.
+  const [, slot] =
+    /data-slot="(card)"/.exec(TEMPLATES["src/components/ui/card.tsx"] as string) ?? [];
+  expect(reached).toEqual(["tr", "li", `[data-slot="${slot}"]`]);
+  // Every kit element that shows the veil and holds text of its own is one of them.
+  const hosts = Object.entries(TEMPLATES)
+    .filter(([path]) => /src\/kit\/(ModelTable|Articles|Landing)\.tsx$/.test(path))
+    .flatMap(([, code]) =>
+      [...(code as string).matchAll(/<(\w+)\b[^<]*?hover:bg-hover/g)].map((m) => m[1]),
+    );
+  expect(hosts).toContain("Card");
+  // A link is a chip with no quieter text.
+  expect(hosts.filter((tag) => !["Card", "li", "AppLink"].includes(tag as string))).toEqual([]);
 });

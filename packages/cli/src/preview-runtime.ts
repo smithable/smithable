@@ -533,11 +533,41 @@ if (typeof window !== "undefined" && window.parent !== window) {
     hovered?.setAttribute("data-sm-hover", "");
     if (hovered?.dataset.smPart === "column") hovered.draggable = true;
   }, true);
+  // What was pressed is what is picked. The page can move under a pointer that stays: its scroll is
+  // put back after a load, or a bar of Studio's above the preview goes away. The browser then gives
+  // the click to the nearest part around both places, and the whole section was picked instead of
+  // its button (T6115). Only then: on a page that stayed, or when the pointer itself moved (by its
+  // place on the screen), what is picked is the browser's word, as anywhere.
+  let press = null;
+  const underPointer = (element, event) => {
+    const { left, top } = element.getBoundingClientRect();
+    return { left: left - event.clientX, top: top - event.clientY };
+  };
+  document.addEventListener("pointerdown", (event) => {
+    const on = event.target;
+    press = event.isPrimary && event.button === 0 && on instanceof Element
+      ? { on, x: event.screenX, y: event.screenY, at: underPointer(on, event) }
+      : null;
+  }, true);
+  const strayed = (event) => Math.hypot(event.screenX - press.x, event.screenY - press.y) > 4;
+  // Moved off and back again is moved too.
+  document.addEventListener("pointermove", (event) => {
+    if (press && strayed(event)) press = null;
+  }, true);
+  const pickedBy = (event) => {
+    if (!press || !event.isTrusted || !event.detail) return event.target;
+    const { on, at } = press;
+    if (!on.isConnected || !(event.target instanceof Node) || !event.target.contains(on)) return event.target;
+    if (strayed(event)) return event.target;
+    const now = underPointer(on, event);
+    return Math.hypot(now.left - at.left, now.top - at.top) > 8 ? on : event.target;
+  };
   // A text marked with its place in smithable.content.yml is changed in place: Enter or
   // leaving it saves, Escape cancels.
   document.addEventListener("click", (event) => {
-    if (designOnly() || !canPick(event)) return;
-    const text = textAt(event.target);
+    const target = pickedBy(event);
+    if (designOnly() || !canPick({ target, shiftKey: event.shiftKey })) return;
+    const text = textAt(target);
     if (!text || text.isContentEditable) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -573,14 +603,15 @@ if (typeof window !== "undefined" && window.parent !== window) {
     text.addEventListener("blur", blur);
   }, true);
   document.addEventListener("click", (event) => {
-    if (designOnly() || !canPick(event)) return;
-    const marked = menuItemAt(event.target) ?? markedAt(event.target);
+    const target = pickedBy(event);
+    if (designOnly() || !canPick({ target, shiftKey: event.shiftKey })) return;
+    const marked = menuItemAt(target) ?? markedAt(target);
     event.preventDefault();
     event.stopPropagation();
     if (!marked) {
-      const section = sectionAt(event.target);
+      const section = sectionAt(target);
       // A click on the section's picture opens its form at the picture.
-      const picture = event.target instanceof Element && event.target.closest("img, picture");
+      const picture = target instanceof Element && target.closest("img, picture");
       if (section) selectPart(section.element, section.concept, picture ? "picture" : null);
       return;
     }
