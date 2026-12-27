@@ -2444,21 +2444,36 @@ try {
       // Run in the page, waiting out a frame that is between two pages; any other error is
       // the step's own and fails it at once.
       const between = /Timeout|context was destroyed|detached|Target closed|navigat/i;
-      const inPage = async (fn, what) => {
-        for (const deadline = Date.now() + 120000 * P; ; ) {
-          if (Date.now() > deadline) throw new Error(what);
-          const done = await preview
-            .locator("body")
-            .evaluate(fn, undefined, { timeout: 2000 })
-            .then(() => true)
-            .catch((e) => {
+      const retryInPreview = async (attempt, what) => {
+        const budget = 120000 * P;
+        const deadline = performance.now() + budget;
+        const timeoutError = new Error(what);
+        // The locator timeout only covers finding the body. Bound the evaluation wait too.
+        let timer;
+        const expired = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(timeoutError), budget);
+        });
+        try {
+          for (;;) {
+            const remaining = deadline - performance.now();
+            if (remaining <= 0) throw timeoutError;
+            const result = attempt(Math.min(2000, remaining)).catch((e) => {
               if (!between.test(String(e?.message ?? e))) throw e;
               return false;
             });
-          if (done) return;
-          await new Promise((r) => setTimeout(r, 500));
+            if ((await Promise.race([result, expired])) && performance.now() < deadline) return;
+            const delay = Math.min(500, deadline - performance.now());
+            if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+          }
+        } finally {
+          clearTimeout(timer);
         }
       };
+      const inPage = (fn, what) =>
+        retryInPreview(async (timeout) => {
+          await preview.locator("body").evaluate(fn, undefined, { timeout });
+          return true;
+        }, what);
       const say = () =>
         inPage(
           () => window.parent.postMessage({ source: "smithable-preview", type: "unstyled" }, "*"),
@@ -2478,22 +2493,20 @@ try {
       // The first time the page is only loaded again: the server may have been rebuilding.
       // A page that is not the one marked before: the old page still says it is hydrated while
       // its replacement loads, and a frame between the two has no body for a while.
-      const freshPage = async (what) => {
-        for (const deadline = Date.now() + 120000 * P; ; ) {
-          if (Date.now() > deadline) throw new Error(what);
-          const fresh = await preview
-            .locator("body")
-            .evaluate((body) => !window.smOldPage && body.dataset.hydrated === "true", undefined, {
-              timeout: 2000,
-            })
-            .catch((e) => {
-              if (!between.test(String(e?.message ?? e))) throw e;
-              return false;
-            });
-          if (fresh) return;
-          await new Promise((r) => setTimeout(r, 500));
-        }
-      };
+      const freshPage = (what) =>
+        retryInPreview(
+          (timeout) =>
+            preview
+              .locator("body")
+              .evaluate(
+                (body) => !window.smOldPage && body.dataset.hydrated === "true",
+                undefined,
+                {
+                  timeout,
+                },
+              ),
+          what,
+        );
       await markAndSay();
       await freshPage("the unstyled page was not loaded again");
       if ((await unstyled()) !== before) throw new Error("the first unstyled page restarted");
