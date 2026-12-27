@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
@@ -50,6 +51,7 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
+import { stillCutOff } from "./op-recovery.js";
 import { declaredPlugins, loadPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -270,6 +272,7 @@ export async function studio(
   }
   // Where the project is now, in full: a relative folder follows this process when it is moved.
   const folder = resolve(dir);
+  const manifest = join(folder, "smithable.yml");
   const previewPort = port + 1;
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
   const taken = options.host
@@ -1076,15 +1079,28 @@ export async function studio(
         !options.host &&
         (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) &&
         url.pathname !== "/api/events" &&
-        !existsSync(join(folder, "smithable.yml"))
-      )
-        return json(
-          {
-            ok: false,
-            output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
-          },
-          409,
-        );
+        !existsSync(manifest)
+      ) {
+        // Git removes the old manifest before writing the replacement during Undo.
+        // Wait only when a marked change could be between those two writes.
+        const changing = existsSync(folder) && stillCutOff(folder);
+        const deadline = Date.now() + 2000;
+        while (changing && !existsSync(manifest) && existsSync(folder) && Date.now() < deadline)
+          await pause(25);
+        if (!existsSync(manifest)) {
+          if (changing && existsSync(folder) && stillCutOff(folder))
+            throw new ProjectBusyError(
+              "The app description is unavailable while a change is in progress.",
+            );
+          return json(
+            {
+              ok: false,
+              output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
+            },
+            409,
+          );
+        }
+      }
       const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();
