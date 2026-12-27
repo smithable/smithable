@@ -92,7 +92,7 @@ export function InlineRows({
             )}
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="[&>tr]:border-divider">
           {filled.map((row) => (
             <InlineRow
               // A row that changed elsewhere (or was saved) starts again from what is stored.

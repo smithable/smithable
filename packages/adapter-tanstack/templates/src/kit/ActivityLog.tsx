@@ -178,7 +178,7 @@ export function ActivityLog({
         <p className="text-muted-foreground">{w.nothingMatches}</p>
       ) : (
         <Card>
-          <ol className="divide-y divide-border">
+          <ol className="divide-y divide-divider">
             {lines.map((line) => (
               <li
                 key={line.id}

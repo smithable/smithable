@@ -189,7 +189,7 @@ function SiteMenu({
   };
   // A line between two links, none after the last.
   const links = (items: LandingLink[], label?: string) => (
-    <ul aria-label={label} className="divide-y">
+    <ul aria-label={label} className="divide-y divide-divider">
       {items.map((m) => (
         <li key={String(m.to)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
       ))}
@@ -350,7 +350,7 @@ function GroupedMenu({
   return (
     <ul
       ref={list}
-      className="mx-auto max-w-(--landing-width) divide-y px-5 py-2 [overflow-wrap:anywhere]"
+      className="mx-auto max-w-(--landing-width) divide-y divide-divider px-5 py-2 [overflow-wrap:anywhere]"
     >
       {menu.map((m) =>
         isGroup(m) ? (
@@ -365,7 +365,7 @@ function GroupedMenu({
                 {tx(m.label)}
                 <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
               </summary>
-              <ul className="divide-y pl-3">
+              <ul className="divide-y divide-divider pl-3">
                 {m.items.map((l) => (
                   <li key={String(l.to)}>
                     {one(l, "flex min-h-12 items-center px-2 py-2 font-medium")}
@@ -2458,7 +2458,7 @@ function RecordCardsView({
                 <h3 className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
                   {longDate(day)}
                 </h3>
-                <ul className="divide-y">
+                <ul className="divide-y divide-divider">
                   {cards
                     .filter((card) => card.day === day)
                     .map((card) => (
@@ -2507,7 +2507,7 @@ function RecordCardsView({
             <li
               key={card.key}
               className={cn(
-                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b py-4",
+                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-divider py-4",
                 card.href && "hover:bg-hover",
               )}
             >
@@ -2535,7 +2535,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "list" ? (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-divider border-y border-divider">
           {cards.map((card) => (
             <li
               key={card.key}
@@ -2845,7 +2845,7 @@ function FaqView({
       layout="accordion"
       heading={heading}
     >
-      <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
+      <div className={cn("max-w-3xl divide-y divide-divider border-y border-divider", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
             <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

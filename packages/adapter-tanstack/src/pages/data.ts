@@ -137,7 +137,7 @@ ${
           </>
         }
       />
-      <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+      <ul className="divide-y divide-divider rounded-lg border border-border bg-card">
         {MODELS.filter((m) => counts[m.key] !== null).map((m) => (
           <li key={m.key}>
             <Link to={m.to} className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-muted">

@@ -156,7 +156,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
       <div ref={root} data-kit="order-placed" className="mx-auto max-w-xl space-y-4 p-5">
         <PageHeader title={w.orderPlaced(placed.number)} />
         <Card>
-          <ul className="divide-y">
+          <ul className="divide-y divide-divider">
             {placed.lines.map((line, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a placed order never change
               <li key={i} className="flex justify-between gap-3 p-3">
@@ -229,7 +229,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             <section key={label || "more"} aria-label={label || undefined} className="px-5 pt-5">
               {label && <h2 className="mb-2 text-lg">{label}</h2>}
               <Card>
-                <ul className="divide-y">
+                <ul className="divide-y divide-divider">
                   {choices.map((c) => (
                     <li key={c.id} data-part="choice" className="flex items-center gap-3 p-3">
                       {c.picture && (
