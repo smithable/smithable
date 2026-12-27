@@ -12756,6 +12756,7 @@ async function browserFlow(dir, base) {
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
 
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.locator("main h1:focus").waitFor();
     await page.getByRole("textbox", { name: "Credit limit" }).fill("2750.50");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);
