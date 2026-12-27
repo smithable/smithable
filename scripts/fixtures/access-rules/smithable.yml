@@ -26,7 +26,7 @@ models:
   Sheet: { ownedBy: worker, fields: { note: string!, status: draft | approved, worker: User, checker: User, area: Area } }
   Area: { fields: { name: string! } }
   # An address owner that may be none, and what a formula may leave empty (T5811).
-  Letter: { ownedBy: reply, fields: { name: string!, main: email!, reply: email, second: email, site: url, tel: phone } }
+  Letter: { ownedBy: reply, fields: { name: string!, main: email!, reply: email, second: email, site: url, tel: phone, due: datetime, sent: datetime, day: date, other: date, tone: { type: warm | plain, default: none }, mood: { type: warm | plain, default: none } } }
   Answer: { ownedBy: to, fields: { body: string!, letter: Letter!, to: email } }
   Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
 
@@ -45,7 +45,7 @@ actions:
   sort: { on: Sheet, when: { status: draft, area: none }, set: { area: } }
   close: { on: Sheet, when: { area: any }, set: { status: approved } }
   redirect: { on: Letter, set: { reply: (second) } }
-  tidy: { on: Letter, set: { site: (site), tel: (tel), second: (second) } }
+  tidy: { on: Letter, set: { site: (site), tel: (tel), second: (second), sent: (due), other: 'DATEADD((day), 1, "day")', mood: (tone) } }
   keepMain: { on: Letter, set: { main: 'IF(name = "None", "", main)' } }
   answerLetter: { on: Letter, add: { Answer: { body: Thanks, to: (second) } } }
   read: { on: Remark, when: { sheet: any, seen: false }, set: { seen: true } }

@@ -11,7 +11,7 @@ import {
   type ModelIR,
   type SpecIR,
 } from "@smithable/core";
-import { emptyAddress, formulaCompiler } from "./formulas.js";
+import { emptyAsNone, formulaCompiler } from "./formulas.js";
 import {
   dataKey,
   HEADER,
@@ -69,9 +69,17 @@ export const MAIL_THREADS_TABLE = `export const mailThreads = sqliteTable(
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
 );`;
 
+/** What makes a template's text a stored value, by name: only those a route uses are in it. */
+const COERCES = {
+  number: "Number(text)",
+  whole: "Math.trunc(Number(text))",
+  cents: "Math.round(Number(text) * 100)",
+  moment: "new Date(text)",
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
 function coerced(field: FieldIR, text: string): string {
-  if (field.type.kind !== "scalar") return text;
+  if (field.type.kind !== "scalar") return emptyAsNone(field, text) ?? text;
   switch (field.type.name) {
     case "int":
       return `whole(${text})`;
@@ -82,9 +90,9 @@ function coerced(field: FieldIR, text: string): string {
     case "bool":
       return `${text} === "true"`;
     case "datetime":
-      return `new Date(${text})`;
+      return `moment(${text})`;
     default:
-      return emptyAddress(field, text) ?? text;
+      return emptyAsNone(field, text) ?? text;
   }
 }
 
@@ -154,11 +162,6 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
-  const usesNumbers = incoming.set.some((v) => {
-    if (!("template" in v)) return false;
-    const field = model?.fields.find((f) => f.name === v.field);
-    return field?.type.kind === "scalar" && ["int", "decimal", "money"].includes(field.type.name);
-  });
   // A mail's parts go to the fields "fields" names; attachments are saved as uploads are.
   const mailFields = incoming.mail ?? {};
   const attachmentsField = mailFields.attachments
@@ -183,6 +186,10 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   // A formula on the record reads fields of an empty one: only when one does.
   const readsRow = lines.some((l) => /\brow\b/.test(l));
   const usesF = [...lines, ...(reply?.code ? [reply.code] : [])].some((l) => l.includes("F."));
+  // The parts a template's text is made a value with (coerced), in the entry or in a reply.
+  const parts = Object.entries(COERCES).filter(([name]) =>
+    [...lines, reply?.code ?? ""].some((l) => l.includes(`: ${name}(fill(`)),
+  );
   return `${HEADER}// Incoming call "${incoming.name}" (the spec's incoming): another service calls this address
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
@@ -355,14 +362,7 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
       : ""
   }${reply?.helpers ?? ""}`
     : ""
-}${
-  usesNumbers
-    ? `
-const number = (text: string) => (text.trim() === "" ? null : Number(text));
-const whole = (text: string) => (text.trim() === "" ? null : Math.trunc(Number(text)));
-const cents = (text: string) => (text.trim() === "" ? null : Math.round(Number(text) * 100));`
-    : ""
-}
+}${parts.map(([name, value]) => `\nconst ${name} = (text: string) => (text.trim() === "" ? null : ${value});`).join("")}
 
 export const Route = createFileRoute("/incoming/${incoming.name}")({
   server: {

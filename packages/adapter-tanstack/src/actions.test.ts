@@ -694,6 +694,73 @@ pages:
   expect(code).toMatch(/partSchema\.parse\(\{ name: item\.name, jobId: 0 \}\)/);
 });
 
+test("a date or a choice a formula leaves empty is stored as none; one that is never empty, or required, is as it was (T6143)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Cards }
+models:
+  Card:
+    fields:
+      name: string!
+      due: datetime
+      start: datetime!
+      day: date
+      first: date!
+      a: datetime
+      b: datetime
+      c: datetime
+      d: datetime
+      e: date
+      f: date
+      g: date
+      h: datetime!
+      i: datetime
+      j: date
+      tone: { type: warm | plain, default: none }
+      k: { type: warm | plain, default: none }
+      l: warm | plain
+      m: url
+      notes: Note[]
+  Note:
+    fields: { card: Card!, at: datetime, on: date }
+actions:
+  fill:
+    on: Card
+    set:
+      a: (due)
+      b: (start)
+      c: (day)
+      d: NOW()
+      e: 'DATEADD((day), 1, "month")'
+      f: 'DATEADD(TODAY(), 14, "day")'
+      g: 'IF(name = "x", (first), (day))'
+      h: (due)
+      i: LAST(notes.at)
+      j: FIRST(notes.on)
+      k: (tone)
+      l: 'IF(name = "x", "warm", "plain")'
+      m: 'IF(name = "x", "https://x.example", "https://y.example")'
+pages:
+  cards: { crud: Card, actions: [fill] }
+`);
+  const code = files("src/generated/actions/fill.server.ts");
+  const given = (field: string) => code.match(new RegExp(`^ +${field}: (.*),$`, "m"))?.[1];
+  expect(given("a")).toBe("F.t(row.due) ? new Date(F.t(row.due)) : null");
+  expect(given("b")).toBe("new Date(row.start)");
+  expect(given("c")).toBe("F.d(row.day) ? new Date(F.d(row.day)) : null");
+  expect(given("d")).toBe("new Date(F.NOW())");
+  expect(given("e")).toBe('F.DATEADD(F.d(row.day), 1, "month") || null');
+  expect(given("f")).toBe('F.DATEADD(F.TODAY(), 14, "day")');
+  expect(given("g")).toMatch(/^F\.t\(\(.* \? F\.d\(row\.first\) : F\.d\(row\.day\)\)\) \|\| null$/);
+  // Required: an empty text is no date, so the field's check refuses it.
+  expect(given("h")).toBe("new Date(F.t(row.due))");
+  expect(given("i")).toMatch(/^F\.t\(.*F\.LAST.*\) \? new Date\(.*\) : null$/);
+  expect(given("k")).toBe("F.t(row.tone) || null");
+  // Never empty: as it was.
+  expect(given("l")).toMatch(/ \? "warm" : "plain"\)$/);
+  expect(given("m")).toMatch(/ \? "https:\/\/x\.example" : "https:\/\/y\.example"\)$/);
+  expect(given("j")).toMatch(/^F\.t\(.*F\.FIRST.*\) \|\| null$/);
+});
+
 test("an address a formula leaves empty is stored as none, in a change, an added record and a copy; a required one is still checked (T5811)", () => {
   const files = app(`smithable: 0.1
 app: { name: Cards }
