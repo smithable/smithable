@@ -260,16 +260,14 @@ function placeSection(
   if (other) {
     // Placed where it was asked: among the sections as written.
     const names = Object.keys((spec.get(path) ?? {}) as object);
-    if (!names.includes(other) || other === section)
+    // The new section is written by now, and cannot be placed by itself.
+    const anchors = names.filter((name) => name !== section);
+    if (!anchors.includes(other))
       throw new OperationError(
         `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
         {
-          hint: nearOrNames(
-            other,
-            names.filter((name) => name !== section),
-            `sections of ${page} to place it by`,
-          ),
-          plain: plainMissingIn(page, "section", other, names),
+          hint: nearOrNames(other, anchors, `sections of ${page} to place it by`),
+          plain: plainMissingIn(page, "section", other, anchors),
         },
       );
     spec.move(path, section, where.before ? { before: where.before } : { after: other });

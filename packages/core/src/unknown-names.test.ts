@@ -83,3 +83,16 @@ test("an example's unknown model is offered only models that have a formula", ()
   if (result.ok) throw new Error(`not refused: ${result.description}`);
   expect(result.hint).toBe("The models: Item.");
 });
+
+test("a section is not offered as the place for itself", () => {
+  const home = spec.replace("pages:\n", "pages:\n  home: { route: /, landing: { hero: {} } }\n");
+  const result = applyOperation({ spec: home }, "addSection", {
+    page: "home",
+    section: "story",
+    text: true,
+    before: "stroy",
+  });
+  if (result.ok) throw new Error(`not refused: ${result.description}`);
+  expect(result.hint).toBe("The sections of home to place it by: hero.");
+  expect(result.plain).not.toContain("Story");
+});
