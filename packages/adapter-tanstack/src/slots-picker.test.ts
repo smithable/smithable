@@ -296,3 +296,36 @@ test("the strip scrolls sideways to a chosen day that is out of sight", async ()
   expect(at(900)).toBe(790); // In the middle of the strip.
   expect(at(100)).toBe(0); // In sight: left where it is.
 });
+
+test("a strip that narrows later scrolls to the chosen day again", () => {
+  let resized = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(on: () => void) {
+        resized = on;
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const { form, page } = picker("2026-10-17T09:00");
+  form.values = { serviceId: "1" };
+  const ref = page().find((d) => d.props.ref)?.props.ref as (day: unknown) => () => void;
+  let width = 900;
+  const strip = {
+    scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, right: width, width }),
+  };
+  const stop = ref({
+    parentElement: strip,
+    getBoundingClientRect: () => ({ left: 500, right: 580, width: 80 }),
+  });
+  expect(strip.scrollLeft).toBe(0);
+  width = 300;
+  resized();
+  expect(strip.scrollLeft).toBe(390);
+  stop();
+  expect(disconnect).toHaveBeenCalledOnce();
+});

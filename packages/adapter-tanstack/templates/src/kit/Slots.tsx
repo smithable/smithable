@@ -72,10 +72,18 @@ const DAYS = 14;
 function reveal(day: HTMLElement | null) {
   const strip = day?.parentElement;
   if (!day || !strip) return;
-  const at = day.getBoundingClientRect();
-  const seen = strip.getBoundingClientRect();
-  if (at.left < seen.left || at.right > seen.right)
-    strip.scrollLeft += at.left - seen.left - (seen.width - at.width) / 2;
+  const show = () => {
+    const at = day.getBoundingClientRect();
+    const seen = strip.getBoundingClientRect();
+    if (at.left < seen.left || at.right > seen.right)
+      strip.scrollLeft += at.left - seen.left - (seen.width - at.width) / 2;
+  };
+  show();
+  // Again when the strip narrows: a phone turned upright.
+  if (typeof ResizeObserver === "undefined") return;
+  const watch = new ResizeObserver(show);
+  watch.observe(strip);
+  return () => watch.disconnect();
 }
 
 function Slots({

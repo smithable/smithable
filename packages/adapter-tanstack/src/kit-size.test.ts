@@ -65,7 +65,7 @@ const LINES: Record<string, number> = {
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
   "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
-  "Slots.tsx": 363, // The strip scrolls to its chosen day on a phone.
+  "Slots.tsx": 371, // The strip scrolls to its chosen day on a phone, again when it narrows.
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
   "SoundInput.tsx": 83,
