@@ -563,3 +563,33 @@ incoming:
     "const joining = messageSettable.safeParse({",
   );
 });
+
+test("an address a call or a payment leaves empty is stored as none (T5811)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, currency: EUR }
+models:
+  Order: { fields: { title: string!, total: money, from: email, reply: email, main: email! } }
+pages:
+  orders: { crud: Order }
+incoming:
+  ordered:
+    create: Order
+    set: { title: "{name}", from: "{customer.email}", main: "{customer.email}" }
+    id: "{id}"
+payments:
+  orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { reply: (from) } } }
+`,
+  });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const all = made.map((f) => f.content).join("\n");
+  expect(all).toContain('from: fill("{customer.email}", body) || null,');
+  expect(all).toContain('main: fill("{customer.email}", body),');
+  expect(all).toContain("reply: F.t(before.from) || null");
+});

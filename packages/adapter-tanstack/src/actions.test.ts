@@ -693,3 +693,42 @@ pages:
   expect(code).toMatch(/jobSchema\.parse\(\{\s*title: row\.title,\s*\}\)/);
   expect(code).toMatch(/partSchema\.parse\(\{ name: item\.name, jobId: 0 \}\)/);
 });
+
+test("an address a formula leaves empty is stored as none, in a change, an added record and a copy; a required one is still checked (T5811)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Cards }
+models:
+  Card:
+    fields:
+      name: string!
+      second: email
+      reply: email
+      main: email!
+      site: url
+      tel: phone
+      note: string
+      notes: Note[]
+  Note:
+    fields: { card: Card!, to: email, text: string }
+actions:
+  useSecond:
+    on: Card
+    set: { reply: (second), main: (second), site: 'IF(name = "x", "https://x.example", "")', tel: (tel), note: (note) }
+    add: { Note: { to: (second), text: (note) } }
+  again: { on: Card, copy: { reply: (second) } }
+pages:
+  cards: { crud: Card, actions: [useSecond, again] }
+`);
+  const change = files("src/generated/actions/use-second.server.ts");
+  expect(change).toContain("reply: F.t(row.second) || null,");
+  // A call around the choice: TypeScript refuses an `||` after a text it can see is never empty.
+  expect(change).toMatch(/site: F\.t\(\(.* \? "https:\/\/x\.example" : ""\)\) \|\| null,/);
+  expect(change).toContain("tel: F.t(row.tel) || null,");
+  expect(change).toContain("to: F.t(row.second) || null,");
+  // Required, or no address: as it was.
+  expect(change).toContain("main: F.t(row.second),");
+  expect(change).toContain("note: F.t(row.note),");
+  expect(files("src/generated/actions/again.server.ts")).toContain(
+    "reply: F.t(row.second) || null,",
+  );
+});
