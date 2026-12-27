@@ -44,7 +44,7 @@ export function SearchBox({
             flushSync(() => setOpened(true));
             field.current?.focus();
           }}
-          className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-input bg-card outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+          className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-input bg-card focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring md:hidden"
         >
           <Search aria-hidden className="size-5" />
         </button>

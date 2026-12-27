@@ -8,10 +8,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { KEPT, replaceProgram, UNTOUCHED } from "./backup-replace.js";
+import { SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import { run } from "./cli.js";
 import { backupContinuous } from "./pitr.js";
 import { tempDir } from "./test-dir.js";
@@ -26,6 +29,16 @@ const put = (file: string, text: string) => {
   writeFileSync(file, text);
 };
 const read = (file: string) => readFileSync(file, "utf8");
+const bin = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
+function callCLI(root: string, ...args: string[]) {
+  const tmp = join(root, "tmp");
+  mkdirSync(tmp, { recursive: true });
+  return spawnSync(process.execPath, [bin, ...args], {
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { ...process.env, TMPDIR: tmp },
+  });
+}
 /** Every file under a folder, with what is in it. */
 const tree = (root: string) =>
   Object.fromEntries(
@@ -158,7 +171,7 @@ test("a database that was moved goes back when the new one cannot take its place
 });
 
 /** A stand-in for Docker: it notes its commands, and runs the program on `data` for the volume. */
-function docker(root: string, data: string) {
+function docker(root: string, data: string, interrupt?: (typeof SHUTDOWN_SIGNALS)[number]) {
   const log = join(root, "docker.log");
   put(
     join(root, "bin/docker"),
@@ -169,6 +182,7 @@ const fails = fs.existsSync(${JSON.stringify(join(root, "fails"))}) ? fs.readFil
 if (fails[0] === args[0]) { console.error("the stand-in fails"); process.exit(Number(fails[1])); }
 if (args[0] === "inspect") console.log("image|volume");
 if (args[0] === "run") {
+  ${interrupt ? `process.kill(process.ppid, ${JSON.stringify(interrupt)}); process.exit(125);` : ""}
   const from = args.find((a) => a.endsWith(":/restore:ro")).slice(0, -":/restore:ro".length);
   const program = args.at(-1).replace('"data":"/data"', '"data":' + ${JSON.stringify(JSON.stringify(data))}).replace('"from":"/restore"', '"from":' + JSON.stringify(from)).replace(',"owner":65532', "");
   const r = spawnSync(process.execPath, ["-e", program], { stdio: "inherit" });
@@ -180,6 +194,33 @@ if (args[0] === "run") {
   process.env.PATH = `${join(root, "bin")}:${path}`;
   return () => (existsSync(log) ? read(log).trim().split("\n") : []);
 }
+
+test.skipIf(process.platform === "win32").each(SHUTDOWN_SIGNALS)(
+  "a restore interrupted by %s still starts the container",
+  (signal) => {
+    const { root, dir } = fixture();
+    const volume = join(root, "volume");
+    const data = join(volume, "db/app.db");
+    put(data, "the current data");
+    const calls = docker(root, volume, signal);
+
+    const result = callCLI(
+      root,
+      "restore",
+      dir,
+      "--from",
+      join(root, "store"),
+      "--container",
+      "shop-app",
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
+    expect(result.status).toBe(1);
+    expect(calls()).toEqual(["inspect", "stop", "run", "start"]);
+    expect(read(data)).toBe("the current data");
+  },
+);
 
 test("a container is started again whatever happened, and its data is kept too", async () => {
   const { root, dir, data, call, text } = fixture();
@@ -289,3 +330,35 @@ test("a stream that is ended from outside is not a good end", async () => {
   expect(said.join("")).toContain("SIGKILL");
   text();
 });
+
+test.skipIf(process.platform === "win32").each(SHUTDOWN_SIGNALS)(
+  "continuous backup forwards %s and removes its temporary config",
+  (signal) => {
+    const { root, dir } = fixture();
+    const record = join(root, "litestream-config");
+    const ended = join(root, "litestream-ended");
+    const litestream = join(root, "bin/litestream");
+    put(
+      litestream,
+      `#!${process.execPath}
+const fs = require("node:fs");
+const signal = ${JSON.stringify(signal)};
+process.on(signal, () => { fs.writeFileSync(${JSON.stringify(ended)}, signal); process.exit(0); });
+fs.writeFileSync(${JSON.stringify(record)}, process.argv[process.argv.indexOf("-config") + 1]);
+process.kill(process.ppid, signal);
+setTimeout(() => process.exit(3), 2000);
+`,
+    );
+    chmodSync(litestream, 0o755);
+    process.env.PATH = `${join(root, "bin")}:${path}`;
+
+    const result = callCLI(root, "backup", dir, "--continuous", "--to", join(root, "stream"));
+    const config = read(record);
+
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
+    expect(result.status).toBe(128 + constants.signals[signal]);
+    expect(read(ended)).toBe(signal);
+    expect(existsSync(dirname(config))).toBe(false);
+  },
+);

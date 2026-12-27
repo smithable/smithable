@@ -187,7 +187,7 @@ function Slots({
             aria-pressed={date === shown}
             onClick={() => setDay(date)}
             className={cn(
-              "min-h-control shrink-0 rounded-md border px-3 text-sm whitespace-nowrap",
+              "min-h-control shrink-0 rounded-md border border-input px-3 text-sm whitespace-nowrap",
               date === shown
                 ? "border-primary bg-primary text-primary-foreground"
                 : "bg-background",
@@ -248,7 +248,7 @@ function Slots({
                   if (resource === null && free) set?.(keys.resource, String(free));
                 }}
                 className={cn(
-                  "min-h-control min-w-20 rounded-md border px-3 text-sm tabular-nums",
+                  "min-h-control min-w-20 rounded-md border border-input px-3 text-sm tabular-nums",
                   value === own
                     ? "border-primary bg-primary text-primary-foreground"
                     : "bg-background",

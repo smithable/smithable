@@ -192,7 +192,7 @@ export const UX_SCHEMA: JsonSchema = {
         motion: {
           enum: ["none", "subtle", "lively"],
           description:
-            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Unsaid, the preset's own.",
+            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Subtle is the default unless the preset sets its own (playful uses lively).",
         },
         area: {
           enum: [...THEME_AREAS],
