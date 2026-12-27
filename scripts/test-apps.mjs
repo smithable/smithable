@@ -3921,6 +3921,7 @@ async function apiTrashFlow(base) {
     };
     const admin = await make("Trash admin", "admin");
     const assistant = await make("Trash assistant", "assistant");
+    const member = await make("Team member", "member");
     const call = (key, path, init = {}) =>
       fetch(`${base}/api/v1${path}`, {
         ...init,
@@ -3933,8 +3934,19 @@ async function apiTrashFlow(base) {
         body: JSON.stringify({ title: "Into the trash", project: project.id }),
       })
     ).json();
-    if ((await call(admin, `/tasks/${task.id}`, { method: "DELETE" })).status !== 204)
-      throw new Error("the delete did not answer 204");
+    // Change and remove another role's task. The assistant has no deletion grant.
+    const edited = await call(member, `/tasks/${task.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "doing" }),
+    });
+    if (
+      specFailed("member-edit", edited.status !== 200 || (await edited.json()).status !== "doing")
+    )
+      throw new Error("a member could not change the administrator's task");
+    const refusedDelete = await call(assistant, `/tasks/${task.id}`, { method: "DELETE" });
+    const memberDelete = await call(member, `/tasks/${task.id}`, { method: "DELETE" });
+    if (specFailed("member-delete", refusedDelete.status !== 403 || memberDelete.status !== 204))
+      throw new Error("only the member of these two roles may delete the task");
     const gone = await call(admin, `/tasks/${task.id}`);
     const said = await gone.json();
     if (
@@ -3956,7 +3968,8 @@ async function apiTrashFlow(base) {
       throw new Error(`restore answered ${back.status}`);
     if ((await call(admin, `/tasks/${task.id}`)).status !== 200)
       throw new Error("the restored task does not read");
-    await call(admin, `/tasks/${task.id}`, { method: "DELETE" });
+    if ((await call(admin, `/tasks/${task.id}`, { method: "DELETE" })).status !== 204)
+      throw new Error("the administrator could not delete the restored task");
     if (
       (await call(admin, `/tasks/${task.id}?permanent=true`, { method: "DELETE" })).status !== 204
     )
@@ -3972,12 +3985,13 @@ async function apiTrashFlow(base) {
     const made = await (
       await call(admin, "/projects", { method: "POST", body: JSON.stringify({ name: "Together" }) })
     ).json();
-    const inIt = await (
-      await call(admin, "/tasks", {
-        method: "POST",
-        body: JSON.stringify({ title: "Goes with it", project: made.id }),
-      })
-    ).json();
+    const added = await call(member, "/tasks", {
+      method: "POST",
+      body: JSON.stringify({ title: "Goes with it", project: made.id }),
+    });
+    const inIt = await added.json();
+    if (specFailed("member-add", added.status !== 201 || inIt.title !== "Goes with it"))
+      throw new Error("a member could not create a task on the administrator's project");
     const refused = await call(admin, `/projects/${made.id}`, { method: "DELETE" });
     const facts = await refused.json();
     if (
@@ -5146,6 +5160,14 @@ async function reviewFlow(dir, base) {
       .click();
     await seller.waitForURL(/\/my-items\/\d+$/);
     const id = seller.url().match(/(\d+)$/)?.[1];
+    if (
+      specFailed(
+        "seller-pages",
+        !id ||
+          String(query(dir, "select id from items where title = 'Reviewed lamp'")[0]?.id) !== id,
+      )
+    )
+      throw new Error("a member must be able to create and reopen the lamp");
     await notice()
       .getByText("Awaiting review")
       .waitFor({ timeout: 10000 * P });
@@ -5187,10 +5209,15 @@ async function reviewFlow(dir, base) {
       .locator('[data-part="decided"]', { hasText: "Too dark to see the lamp." })
       .waitFor();
     await seller.reload();
-    await notice()
-      .getByText("Rejected by a reviewer: Too dark to see the lamp.")
-      .waitFor({ timeout: 10000 * P });
-    if (await seller.locator('[data-kit="model-form"] [data-part="picture"]').count())
+    const reason = notice().getByText("Rejected by a reviewer: Too dark to see the lamp.");
+    await reason.waitFor({ timeout: 10000 * P });
+    if (
+      specFailed(
+        "admin-reject",
+        !(await reason.isVisible()) ||
+          (await seller.locator('[data-kit="model-form"] [data-part="picture"]').count()),
+      )
+    )
       throw new Error("the rejected photo is still on the item");
     console.log(
       "  ✓ browser: the admin is told by mail and in the menu, rejects the photo with a reason, and the seller reads it",
@@ -6084,7 +6111,12 @@ async function kioskScheduleFlow(dir, base) {
       dir,
       `SELECT status, follow_up_on FROM catering_enquiries WHERE id = ${enquiry.id}`,
     );
-    if (followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25")
+    if (
+      specFailed(
+        "staff-action",
+        followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25",
+      )
+    )
       throw new Error("Mark contacted did not schedule the catering follow-up in three days");
     console.log(
       "  ✓ kiosk schedule: the next stop replaces Saturday, and catering works after the last stop",
@@ -8051,7 +8083,7 @@ async function askPanelFlow(dir, base) {
     const hint = page.locator('[data-chat="hint"]');
     await hint.waitFor({ timeout: 10000 * P });
     const askLauncher = page.locator('[data-kit="ask-launch"]');
-    if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
+    if (specFailed("member-ask", (await askLauncher.getAttribute("aria-label")) !== "Ask"))
       throw new Error("Ask's launcher is not named Ask");
     await page.mouse.move(0, 0);
     const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
@@ -12259,6 +12291,47 @@ async function operationsFlow(dir, port) {
   });
 }
 
+async function productAccessFlow(base, signInStatus) {
+  const sample = await fetch(`${base}/sample`, { redirect: "manual" });
+  if (
+    specFailed(
+      "no-sign-in",
+      signInStatus !== 404 ||
+        sample.status !== 200 ||
+        !(await sample.text()).includes("Offline guides"),
+    )
+  )
+    throw new Error("the sample must open without a session and have no sign-in endpoint");
+}
+
+async function workshopAccessFlow(base) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await signInAs(page, base, "staff");
+    await open(page, `${base}/guide-desk`);
+    if (
+      specFailed(
+        "staff-draft",
+        !(await page
+          .getByText("Keep a field kit for repairs", { exact: true })
+          .filter({ visible: true })
+          .count()),
+      )
+    )
+      throw new Error("staff must see the unpublished guide on the guide desk");
+    await open(page, `${base}/upload-review`);
+    const reviews = await page.locator('[data-kit="review"]').isVisible();
+    const member = await browser.newPage();
+    await signInAs(member, base, "member");
+    const denied = await member.goto(`${base}/upload-review`);
+    if (specFailed("staff-reviews", !reviews || denied?.status() !== 403))
+      throw new Error("staff must reach upload review and a member must be refused");
+  } finally {
+    await browser.close();
+  }
+}
+
 /** Creates, edits and deletes a customer through the UI, checking messages on the way. */
 async function browserFlow(dir, base) {
   const browser = await chromium.launch();
@@ -12272,7 +12345,33 @@ async function browserFlow(dir, base) {
     console.log(`  ✓ browser: ${name}`);
   };
   try {
+    await open(page, `${base}/sign-in`);
+    const signInCard = page.locator('[data-kit="sign-in"]');
+    if (
+      specFailed(
+        "email-option",
+        !(await signInCard.locator('form[data-part="email"] input[type="email"]').isVisible()),
+      )
+    )
+      throw new Error("the CRM must offer sign-in by email");
+    if (
+      specFailed(
+        "invite-only",
+        !(await signInCard
+          .getByText("Only people who are invited can sign in.", { exact: true })
+          .isVisible()),
+      )
+    )
+      throw new Error("the CRM sign-in screen must explain that an invitation is needed");
     await signInAs(page, base, "admin");
+    if (
+      specFailed(
+        "preview-domain",
+        !query(dir, "select id from user where email = 'dev-admin@acme.example' and role = 'admin'")
+          .length,
+      )
+    )
+      throw new Error("the preview administrator must use the CRM's allowed domain");
     console.log("  ✓ browser: the development sign-in signs in as a role");
     await open(page, `${base}/customers`);
     const spacing = await page
@@ -12486,6 +12585,14 @@ async function browserFlow(dir, base) {
 
     // In the preview an invitation stays in the outbox, and the Team page says so (backlog A54).
     await open(page, `${base}/team`);
+    await page.locator("#invite-role").selectOption("sales");
+    if (
+      specFailed(
+        "sales-description",
+        !(await page.getByText("Works with customers and orders.", { exact: true }).isVisible()),
+      )
+    )
+      throw new Error("the sales invitation must explain what the role does");
     await page.getByRole("textbox", { name: "Email address" }).fill("new.person@example.com");
     await page.getByRole("button", { name: "Send invitation" }).click();
     await expectText(
@@ -13042,6 +13149,7 @@ for (const [index, example] of examples.entries()) {
         headers: { "Content-Type": "application/json", Origin: base },
         body: JSON.stringify({ email: "dev-admin@example.com", password: "dev-password" }),
       });
+      if (example === "product") await productAccessFlow(base, devSignIn.status);
       const absent =
         !signIn.includes("Development only") &&
         !signIn.includes("missing from the environment") &&
@@ -14256,6 +14364,7 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "barbers") await barbersFlow(dir, base);
       if (example === "ultra") {
+        await workshopAccessFlow(base);
         await siteHeaderFlow(base);
         await pictureDialogFlow(base);
         await heroLabelFlow(dir, base);

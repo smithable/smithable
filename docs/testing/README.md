@@ -19,3 +19,20 @@ Alternatives at the same path share entries. The number and text spellings of th
 2. Give the check a unique ID. Wrap its failure condition in `specFailed`, for example `if (specFailed("day-count", days !== 7)) throw new Error("Expected seven days");`. Keep the expected result independent of the code being checked.
 3. In `checks` in `scripts/spec-coverage.mjs`, list the example, flow, ID and paths. The recorder checks the temporary app’s YAML while the flow runs, including settings the test adds and later undoes. Skipping a linked check or catching a failed check still fails the example.
 4. Remove only the linked endings from the outstanding inventory and run `node scripts/spec-coverage.mjs --write` to refresh the source index. Review the diff and run full CI with all apps. Verify the resulting report before crediting the entries. Keep untested entries on the outstanding list with their task.
+
+## Auth checks
+
+The CRM checks cover the sign-in options shown, the invitation notice and the domain used to create the preview administrator. The API example checks Ask as a signed-in member and compares a member's and an assistant's ability to delete the same task. The kiosk check observes the result of a staff action. In each of these rows the parent setting and its selected value share the same observable effect.
+
+The following paths in `smithable.auth.yml` remain on the outstanding list under T5946.
+
+| Paths | Evidence still needed |
+| --- | --- |
+| `admins`, `defaultRole` | First sign-in as a verified owner and as a new ordinary account. The preview buttons choose the role explicitly. |
+| `smithableAuth`, `smithableAuth=0.1` | A format version is a parser input. Starting the app alone cannot distinguish the accepted versions. |
+| `api.except`, `api.assistants.delete` | An example with an explicit exclusion and one with a delete tool enabled. The current allowlist and default tool list exercise different settings. |
+| `assistant.for=anyone` | An anonymous visitor asking a question in the in-app assistant. Anonymous API calls use a different interface. |
+| `assistant.may`, `assistant.may=read`, `assistant.may=change` | Compare the same proposed change in read-only and change-enabled modes. Opening Ask alone cannot distinguish them. |
+| `roles.*.actions=none` | A member facing an otherwise available action on a record they can change. A hidden page would not isolate this rule. |
+| `roles.*.review=all` | A non-admin reviewer with this explicit setting. Workshop staff have a list of models. |
+| `signIn.providers[]=facebook`, `signIn.providers[]=google` | A fixture offering the two provider buttons without contacting the providers. The examples use email or omit sign-in. |
