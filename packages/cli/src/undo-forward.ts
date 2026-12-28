@@ -1,7 +1,7 @@
 // What an undo does to the database when the change it takes back wrote a migration. A migration
 // may have run where this project cannot see (a published app keeps the list of those it applied,
 // in order), so one that is written is never taken away: a new one takes the change back.
-import { columnOf, emptyValue, plural } from "@smithable/adapter-tanstack";
+import { columnOf, convertedValue, emptyValue, plural } from "@smithable/adapter-tanstack";
 import {
   type Effect,
   type FieldIR,
@@ -14,14 +14,20 @@ import {
   validateContent,
   YamlEditor,
 } from "@smithable/core";
-import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
+import {
+  conversionFills,
+  conversions,
+  misfits,
+  retypedFields,
+  saysMisfits,
+} from "./convert-fields.js";
 import { countInSnapshot, countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { git, history } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
-import { namesIn } from "./op-data.js";
+import { namesIn, saysKept } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
-import { dropsBetween, listed, sayDrops } from "./publish-drops.js";
+import { type Dropped, dropsBetween, listed, sayDrops } from "./publish-drops.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
 import { publishedMigrations } from "./release-review.js";
 import { specOf } from "./spec-of.js";
@@ -202,16 +208,20 @@ const storedAs = (key: string) => (key === "sound" ? "file" : key);
  * What the records hold that the app without the change cannot: values that do not fit a type that
  * goes back, and choice values that go. Each is asked for with its count, in words; the records of a
  * choice that goes are left empty, or get the field's default (else its first choice) where it may
- * not be empty. `taken` is what the names and the change's own values do (takenBack).
+ * not be empty. `taken` is what the names and the change's own values do (takenBack). An app that is
+ * or may be `published` runs the same migration on records that are not here, so a type that goes
+ * back is asked about there too. `keeps` are the choices that go while no record here holds them.
  */
 export function heldBeyond(
   dir: string,
   today: SpecIR,
   after: SpecIR,
   taken: Effect[],
-): { effects: Effect[]; asks: { key: string; says: string }[] } {
+  published: boolean,
+): { effects: Effect[]; asks: { key: string; says: string }[]; keeps: string[] } {
   const effects: Effect[] = [];
   const asks: { key: string; says: string }[] = [];
+  const keeps: string[] = [];
   const modelNow = new Map(
     taken.flatMap((e) => (e.kind === "rename-model" ? [[e.from, e.to] as const] : [])),
   );
@@ -242,14 +252,17 @@ export function heldBeyond(
       if (was !== storedAs(typeKey(then.type))) {
         if (storageOf(field) === "value" && storageOf(then) === "value") {
           const fit = converted.find((c) => c.model === back && c.field.name === name);
-          if (fit?.lost)
+          const converts = convertedValue(field, then, "x") !== undefined;
+          if (fit?.lost || (published && converts))
             asks.push({
               key,
-              says: saysMisfits({
-                ...fit,
-                model: model.name,
-                field: { ...fit.field, name: field.name },
-              }),
+              says: fit
+                ? saysMisfits({
+                    ...fit,
+                    model: model.name,
+                    field: { ...fit.field, name: field.name },
+                  })
+                : `this converts ${key} to a different type; values that do not fit are cleared or replaced.`,
             });
           continue;
         }
@@ -277,20 +290,23 @@ export function heldBeyond(
       for (const { value, n } of inUse)
         asks.push({
           key,
-          says: `this takes the choice "${value}" out of ${key}; ${n === 1 ? "1 record holds it and" : `${n} records hold it and`} ${instead ? `${n === 1 ? "gets" : "get"} "${instead}"` : `${n === 1 ? "is" : "are"} left empty`}.`,
+          says: `this takes the choice "${value}" out of ${key}; ${n === 1 ? "1 record holds it and" : `${n} records hold it and`} ${instead ? `${n === 1 ? "gets" : "get"} "${instead}"` : `${n === 1 ? "is" : "are"} left empty`}.${published ? " The same happens in an app that is already published." : ""}`,
         });
+      const unused = gone.filter((value) => !inUse.some((u) => u.value === value));
+      if (unused.length) keeps.push(saysKept(key, unused));
+      // Only those: a value no record here holds stays stored where a published app has it.
       if (inUse.length)
         effects.push({
           kind: "change-field",
           model: back,
           field: name,
           choices: values,
-          renamed: Object.fromEntries(gone.map((value) => [value, instead])),
+          renamed: Object.fromEntries(inUse.map(({ value }) => [value, instead])),
           picture: false,
         });
     }
   }
-  return { effects, asks };
+  return { effects, asks, keeps };
 }
 
 export interface StudioUndoLoss {
@@ -429,9 +445,10 @@ export function goesBetween(
 }
 
 /**
- * What the undo of a change that is or may be published deletes at the next publish: the tables and
- * columns the change added, with what the published app's records hold in them. The project's own
- * copy says nothing of those. Undefined when it added none, or it is known not to be published.
+ * What the undo of a change that is or may be published does at the next publish: it deletes the
+ * tables and columns the change added, with what the published app's records hold in them, and it
+ * converts back what the change gave another type. The project's own copy says nothing of those.
+ * Undefined when there is neither, or the change is known not to be published.
  */
 export function deletesPublished(dir: string, sha: string): string | undefined {
   const tags = migrationsOf(dir, sha);
@@ -452,9 +469,17 @@ export function deletesPublished(dir: string, sha: string): string | undefined {
       }),
     ),
   });
-  if (!lost.length) return undefined;
-  const says = listed(sayDrops(dir, sha, specAt(dir, sha), lost));
-  return `${published === undefined ? "If you have published this change, the" : "The"} next publish deletes ${says} in the published app, and they do not come back.`;
+  const [now, then] = [specAt(dir, sha), specAt(dir, `${sha}^`)];
+  const back = now && then ? retypedFields(now, then, plan) : [];
+  const says = (what: Dropped[]) => listed(sayDrops(dir, sha, now, what));
+  const parts = [
+    lost.length ? `deletes ${says(lost)} in the published app, and they do not come back` : "",
+    back.length
+      ? `clears or changes ${says(back.map(({ was }) => ({ ...columnOf(was.model, was.field.name), changes: true })))} in the published app`
+      : "",
+  ].filter(Boolean);
+  if (!parts.length) return undefined;
+  return `${published === undefined ? "If you have published this change, the" : "The"} next publish ${parts.join(". It also ")}.`;
 }
 
 /**

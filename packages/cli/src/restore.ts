@@ -19,7 +19,7 @@ import {
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
-import { misfits } from "./convert-fields.js";
+import { misfits, retypedFields } from "./convert-fields.js";
 import { countValue, countValues, databasePath, roleHolders } from "./database.js";
 import {
   git,
@@ -39,7 +39,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
-import { requiredElsewhere } from "./op-data.js";
+import { namesIn, requiredElsewhere } from "./op-data.js";
 import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
@@ -245,7 +245,16 @@ function planned(dir: string, change: string): RestorePlan | string {
     lost: shape.lost,
     rolesGone,
     kept: rules?.says ?? [],
-    required: requiredElsewhere(today, target, shape.effects),
+    required: [
+      ...requiredElsewhere(today, target, shape.effects),
+      // Those this project's own records lose are named among what is lost.
+      ...retypedFields(today, target, namesIn(shape.effects))
+        .filter(({ was }) => !shape.lost.some((l) => l.key === `${was.model}.${was.field.name}`))
+        .map(
+          ({ model, field }) =>
+            `${model}.${field.name} gets a different type. The records of an app that is already published are not counted here: a value there that does not fit is cleared or changed.`,
+        ),
+    ],
     effects: shape.effects,
     renamed: [
       ...renames.models.map((m) => ({ from: m.now, to: m.was })),
@@ -750,7 +759,7 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
         if (n)
           lost.push({
             key: `${model.name}.${field.name}`,
-            says: `${where} (${count(n, "value that does", "values that do")} not fit the type it has there)`,
+            says: `${where} (${count(n, "value that does", "values that do")} not ${fit?.lost && (fit.cut || fit.replaced) ? "go whole into" : "fit"} the type it has there)`,
           });
         continue;
       }

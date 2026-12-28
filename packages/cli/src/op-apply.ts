@@ -73,6 +73,8 @@ import { type Io, lap, lapFrom } from "./io.js";
 import { keptAtFirst } from "./kept-run.js";
 import {
   choicesInUse,
+  choicesJoined,
+  choicesKept,
   dataImpact,
   lostFields,
   namesIn,
@@ -523,7 +525,10 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
+  // A plan's own questions name its choices.
+  const joined = plan ? [] : choicesJoined(dir, before, result.effects);
+  const destructive =
+    destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0 || joined.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -558,6 +563,9 @@ export async function applyAndCheckpoint(
     return 1;
   }
   for (const says of elsewhere) v.consequences.push({ about: "records", says, undo: "full" });
+  for (const says of joined) v.consequences.push({ about: "records", says, undo: "data-snapshot" });
+  for (const says of plan ? [] : choicesKept(before, result.effects))
+    v.consequences.push({ about: "records", says, undo: "full" });
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
@@ -670,7 +678,9 @@ export async function applyAndCheckpoint(
           ].join(" Also ")
         : dataImpact(dir, before, after, result.effects, args);
     const sentences = (all: string[]) => all.filter(Boolean).join(" ");
-    const effect = destructive ? sentences([loses, media, ...taken, ...opens, ...elsewhere]) : "";
+    const effect = destructive
+      ? sentences([loses, ...joined, media, ...taken, ...opens, ...elsewhere])
+      : "";
     const impact = effect ? `${result.description}: ${effect}` : result.description;
     const pictureChoice =
       name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
@@ -704,8 +714,14 @@ export async function applyAndCheckpoint(
         confirmation.offer(digest, shown, {
           opens: opens.length > 0,
           inNames: sentences([
-            sentences([...namesGone(result.effects), loses, media, ...taken, ...elsewhere]) ||
-              "This takes nothing away.",
+            sentences([
+              ...namesGone(result.effects),
+              loses,
+              ...joined,
+              media,
+              ...taken,
+              ...elsewhere,
+            ]) || "This takes nothing away.",
             ...besides(consequences, result.effects),
           ]),
         });

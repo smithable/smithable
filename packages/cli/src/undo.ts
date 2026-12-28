@@ -401,16 +401,18 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost, stay, asks } = recordsAfter(
+  const { effects, lost, stay, asks, keeps } = recordsAfter(
     dir,
     target.sha,
     spec,
     { ...now, ...files }[SPEC_FILES.auth],
   );
-  const stays = existsSync(databasePath(dir)) ? saysStay(stay) : undefined;
+  const stays = [existsSync(databasePath(dir)) ? saysStay(stay) : "", ...keeps]
+    .filter(Boolean)
+    .join(" ");
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
+      `${lost.length || asks.length ? "Can undo" : "Safe to undo"} "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
     );
     return 0;
   }
@@ -535,8 +537,8 @@ function recordsAfter(
   sha: string,
   text: string | null | undefined,
   auth: string | null | undefined,
-): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
-  const none = { effects: [], lost: [], stay: [], asks: [] };
+): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks" | "keeps"> {
+  const none = { effects: [], lost: [], stay: [], asks: [], keeps: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const today = managedOnDisk(dir);
@@ -548,8 +550,9 @@ function recordsAfter(
   const then = specOf({ spec: text, auth, plugins });
   if (!now || !then) return none;
   const taken = takenBack(dir, sha, now, then);
-  const held = heldBeyond(dir, now, then, taken.effects);
-  return { ...taken, effects: [...taken.effects, ...held.effects], asks: held.asks };
+  // Another migration may stand between, so a published app may run this one whichever it has.
+  const held = heldBeyond(dir, now, then, taken.effects, carriesMigration(dir, sha));
+  return { ...taken, ...held, effects: [...taken.effects, ...held.effects] };
 }
 
 /**
