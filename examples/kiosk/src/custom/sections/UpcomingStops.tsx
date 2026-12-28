@@ -139,7 +139,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
           <div className="flex items-center gap-3">
             <p className="text-muted-foreground">
               {failed
-                ? "Stops could not load. Please try again."
+                ? "The stops could not be loaded."
                 : stops
                   ? "No stop planned."
                   : "Loading stops…"}
