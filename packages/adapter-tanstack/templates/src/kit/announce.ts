@@ -48,7 +48,10 @@ export function announce(text: string) {
   // Nothing to tell on the server.
   if (typeof document === "undefined" || !document.querySelectorAll) return;
   if (waiting) {
-    if (!waiting.includes(text)) waiting.push(text);
+    // Said once, in its latest place: the last words told are the ones that hold.
+    const said = waiting.indexOf(text);
+    if (said >= 0) waiting.splice(said, 1);
+    waiting.push(text);
     return;
   }
   const region = heard();

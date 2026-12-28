@@ -199,7 +199,11 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         </div>
         <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
-      <main id={MAIN} tabIndex={-1} className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">
+      <main
+        id={MAIN}
+        tabIndex={-1}
+        className="min-w-0 flex-1 scroll-mt-24 px-5 py-6 lg:px-9 lg:py-8"
+      >
         {children}
       </main>
     </div>

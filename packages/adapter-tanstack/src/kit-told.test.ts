@@ -72,7 +72,7 @@ test("texts told close together are told together, none over another", () => {
   announce("Looking for free times…");
   announce("Bookings");
   vi.runAllTimers();
-  expect(region.textContent).toBe("Bookings. Looking for free times…");
+  expect(region.textContent).toBe("Looking for free times…. Bookings");
   announce("2 free times");
   vi.runAllTimers();
   expect(region.textContent).toBe("2 free times");
