@@ -11,6 +11,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { beforeEach, expect, test } from "vitest";
+import { timerMessage } from "../../adapter-tanstack/templates/src/kit/timer-work.server.js";
 
 // A mail for a role no user has yet (T5333): the generated outgoing module, the kit's outbox,
 // audit and tellMail as an app has them, on a database of their own.
@@ -129,7 +130,7 @@ const { audit } = load(kitFile("audit.server.ts"), {
   ...shared,
   traceDetails: () => ({ traceId: "t" }),
 });
-const outbox = load(kitFile("outgoing.server.ts"), { ...shared, audit });
+const outbox = load(kitFile("outgoing.server.ts"), { ...shared, audit, timerMessage });
 const appOf = (content: ContentIR) =>
   load(generated(content), {
     ...shared,

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
+import { timerMessage } from "../../adapter-tanstack/templates/src/kit/timer-work.server.js";
 
 const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
@@ -140,6 +141,7 @@ function fixture() {
       "createHmac",
       "outsideTrace",
       "Conflict",
+      "timerMessage",
       `${source}; return {sendDue, workedOut, queueContact, sendAgain, waitingCalls};`,
     )(
       db,
@@ -178,6 +180,7 @@ function fixture() {
       () => ({ update: () => ({ digest: () => "signature" }) }),
       (fn: () => void) => fn(),
       Conflict,
+      timerMessage,
     ) as {
       sendDue(): Promise<number>;
       queueContact(mail: object, kept?: object): void;
