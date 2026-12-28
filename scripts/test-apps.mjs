@@ -32,6 +32,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
@@ -5224,22 +5225,40 @@ async function earlyInputFlow(dir, port) {
 /** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
 async function codeWithoutMailFlow(dir, port) {
   const codes = () => query(dir, "select count(*) as n from verification")[0].n;
+  const ask = async (email) => {
+    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ email, type: "sign-in" }),
+    });
+    return { status: sent.status, body: await sent.json() };
+  };
+  // What a request is answered where mail can leave: the mail server is a closed port on this
+  // machine, so nothing reaches anyone.
+  const first = codes();
+  const stopWithMail = await serve(dir, port, "production", {
+    MAIL_MODE: "all",
+    SMTP_URL: "smtp://127.0.0.1:1",
+  });
+  let normal;
+  try {
+    normal = await ask("person0@acme.example");
+  } finally {
+    stopWithMail();
+  }
+  if (normal.status !== 200 || codes() <= first)
+    throw new Error(`with mail settings no code was made (${normal.status})`);
   const before = codes();
   // Held mail: no SMTP setting from the surroundings can make it reach anyone.
   const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
   try {
     // A fresh production server counts requests even with mail disabled.
     for (let i = 1; i <= 21; i++) {
-      const sent = await fetch(
-        `http://localhost:${port}/api/auth/email-otp/send-verification-otp`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
-          body: JSON.stringify({ email: `person${i}@acme.example`, type: "sign-in" }),
-        },
-      );
-      if (i === 21 ? sent.status !== 429 : !sent.ok)
-        throw new Error(`code request ${i} gave ${sent.status}`);
+      const sent = await ask(`person${i}@acme.example`);
+      if (i === 21 ? sent.status !== 429 : !isDeepStrictEqual(sent, normal))
+        throw new Error(
+          `code request ${i} gave ${sent.status} ${JSON.stringify(sent.body)}; with mail settings ${normal.status} ${JSON.stringify(normal.body)}`,
+        );
     }
     if (codes() !== before) throw new Error("a code was stored that no mail could carry");
   } finally {
