@@ -33,7 +33,7 @@ const LINES: Record<string, number> = {
   "Film.tsx": 200,
   "Filters.tsx": 950, // one line: the chosen chip says so to a contrast theme (T5573)
   "ImportDialog.tsx": 300,
-  "InlineRows.tsx": 400, // A row another record closes: read only, with why under it.
+  "InlineRows.tsx": 450, // A control reads the parent the save names, and holds only what the row saves.
   "Inspector.tsx": 400,
   "Keys.tsx": 300,
   "Landing.tsx": 3600,
@@ -65,7 +65,7 @@ const LINES: Record<string, number> = {
   "SentDocuments.tsx": 100,
   "ShowWindow.tsx": 200,
   "SignIn.tsx": 250, // What a sign-in is refused for, through refusal.ts.
-  "Slots.tsx": 400,
+  "Slots.tsx": 400, // The strip scrolls to its chosen day on a phone, again when it narrows.
   "SmsChoices.tsx": 150,
   "SoundControls.tsx": 200,
   "SoundInput.tsx": 100,
