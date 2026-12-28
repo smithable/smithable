@@ -187,6 +187,19 @@ export async function checkStudioSelection(browser, base, shot) {
   const wide = await open();
   try {
     const { page, frame, hero, link, select, smith, form } = wide;
+    // A change that loads the preview again is waited for by its new frame: the old page stays up,
+    // and can answer a locator, until the daemon has seen the app render, well over 20 s on a busy
+    // machine (T6382). The same wait as for the reload after a click.
+    const loadedAnew = async (change) => {
+      await page
+        .locator('iframe[title="App preview"]')
+        .evaluate((node) => node.setAttribute("data-walk-before", ""));
+      await change();
+      await page
+        .locator('iframe[title="App preview"]:not([data-walk-before])')
+        .waitFor({ timeout: 60000 });
+      await frame.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
+    };
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
     if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
@@ -463,8 +476,10 @@ export async function checkStudioSelection(browser, base, shot) {
     const apply = form.getByRole("button", { name: "Apply", exact: true });
     const applyOperation = async (name) => {
       const { answer: operation } = await answerTo(page, `${base}/api/op`, name);
-      await apply.click();
-      assert.equal((await (await operation).json()).ok, true);
+      await loadedAnew(async () => {
+        await apply.click();
+        assert.equal((await (await operation).json()).ok, true);
+      });
       await form.waitFor({ state: "hidden" });
     };
     await text.click();
@@ -559,9 +574,9 @@ export async function checkStudioSelection(browser, base, shot) {
       (await sectionForm.locator("[data-sketch]").count()) >= 3,
       "a section's choices are drawn",
     );
-    await choose("Text over picture");
+    await loadedAnew(() => choose("Text over picture"));
     await frame.locator('[data-hero][data-layout="centered"]').waitFor();
-    await cancelForm();
+    await loadedAnew(cancelForm);
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
