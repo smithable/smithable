@@ -8,7 +8,7 @@ import { caller } from "#/kit/testing";
 import { Route as week } from "#/routes/calendarpage/index";
 import { Route as crud } from "#/routes/crudpage/index";
 
-const now = vi.hoisted(() => ({ viewer: null as unknown }));
+const now = vi.hoisted(() => ({ viewer: null as unknown, read: 0 }));
 vi.mock("#/lib/viewer.server", () => ({ currentViewer: async () => now.viewer }));
 // A server function is its handler here: what it reads is what the test is about.
 vi.mock("@tanstack/react-start", async (original) => ({
@@ -17,7 +17,10 @@ vi.mock("@tanstack/react-start", async (original) => ({
   createServerFn: () => {
     const made = {
       validator: () => made,
-      handler: (run: (args: unknown) => unknown) => (args?: unknown) => run(args ?? {}),
+      handler: (run: (args: unknown) => unknown) => (args?: unknown) => {
+        now.read++;
+        return run(args ?? {});
+      },
     };
     return made;
   },
@@ -44,12 +47,22 @@ const load = async (route: typeof crud | typeof week, viewer: Viewer | null) => 
 };
 
 test("a visitor is sent away before any part is loaded", async () => {
-  for (const route of [crud, week]) await expect(load(route, null)).rejects.toBeDefined();
+  for (const route of [crud, week]) {
+    now.read = 0;
+    // The guard's own redirect to sign in, not some later fault, and nothing read before it.
+    await expect(load(route, null)).rejects.toMatchObject({
+      options: { href: "/sign-in?redirect=%2Fx" },
+    });
+    expect(now.read).toBe(0);
+  }
 });
 
 test("a role that may read visits gets them beside the page's own", async () => {
   for (const route of [crud, week]) {
+    now.read = 0;
     const loaded = await load(route, member);
+    // The count is of real reads: a member's load makes them.
+    expect(now.read).toBeGreaterThan(0);
     expect(loaded).toContain("Ada");
     expect(loaded).toContain("Members only");
   }
