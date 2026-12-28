@@ -113,6 +113,18 @@ function appliedIn(path: string): AppliedMigration[] {
   }
 }
 
+/** The suffix already applied on the live database that an undo will deliberately replay from its snapshot. */
+function replayedMigrationsHere(dir: string, older: string, current: string) {
+  const before = appliedIn(snapshotPath(dir, older));
+  const after = appliedIn(snapshotPath(dir, current));
+  if (
+    before.length > after.length ||
+    before.some((row, i) => row.hash !== after[i]?.hash || row.created_at !== after[i]?.created_at)
+  )
+    return undefined;
+  return { from: before.length, hashes: after.slice(before.length).map(({ hash }) => hash) };
+}
+
 /**
  * The saved copy as the migrations that ran on the dev database since would have left it, as another
  * file beside it, so what they wrote is not taken for somebody's edits. Undefined when none ran, or
@@ -178,18 +190,32 @@ function migratedSinceHere(dir: string, id: string): boolean {
 }
 
 /** Whether the project has migrations its development database, which has run some, has yet to run. */
-function migrationsWaitHere(dir: string): string[] {
-  if (!existsSync(databasePath(dir))) return [];
+function migrationsWaitHere(dir: string): string[] | undefined {
+  const file = databasePath(dir);
+  let db: DatabaseSync | undefined;
   try {
-    const { length } = appliedIn(databasePath(dir));
+    if (!statSync(file, { throwIfNoEntry: false })) return [];
+    db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS });
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'",
+        )
+        .get()
+    )
+      return [];
+    const length = Number(
+      db.prepare("SELECT count(*) AS n FROM main.__drizzle_migrations").get()?.n,
+    );
     return length > 0
       ? projectMigrations(dir)
           .slice(length)
           .map((m) => m.tag)
       : [];
   } catch {
-    // No list of them, or none that can be read: the change itself says why it cannot go on.
-    return [];
+    return undefined;
+  } finally {
+    db?.close();
   }
 }
 
@@ -745,6 +771,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
 export const addedByHand = asProject("addedByHand", addedByHandHere);

@@ -149,38 +149,84 @@ export async function deploy(
     );
     return 1;
   }
-  const deploymentRun = beginDeployment(dir);
   // The running version steps aside (renamed and stopped, which frees its port) and comes
   // back if the new one does not start or answer.
   const previous = `${name}-previous`;
-  docker(["rm", "-f", previous]);
-  const hadOne = docker(["rename", name, previous]).status === 0;
-  if (hadOne) docker(["stop", previous]);
-  const earlier = hadOne ? copyThere(docker, name, `${name}-data`) : "there";
-  if (!earlier) {
-    docker(["rename", previous, name]);
-    docker(["start", name]);
+  const volume = `${name}-data`;
+  const old = namedContainer(docker, name);
+  const stale = namedContainer(docker, previous);
+  if (
+    old === undefined ||
+    stale === undefined ||
+    (stale && (!stale.stopped || docker(["rm", stale.id]).status !== 0))
+  ) {
     io.err(
-      "Not deployed: the app's data could not be read, so nothing was changed. The previous version runs again.\n",
+      "Not deployed: Docker could not confirm a clear place for the previous container. No data was restored.\n",
+    );
+    return 1;
+  }
+  const deploymentRun = beginDeployment(dir);
+  const bringBack = () =>
+    Boolean(
+      old &&
+        namedContainer(docker, name) === null &&
+        docker(["rename", old.id, name]).status === 0 &&
+        docker(["start", old.id]).status === 0,
+    );
+  if (old) {
+    if (docker(["rename", old.id, previous]).status !== 0) {
+      io.err("Not deployed: Docker could not move the previous container aside.\n");
+      return 1;
+    }
+    const stopped = old.stopped || docker(["stop", old.id]).status === 0;
+    const parked = namedContainer(docker, previous);
+    if (!stopped || parked?.id !== old.id || !parked.stopped) {
+      if (parked?.id === old.id && namedContainer(docker, name) === null)
+        docker(["rename", old.id, name]);
+      io.err(
+        "Not deployed: Docker could not confirm that the previous container stopped. No data was restored.\n",
+      );
+      return 1;
+    }
+  }
+  const earlier = volumeQuiet(docker, volume) && (old ? copyThere(docker, name, volume) : "there");
+  if (!earlier) {
+    const back = volumeQuiet(docker, volume) && bringBack();
+    io.err(
+      `Not deployed: Docker could not confirm a readable, idle data volume.${back ? " The previous version runs again." : ""}\n`,
     );
     return 1;
   }
   const putBack = (why: string) => {
-    docker(["rm", "-f", name]);
-    if (!hadOne) {
+    const failed = namedContainer(docker, name);
+    if (
+      failed === undefined ||
+      (failed &&
+        (namedContainer(docker, name, `smithable.deploy=${deploymentRun}`)?.id !== failed.id ||
+          docker(["rm", "-f", failed.id]).status !== 0)) ||
+      namedContainer(docker, name) !== null ||
+      !volumeQuiet(docker, volume)
+    ) {
+      io.err(
+        `${why} Docker could not confirm that the deployment had stopped. No data was restored.\n`,
+      );
+      return 1;
+    }
+    if (!old) {
       io.err(`${why}\n`);
       return 1;
     }
     // The new version copied the database before migrating it (src/db/index.ts); the copy goes
     // back, so the previous version never runs on a schema it does not know: when that fails, it
     // is not started.
-    const restored = restoreBeforeMigration(docker, name, `${name}-data`, earlier);
-    docker(["rename", previous, name]);
-    if (restored) docker(["start", name]);
+    const restored = restoreBeforeMigration(docker, name, volume, earlier);
+    const back = restored && bringBack();
     io.err(
-      restored
+      back
         ? `${why} The previous version runs again${restored === "restored" ? ", on its database as it was before the migration" : ""}.\n`
-        : `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${name}-data. Nothing in the volume was deleted.\n`,
+        : restored
+          ? `${why} Docker could not start the previous version again.\n`
+          : `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${volume}.\n`,
     );
     return 1;
   };
@@ -189,6 +235,8 @@ export async function deploy(
     "-d",
     "--name",
     name,
+    "--label",
+    `smithable.deploy=${deploymentRun}`,
     "--restart",
     "unless-stopped",
     "-p",
@@ -208,7 +256,7 @@ export async function deploy(
   for (let i = 0; i < 120; i++) {
     try {
       if ((await fetch(`${url}/health`)).ok) {
-        docker(["rm", "-f", previous]);
+        if (old) docker(["rm", old.id]);
         try {
           recordDeployment(dir, snapshot, deploymentRun);
         } catch {
@@ -229,6 +277,37 @@ export async function deploy(
 }
 
 type Docker = (args: string[]) => { status: number | null; stdout: string };
+
+/** A missing container is different from an unreadable or ambiguous Docker response. */
+function namedContainer(docker: Docker, name: string, label?: string) {
+  const exact = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const answer = docker([
+    "ps",
+    "-a",
+    "--no-trunc",
+    "--filter",
+    `name=^/${exact}$`,
+    ...(label ? ["--filter", `label=${label}`] : []),
+    "--format",
+    "{{.ID}} {{.State}}",
+  ]);
+  if (answer.status !== 0) return undefined;
+  const text = answer.stdout.trim();
+  if (!text) return null;
+  const [, id, state] = /^([a-f0-9]{64}) ([a-z]+)$/.exec(text) ?? [];
+  return id && state ? { id, stopped: /^(created|exited)$/.test(state) } : undefined;
+}
+
+function volumeQuiet(docker: Docker, volume: string): boolean {
+  const answer = docker(["ps", "-a", "--filter", `volume=${volume}`, "--format", "{{.State}}"]);
+  return (
+    answer.status === 0 &&
+    answer.stdout
+      .trim()
+      .split("\n")
+      .every((line) => /^(?:created|exited)?$/.test(line))
+  );
+}
 
 /** Runs a script on an app's data in a one-off container, as root; what it said, if it went well. */
 function onData(docker: Docker, image: string, volume: string, script: string): string | undefined {

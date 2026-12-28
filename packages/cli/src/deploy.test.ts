@@ -28,6 +28,23 @@ import {
 import type { Io } from "./io.js";
 import { tempDir } from "./test-dir.js";
 
+const fakeDocker = vi.hoisted(() => ({
+  run: undefined as
+    | ((args: string[]) => { status: number; stdout: string; stderr: string })
+    | undefined,
+}));
+vi.mock("node:child_process", async (original) => {
+  const child = await original<typeof import("node:child_process")>();
+  return {
+    ...child,
+    spawnSync: (command: string, args: string[], options: object) =>
+      command === "docker" && fakeDocker.run
+        ? fakeDocker.run(args)
+        : child.spawnSync(command, args, options),
+  };
+});
+vi.mock("./security.js", () => ({ security: async () => 0 }));
+
 // A file whose mode this user may not change, or a disk that keeps the old one: neither can be made here.
 const chmod = vi.hoisted(() => ({ as: undefined as (() => void) | undefined }));
 vi.mock("node:fs", async (original) => {
@@ -397,3 +414,79 @@ test("a deploy puts back only a copy the new version wrote, whatever the clock s
   // Data that cannot be read is not taken for data without a copy.
   expect(copyThere(() => ({ status: 1, stdout: "" }), "i", "v")).toBeUndefined();
 });
+
+test.each(["stop", "remove", "neither"])(
+  "Docker deploy checks quiescence if %s fails",
+  async (failure) => {
+    const dir = tempDir("deploy-switch-");
+    writeFileSync(join(dir, "package.json"), '{"name":"app"}');
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: App\nmodels: {}\n");
+    const old = "a".repeat(64),
+      next = "b".repeat(64);
+    let parked = false,
+      running = true,
+      started = false,
+      madeCopy = false;
+    const reply = (status = 0, stdout = "") => ({ status, stdout, stderr: "" });
+    const calls: string[][] = [];
+    fakeDocker.run = (args) => {
+      calls.push(args);
+      const [command, id, third] = args;
+      if (command === "ps") {
+        if (args.includes("volume=app-data"))
+          return reply(0, running || started ? "running" : "exited");
+        if (args.includes("name=^/app-previous$"))
+          return reply(0, parked ? `${old} ${running ? "running" : "exited"}` : "");
+        return reply(0, started ? `${next} running` : parked ? "" : `${old} running`);
+      }
+      if (command === "rename" && id === old) parked = third === "app-previous";
+      if (command === "stop") {
+        if (failure === "stop") return reply(1);
+        running = false;
+        madeCopy = true;
+      }
+      if (command === "run" && args.includes("-d")) {
+        started = true;
+        return reply(1);
+      }
+      if (command === "rm" && args.includes(next)) {
+        if (failure === "remove") return reply(1);
+        started = false;
+      }
+      if (command === "run" && args.includes("--entrypoint")) {
+        if (args.at(-1)?.includes("console.log(['there'"))
+          return reply(0, madeCopy ? `there 1.${"c".repeat(64)}` : "there");
+        return reply(0, "kept");
+      }
+      return reply();
+    };
+    let messages = "";
+    const io = {
+      out: () => {},
+      err: (s: string) => {
+        messages += s;
+      },
+    } as Io;
+    try {
+      expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
+    } finally {
+      fakeDocker.run = undefined;
+    }
+    const reads = calls.filter((args) => args.includes("--entrypoint"));
+    if (failure === "stop") {
+      expect(reads).toHaveLength(0);
+      expect(calls.some((args) => args.includes("-d"))).toBe(false);
+      expect(messages).toContain("could not confirm that the previous container stopped");
+    } else {
+      expect(reads).toHaveLength(failure === "remove" ? 1 : 2);
+      expect(calls.findIndex((args) => args.includes("--entrypoint"))).toBeGreaterThan(
+        calls.findIndex(([cmd]) => cmd === "stop"),
+      );
+      if (failure === "remove") expect(messages).toContain("No data was restored");
+      else {
+        expect(reads[1]?.at(-1)).toContain(`1.${"c".repeat(64)}`);
+        expect(calls).toContainEqual(["start", old]);
+      }
+    }
+  },
+);

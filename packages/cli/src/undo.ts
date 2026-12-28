@@ -15,6 +15,7 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
+  replayedMigrations,
   restoreDatabase,
   type SnapshotRows,
   signInsGone,
@@ -928,6 +929,13 @@ async function revertNewest(
     return undefined;
   }
   try {
+    const replay =
+      forward && copy && database && snapshot ? replayedMigrations(dir, copy, id) : undefined;
+    if (forward && copy && database && !replay)
+      return fail(
+        "The undo could not verify the migrations it would replay from the saved copy.",
+        true,
+      );
     // The migrations stay as they are now. The revert clashes there with any written since (an
     // undo of a later change writes one), which is no clash of the changes themselves.
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
@@ -951,6 +959,7 @@ async function revertNewest(
       const plan: MigrationPlan = {
         ...undoMigration(dir, target.sha, name, database),
         before,
+        replay,
         trial: true,
       };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)

@@ -147,6 +147,7 @@ function putBack(applied: number) {
 function applyPending() {
   const run = toRun();
   const { applied, files, skipped } = run;
+  const expected = process.env.SMITHABLE_CHANGE_MIGRATIONS;
   // Another database is neither looked at nor copied, so none is opened: said before anything runs.
   for (const [i, file] of files.entries())
     if (
@@ -160,8 +161,27 @@ function applyPending() {
   const folder = dirname(AGREED);
   const earlier = join(folder, `before-migration.db.${applied}`);
   if (files.length <= applied) return;
-  const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
   const apply = sqlite.transaction(() => {
+    const fresh =
+      applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
+    if (expected !== undefined) {
+      const { from, hashes } = JSON.parse(expected) as { from: number; hashes: string[] };
+      const live = appliedCount() ?? 0;
+      if (live !== applied || (!fresh && live < from))
+        throw new Error(
+          "The development database has not applied the migrations before this change. Nothing was applied; make the change again.",
+        );
+      if (
+        files
+          .slice(from)
+          .map((file) => file.hash)
+          .join() !== hashes.join()
+      )
+        throw new Error(
+          "The change's migration was edited while the change was being made. Nothing was applied; make the change again.",
+        );
+      checkMigrations(false);
+    }
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS main.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
     );

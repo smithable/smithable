@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { addedByHand, migrationsWait } from "./database.js";
+import type { MigrationPlan } from "./generate.js";
 import { execSaid, tool } from "./io.js";
 import { statements } from "./publish-drops.js";
 
@@ -17,14 +18,21 @@ const ASKS =
   /This version deletes ([\s\S]+?), and they do not come back\.[\s\S]*MIGRATION_DELETES=(\S+)/;
 
 /** The app's own start: what it deletes when that is not agreed to, or what it said when it failed. */
-export function startApp(dir: string, agreed?: string): Loss | true | string {
+export function startApp(
+  dir: string,
+  agreed?: string,
+  listed?: MigrationPlan["listed"],
+): Loss | true | string {
+  if (
+    listed &&
+    !readFileSync(join(dir, "src/db/index.ts"), "utf8").includes("SMITHABLE_CHANGE_MIGRATIONS")
+  )
+    return "The app's start cannot check the change's migration baseline. Regenerate the app before trying again.";
   const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
-  const { code, said } = execSaid(
-    command,
-    args,
-    dir,
-    agreed ? { MIGRATION_DELETES: agreed } : undefined,
-  );
+  const { code, said } = execSaid(command, args, dir, {
+    ...(agreed !== undefined || listed ? { MIGRATION_DELETES: agreed ?? "" } : {}),
+    ...(listed ? { SMITHABLE_CHANGE_MIGRATIONS: JSON.stringify(listed) } : {}),
+  });
   if (code === 0) return true;
   const [, says, word] = ASKS.exec(said) ?? [];
   return says && word ? { says, word } : said.trimEnd();
@@ -53,6 +61,8 @@ export function pendingStops(dir: string): string | undefined {
   const other = otherData(dir);
   if (other) return other;
   const waiting = migrationsWait(dir);
+  if (!waiting)
+    return "The development database's migration ledger could not be read. Nothing was changed. Try again when the database is available.";
   if (waiting.length === 0) return undefined;
   if (!asks(dir) && !(waiting.every((tag) => onlyAdds(dir, tag)) && !addedByHand(dir)))
     return `This project has changes from somebody else that your development database has yet to take in (${waiting.join(", ")} in drizzle/), and they may delete something: this app was made by an earlier version of Smithable, and its start does not say what they delete. Nothing was changed. Look at those files and keep a copy of the data folder; then start the app once, which runs them, and make this change again.`;
