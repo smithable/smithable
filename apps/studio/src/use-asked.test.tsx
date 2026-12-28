@@ -57,14 +57,14 @@ test("an answer after the person typed, or opened another project, is dropped", 
   }
 });
 
-test("a waiting answer is not put into another project's empty box", async () => {
+/** Studio with a box of each project's own; the first one takes nothing yet. */
+function boxes(described?: string) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   let answer!: (text: string) => void;
   const read = () => new Promise<string>((resolve) => (answer = resolve));
   let now!: ReturnType<typeof useAsked>;
-  // As Studio holds it: a box of each project's own. The first one takes nothing yet.
-  const Studio = ({ open }: { open: string }) => {
-    now = useAsked(undefined, read, open);
+  const Studio = ({ open, described }: { open: string; described?: string | undefined }) => {
+    now = useAsked(described, read, open);
     return (
       <Ask
         key={open}
@@ -78,13 +78,35 @@ test("a waiting answer is not put into another project's empty box", async () =>
   const host = document.createElement("div");
   const root = createRoot(host);
   onTestFinished(() => act(() => root.unmount()));
-  act(() => root.render(<Studio open="a" />));
-  act(() => now.open("?ask=tidy-up"));
-  await act(async () => answer("Tidy up."));
-  expect(now.asked).toBe("Tidy up.");
-  act(() => root.render(<Studio open="b" />));
-  expect(host.querySelector("textarea")?.value).toBe("");
-  expect(now.asked).toBeUndefined();
+  const project = (open: string, described?: string) =>
+    act(() => root.render(<Studio open={open} described={described} />));
+  project("a", described);
+  return {
+    project,
+    get now() {
+      return now;
+    },
+    box: () => host.querySelector("textarea")?.value,
+    answer: (text: string) => act(async () => answer(text)),
+  };
+}
+
+test("a waiting answer is not put into another project's empty box", async () => {
+  const s = boxes();
+  act(() => s.now.open("?ask=tidy-up"));
+  await s.answer("Tidy up.");
+  expect(s.now.asked).toBe("Tidy up.");
+  s.project("b");
+  expect(s.box()).toBe("");
+  expect(s.now.asked).toBeUndefined();
+});
+
+test("a waiting description is not put into another project's empty box", () => {
+  const s = boxes("A salon");
+  expect(s.now.asked).toBe("A salon");
+  s.project("b");
+  expect(s.box()).toBe("");
+  expect(s.now.asked).toBeUndefined();
 });
 
 test("a waiting answer is dropped on a change of project, and follows an arrived app", async () => {
@@ -97,6 +119,18 @@ test("a waiting answer is dropped on a change of project, and follows an arrived
   s.project(undefined, "b");
   s.left();
   s.project(undefined, "arrived");
+  expect(s.now.asked).toBeUndefined();
+});
+
+test("a waiting description is dropped on a change of project, and follows an arrived app", () => {
+  const s = studio();
+  s.project("A salon");
+  s.project("A salon", "arrived");
+  s.followed();
+  expect(s.now.asked).toBe("A salon");
+  s.project("A salon", "b");
+  s.left();
+  s.project("A salon", "arrived");
   expect(s.now.asked).toBeUndefined();
 });
 
