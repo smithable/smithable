@@ -1034,6 +1034,27 @@ test("an export that fails says so, and one that works after it clears it (T5168
   expect(click).toHaveBeenCalledOnce();
 });
 
+test("Activity offers to continue the selected timer step", async () => {
+  const { ActivityLog } = await kitFile("ActivityLog");
+  const resumeStep = { id: 8, name: "delivery", started: "2026-03-01T10:00:00.000Z" };
+  const onResumeStep = vi.fn();
+  const lines = [
+    {
+      id: 1,
+      at: new Date(0),
+      who: "the timer Digest",
+      action: "timer stopped at a step",
+      resumeStep,
+    },
+    { id: 2, at: new Date(0), who: "the timer Digest", action: "timer completed" },
+  ];
+  await press(
+    render(ActivityLog as Component, { app: {}, lines, onResumeStep }),
+    "Carry on from here",
+  );
+  expect(onResumeStep).toHaveBeenCalledExactlyOnceWith(resumeStep);
+});
+
 test("Send again and Forget say on their line why nothing was done (T5168)", async () => {
   const { ActivityLog } = await kitFile("ActivityLog");
   const line = { at: new Date(0), who: "Ada", action: "deleted" };

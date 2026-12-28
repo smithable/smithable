@@ -14,8 +14,9 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { type Mail, mailConfigured, refusedBy, sendMail } from "./mail";
+import { type Mail, mailAddress, mailConfigured, refusedBy, sendMail } from "./mail";
 import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
+import { timerMessage } from "./timer-work.server";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
@@ -64,6 +65,8 @@ export interface Happening {
   view?: (email: string) => string;
   /** The link to pay for the record (payments.md §4.1), one per recipient, where the texts say {pay}. */
   pay?: (email: string) => string;
+  /** While making up missed notices, take this recipient in the same transaction as the queue row. */
+  claimRecipient?: (channel: "mail" | "push" | "sms", recipient: string) => boolean;
   /* reply-to */
   /** Where a reply goes: one address from the record (reply-to.ts); without it, the app's own. */
   replyTo?: string;
@@ -99,7 +102,7 @@ export interface Thread {
 
 /** A new message id at the sender's own domain, with its angle brackets. */
 function messageId(): string {
-  const domain = /@([^>\s]+)/.exec(process.env.MAIL_FROM ?? "")?.[1] ?? "localhost";
+  const domain = /@([^@\s]+)$/.exec(mailAddress() ?? "")?.[1] ?? "localhost";
   return `<${randomUUID()}@${domain}>`;
 }
 
@@ -249,6 +252,7 @@ export function queueMail(
   happening: Happening,
   to: Recipient[],
   own = false,
+  onNew?: () => void,
 ): number {
   const thread = happening.thread;
   const text =
@@ -263,46 +267,52 @@ export function queueMail(
     if (!email || !key || sent.has(key)) continue;
     if (!viewer && !person.id) continue;
     if (!own && viewer && (person.id === viewer.id || key === viewer.email.toLowerCase())) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("mail", key)) continue;
     sent.add(key);
-    // Each recipient's own links: to the sent copy where the texts say {view}, to pay where {pay}.
-    const address = happening.view?.(email);
-    const paying = happening.pay?.(email);
-    const at = (s: string) => {
-      const viewed = address === undefined ? s : s.split(VIEW_MARK).join(address);
-      return paying === undefined ? viewed : viewed.split(PAY_MARK).join(paying);
-    };
-    const id = thread ? messageId() : undefined;
-    const queued = tx
-      .insert(outgoingMail)
-      .values({
-        entry: happening.entry,
-        model: happening.model,
-        recordId: happening.record,
-        to: email,
-        subject: at(subject),
-        text: at(text),
-        ...(thread && id
-          ? {
-              messageId: id,
-              inReplyTo: thread.inReplyTo ?? null,
-              references: thread.references.join(" ") || null,
-              replyTo: thread.replyTo ?? null,
-            }
-          : {}),
-        /* reply-to */
-        ...(happening.replyTo ? { replyTo: happening.replyTo } : {}),
-        /* end-reply-to */
-      })
-      .run() as { lastInsertRowid?: number | bigint } | undefined;
-    if (queued?.lastInsertRowid !== undefined)
-      hooks.appOnQueued?.(
-        { table: "mail", id: Number(queued.lastInsertRowid) },
-        { id: person.id, email },
-        happening,
-      );
-    if (thread && id) thread.keep(id);
+    const fresh = timerMessage(["mail", key, happening.model, happening.record], () => {
+      // Each recipient's own links: to the sent copy where the texts say {view}, to pay where {pay}.
+      const address = happening.view?.(email);
+      const paying = happening.pay?.(email);
+      const at = (s: string) => {
+        const viewed = address === undefined ? s : s.split(VIEW_MARK).join(address);
+        return paying === undefined ? viewed : viewed.split(PAY_MARK).join(paying);
+      };
+      const id = thread ? messageId() : undefined;
+      const queued = tx
+        .insert(outgoingMail)
+        .values({
+          entry: happening.entry,
+          model: happening.model,
+          recordId: happening.record,
+          to: email,
+          subject: at(subject),
+          text: at(text),
+          ...(thread && id
+            ? {
+                messageId: id,
+                inReplyTo: thread.inReplyTo ?? null,
+                references: thread.references.join(" ") || null,
+                replyTo: thread.replyTo ?? null,
+              }
+            : {}),
+          /* reply-to */
+          ...(happening.replyTo ? { replyTo: happening.replyTo } : {}),
+          /* end-reply-to */
+        })
+        .run() as { lastInsertRowid?: number | bigint } | undefined;
+      if (queued?.lastInsertRowid !== undefined)
+        hooks.appOnQueued?.(
+          { table: "mail", id: Number(queued.lastInsertRowid) },
+          { id: person.id, email },
+          happening,
+        );
+      if (thread && id) thread.keep(id);
+    });
+    if (fresh) {
+      onNew?.();
+      sendSoon();
+    }
   }
-  if (sent.size) sendSoon();
   return sent.size;
 }
 
@@ -332,18 +342,26 @@ const CONTACT = ":contact";
  * again and shown in Activity like any other. Its recipient is the owner of the page's record.
  */
 export function queueContact(mail: Mail, kept?: { model: string; record: number }): void {
-  db.insert(outgoingMail)
-    .values({
-      entry: CONTACT,
-      model: kept?.model ?? null,
-      recordId: kept?.record ?? null,
-      to: String(mail.to),
-      subject: mail.subject,
-      text: mail.text,
-      replyTo: mail.replyTo ?? null,
-    })
-    .run();
-  sendSoon();
+  const to = String(mail.to);
+  const fresh = db.transaction((tx) =>
+    timerMessage(
+      ["mail", to.trim().toLowerCase(), kept?.model ?? null, kept?.record ?? null],
+      () => {
+        tx.insert(outgoingMail)
+          .values({
+            entry: CONTACT,
+            model: kept?.model ?? null,
+            recordId: kept?.record ?? null,
+            to,
+            subject: mail.subject,
+            text: mail.text,
+            replyTo: mail.replyTo ?? null,
+          })
+          .run();
+      },
+    ),
+  );
+  if (fresh) sendSoon();
 }
 
 /** A call to a named target: the record as the API gives it, with what happened and when. */
@@ -358,17 +376,20 @@ export interface Call {
 }
 
 /** Queues the call in the change's transaction. */
-export function queueCall(tx: Writer, call: Call): void {
-  tx.insert(outgoingCall)
-    .values({
-      entry: call.entry,
-      model: call.model,
-      recordId: call.record,
-      target: call.target,
-      body: call.body,
-    })
-    .run();
-  sendSoon();
+export function queueCall(tx: Writer, call: Call): boolean {
+  const fresh = timerMessage(["call", call.target, call.model, call.record], () => {
+    tx.insert(outgoingCall)
+      .values({
+        entry: call.entry,
+        model: call.model,
+        recordId: call.record,
+        target: call.target,
+        body: call.body,
+      })
+      .run();
+  });
+  if (fresh) sendSoon();
+  return fresh;
 }
 
 /**

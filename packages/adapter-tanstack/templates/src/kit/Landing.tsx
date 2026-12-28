@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { MAIN } from "./SkipLink";
 import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
@@ -81,6 +82,8 @@ export interface LandingSite {
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
+  /** What the app says it was built with, a line in the footer: none unless named. */
+  builtWith?: { name: string; href: string };
 }
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
@@ -178,7 +181,8 @@ function SiteMenu({
       // Over a field the header's own color, which core checks there; underlined instead.
       activeProps={{
         "aria-current": "page",
-        className: onField ? "underline" : "text-primary-text",
+        // Underlined too: a colour alone does not say which page is open.
+        className: onField ? "underline" : "text-primary-text underline",
       }}
     >
       {m.label}
@@ -916,7 +920,7 @@ function LandingLayoutView({
           )}
         </header>
       )}
-      <main className="relative flex-1">
+      <main id={MAIN} tabIndex={-1} className="relative flex-1">
         {home && (
           <div className="mx-auto max-w-(--landing-width) px-5 pt-4">
             <Link
@@ -1036,6 +1040,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
@@ -1051,6 +1056,7 @@ function LandingLayoutView({
             </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
@@ -1076,6 +1082,21 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
         </Link>
       ))}
     </>
+  );
+}
+
+/** The footer's line about what the app was built with: a plain link, nothing loaded from there. */
+function BuiltWith({ by }: { by?: LandingSite["builtWith"] }) {
+  if (!by) return null;
+  return (
+    <a
+      href={by.href}
+      rel="noopener"
+      data-part="built-with"
+      className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline"
+    >
+      {w.builtWith(by.name)}
+    </a>
   );
 }
 
@@ -1132,8 +1153,8 @@ const WASH_ROOM = {
   media:
     "data-[height=auto]:max-lg:[&>:is(img,video)]:bottom-auto data-[height=auto]:max-lg:[&>:is(img,video)]:h-64 data-[height=auto]:sm:max-lg:[&>:is(img,video)]:h-84",
 };
-/** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
-const PAPER_FOOT =
+/** Below lg picture and film under brand or paper fade at the foot, clear of the film controls. */
+const ROOM_FOOT =
   "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
@@ -1678,7 +1699,7 @@ function HeroView({
           className={cn(
             "relative isolate overflow-hidden",
             roomy && WASH_ROOM.media,
-            wash === "paper" && PAPER_FOOT,
+            roomy && ROOM_FOOT,
           )}
         >
           {/* Marked below: over its wash (HeroMark). */}
@@ -1852,7 +1873,7 @@ function HeroView({
         className={cn(
           "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
           roomy && WASH_ROOM.media,
-          wash === "paper" && PAPER_FOOT,
+          roomy && ROOM_FOOT,
         )}
       >
         {/* Marked below: over its wash (HeroMark). */}
@@ -2181,6 +2202,8 @@ function FeaturesView({
   /** A short line over the title, e.g. what the section is ("Why us"). */
   eyebrow?: string;
 }) {
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "features"}
@@ -2215,9 +2238,9 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
+                <Under className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
-                </h3>
+                </Under>
               )}
               {item.text && (
                 <p className="text-muted-foreground" {...mark(texts, `items.${i}.text`)}>
@@ -2391,6 +2414,8 @@ function RecordCardsView({
       )}
     </>
   );
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id}
@@ -2433,7 +2458,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-input px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>
@@ -2455,9 +2480,9 @@ function RecordCardsView({
             .slice(0, 7)
             .map((day) => (
               <section key={day} data-part="day" aria-label={longDate(day)}>
-                <h3 className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
+                <Under className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
                   {longDate(day)}
-                </h3>
+                </Under>
                 <ul className="divide-y">
                   {cards
                     .filter((card) => card.day === day)
@@ -2493,7 +2518,7 @@ function RecordCardsView({
                       {timesText(card.when, card.until)}
                     </p>
                   )}
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2512,7 +2537,7 @@ function RecordCardsView({
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2546,7 +2571,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2583,7 +2608,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2629,6 +2654,8 @@ function PricingView({
 }) {
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "pricing"}
@@ -2649,9 +2676,9 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
+              <Under className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
-              </h3>
+              </Under>
               {plan.price && (
                 <p>
                   <span

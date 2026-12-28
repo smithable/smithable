@@ -9,6 +9,7 @@ import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { announce } from "./announce";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
@@ -342,6 +343,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     const value = values[field.name];
     const message = problems(values).messages[field.name];
     if ((value === null || value === undefined || value === "") && !errors[field.name]) return;
+    if (message && message !== errors[field.name]) announce(`${field.label}: ${message}`);
     setErrors(({ [field.name]: _, ...rest }) =>
       message ? { ...rest, [field.name]: message } : rest,
     );

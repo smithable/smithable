@@ -137,6 +137,8 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 
 Everything the app keeps is in the `/data` volume (here `acme-crm-data`): the SQLite database in `db/app.db`, uploaded pictures in `uploads/`, and the mail outbox. The image itself holds no data, so a container can be replaced at any time; the volume stays.
 
+Run one process of the app on a data folder. What waits to be sent (mail and calls) is sent by one sender inside that process, which a second process on the same database knows nothing of: both could send the same mail.
+
 ## Back up and restore
 
 To a folder:

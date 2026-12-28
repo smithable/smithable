@@ -610,6 +610,7 @@ export function detailRoute(
           ui={${tn.ui}}
           app={app}
           beside={beside}
+          under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
           label=${attr(tn.label.toLowerCase())}

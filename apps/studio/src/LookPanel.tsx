@@ -205,6 +205,7 @@ export function LookPanel({
             primary: authored(project.files.ux, "primary"),
             ...appSettingValues(project.files.ux),
             aiBadge: badgeValue(spec.ux?.aiBadge),
+            builtWith: spec.ux?.builtWith ? "on" : "off",
             ...Object.fromEntries(
               SITE_HEADER_PARTS.map((part) => [
                 `header.${part}`,
@@ -1076,6 +1077,22 @@ export function LookPanel({
               }}
             />
             <HeaderStyle text={project.files.ux} write={write} id={id} refusal={headerRefused} />
+          </fieldset>
+        )}
+        {wholeApp && spec.ir && hasSite(spec.ir, (page) => spec.ux?.pages[page]?.frame) && (
+          <fieldset disabled={busy}>
+            <legend className="mb-2 text-sm font-semibold">Public site's footer</legend>
+            <label className="flex min-h-6 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={spec.ux?.builtWith === true}
+                onChange={(event) => {
+                  const value = event.target.checked ? "on" : "off";
+                  void write("builtWith", value, "setBuiltWith", { value });
+                }}
+              />
+              Show "Built with Smithable"
+            </label>
           </fieldset>
         )}
         {wholeApp && (

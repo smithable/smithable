@@ -14,24 +14,26 @@ vi.mock("./routeTree.gen", () => ({ routeTree: {} }));
 const path: string = "../templates/src/router.tsx";
 const { getRouter } = await import(path);
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("focuses a replacement page, keeps menu focus and ignores filter changes", () => {
   const heading = { focus: vi.fn(), textContent: "Customers" };
-  const status = { isConnected: false, setAttribute: vi.fn(), textContent: "" };
-  const body = {
-    append: vi.fn(() => {
-      status.isConnected = true;
-    }),
-  };
+  // The page's region (kit/announce.ts), filled a moment after it is told.
+  const status = { textContent: "" };
+  const body = {};
   let framedElsewhere = false;
+  vi.useFakeTimers();
   const doc = {
     hasFocus: () => !framedElsewhere,
     body,
     activeElement: body as object,
     addEventListener: vi.fn(),
-    createElement: () => status,
     querySelector: () => heading,
+    querySelectorAll: () => [],
+    getElementById: (id: string) => (id === "announcer" ? status : null),
   };
   vi.stubGlobal("document", doc);
   const router = getRouter();
@@ -41,7 +43,9 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   const show = (pathname: string, search = "") => rendered({ toLocation: { pathname, search } });
   show("/");
   expect(heading.focus).not.toHaveBeenCalled();
+  status.textContent = "Earlier";
   show("/customers");
+  expect(status.textContent).toBe("");
   expect(heading.focus).toHaveBeenCalledTimes(1);
   show("/customers", "?q=a");
   expect(heading.focus).toHaveBeenCalledTimes(1);
@@ -49,6 +53,7 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   heading.textContent = "Orders";
   show("/orders");
   expect(heading.focus).toHaveBeenCalledTimes(1);
+  vi.runAllTimers();
   expect(status.textContent).toBe("Orders");
   // A framed app the person is not in (Studio's preview): say where it went, take no keyboard.
   doc.activeElement = body;
@@ -56,6 +61,6 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   heading.textContent = "Invoices";
   show("/invoices");
   expect(heading.focus).toHaveBeenCalledTimes(1);
+  vi.runAllTimers();
   expect(status.textContent).toBe("Invoices");
-  expect(body.append).toHaveBeenCalledTimes(1);
 });
