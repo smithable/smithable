@@ -419,8 +419,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         set={(name, value) => setInputs((current) => ({ ...current, [name]: value }))}
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
-        // Not of a value written since the save went, which nobody has refused.
-        refused={refused?.sent[field.name] === inputs[field.name] ? refused?.error : undefined}
+        refused={refused?.error}
+        sent={refused?.sent[field.name]}
         onChange={(value) => change(field, value)}
       />
     );

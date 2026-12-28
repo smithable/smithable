@@ -582,7 +582,7 @@ test("two questions about deleting together on a page are each named by their ow
   expect(one()).not.toBe(one());
 });
 
-test("a form's refusal is of what was sent, not of a value written while it was saving", async () => {
+test("a form tells a field what was refused, not only what it holds by then", async () => {
   const { ModelForm } = await kit("ModelForm");
   const { FieldInput } = await kit("FieldInput");
   const refusal = new Error("not-free:");
@@ -620,11 +620,8 @@ test("a form's refusal is of what was sent, not of a value written while it was 
   };
   write("09:00");
   await save("10:00", false);
-  expect(time()).toMatchObject({ value: "10:00", refused: undefined });
-  // The one that was refused still is.
-  write("09:00");
-  expect(time().refused).toBe(refusal);
+  expect(time()).toMatchObject({ value: "10:00", refused: refusal, sent: "09:00" });
   // Until a save goes through.
   await save(undefined, true);
-  expect(time().refused).toBeUndefined();
+  expect(time()).toMatchObject({ refused: undefined, sent: undefined });
 });

@@ -94,6 +94,8 @@ export interface FieldControlProps {
   timeZone?: string;
   /** What the form's last save was refused with, for a control that then asks the server again. */
   refused?: unknown;
+  /** What this field held in that save: the form stays usable while it runs. */
+  sent?: string | boolean;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }

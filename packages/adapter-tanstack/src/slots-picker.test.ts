@@ -257,15 +257,34 @@ test("a time somebody else has just taken is no longer offered once the save is 
 
   // A second refusal in the same words looks again too.
   look().button("10:00").press();
-  look();
-  look();
-  // Another time chosen is no reason to.
-  expect(load).toHaveBeenCalledTimes(asked + 1);
   await submit();
-  // Twice, since a state set while drawing is seen here at the next look (React draws again).
-  look();
   look();
   expect(load).toHaveBeenCalledTimes(asked + 2);
+});
+
+test("a time chosen while the save of another ran stays, and the one refused goes", async () => {
+  let refuse = () => {};
+  const { look, submit } = await form(
+    () =>
+      new Promise((_, reject) => {
+        refuse = () => {
+          taken.add("2026-10-05T09:00:00.000Z");
+          reject(new Error("not-free:2026-10-05T10:00:00.000Z"));
+        };
+      }),
+  );
+  look();
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  look().button("09:00").press();
+  // The day found is read once more by itself.
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  const saved = submit();
+  look().button("10:00").press();
+  look();
+  refuse();
+  await saved;
+  await vi.waitFor(() => expect(look().times).toEqual(["10:00"]));
+  expect(look().time).toEqual(["10:00"]);
 });
 
 test("a save refused for something else keeps the time chosen", async () => {

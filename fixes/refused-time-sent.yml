@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/ModelForm.tsx, src/kit/Slots.tsx]
+  kit: [src/kit/ModelForm.tsx, src/kit/InlineRows.tsx, src/kit/FieldInput.tsx, src/kit/Slots.tsx, src/kit/model.ts]
 migration: none
