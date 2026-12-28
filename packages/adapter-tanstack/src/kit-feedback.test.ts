@@ -1317,7 +1317,7 @@ test("the step to the details and back keeps the other parts' place in the addre
   page.press("Add Soup");
   page.press("Order");
   expect(hooks.search).toEqual({ month: "2026-10", step: "details" });
-  (page.form()?.props.onCancel as () => void)();
+  (page.form()?.props.onCancel as (() => void) | undefined)?.();
   expect(hooks.search).toStrictEqual({ month: "2026-10", step: undefined });
 });
 
