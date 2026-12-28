@@ -13,6 +13,7 @@ import {
   type TraceEntry,
 } from "../api";
 import { boxTakesAsked, nextWaiting } from "../asked";
+import smithCut from "../brand/smith/smith-cut.webp";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
 import { type ReportOf, ReportThis } from "../Feedback";
@@ -63,7 +64,7 @@ import {
 } from "./Presentation";
 import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
-import { type Mood, SmithFace } from "./SmithFace";
+import type { Mood } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
 import { type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
@@ -1347,7 +1348,12 @@ export function Ask({
           </p>
         )}
         <div className="flex items-end gap-2">
-          <SmithFace mood={mood} explaining={Boolean(presenting)} />
+          <img
+            src={smithCut}
+            alt=""
+            data-mood={mood}
+            className="smith-badge size-12 shrink-0 bg-panel"
+          />
           {overlay ? (
             // While Smith presents (the overlay), no box, mic, call or chips: they come with the
             // app, after Show me the app (Johan, 2026-12-05).
