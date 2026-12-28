@@ -29287,7 +29287,7 @@ export const bookingData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<BookingSettable>>(viewer: Viewer | null, given: V, current: typeof schema.bookings.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<BookingSettable>, current: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     return (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -43818,7 +43818,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "f8864157 generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "91256d20 generated",
+  "src/generated/booking.server.ts": "c3f1445b generated",
   "src/generated/booking.ts": "03f23317 generated",
   "src/generated/class-type.import.server.ts": "389fb3a5 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
@@ -63668,7 +63668,7 @@ export const customerData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<CustomerSettable>>(viewer: Viewer | null, given: V, current: typeof schema.customers.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<CustomerSettable>, current: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
     return (!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -72331,7 +72331,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "43419307 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "3f99b501 generated",
+  "src/generated/customer.server.ts": "a2e8ae3f generated",
   "src/generated/customer.ts": "0bbf280d generated",
   "src/generated/dev-door.server.ts": "72e51e44 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
@@ -176354,7 +176354,7 @@ export const repairData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<RepairSettable>>(viewer: Viewer | null, given: V, current: typeof schema.repairs.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<RepairSettable>, current: typeof schema.repairs.$inferSelect): Partial<RepairSettable> {
     return { ...given, memberEmail: given.memberEmail === undefined || !chooses(viewer) ? current.memberEmail : ownerFor(viewer, given.memberEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -195610,7 +195610,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "cac478a6 generated",
   "src/generated/repair.schema.ts": "5488665a generated",
-  "src/generated/repair.server.ts": "d5d609f9 generated",
+  "src/generated/repair.server.ts": "c5e27e02 generated",
   "src/generated/repair.ts": "c8cc8990 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
