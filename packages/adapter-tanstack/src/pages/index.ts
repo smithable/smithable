@@ -221,6 +221,12 @@ function withParts(page: PageIR, route: string, name: string, module: string): s
         )
       : swap(out, /\n {2}component: /, (found) => `\n  validateSearch: partsSearch,${found}`);
   }
+  // A list's search and a dashboard's period set the address anew: the parts' keys stay in it.
+  if (searches)
+    out = out.replace(
+      /search: \{ (q: text \|\| undefined|period: next\.period) \}/,
+      "search: (prev) => ({ ...partsSearch(prev), $1 })",
+    );
   if (filtered) {
     out = swap(out, /Route\.useSearch\(\);/, () => "pageSearch(Route.useSearch());");
     out = swap(

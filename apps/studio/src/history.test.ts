@@ -144,7 +144,7 @@ test("the last line in place, what undoing it puts back, and a line by its words
   expect(restores(entries[2] as TraceEntry, entries)).toContain(
     "the preview's records as they were",
   );
-  expect(restores(entries[3] as TraceEntry, entries)).toContain("the records stay");
+  expect(restores(entries[3] as TraceEntry, entries)).toContain("not the records");
   expect(lineByWords(entries, "the orders page")).toMatchObject({ group: [{ number: 2 }] });
   expect(lineByWords(entries, "the oders page")).toMatchObject({ group: [{ number: 2 }] });
   expect(lineByWords(entries, "the colours")).toBeUndefined();

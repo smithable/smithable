@@ -103,3 +103,68 @@ pages:
     expect(made).toContain("export async function loadParts()");
   });
 });
+
+// A kind's own navigation keeps what its parts hold in the address, and drops an unknown key as
+// before. The generated navigations and the parts' check of their keys are run as written.
+describe("a page's own navigation beside a calendar part", () => {
+  const params = "../templates/src/kit/params.ts";
+  const address = { "diary.week": "2026-W41", page: 3, stray: "x" };
+
+  const run = async (page: string, found: RegExp) => {
+    const { count, optional, shaped } = await import(params);
+    const all = files();
+    const route = all.find((f) => f.path === `src/routes/${page}/index.tsx`)?.content ?? "";
+    const parts = all.find((f) => f.path.endsWith(`-${page}-parts.tsx`))?.content ?? "";
+    const [, check = ""] =
+      /export const partsSearch = \(s: Search\) => (optional\(\{[\s\S]*?\}\));/.exec(parts) ?? [];
+    const partsSearch = new Function("optional", "shaped", "count", "s", `return ${check};`).bind(
+      null,
+      optional,
+      shaped,
+      count,
+    );
+    const [, written = ""] = found.exec(route) ?? [];
+    return new Function("partsSearch", "next", "text", "prev", `return (${written})(prev);`)(
+      partsSearch,
+      { period: "thisWeek" },
+      "oak",
+      address,
+    );
+  };
+
+  test("a list's search keeps the calendar's week, and drops the page and an unknown key", async () => {
+    expect(await run("crudpage", /onSearch=.*?search: (.*?), replace/)).toEqual({
+      "diary.week": "2026-W41",
+      q: "oak",
+    });
+  });
+
+  test("a list's paging keeps the calendar's week", async () => {
+    expect(
+      await run("crudpage", /paging=.*?search: (\(prev\) => \(.*?\)) \}\) \}\}/),
+    ).toMatchObject({
+      "diary.week": "2026-W41",
+    });
+  });
+
+  test("a dashboard's period keeps the calendar's week and drops an unknown key", async () => {
+    expect(await run("periods", /onChange=\{\(next\).*?search: (.*?) \}\)\}/)).toEqual({
+      "diary.week": "2026-W41",
+      period: "thisWeek",
+    });
+  });
+
+  // The calendar page hands the kit's move to the router, which gives it the address in force.
+  test("a calendar page's period keeps the part's week", () => {
+    const route = files().find((f) => f.path === "src/routes/calendarpage/index.tsx")?.content;
+    expect(route).toMatch(/\(next, replace\) => navigate\(\{ to: "\/calendarpage", search: next, /);
+    const kit = readFileSync(new URL("../templates/src/kit/Calendar.tsx", import.meta.url), "utf8");
+    const [, move = ""] =
+      /const go = .*\n\s*onNavigate\((\(now\) => \{[\s\S]*?\n {4}\})\);/.exec(kit) ?? [];
+    const moved = new Function("to", `return ${move};`)({ week: "2026-W50" });
+    expect(moved({ week: "2026-W49", "diary.week": "2026-W41" })).toEqual({
+      week: "2026-W50",
+      "diary.week": "2026-W41",
+    });
+  });
+});

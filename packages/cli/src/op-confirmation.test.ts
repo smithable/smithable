@@ -55,11 +55,9 @@ test("Studio shows changed data impact before accepting a destructive confirmati
     const first = await prompt(true);
     expect(first.code).toBe(1);
     expect(first.offered?.[1]).toContain("1 of 1");
-    // Beside it, the loss in names and counts, and whether records open to visitors, said either way.
-    expect(first.offered?.[2]).toEqual({
-      opens: false,
-      inNames: "this deletes the note column; 1 of 1 items have a value for it.",
-    });
+    // Beside it, the loss in names and counts, all that is asked, and whether records open to visitors.
+    const loss = "this deletes the note column; 1 of 1 items have a value for it.";
+    expect(first.offered?.[2]).toEqual({ opens: false, inNames: loss, asks: loss });
     insert.run("Second", "Another note");
     const stale = await prompt(true, first.offered?.[0]);
     expect(stale.code).toBe(1);

@@ -109,7 +109,7 @@ const LINES: Record<string, number> = {
   "formula.ts": 200,
   "grounded.ts": 150,
   "hours.ts": 100,
-  "import.server.ts": 450,
+  "import.server.ts": 508, // Preview checks unique values, and undo reports the records it keeps.
   "import.ts": 250,
   "language.server.ts": 100,
   "language.ts": 50,

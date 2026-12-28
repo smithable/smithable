@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
+import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
 import { keyOf, madeAt, projectMigrations, takenBack } from "./taken-back.js";
@@ -719,6 +720,18 @@ function countValuesHere(
   }
 }
 
+/** The records a change takes a value from (heldDigest), all read at one moment. */
+function heldRecordsHere(dir: string, queries: string[], strict = false): string {
+  if (!queries.length || !existsSync(databasePath(dir))) return heldDigest([], () => []);
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    db.exec("BEGIN");
+    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>, strict);
+  } finally {
+    db.close();
+  }
+}
+
 /** The counts of a trashQuery: the records that would go for good (held 0) and those that cannot. */
 function countTrashHere(
   dir: string,
@@ -813,3 +826,4 @@ export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);
 export const countOutside = asProject("countOutside", countOutsideHere);
 export const countTrash = asProject("countTrash", countTrashHere);
+export const heldRecords = asProject("heldRecords", heldRecordsHere);
