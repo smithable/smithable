@@ -17,7 +17,7 @@ import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
-import { projectMigrations, takenBack } from "./taken-back.js";
+import { keyOf, madeAt, projectMigrations, takenBack } from "./taken-back.js";
 import { markChanged } from "./tree-files.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
@@ -189,19 +189,38 @@ function migrationsWaitHere(dir: string): boolean {
   }
 }
 
+/** A development database with something added by hand that a change's own migration may delete. */
+export interface ByHand {
+  /** How many migrations it has run, and the tables and columns those made, as the start names them. */
+  applied: number;
+  made: string[];
+  trigger: boolean;
+}
+
 /**
- * How many migrations the development database has run, when it has a trigger: something of the
- * owner's own that may change records when a migration runs. Undefined when it has none.
+ * Whether the development database has a trigger, or a column that no migration's snapshot has, in a
+ * table of the app's: undefined when it is as the app's own migrations made it.
  */
-function triggeredAtHere(dir: string): number | undefined {
+function addedByHandHere(dir: string): ByHand | undefined {
   if (!existsSync(databasePath(dir))) return undefined;
+  const applied = appliedIn(databasePath(dir)).length;
+  if (!applied) return undefined;
+  const made = madeAt(dir, applied - 1);
+  const known = new Set(made);
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger'").get()) return undefined;
+    const trigger = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger'").get();
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    const added = tables.some(({ name }) => {
+      const table = String(name);
+      if (!known.has(keyOf({ table }))) return false;
+      const columns = db.prepare(`PRAGMA main.table_info("${table.replaceAll('"', '""')}")`).all();
+      return columns.some((c) => !known.has(keyOf({ table, column: String(c.name) })));
+    });
+    return trigger || added ? { applied, made, trigger } : undefined;
   } finally {
     db.close();
   }
-  return appliedIn(databasePath(dir)).length;
 }
 
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
@@ -714,7 +733,7 @@ export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
-export const triggeredAt = asProject("triggeredAt", triggeredAtHere);
+export const addedByHand = asProject("addedByHand", addedByHandHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);

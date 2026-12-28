@@ -1,6 +1,7 @@
 // Migrations the development database has yet to run when a change begins (somebody else's, pulled)
 // run before it, through the app's own start, which deletes nothing it was not told was agreed to. So
 // a change applies no migration but its own, the one it asked about.
+import { resolve } from "node:path";
 import { migrationsWait } from "./database.js";
 import { execSaid, tool } from "./io.js";
 
@@ -27,8 +28,18 @@ export function startApp(dir: string, agreed?: string): Loss | true | string {
   return says && word ? { says, word } : said.trimEnd();
 }
 
+/** Changes are made on the database in the project's data folder: why one stops when the app is told of another. */
+export function otherData(dir: string): string | undefined {
+  const told = process.env.DATA_DIR;
+  return told && resolve(dir, told) !== resolve(dir, "data")
+    ? `DATA_DIR says the app's data is in ${told}, and a change works on the project's own data folder. Nothing was changed. Take DATA_DIR away and make the change again.`
+    : undefined;
+}
+
 /** Runs them, if any; why the change stops here, before it writes anything, when they delete or fail. */
 export function pendingStops(dir: string): string | undefined {
+  const other = otherData(dir);
+  if (other) return other;
   if (!migrationsWait(dir)) return undefined;
   const ran = startApp(dir);
   if (ran === true) return undefined;

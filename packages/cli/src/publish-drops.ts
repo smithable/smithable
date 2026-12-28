@@ -8,7 +8,7 @@ import { columnOf, plural } from "@smithable/adapter-tanstack";
 import { humanize, type SpecIR, storageOf, validateContent } from "@smithable/core";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
-import { projectMigrations, type Tables, tablesAt, takenBack } from "./taken-back.js";
+import { keyOf, madeAt, plain, projectMigrations, type Tables, takenBack } from "./taken-back.js";
 
 export interface Dropped {
   table: string;
@@ -41,23 +41,6 @@ export function dropsBetween(
     );
   });
 }
-
-/** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
-const plain = (name: string) =>
-  encodeURIComponent(name)
-    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
-    .toLowerCase();
-
-/** The names of a shape: each table, and each column as `table.column`. */
-const namesIn = (tables: Tables): string[] =>
-  Object.values(tables).flatMap(({ name, columns }) => [
-    plain(name),
-    ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
-  ]);
-
-/** A deletion as the start names it: a table, or a column of one. */
-export const keyOf = ({ table, column }: Dropped): string =>
-  column ? `${plain(table)}.${plain(column)}` : plain(table);
 
 // One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
 // parameter's sign, or another sign.
@@ -109,11 +92,7 @@ const ALONG =
 export function publishDrops(dir: string, published: number): Dropped[] {
   if (published < 1) return [];
   const files = projectMigrations(dir);
-  const shape = (i: number) => {
-    const tables = tablesAt(dir, i);
-    if (!tables) throw new Error(`The project has no snapshot of migration ${files[i]?.tag}.`);
-    return namesIn(tables);
-  };
+  const shape = (i: number) => madeAt(dir, i);
   const { open } = takenBack(files, published);
   if (!open.length) return [];
   // Each name on the way, and the one the published app has it under.
@@ -127,7 +106,9 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     for (const [k] of under(key)) names.delete(k);
   };
   const temporary = new Set<string>();
+  const theirs = new Set<string>();
   for (const i of open) {
+    const moved = new Set<string>();
     const all = (files[i]?.sql ?? "").split("--> statement-breakpoint").flatMap(statements);
     for (const sql of all) {
       const made =
@@ -160,6 +141,7 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
+        moved.add(now + key.slice(from.length));
       }
     }
     // What a trash or a kind of record takes along: rows of other tables, and what pointed to it.
@@ -174,7 +156,12 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       if (had) along.push({ table: had, ...(column ? { column } : {}), some: true });
     }
     const left = new Set(shape(i));
-    for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
+    for (const [key, name] of [...names]) {
+      if (left.has(key)) continue;
+      // Renamed by the owner's own SQL, which no snapshot tells of: followed as what is theirs.
+      if (moved.has(key)) theirs.add(name);
+      if (!theirs.has(name)) drop(key);
+    }
   }
   const all = new Set<string>();
   const trash = (d: Dropped) => !d.column && all.has(keyOf({ ...d, column: "deleted_at" }));

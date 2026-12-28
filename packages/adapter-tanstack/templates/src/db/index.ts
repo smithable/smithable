@@ -148,6 +148,16 @@ function putBack(applied: number) {
 function applyPending(): boolean {
   const run = toRun();
   const { applied, files, skipped } = run;
+  // Another database is neither looked at nor copied, so none is opened: said before anything runs.
+  for (const [i, file] of files.entries())
+    if (
+      i >= applied &&
+      !skipped.has(i) &&
+      file.sql.flatMap(statements).some((s) => /^(?:at|de)tach\b/.test(s))
+    )
+      throw new Error(
+        `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
+      );
   if (applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations"))
     return false;
   const folder = join(dataDir, "db");
@@ -354,6 +364,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   for (const i of open) {
     // Each piece by itself: SQLite reads them so.
     const all = (files[i]?.sql ?? []).flatMap(statements);
+    const moved = new Set<string>();
     for (const sql of all) {
       const made =
         /^create (?:temp(?:orary)? table (?:if not exists )?(?:temp\.)?|(?:virtual )?table (?:if not exists )?temp\.)(\S+)/.exec(
@@ -385,10 +396,16 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
+        moved.add(now + key.slice(from.length));
       }
     }
     const left = new Set(shape(i));
-    for (const [key, name] of [...names]) if (!left.has(key) && !extra.has(name)) drop(key);
+    for (const [key, name] of [...names]) {
+      if (left.has(key)) continue;
+      // Renamed by the owner's own SQL, which no snapshot tells of: followed as what is theirs.
+      if (moved.has(key)) extra.add(name);
+      if (!extra.has(name)) drop(key);
+    }
   }
   /** The yes that was used, to be kept with the used ones. */
   return (): string | undefined => {

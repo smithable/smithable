@@ -984,7 +984,7 @@ test("a trigger of the owner's own deletes nothing along with a change", async (
   await pulled(dir, { ...EXTRA, place: "string" });
   const io = captureIo();
   expect(await applyPending(dir, io)).toBe(false);
-  expect(io.stderr).toContain("makes this change delete dishes.allergens (1 record), which");
+  expect(io.stderr).toContain("would also delete dishes.allergens (1 record) in your");
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
   // One that touches nothing lets the change's own deletion through, which was agreed to.
   sql(file, "DROP TRIGGER t");
@@ -995,6 +995,54 @@ test("a trigger of the owner's own deletes nothing along with a change", async (
   const own = captureIo();
   expect(await applyPending(dir, own), own.stderr).toBe(true);
   expect(JSON.stringify(sql(file, "SELECT * FROM dishes"))).not.toContain("fish");
+});
+
+test("a column added by hand is not lost to a change that rebuilds its table", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  sql(file, "ALTER TABLE dishes ADD COLUMN notes text");
+  sql(file, "UPDATE dishes SET notes = 'by hand'");
+  await pulled(dir, { ...EXTRA, allergens: "string!" });
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("would also delete dishes.notes (1 record) in your development");
+  expect(sql(file, "SELECT allergens, notes FROM dishes")).toEqual([
+    { allergens: "fish", notes: "by hand" },
+  ]);
+});
+
+test("a change stops when the app is told of another data folder, before it writes", async () => {
+  const dir = await pulledLoss();
+  const args = { path: ["models", "Dish", "label"], text: "Meal" };
+  vi.stubEnv("DATA_DIR", "alternate");
+  const io = captureIo();
+  const code = await runOperation(dir, io, "setText", args, { yes: true });
+  const straight = captureIo();
+  const applied = await applyPending(dir, straight);
+  vi.unstubAllEnvs();
+  expect([code, applied]).toEqual([1, false]);
+  for (const said of [io.stderr, straight.stderr]) expect(said).toContain("data is in alternate");
+  expect(existsSync(join(dir, "alternate"))).toBe(false);
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+test("a migration that attaches another database is refused, and one the owner renamed a column in is followed", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  const other = join(dir, "live/other.db");
+  sql(other, "CREATE TABLE saved (x TEXT)");
+  sql(other, "INSERT INTO saved VALUES ('a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(path, `${first}/* a */ ATTACH '${other}' AS o; DELETE FROM o.saved;`);
+  expect(start(dir)).toContain("attaches another database");
+  expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
+  writeFileSync(path, `${first}ALTER TABLE dishes RENAME COLUMN allergens TO contents;`);
+  expect(publishDrops(dir, projectMigrations(dir).length - 1)).toEqual([]);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT contents FROM dishes WHERE id = 1")).toEqual([{ contents: "fish" }]);
 });
 
 test("a yes for a database with fewer migrations holds on one with more, never the other way", async () => {
