@@ -87,6 +87,7 @@ import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
+import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
@@ -639,6 +640,12 @@ export async function applyAndCheckpoint(
   // The AI badge switched off: core read the content file; the placed pictures are the host's.
   if (result.effects.some((e) => e.kind === "ai-badge-off") && placedRealistic(dir)) {
     io.err(`${AI_BADGE_OFF_REFUSAL}\n`);
+    return 1;
+  }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
     return 1;
   }
   const confirmation = flags.confirmation;

@@ -31,11 +31,13 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
+import { reopenDatabase } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
+import { startApp } from "./pending-first.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
@@ -606,10 +608,17 @@ export async function applyPending(
 ): Promise<boolean> {
   // Here, or (undefined) by the app's own database module, in a process of its own.
   const applied = await steps.applyMigrations(migration);
+  // A dev server that met the migration first refused to start on it, and stays so until told.
+  if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
   if (applied !== undefined) return applied;
-  const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
-  if (exec(command, args, dir) !== 0) {
-    io.err("`pnpm exec tsx src/db/index.ts` failed.\n");
+  // What was there before the change has run or was refused (pending-first.ts): this is the change's
+  // own, which its owner agreed to.
+  let ran = startApp(dir);
+  if (typeof ran === "object") ran = startApp(dir, ran.word);
+  if (ran !== true) {
+    io.err(
+      `${typeof ran === "string" ? `${ran}\n` : ""}\`pnpm exec tsx src/db/index.ts\` failed.\n`,
+    );
     return false;
   }
   // The app's own startup ran them in a process of its own: success only once a read-only
