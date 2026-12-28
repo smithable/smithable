@@ -3441,10 +3441,7 @@ function MediaTextView({
                         sizes={photo.srcSet && collageSizes}
                         loading="lazy"
                         {...mediaSize(aspect)}
-                        className={cn(
-                          "block w-full",
-                          mediaClasses({ fit, aspect, focal }),
-                        )}
+                        className={cn("block w-full", mediaClasses({ fit, aspect, focal }))}
                       />
                     </AiMarked>
                   </button>
