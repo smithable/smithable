@@ -218,3 +218,40 @@ describe("formatFormula", () => {
     expect(formatFormula(parseFormula(source))).toBe(source);
   });
 });
+
+describe("refusals that name the way that works", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: X }
+models:
+  Product:
+    fields:
+      title: string!
+      price: money!
+  OrderLine:
+    fields:
+      product: Product!
+      quantity: decimal!
+`,
+  }).ir as SpecIR;
+  const line = spec.models[1] as ModelIR;
+  const hint = (text: string) => {
+    try {
+      checkFormula(parseFormula(text), line, spec.models);
+    } catch (error) {
+      if (error instanceof FormulaError) return error.hint;
+    }
+    throw new Error("expected an error");
+  };
+
+  test("a path through one reference keeps the value here", () => {
+    expect(hint("quantity * product.price")).toBe(
+      "A formula reads this record's own fields: keep the value in a field of OrderLine, filled when the record is made, and use that.",
+    );
+  });
+
+  test("SUMIF is a computed field and SUM", () => {
+    expect(hint('SUMIF(lines.status, "open", lines.amount)')).toContain("use SUM(lines.open)");
+  });
+});

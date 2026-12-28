@@ -269,8 +269,10 @@ export function parseFormula(source: string): Expr {
       throw new FormulaError(
         `Unknown function ${name}.`,
         at,
-        didYouMean(name, [...FUNCTIONS, ...AGGREGATES]) ??
-          `Available: ${[...new Set([...FUNCTIONS, ...AGGREGATES])].join(", ")}.`,
+        name === "SUMIF"
+          ? 'Give each related record a computed field, like open: IF(status = "paid", 0, amount), and use SUM(lines.open). To count, use COUNTIF.'
+          : (didYouMean(name, [...FUNCTIONS, ...AGGREGATES]) ??
+              `Available: ${[...new Set([...FUNCTIONS, ...AGGREGATES])].join(", ")}.`),
       );
     }
     return { kind: "call", name: name as FunctionName, args };
@@ -320,9 +322,14 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
         return "bool";
       case "field": {
         if (e.name.includes(".")) {
+          const head = fieldNamed(model, e.name.split(".")[0] as string);
           throw new FormulaError(
             `"${e.name}" refers to related records. Use it inside SUM, COUNT, COUNTIF, AVG, MIN, MAX, LAST or FIRST.`,
             0,
+            // Through one reference there is nothing to total: the value is kept here instead.
+            head?.type.kind === "relation" && !head.type.many
+              ? `A formula reads this record's own fields: keep the value in a field of ${model.name}, filled when the record is made, and use that.`
+              : undefined,
           );
         }
         const field = fieldNamed(model, e.name);
