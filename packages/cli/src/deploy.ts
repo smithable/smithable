@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
-import { listed } from "./publish-drops.js";
+import { agreesTo, listed } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -102,7 +102,7 @@ export async function deploy(
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
     const says = `This deletes ${what} in the published app; they do not come back.`;
-    if (process.env.MIGRATION_DELETES !== deleted.agree) {
+    if (!agreesTo(process.env.MIGRATION_DELETES, deleted.agree ?? "")) {
       io.err(
         `${says}\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${deleted.agree} before the command.\n`,
       );

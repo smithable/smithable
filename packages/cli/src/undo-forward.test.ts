@@ -513,6 +513,8 @@ const added = { op: "addField", args: { model: "Dish", field: "budget", type: "s
 const BUDGET = [{ table: "dishes", column: "budget" }];
 /** The word that agrees to what a refused start says it deletes. */
 const word = (said: string) => /MIGRATION_DELETES=(\S+)/.exec(said)?.[1] ?? "";
+/** The same without its own mark: a yes counts once, so each is another one. */
+const plain = (text = "") => text.replace(/\b([0-9a-f]{32})\.[0-9a-f]{8}:/, "$1:");
 const says = (dir: string) => deletedByPublish(dir)?.deletes.map((d) => d.says);
 /** A field added, published here and filled in there, with the project's own copy left empty. */
 async function filled(recorded: boolean): Promise<string> {
@@ -560,7 +562,7 @@ test.each([
     const agree = agreement(dir, 2, BUDGET);
     const refused = `This version deletes dishes.budget (1 record), and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${agree}`;
     for (const agreed of ["", agreement(dir, 1, BUDGET), agree.replace("budget", "name")])
-      expect(start(dir, "live", agreed)).toBe(refused);
+      expect(plain(start(dir, "live", agreed))).toBe(plain(refused));
     expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
     expect(start(dir, "live", agree)).toBe("");
     expect(live(dir)).toEqual([
@@ -578,7 +580,7 @@ test("a yes counts for one plan on one database, and a refusal writes nothing, t
   const undone = projectMigrations(dir).at(-1)?.tag;
   await pulled(dir, { ...START, place: "string" });
   const agreed = word(start(dir));
-  expect(agreed).toBe(agreement(dir, 2, BUDGET));
+  expect(plain(agreed)).toBe(plain(agreement(dir, 2, BUDGET)));
   expect(readFileSync(copy)).toEqual(kept);
   // The same first and last migration and the same names, but another statement on the way.
   const path = join(dir, `drizzle/${undone}.sql`);
@@ -586,7 +588,7 @@ test("a yes counts for one plan on one database, and a refusal writes nothing, t
   writeFileSync(path, `${was}--> statement-breakpoint\nUPDATE dishes SET name = 'Other';`);
   const other = word(start(dir, "live", agreed));
   expect(other).toMatch(/:dishes\.budget$/);
-  expect(other).not.toBe(agreed);
+  expect(plain(other)).not.toBe(plain(agreed));
   writeFileSync(path, was);
   // The right plan without this loss among what was agreed to.
   expect(start(dir, "live", agreed.replace("budget", "name"))).toContain(
@@ -613,6 +615,30 @@ test("a refused start of a demo leaves the visitors' copies, and one that comes 
   expect(start(dir, "live", agreed)).toBe("");
   vi.unstubAllEnvs();
   expect(existsSync(visitor)).toBe(false);
+});
+
+test("a yes counts once: an older copy put back keeps its values until it is asked again", async () => {
+  for (const emptied of [false, true]) {
+    const dir = await filled(false);
+    const file = join(dir, "live/db/app.db");
+    const backup = join(dir, "live/backup.db"); // in no commit, as live/ is ignored
+    sql(file, `VACUUM INTO '${backup}'`);
+    // Agreed to and used, also where the column happened to be empty at that start.
+    if (emptied) sql(file, "UPDATE dishes SET budget = NULL");
+    expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+    const agreed = agreement(dir, 2, BUDGET);
+    expect(start(dir, "live", agreed)).toBe("");
+    expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts" });
+    expect(start(dir, "live", agreed)).toBe("");
+    // As a restore does it: the database alone, and the same settings.
+    for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+    cpSync(backup, file);
+    const said = start(dir, "live", agreed);
+    expect(said).toContain("This version deletes dishes.budget (1 record)");
+    expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
+    expect(start(dir, "live", word(said))).toBe("");
+    expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts" });
+  }
 });
 
 test("a value saved while the new version starts is not deleted unasked", async () => {
@@ -650,7 +676,7 @@ test("a table dropped and made again in one migration, and a renamed migration, 
   writeFileSync(path, again);
   const said = start(dir);
   expect(said).toContain("This version deletes dishes (2 records)");
-  expect(word(said)).toBe(agreement(dir, 2, publishDrops(dir, 2)));
+  expect(plain(word(said))).toBe(plain(agreement(dir, 2, publishDrops(dir, 2))));
   // Another name for a migration can change what an undo takes back.
   const journal = join(dir, "drizzle/meta/_journal.json");
   writeFileSync(journal, readFileSync(journal, "utf8").replace(tag, "0002_other"));
@@ -681,7 +707,7 @@ test("a host asks what a version deletes in the one a commit holds, and gets the
     status: 0,
     known: true,
     deletes: [{ table: "dishes", column: "budget", says: "the budget values on dishes" }],
-    agree,
+    agree: expect.stringMatching(`^${plain(agree).replace(":", "\\.[0-9a-f]{8}:")}$`),
   });
   expect(start(dir, "live", ask().agree)).toBe("");
   // Not known is never nothing: a commit that is not there, and a migration changed since.
@@ -707,13 +733,13 @@ test("a deploy says what it deletes and stops, before anything runs, until it is
   const io = captureIo();
   expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
   const refused = `This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${agreement(dir, 2, BUDGET)} before the command.\n`;
-  expect(io.stderr).toBe(refused);
+  expect(plain(io.stderr)).toBe(plain(refused));
   // What was agreed to for another plan is not agreed to for this one.
   vi.stubEnv("MIGRATION_DELETES", agreement(dir, 1, BUDGET));
   const again = captureIo();
   expect(await deploy(dir, again, { target: "docker", port: 1 })).toBe(1);
   vi.unstubAllEnvs();
-  expect(again.stderr).toBe(refused);
+  expect(plain(again.stderr)).toBe(plain(refused));
   expect(io.stdout).toBe("");
   // A deploy that did not finish does not make the version there forgotten.
   beginDeployment(dir);
