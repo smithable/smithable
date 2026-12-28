@@ -1416,6 +1416,11 @@ export function App() {
     beforeGuide.current = undefined;
     if (narrow) showWindow("smith");
   };
+  // Its Undo is done, or its question was answered no: changes from here on are not the tour's.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked when the work or the question ends
+  useEffect(() => {
+    if (!busy && !pending) setGuideUndoes(false);
+  }, [busy, pending]);
   // Close before an editor's click is handled, keeping Guide mounted with its current stop.
   // Programmatic focus during a tour is not editing; Tab into a control or typing is.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listeners live only during the active tour

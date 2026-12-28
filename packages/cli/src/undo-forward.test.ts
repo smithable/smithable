@@ -767,12 +767,21 @@ test("a migration that cannot be taken back whole is not run, and one that fails
   for (const [text, why] of [
     ["DELETE FROM dishes; COMMIT;", "begins or ends a transaction"],
     ["DELETE FROM dishes;--> statement-breakpoint\n/* done */ commit", "begins or ends"],
+    ["DELETE FROM dishes; SELECT 1 AS [a--b]; COMMIT;", "begins or ends"],
+    [
+      "CREATE TRIGGER quiet BEFORE INSERT ON __drizzle_migrations BEGIN SELECT RAISE(IGNORE); END;",
+      "was not applied",
+    ],
     [child, "left 1 broken references"],
   ] as const) {
     writeFileSync(path, `${adds}--> statement-breakpoint\n${text}`);
+    // As a start leaves it that was cut off after its own copy and before its commit.
+    writeFileSync(`${copy}.old`, kept);
+    writeFileSync(copy, "cut off");
     expect(start(dir)).toContain(why);
     expect(live(dir)).toEqual(had);
     expect(readFileSync(copy)).toEqual(kept);
+    expect(existsSync(`${copy}.old`)).toBe(false);
   }
   // A yes that cannot be written down is not used, and the copy stays the one from before.
   writeFileSync(path, "DELETE FROM dishes WHERE id = 2;--> statement-breakpoint\n".concat(adds));
@@ -785,12 +794,34 @@ test("a migration that cannot be taken back whole is not run, and one that fails
   // The words in a text, or a trigger's own end, are no such statement.
   writeFileSync(
     path,
-    `${adds}--> statement-breakpoint\nCREATE TRIGGER t AFTER INSERT ON dishes BEGIN SELECT 1; END;--> statement-breakpoint\nUPDATE dishes SET place = 'x; COMMIT' WHERE id = 1;--> statement-breakpoint\nALTER TABLE "dishes" RENAME COLUMN "budget" TO "cost";`,
+    `${adds}--> statement-breakpoint\nCREATE TRIGGER t AFTER INSERT ON dishes BEGIN SELECT 1; END;--> statement-breakpoint\nUPDATE dishes SET place = 'x; COMMIT' WHERE id = 1;--> statement-breakpoint\nALTER TABLE dishes RENAME budget TO cost;`,
   );
   const meta = join(dir, `drizzle/meta/000${projectMigrations(dir).length - 1}_snapshot.json`);
   writeFileSync(meta, readFileSync(meta, "utf8").replaceAll('"budget"', '"cost"'));
   expect(start(dir)).toBe("");
   expect(live(dir)[1]).toMatchObject({ id: 2, cost: "2400" });
+});
+
+test("a table that a migration of the owner's own made, in no snapshot, is asked about too", async () => {
+  const dir = await filled(false);
+  const note = (sql: string) =>
+    writeFileSync(join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`), sql);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  note(
+    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nCREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);--> statement-breakpoint\nINSERT INTO notes VALUES (1, 'a'), (2, 'b');",
+  );
+  expect(start(dir)).toBe("");
+  // Another change, then one that empties it, and one that drops it.
+  await pulled(dir, { ...EXTRA, place: "string", side: "string" });
+  const adds = "ALTER TABLE dishes ADD side text;";
+  note(`${adds}--> statement-breakpoint\nDELETE FROM notes WHERE id = 1;`);
+  expect(start(dir)).toContain("This version deletes notes (1 record), and");
+  note(`${adds}--> statement-breakpoint\nDROP TABLE notes;`);
+  const said = start(dir);
+  expect(said).toContain("This version deletes notes (2 records), and");
+  // Renamed, it keeps everything; and what no migration touches is no loss.
+  note(`${adds}--> statement-breakpoint\nALTER TABLE notes RENAME TO remarks;`);
+  expect(start(dir)).toBe("");
 });
 
 test("a yes given for a column that turned out empty is used up all the same", async () => {

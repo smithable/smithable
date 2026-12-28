@@ -1,7 +1,15 @@
 // Smithable app kit: opens the SQLite database under DATA_DIR and applies pending migrations.
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { join, relative } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -105,7 +113,7 @@ function toRun() {
 // A statement that begins or ends a transaction, outside texts, names, comments and a trigger's body.
 function endsIt(statement: string): boolean {
   const bare = statement.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|--.*|\/\*[\s\S]*?\*\//g,
+    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--.*|\/\*[\s\S]*?\*\//g,
     " ",
   );
   const rest = bare.replace(
@@ -126,11 +134,19 @@ function applyPending(): boolean {
   const run = toRun();
   const { applied, files, skipped } = run;
   if (applied === 0) return false;
-  if (files.length <= applied) return true;
+  const copy = join(dataDir, "db", "before-migration.db");
+  const earlier = `${copy}.old`;
+  if (files.length <= applied) {
+    rmSync(earlier, { force: true });
+    return true;
+  }
+  // Left by a start that was cut off before its migrations were kept: the earlier copy counts.
+  if (existsSync(earlier)) renameSync(earlier, copy);
   const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
   const apply = sqlite.transaction(() => {
     // In development the change itself asked, about the project's own data; not about any other.
-    const here = !relative(process.cwd(), resolve(dataDir)).startsWith("..");
+    const data = join(realpathSync("."), "data");
+    const here = !relative(data, realpathSync(dataDir)).startsWith("..");
     const check = import.meta.env?.DEV && here ? undefined : deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
@@ -143,13 +159,21 @@ function applyPending(): boolean {
       }
       list.run(file.hash, file.folderMillis);
     }
+    checkMigrations(true);
     checkReferences();
     const agreed = check?.();
     // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
     keepCopy();
   });
-  apply.immediate();
+  try {
+    apply.immediate();
+  } catch (error) {
+    // The last step can fail too (a full disk): then the earlier copy is put back.
+    if (existsSync(earlier)) renameSync(earlier, copy);
+    throw error;
+  }
+  rmSync(earlier, { force: true });
   return true;
 }
 
@@ -224,7 +248,13 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     ]);
   };
   // Each table and `table.column` by its name on the way, and the one the database has it under.
-  const names = new Map(shape(applied - 1).map((name) => [name, name]));
+  const before = held();
+  const known = shape(applied - 1);
+  // What the owner's own migrations made is in no snapshot.
+  const extra = new Set(
+    [...before.keys()].filter((k) => !known.includes(k) && !/^(__|sqlite_)/.test(k)),
+  );
+  const names = new Map([...known, ...extra].map((name) => [name, name]));
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const goes: string[] = [];
   const drop = (key: string) => {
@@ -233,12 +263,16 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    const sql = (files[i]?.sql.join("\n") ?? "").replaceAll('"', "`");
+    // Without texts, comments and quotes round names.
+    const sql = (files[i]?.sql.join(";") ?? "")
+      .replace(/'(?:[^']|'')*'|--.*|\/\*[\s\S]*?\*\//g, " ")
+      .replace(/["`[\]]/g, "")
+      .replace(/\s+/g, " ");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
-      /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi,
+      /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`ALTER TABLE \`__new_${dropped}\` RENAME TO`)) drop(dropped);
+      if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
@@ -250,9 +284,8 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       }
     }
     const left = new Set(shape(i));
-    for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
+    for (const [key, name] of [...names]) if (!left.has(key) && !extra.has(name)) drop(key);
   }
-  const before = held();
   /** The yes that was used, to be kept with the used ones. */
   return (): string | undefined => {
     const after = held();
@@ -316,6 +349,7 @@ function keepCopy() {
   } finally {
     reader.close();
   }
+  if (existsSync(copy)) renameSync(copy, `${copy}.old`);
   renameSync(`${copy}.new`, copy);
 }
 

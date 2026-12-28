@@ -50,11 +50,11 @@ const namesIn = (tables: Tables): string[] =>
   ]);
 
 const MOVES =
-  /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi;
+  /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi;
 
 // A counter (sequences) is only ever moved to the kind's new name.
 const ALONG =
-  /DELETE FROM `(?!sequences`)([^`]+)`|UPDATE `([^`]+)` SET `([^`]+)` = NULL WHERE [^;]*(?:`__trash`|\(SELECT k\.`id`)/gi;
+  /\bDELETE FROM (?!sequences\b)([^\s;]+)|\bUPDATE (\S+) SET (\S+) = NULL WHERE [^;]*(?:\b__trash\b|\(SELECT k\.id )/gi;
 
 /**
  * What an app that has run the first `published` migrations loses when it runs the rest, by the
@@ -84,10 +84,15 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    const sql = (files[i]?.sql ?? "").replaceAll('"', "`");
+    // Without texts, comments and quotes round names.
+    const sql = (files[i]?.sql ?? "")
+      .replaceAll("--> statement-breakpoint", ";")
+      .replace(/'(?:[^']|'')*'|--.*|\/\*[\s\S]*?\*\//g, " ")
+      .replace(/["`[\]]/g, "")
+      .replace(/\s+/g, " ");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`ALTER TABLE \`__new_${dropped}\` RENAME TO`)) drop(dropped);
+      if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
