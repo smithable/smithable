@@ -695,3 +695,110 @@ pages:
   expect(code).toMatch(/jobSchema\.parse\(\{\s*title: row\.title,\s*\}\)/);
   expect(code).toMatch(/partSchema\.parse\(\{ name: item\.name, jobId: 0 \}\)/);
 });
+
+test("a date or a choice a formula leaves empty is stored as none; one that is never empty, or required, is as it was (T6143)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Cards }
+models:
+  Card:
+    fields:
+      name: string!
+      due: datetime
+      start: datetime!
+      day: date
+      first: date!
+      a: datetime
+      b: datetime
+      c: datetime
+      d: datetime
+      e: date
+      f: date
+      g: date
+      h: datetime!
+      i: datetime
+      j: date
+      tone: { type: warm | plain, default: none }
+      k: { type: warm | plain, default: none }
+      l: warm | plain
+      m: url
+      notes: Note[]
+  Note:
+    fields: { card: Card!, at: datetime, on: date }
+actions:
+  fill:
+    on: Card
+    set:
+      a: (due)
+      b: (start)
+      c: (day)
+      d: NOW()
+      e: 'DATEADD((day), 1, "month")'
+      f: 'DATEADD(TODAY(), 14, "day")'
+      g: 'IF(name = "x", (first), (day))'
+      h: (due)
+      i: LAST(notes.at)
+      j: FIRST(notes.on)
+      k: (tone)
+      l: 'IF(name = "x", "warm", "plain")'
+      m: 'IF(name = "x", "https://x.example", "https://y.example")'
+pages:
+  cards: { crud: Card, actions: [fill] }
+`);
+  const code = files("src/generated/actions/fill.server.ts");
+  const given = (field: string) => code.match(new RegExp(`^ +${field}: (.*),$`, "m"))?.[1];
+  expect(given("a")).toBe("F.t(row.due) ? new Date(F.t(row.due)) : null");
+  expect(given("b")).toBe("new Date(row.start)");
+  expect(given("c")).toBe("F.d(row.day) ? new Date(F.d(row.day)) : null");
+  expect(given("d")).toBe("new Date(F.NOW())");
+  expect(given("e")).toBe('F.DATEADD(F.d(row.day), 1, "month") || null');
+  expect(given("f")).toBe('F.DATEADD(F.TODAY(), 14, "day")');
+  expect(given("g")).toMatch(/^F\.t\(\(.* \? F\.d\(row\.first\) : F\.d\(row\.day\)\)\) \|\| null$/);
+  // Required: an empty text is no date, so the field's check refuses it.
+  expect(given("h")).toBe("new Date(F.t(row.due))");
+  expect(given("i")).toMatch(/^F\.t\(.*F\.LAST.*\) \? new Date\(.*\) : null$/);
+  expect(given("k")).toBe("F.t(row.tone) || null");
+  // Never empty: as it was.
+  expect(given("l")).toMatch(/ \? "warm" : "plain"\)$/);
+  expect(given("m")).toMatch(/ \? "https:\/\/x\.example" : "https:\/\/y\.example"\)$/);
+  expect(given("j")).toMatch(/^F\.t\(.*F\.FIRST.*\) \|\| null$/);
+});
+
+test("an address a formula leaves empty is stored as none, in a change, an added record and a copy; a required one is still checked (T5811)", () => {
+  const files = app(`smithable: 0.1
+app: { name: Cards }
+models:
+  Card:
+    fields:
+      name: string!
+      second: email
+      reply: email
+      main: email!
+      site: url
+      tel: phone
+      note: string
+      notes: Note[]
+  Note:
+    fields: { card: Card!, to: email, text: string }
+actions:
+  useSecond:
+    on: Card
+    set: { reply: (second), site: 'IF(name = "x", "https://x.example", "")', tel: (tel), note: (note) }
+    add: { Note: { to: (second), text: (note) } }
+  toSecond: { on: Card, set: { main: (second) } }
+  again: { on: Card, copy: { reply: (second) } }
+pages:
+  cards: { crud: Card, actions: [useSecond, toSecond, again] }
+`);
+  const change = files("src/generated/actions/use-second.server.ts");
+  expect(change).toContain("reply: F.t(row.second) || null,");
+  // A call around the choice: TypeScript refuses an `||` after a text it can see is never empty.
+  expect(change).toMatch(/site: F\.t\(\(.* \? "https:\/\/x\.example" : ""\)\) \|\| null,/);
+  expect(change).toContain("tel: F.t(row.tel) || null,");
+  expect(change).toContain("to: F.t(row.second) || null,");
+  // Required, or no address: as it was.
+  expect(files("src/generated/actions/to-second.server.ts")).toContain("main: F.t(row.second),");
+  expect(change).toContain("note: F.t(row.note),");
+  expect(files("src/generated/actions/again.server.ts")).toContain(
+    "reply: F.t(row.second) || null,",
+  );
+});

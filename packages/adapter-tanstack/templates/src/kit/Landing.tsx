@@ -81,6 +81,8 @@ export interface LandingSite {
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
+  /** What the app says it was built with, a line in the footer: none unless named. */
+  builtWith?: { name: string; href: string };
 }
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
@@ -1036,6 +1038,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
@@ -1051,6 +1054,7 @@ function LandingLayoutView({
             </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
@@ -1076,6 +1080,21 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
         </Link>
       ))}
     </>
+  );
+}
+
+/** The footer's line about what the app was built with: a plain link, nothing loaded from there. */
+function BuiltWith({ by }: { by?: LandingSite["builtWith"] }) {
+  if (!by) return null;
+  return (
+    <a
+      href={by.href}
+      rel="noopener"
+      data-part="built-with"
+      className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline"
+    >
+      {w.builtWith(by.name)}
+    </a>
   );
 }
 
@@ -1119,17 +1138,18 @@ const HERO_WASH =
   "absolute inset-x-0 bottom-0 -z-10 lg:top-0 [--wash-x0:calc(100%_-_var(--text-top))] lg:[--wash-x0:var(--text-end)] [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-dir:to_top] lg:[--wash-dir:to_right] lg:rtl:[--wash-dir:to_left]";
 /**
  * Up to lg the brand's wash and paper hide the picture behind the text, so it has room above:
- * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
- * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
- * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
- * hero as high as the window (height full) the text stands lower than the top, the room above it
- * is larger and the picture stays across the whole hero.
+ * the wash's side of that room (--text-top) and the text's, the same distance. The picture and
+ * its film are drawn in that room and a little more (under the wash's fade), not across the whole
+ * hero, so that the room shows them scaled to cover it, and not only the top of a taller crop. In
+ * a hero as high as the window (height full) the text stands lower than the top, the room above
+ * it is larger and they stay across the whole hero.
  */
 const WASH_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
   text: "max-lg:pt-52 sm:max-lg:pt-68",
-  image:
-    "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
+  // On the section, so that the picture and its film over it keep the same box.
+  media:
+    "data-[height=auto]:max-lg:[&>:is(img,video)]:bottom-auto data-[height=auto]:max-lg:[&>:is(img,video)]:h-64 data-[height=auto]:sm:max-lg:[&>:is(img,video)]:h-84",
 };
 /** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
 const PAPER_FOOT =
@@ -1674,7 +1694,11 @@ function HeroView({
           data-layout="cover"
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
-          className={cn("relative isolate overflow-hidden", wash === "paper" && PAPER_FOOT)}
+          className={cn(
+            "relative isolate overflow-hidden",
+            roomy && WASH_ROOM.media,
+            wash === "paper" && PAPER_FOOT,
+          )}
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
@@ -1685,11 +1709,7 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn(
-              "absolute inset-0 -z-10 size-full object-cover",
-              roomy && WASH_ROOM.image,
-              ...crop,
-            )}
+            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
           />
           {across}
           {heroMark}
@@ -1850,6 +1870,7 @@ function HeroView({
         data-shortcuts={shortcutList ? "" : undefined}
         className={cn(
           "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
+          roomy && WASH_ROOM.media,
           wash === "paper" && PAPER_FOOT,
         )}
       >
@@ -1862,11 +1883,7 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn(
-            "absolute inset-0 -z-10 size-full object-cover",
-            roomy && WASH_ROOM.image,
-            ...crop,
-          )}
+          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
         {heroMark}
@@ -2435,7 +2452,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-input px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>

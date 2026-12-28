@@ -38,6 +38,7 @@ import {
   treeBytes,
   treeText,
 } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
 import { askSpec, loadSpec } from "./validate.js";
 
@@ -382,7 +383,7 @@ function shortenCustomCode(dir: string, writes: ProjectWrites): void {
  * live project.
  */
 async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
-  const parent = scratchDir("smithable-coder-", true);
+  const parent = scratchDir(scratchPrefix("smithable-coder-"), true);
   const draft = join(parent, "app");
   try {
     const head = git(dir, ["rev-parse", "HEAD"]).out;

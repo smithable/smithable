@@ -14737,8 +14737,12 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -14813,8 +14817,12 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -15094,6 +15102,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/dictation.ts",
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -15290,17 +15299,17 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SignIn.tsx": "788e305b kit",
@@ -15328,6 +15337,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/dictation.ts": "b6c2894e kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -15368,7 +15378,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15377,7 +15387,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -15427,8 +15437,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "4c8ebca2 generated",
   "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -24837,8 +24847,12 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -24913,8 +24927,12 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -25242,6 +25260,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -25419,29 +25438,29 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "b4400b45 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Calendar.tsx": "d4cca32f kit",
+  "src/kit/Calendar.tsx": "1615b9f2 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "1edd739d kit",
+  "src/kit/Slots.tsx": "78df77b5 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
@@ -25463,6 +25482,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -25500,7 +25520,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25509,7 +25529,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -25545,8 +25565,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "4b376f12 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -43147,8 +43167,12 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -43223,8 +43247,12 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -43614,6 +43642,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -43855,32 +43884,32 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Calculator.tsx": "04a78a06 kit",
-  "src/kit/Calendar.tsx": "d4cca32f kit",
+  "src/kit/Calendar.tsx": "1615b9f2 kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
-  "src/kit/Reserve.tsx": "666c8d4a kit",
+  "src/kit/Reserve.tsx": "3f26d057 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -43909,6 +43938,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -43954,7 +43984,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -43963,7 +43993,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
@@ -44033,8 +44063,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "4b480688 generated",
   "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "0dc9a086 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52860,8 +52890,12 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -52936,8 +52970,12 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -53247,6 +53285,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -53423,22 +53462,22 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "27cef592 kit",
   "src/kit/Dashboard.tsx": "8716b3db kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
-  "src/kit/ShowWindow.tsx": "a6852480 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
+  "src/kit/ShowWindow.tsx": "f14da9bd kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
@@ -53464,6 +53503,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -53498,7 +53538,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53507,7 +53547,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -53539,8 +53579,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "f5835b50 generated",
   "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -59794,8 +59834,12 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -59870,8 +59914,12 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -60149,6 +60197,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -60313,22 +60362,22 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
@@ -60351,6 +60400,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -60389,7 +60439,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -60398,7 +60448,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -60429,8 +60479,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "35c2ed5b generated",
   "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -71726,8 +71776,12 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -71802,8 +71856,12 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -72131,6 +72189,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -72320,25 +72379,25 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/Dashboard.tsx": "8716b3db kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/MergeDialog.tsx": "733672df kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
-  "src/kit/Trash.tsx": "5a036f4c kit",
+  "src/kit/Trash.tsx": "a813c194 kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -72365,6 +72424,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -72406,7 +72466,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72415,7 +72475,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/-start-parts.tsx": "c178be52 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
@@ -72449,8 +72509,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6c6d8142 generated",
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "f283db4e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -83972,8 +84032,12 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -84048,8 +84112,12 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -84383,6 +84451,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -84577,24 +84646,24 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Dashboard.tsx": "8716b3db kit",
   "src/kit/Document.tsx": "0b645433 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/Onboarding.tsx": "702e1508 kit",
+  "src/kit/Onboarding.tsx": "7ef7da44 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -84623,6 +84692,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -84666,7 +84736,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -84675,7 +84745,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
@@ -84707,8 +84777,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "3d0e5020 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -97242,8 +97312,12 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -97318,8 +97392,12 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -97655,6 +97733,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -97867,24 +97946,24 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/OrderPage.tsx": "23754654 kit",
+  "src/kit/OrderPage.tsx": "c0b5231b kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/PushChoices.tsx": "7bb69e0b kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
@@ -97907,6 +97986,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -97951,7 +98031,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -97960,7 +98040,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -97997,8 +98077,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "4acad767 generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "766aeadd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -103533,8 +103613,12 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -103609,8 +103693,12 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -103891,6 +103979,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -104051,23 +104140,23 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "27cef592 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
-  "src/kit/Review.tsx": "b1253bfb kit",
+  "src/kit/Review.tsx": "51304333 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -104095,6 +104184,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -104135,7 +104225,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -104144,7 +104234,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/$id.tsx": "bc4614f2 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
@@ -104176,8 +104266,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "78bdfb64 generated",
   "src/routes/welcome/index.tsx": "cce792f0 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "436f7a2c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -111904,8 +111994,12 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -111980,8 +112074,12 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -112277,6 +112375,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -112451,22 +112550,22 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "27cef592 kit",
   "src/kit/Dashboard.tsx": "8716b3db kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
@@ -112492,6 +112591,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -112530,7 +112630,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112539,7 +112639,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -112569,8 +112669,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "cd9b615a generated",
   "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -113583,8 +113683,12 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -113659,8 +113763,12 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -113793,6 +113901,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -113901,10 +114010,10 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -113927,6 +114036,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -113956,12 +114066,12 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -113975,8 +114085,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -118281,8 +118391,12 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -118357,8 +118471,12 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -118606,6 +118724,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -118755,22 +118874,22 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -118796,6 +118915,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -118835,7 +118955,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -118844,7 +118964,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -118868,8 +118988,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "cfff9bdd generated",
   "src/routes/sitemap[.]xml.ts": "710418a6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "9e5cb76c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -126820,8 +126940,12 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -126896,8 +127020,12 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -127203,6 +127331,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -127366,19 +127495,19 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
@@ -127400,6 +127529,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -127430,7 +127560,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -127439,7 +127569,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
@@ -127469,8 +127599,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "ba082fcd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -143479,8 +143609,12 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -143555,8 +143689,12 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -143899,6 +144037,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -144107,23 +144246,23 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/Dashboard.tsx": "8716b3db kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -144154,6 +144293,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -144195,7 +144335,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -144204,7 +144344,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
@@ -144251,8 +144391,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "e0612017 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "06ad8b0c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -152949,8 +153089,12 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -153025,8 +153169,12 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -153311,6 +153459,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -153484,22 +153633,22 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -153527,6 +153676,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -153570,7 +153720,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -153579,7 +153729,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -153606,8 +153756,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "39cef141 generated",
   "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "206025b0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -194410,8 +194560,12 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -194486,8 +194640,12 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -195112,6 +195270,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/drawn-path.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
+  "kit: src/kit/focus.ts",
   "kit: src/kit/format.ts",
   "kit: src/kit/formats.ts",
   "kit: src/kit/formula.ts",
@@ -195496,7 +195655,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Calculator.tsx": "04a78a06 kit",
-  "src/kit/Calendar.tsx": "d4cca32f kit",
+  "src/kit/Calendar.tsx": "1615b9f2 kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -195505,39 +195664,39 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Document.tsx": "0b645433 kit",
   "src/kit/FakeCheckout.tsx": "4b836ca8 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/FileInput.tsx": "396ef28e kit",
-  "src/kit/Filters.tsx": "814a262f kit",
+  "src/kit/FileInput.tsx": "70f5fe24 kit",
+  "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "a1a1ee74 kit",
+  "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ddbe7c18 kit",
+  "src/kit/ModelTable.tsx": "ecf4d434 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/Onboarding.tsx": "702e1508 kit",
-  "src/kit/OrderPage.tsx": "23754654 kit",
+  "src/kit/Onboarding.tsx": "7ef7da44 kit",
+  "src/kit/OrderPage.tsx": "c0b5231b kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PaymentBack.tsx": "82918050 kit",
   "src/kit/PaymentsPage.tsx": "fe14f92f kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "a2076f55 kit",
+  "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordPayments.tsx": "71746d1e kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
-  "src/kit/Reserve.tsx": "666c8d4a kit",
-  "src/kit/Review.tsx": "b1253bfb kit",
+  "src/kit/Reserve.tsx": "3f26d057 kit",
+  "src/kit/Review.tsx": "51304333 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
-  "src/kit/SelectionBar.tsx": "f266e367 kit",
+  "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "1edd739d kit",
+  "src/kit/Slots.tsx": "78df77b5 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
-  "src/kit/Trash.tsx": "5a036f4c kit",
+  "src/kit/Trash.tsx": "a813c194 kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -195565,6 +195724,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
+  "src/kit/focus.ts": "1d058115 kit",
   "src/kit/format.ts": "41cc28b8 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
@@ -195618,7 +195778,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "21d0802b kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -195627,7 +195787,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "42319158 kit",
+  "src/router.tsx": "7b1268a3 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "020e3bd9 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
@@ -195761,8 +195921,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/index.tsx": "cbc6adfc generated",
   "src/routes/workshop-data/sessions/new.tsx": "7094327f generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "d967e211 kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "73e0bde0 kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",

@@ -26,6 +26,8 @@ packages/adapter-tanstack/src/actions.ts
 packages/adapter-tanstack/src/actions/**
 # rewrites the page guard of an app without sign-in
 packages/adapter-tanstack/src/generate.ts
+# the parts moved out of it (T6124): the root route, the actions' and the pages' routes
+packages/adapter-tanstack/src/generate/sections/**
 packages/adapter-tanstack/templates/src/kit/page-guard.ts
 # the owner and guard helpers, what each role may call through the API, and the pages' guards
 packages/adapter-tanstack/src/owners.ts

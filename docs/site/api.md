@@ -51,7 +51,7 @@ curl -s https://status.example.com/api/v1/components?limit=2 -H "Authorization: 
 }
 ```
 
-A record's lists (`incidents` on a component, `updates` on an incident) are not fields of the record: they are the other model's records that refer to it, so they are read from that side, `GET /api/v1/incidents?component=3`, a page at a time like any list. A list comes a page at a time: `limit` (at most 100) and `page`. Fields have the names they have in the spec; amounts come as decimal texts (`"12.50"`). A record's times come as ISO texts: in UTC, or, when the app has a time zone (`app.timezone`), with that zone's offset (`2026-10-04T12:30:00+03:00`).
+A record's lists (`incidents` on a component, `updates` on an incident) are not fields of the record: they are the other model's records that refer to it, so they are read from that side, `GET /api/v1/incidents?component=3`, a page at a time like any list. A list comes a page at a time: `limit` (at most 100) and `page`. A page is counted from the start of the list as it is at that moment, so reading page by page while records are added, removed or changed can miss a record or give it twice. Tell repeats by `id`. To get up to 10,000 records in one read, take the [CSV](#as-a-spreadsheet). Fields have the names they have in the spec; amounts come as decimal texts (`"12.50"`). A record's times come as ISO texts: in UTC, or, when the app has a time zone (`app.timezone`), with that zone's offset (`2026-10-04T12:30:00+03:00`).
 
 **Report an incident** (a monitoring tool would do this):
 
@@ -125,7 +125,7 @@ curl -s -X POST https://crm.example.com/api/v1/customers -H "Authorization: Bear
 # {"results":[{"id":41},{"error":"name: …"}],"undo":"/api/v1/customers/imports/7"}
 ```
 
-An item that was added, but where the app's own code after a new record failed, has its id and a `warning`: do not send it again. An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead.
+An item that was added, but where the app's own code after a new record failed, has its id and a `warning`: do not send it again. An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead. There is also an import on the project's side, which runs none of the app's code and sends nothing: see [which one to use](import.md#which-one-to-use).
 
 ### The trash
 

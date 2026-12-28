@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { applyOperation, findOperation, parseOperationArgs } from "./apply.js";
+import { conditionProblem } from "./condition.js";
 import { validateContent } from "./content.js";
 import type { Diagnostic } from "./diagnostics.js";
-import type { SpecIR } from "./ir.js";
+import type { ModelIR, SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 import { validateUx } from "./ux.js";
 
@@ -96,6 +97,18 @@ describe("a wrong condition names the field and the value", () => {
     ],
   ])("%s", (condition, message) => {
     expect(where(condition)).toEqual([`invalid-where: ${message}`]);
+  });
+
+  test("a number in an action's when names the computed yes/no field", () => {
+    const model = {
+      name: "Order",
+      fields: [{ name: "total", type: { kind: "scalar", name: "money" } }],
+    } as ModelIR;
+    expect(conditionProblem(model, "total", "5", '"when"', true).hint).toBe(
+      "To compare it, add a computed yes/no field, like large: { type: bool, formula: total > 100 }, and write { large: true } here.",
+    );
+    // Where only stored fields may be named, a computed field would not do.
+    expect(conditionProblem(model, "total", "5", '"where"').hint).toBeUndefined();
   });
 
   test("a value of no kind a condition takes is named too", () => {
