@@ -156,7 +156,7 @@ export async function deploy(
   docker(["rm", "-f", previous]);
   const hadOne = docker(["rename", name, previous]).status === 0;
   if (hadOne) docker(["stop", previous]);
-  const earlier = hadOne ? copyThere(docker, name, `${name}-data`) : "none";
+  const earlier = hadOne ? copyThere(docker, name, `${name}-data`) : "there";
   if (!earlier) {
     docker(["rename", previous, name]);
     docker(["start", name]);
@@ -239,22 +239,24 @@ function onData(docker: Docker, image: string, volume: string, script: string): 
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";const id=()=>{try{return"copy "+fs.statSync(c,{bigint:true}).ino}catch(e){if(e.code==="ENOENT")return"none";throw e}};${script}`,
+    `const fs=require("fs");const c="/data/db/before-migration.db";const id=(f)=>{const s=fs.statSync(f,{bigint:true});return s.ino+"."+s.mtimeNs};const there=()=>fs.existsSync("/data/db")?fs.readdirSync("/data/db").filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id("/data/db/"+n)):[];${script}`,
   ]);
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
-/** Which copy of the database from before a migration is there: read before a new version starts. */
+/**
+ * Which copies of the database from before a migration are there, read before a new version starts:
+ * the one in place, and an earlier one that a start cut off left beside it, which the next puts back.
+ */
 export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
-  const said = onData(docker, image, volume, "console.log(id())");
-  return said && /^(?:none|copy \d+)$/.test(said) ? said : undefined;
+  const said = onData(docker, image, volume, "console.log(['there',...there()].join(' '))");
+  return said && /^there(?: \d+\.\d+)*$/.test(said) ? said : undefined;
 };
 
 /**
  * Puts back db/before-migration.db over the database when the new version wrote it: when it is
- * another file than `earlier`, the one there before that version started. No time is compared, since
- * a clock can be set back; a new copy is written while the earlier one is still there, so it never
- * gets that one's number. The file goes to the image's own user. Returns whether anything was put back.
+ * none of the files in `earlier`, those there before that version started. No time is taken for
+ * later than another, since a clock can be set back: a file is known by its number and its own time. The file goes to the image's own user. Returns whether anything was put back.
  */
 export function restoreBeforeMigration(
   docker: Docker,
@@ -267,7 +269,7 @@ export function restoreBeforeMigration(
       docker,
       image,
       volume,
-      `if(id()==="none"||id()===${JSON.stringify(earlier)}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+      `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
     ) === "restored"
   );
 }

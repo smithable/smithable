@@ -121,9 +121,10 @@ function toRun() {
   return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
 }
 
-// Whether SQL begins or ends a transaction.
+// Whether SQL begins or ends a transaction, or may: a migration has no use for a parameter, and
+// SQLite takes nearly anything as part of one's name.
 const endsIt = (sql: string): boolean =>
-  statements(sql).some((s) => /^(?:begin|commit|end|rollback)\b/.test(s));
+  statements(sql).some((s) => /^(?:begin|commit|end|rollback)\b|(?:^| )\?(?: |$)/.test(s));
 
 function checkReferences() {
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
@@ -165,7 +166,7 @@ function applyPending(): boolean {
       for (const statement of skipped.has(i) ? [] : file.sql) {
         if (endsIt(statement))
           throw new Error(
-            `The migration ${run.tags[i]} begins or ends a transaction, so it could not be taken back when it fails. Take that statement out: the app runs every migration in one of its own.`,
+            `The migration ${run.tags[i]} begins or ends a transaction, or holds a parameter (? or $name), so it could not be taken back when it fails. Take that out: the app runs every migration in one of its own.`,
           );
         sqlite.exec(statement);
       }
@@ -216,13 +217,14 @@ const plain = (name: string) =>
     .toLowerCase();
 const columnKey = (table: string, column: string) => `${plain(table)}.${plain(column)}`;
 
-// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, or a sign.
+// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
+// parameter's sign, or another sign.
 const TOKEN =
-  /([ \t\n\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w$\u0080-\uFFFF]+)|[\s\S]/g;
+  /([ \t\n\v\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w\u0080-\uFFFF][\w$\u0080-\uFFFF]*)|([$@#:])|[\s\S]/g;
 
 // The statements in SQL, each on one line with its words and names written plainly and one space
 // between them. A trigger's own statements are part of it: it ends where SQLite ends it, at an END
-// that begins a statement.
+// that begins a statement. A parameter is a ?: what follows one is not read as SQLite does.
 function statements(sql: string): string[] {
   const all: string[] = [];
   let words: string[] = [];
@@ -230,7 +232,7 @@ function statements(sql: string): string[] {
     if (words.length) all.push(words.join(" ").replaceAll(" . ", "."));
     words = [];
   };
-  for (const [sign, space, text, a, b, c, word] of sql.matchAll(TOKEN)) {
+  for (const [sign, space, text, a, b, c, word, parameter] of sql.matchAll(TOKEN)) {
     if (space !== undefined) continue;
     const name =
       text?.replaceAll("''", "'") ??
@@ -238,7 +240,8 @@ function statements(sql: string): string[] {
       b?.replaceAll("``", "`") ??
       c ??
       word;
-    if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
+    if (parameter) words.push("?");
+    else if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
     else if (
       /^create (?:temp(?:orary)? )?trigger /.test(words.slice(0, 4).join(" ")) &&
       words.slice(-2).join(" ") !== "; end"
@@ -376,8 +379,8 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
-      // One on the name went before the rename.
-      drop(now);
+      // One on the name went before the rename; a rename may be of capitals only.
+      if (now !== from) drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);

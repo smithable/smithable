@@ -1028,6 +1028,9 @@ test("SQL is read as SQLite reads it: an end of the transaction, a trigger, a qu
     "DELETE FROM notes; /* a */ \uFEFFCoMmIt",
     "CREATE TRIGGER t AFTER INSERT ON notes BEGIN SELECT CASE WHEN 1 THEN 2 END; END; DELETE FROM notes; COMMIT;",
     "/* open --> statement-breakpoint\nDELETE FROM notes; END;",
+    "DELETE FROM notes; SELECT $x(/*); COMMIT;",
+    "DELETE FROM notes; SELECT @x::y(--); COMMIT;",
+    "DELETE FROM notes; \v COMMIT",
   ]) {
     writeFileSync(path, `${first}${ends}`);
     expect(start(dir), ends).toContain("begins or ends a transaction");
@@ -1053,6 +1056,20 @@ test("SQL is read as SQLite reads it: an end of the transaction, a trigger, a qu
   );
   expect(start(dir)).toBe("");
   expect(all()).toEqual([{ n: 2 }]);
+});
+
+test("a column renamed by its capitals only deletes nothing", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  writeFileSync(
+    join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`),
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nALTER TABLE notes RENAME COLUMN body TO Body;",
+  );
+  expect(start(dir)).toBe("");
+  expect(sql(file, 'SELECT "Body" AS b FROM notes')).toEqual([{ b: "a" }]);
 });
 
 test("a table named as SQLite's own list, and a column that takes spaces to be nothing, hide nothing", async () => {

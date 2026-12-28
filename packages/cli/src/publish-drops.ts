@@ -55,13 +55,18 @@ const namesIn = (tables: Tables): string[] =>
     ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
   ]);
 
-// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, or a sign.
+/** A deletion as the start names it: a table, or a column of one. */
+const keyOf = ({ table, column }: Dropped): string =>
+  column ? `${plain(table)}.${plain(column)}` : plain(table);
+
+// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
+// parameter's sign, or another sign.
 const TOKEN =
-  /([ \t\n\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w$\u0080-\uFFFF]+)|[\s\S]/g;
+  /([ \t\n\v\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w\u0080-\uFFFF][\w$\u0080-\uFFFF]*)|([$@#:])|[\s\S]/g;
 
 // The statements in SQL, each on one line with its words and names written plainly and one space
 // between them. A trigger's own statements are part of it: it ends where SQLite ends it, at an END
-// that begins a statement.
+// that begins a statement. A parameter is a ?: what follows one is not read as SQLite does.
 function statements(sql: string): string[] {
   const all: string[] = [];
   let words: string[] = [];
@@ -69,7 +74,7 @@ function statements(sql: string): string[] {
     if (words.length) all.push(words.join(" ").replaceAll(" . ", "."));
     words = [];
   };
-  for (const [sign, space, text, a, b, c, word] of sql.matchAll(TOKEN)) {
+  for (const [sign, space, text, a, b, c, word, parameter] of sql.matchAll(TOKEN)) {
     if (space !== undefined) continue;
     const name =
       text?.replaceAll("''", "'") ??
@@ -77,7 +82,8 @@ function statements(sql: string): string[] {
       b?.replaceAll("``", "`") ??
       c ??
       word;
-    if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
+    if (parameter) words.push("?");
+    else if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
     else if (
       /^create (?:temp(?:orary)? )?trigger /.test(words.slice(0, 4).join(" ")) &&
       words.slice(-2).join(" ") !== "; end"
@@ -148,8 +154,8 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
-      // One on the name went before the rename.
-      drop(now);
+      // One on the name went before the rename; a rename may be of capitals only.
+      if (now !== from) drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
@@ -170,10 +176,10 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
   }
   const all = new Set<string>();
-  const trash = (d: Dropped) => !d.column && all.has(`${d.table}.deleted_at`);
+  const trash = (d: Dropped) => !d.column && all.has(keyOf({ ...d, column: "deleted_at" }));
   return [...lost, ...along].filter((d) => {
-    const name = d.column ? `${d.table}.${d.column}` : d.table;
-    if (all.has(name) || (d.some && (all.has(d.table) || trash(d)))) return false;
+    const name = keyOf(d);
+    if (all.has(name) || (d.some && (all.has(plain(d.table)) || trash(d)))) return false;
     all.add(name);
     return true;
   });
@@ -188,7 +194,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
  * more that goes, is not agreed to.
  */
 export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
-  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(({ table, column }) => (column ? `${plain(table)}.${plain(column)}` : plain(table))).join(",")}`;
+  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(keyOf).join(",")}`;
 
 /**
  * Whether a yes is for this plan. The app itself, which knows what each holds, sees to that it names

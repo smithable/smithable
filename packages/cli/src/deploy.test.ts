@@ -349,13 +349,20 @@ test("a deploy puts back only a copy the new version wrote, whatever the clock s
     );
   writeFileSync(at("app.db"), "saved since");
   const none = copyThere(docker, "i", "v") ?? "";
-  expect(none).toBe("none");
+  expect(none).toBe("there");
   expect(restoreBeforeMigration(docker, "i", "v", none)).toBe(false);
   // An earlier copy, newer than any clock says, stays where it is.
   writeFileSync(at("before-migration.db"), "earlier");
   utimesSync(at("before-migration.db"), new Date(2100, 0), new Date(2100, 0));
   const earlier = copyThere(docker, "i", "v") ?? "";
   expect(restoreBeforeMigration(docker, "i", "v", earlier)).toBe(false);
+  expect(readFileSync(at("app.db"), "utf8")).toBe("saved since");
+  // A start cut off left a newer copy in place of it; the next start puts the earlier one back.
+  renameSync(at("before-migration.db"), at("before-migration.db.3"));
+  writeFileSync(at("before-migration.db"), "of the start cut off");
+  const both = copyThere(docker, "i", "v") ?? "";
+  renameSync(at("before-migration.db.3"), at("before-migration.db"));
+  expect(restoreBeforeMigration(docker, "i", "v", both)).toBe(false);
   expect(readFileSync(at("app.db"), "utf8")).toBe("saved since");
   // A new one, older than any clock says, goes back.
   writeFileSync(at("before-migration.db.new"), "just before");
