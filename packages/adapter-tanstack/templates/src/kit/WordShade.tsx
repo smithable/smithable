@@ -64,8 +64,9 @@ function needed(words: Element, picture: HTMLImageElement): number {
 }
 
 /**
- * The shade under the words of the element it stands in, a hero's over its picture: soft at its
- * edge, and measured again when the words or the picture change. Over a film, whose pictures
+ * The shade under the words of the element it stands in, a hero's over its picture: it goes softly
+ * out into the picture, further on a wide screen, or it would look like a box on a light one. It
+ * reaches twice its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, whose pictures
  * change under the words, it stays as dark as a white one needs.
  */
 export function WordShade({ film }: { film?: boolean }) {
@@ -100,7 +101,7 @@ export function WordShade({ film }: { film?: boolean }) {
       ref={ref}
       aria-hidden
       data-part="word-shade"
-      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] transition-opacity duration-(--motion-slow)"
+      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[4rem] transition-opacity duration-(--motion-slow)"
       style={{ opacity: shade }}
     />
   );
