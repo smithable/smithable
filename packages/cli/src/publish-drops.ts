@@ -43,11 +43,17 @@ export function dropsBetween(
   });
 }
 
+/** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
+const plain = (name: string) =>
+  encodeURIComponent(name)
+    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+    .toLowerCase();
+
 /** The names of a shape: each table, and each column as `table.column`. */
 const namesIn = (tables: Tables): string[] =>
   Object.values(tables).flatMap(({ name, columns }) => [
-    name,
-    ...Object.values(columns).map((c) => `${name}.${c.name}`),
+    plain(name),
+    ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
   ]);
 
 const MOVES =
@@ -85,27 +91,40 @@ export function publishLosses(dir: string, published: number): Dropped[] {
   const along: Dropped[] = [];
   const changed = new Set<string>();
   const drop = (key: string) => {
-    const [table = "", column] = names.get(key)?.split(".") ?? [];
+    const [table = "", column] = names.get(key)?.split(".").map(decodeURIComponent) ?? [];
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
+  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
+  let temporary = false;
   for (const i of open) {
-    // Without texts, comments and quotes round names.
+    // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql ?? "")
       .replaceAll("--> statement-breakpoint", ";")
-      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-      .replace(/["`[\]]/g, "")
+      .replace(
+        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
+        (_, a?: string, b?: string, c?: string) => {
+          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
+          return name === undefined ? " " : plain(name);
+        },
+      )
+      .replace(/[^ -~\s]+/g, encodeURIComponent)
       .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "");
+      .replace(/\bmain ?\. ?/gi, "")
+      .toLowerCase();
+    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
+      sql,
+    );
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
+      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       // One on the name went before the rename.
       drop(now);
+      if (temporary) drop(from);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
@@ -113,19 +132,24 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     }
     // What a trash or a kind of record takes along: rows of other tables, and what pointed to it.
     for (const [, rows, table, cleared] of sql.matchAll(ALONG)) {
-      const [had = "", column] = names.get(rows ?? `${table}.${cleared}`)?.split(".") ?? [];
+      const [had = "", column] =
+        names
+          .get(rows ?? `${table}.${cleared}`)
+          ?.split(".")
+          .map(decodeURIComponent) ?? [];
       if (had) along.push({ table: had, ...(column ? { column } : {}), some: true });
     }
     const left = new Set(shape(i));
     for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
     for (const [, line = ""] of (files[i]?.sql ?? "").matchAll(/^-- Changes (\{.*\})$/gm)) {
-      const name = names.get((JSON.parse(line) as { column: string }).column);
+      const { column } = JSON.parse(line) as { column: string };
+      const name = names.get(column.split(".").map(plain).join("."));
       if (name) changed.add(name);
     }
   }
   const stays = new Set(names.values());
   for (const name of changed) {
-    const [table = "", column = ""] = name.split(".");
+    const [table = "", column = ""] = name.split(".").map(decodeURIComponent);
     // What goes later is said there.
     if (stays.has(name)) lost.push({ table, column, changes: true });
   }

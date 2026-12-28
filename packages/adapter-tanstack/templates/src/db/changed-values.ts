@@ -3,10 +3,17 @@
 import { createHash, type Hash } from "node:crypto";
 import type Database from "better-sqlite3";
 
-/** A column's key: its table's name and its own, parted by what no name has. */
-export const columnKey = (table: string, column: string) => `${table}\0${column}`;
-const parts = (key: string) => key.split("\0") as [table: string, column: string];
-const shown = (key: string) => key.replace("\0", ".");
+/**
+ * A table's name, or a column's after its table's and a dot, in small letters, as SQLite compares them, and
+ * with what is no plain letter, digit or line written as in a link: so no name reads as another.
+ */
+export const plain = (name: string) =>
+  encodeURIComponent(name)
+    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+    .toLowerCase();
+export const columnKey = (table: string, column: string) => `${plain(table)}.${plain(column)}`;
+const parts = (key: string) => key.split(".").map(decodeURIComponent) as [string, string];
+export const shown = (key: string) => decodeURIComponent(key);
 
 /** A column's key after a migration, before it, and when this start began. */
 export interface Column {
@@ -41,7 +48,8 @@ const saidBy = (statements: string[]) =>
   new Map(
     [...statements.join("\n").matchAll(SAID)].map(([, line = ""]) => {
       const { column, ...check } = JSON.parse(line) as Check & { column: string };
-      return [column.replace(".", "\0"), check as Check];
+      const [table = "", name = ""] = column.split(".");
+      return [columnKey(table, name), check as Check];
     }),
   );
 // One statement that leaves every record as it is, but for a column it takes out.
@@ -55,7 +63,7 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const columnsOf = (db: Reads, table: string) =>
   (
     db.prepare("SELECT name FROM pragma_table_info(?, 'main')").all(table) as { name: string }[]
-  ).map(({ name }) => name);
+  ).map(({ name }) => name.toLowerCase());
 const count = (db: Reads, table: string, where = "") =>
   (db.prepare(`SELECT count(*) AS n FROM main.${quoted(table)}${where}`).get() as { n: number }).n;
 /** Whether an id of its own, one that is read as it is, finds each record: the table's key. */
@@ -172,34 +180,35 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
 
     const tables = steps.every((s) => s.statements.every((text) => LEAVES.test(text)))
       ? []
-      : [...names].filter(([now]) => !now.includes("\0"));
+      : [...names].filter(([now]) => !now.includes("."));
     for (const [now, saved] of tables) {
-      const [had, has] = [columnsOf(was, saved), columnsOf(db, now)];
-      const columns = [...names].flatMap(([to, from]) => {
-        const [column, left] = [parts(from)[1], parts(to)[1]];
-        return to.startsWith(columnKey(now, "")) &&
+      const [table, from] = [shown(now), shown(saved)];
+      const [had, has] = [columnsOf(was, from), columnsOf(db, table)];
+      const columns = [...names].flatMap(([to, key]) => {
+        const [column, left] = [parts(key)[1], parts(to)[1]];
+        return to.startsWith(`${now}.`) &&
           had.includes(column) &&
           has.includes(left) &&
-          !followed.has(from)
-          ? [{ from, column, left: quoted(left) }]
+          !followed.has(key)
+          ? [{ key, column, left: quoted(left) }]
           : [];
       });
       if (has.length === 0) continue;
-      if (apart(was, saved) && apart(db, now)) {
+      if (apart(was, from) && apart(db, table)) {
         // Its trash goes, and is asked about as that.
-        const trash = out.has(columnKey(saved, "deleted_at")) ? some("deleted_at") : "0";
+        const trash = out.has(`${saved}.deleted_at`) ? some("deleted_at") : "0";
         const text = (values: string[]) =>
           values.map((v, i) => `, CAST(nullif(${v}, '') AS TEXT) AS c${i}`).join("");
         const left = db.prepare(
-          `SELECT id${text(columns.map((c) => c.left))} FROM main.${quoted(now)} WHERE id = ?`,
+          `SELECT id${text(columns.map((c) => c.left))} FROM main.${quoted(table)} WHERE id = ?`,
         );
-        const record = was.prepare(`${what(saved, had)} WHERE id = ?`);
+        const record = was.prepare(`${what(from, had)} WHERE id = ?`);
         const value = columns.map((c) =>
-          was.prepare(`${what(saved, ["id", c.column])} WHERE id = ?`),
+          was.prepare(`${what(from, ["id", c.column])} WHERE id = ?`),
         );
         // The app's own tables, which follow its names, have no such time.
         const people = had.includes("updated_at");
-        const before = `SELECT id, ${trash} AS trashed${text(columns.map((c) => quoted(c.column)))} FROM main.${quoted(saved)} ORDER BY id`;
+        const before = `SELECT id, ${trash} AS trashed${text(columns.map((c) => quoted(c.column)))} FROM main.${quoted(from)} ORDER BY id`;
         for (const row of rows(was, before)) {
           const id = row.id ?? null;
           const after = left.get(id) as Row | undefined;
@@ -207,11 +216,11 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
             if (!row.trashed) deletes.add(saved, record.get(id));
             continue;
           }
-          for (const [i, { from, column }] of columns.entries()) {
+          for (const [i, { key, column }] of columns.entries()) {
             const [then, is] = [row[`c${i}`] ?? null, after[`c${i}`] ?? null];
             if (then === null || then === is) continue;
-            if (is === null) deletes.add(from, value[i]?.get(id));
-            else if (people && column !== "updated_at") changes.add(from, value[i]?.get(id));
+            if (is === null) deletes.add(key, value[i]?.get(id));
+            else if (people && column !== "updated_at") changes.add(key, value[i]?.get(id));
           }
         }
       } else {
@@ -219,14 +228,14 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
         const fewer = (name: string, n: number) => {
           if (n <= 0) return;
           deletes.add(name, n, n);
-          for (const row of rows(was, what(saved, had))) deletes.add(name, row, 0);
+          for (const row of rows(was, what(from, had))) deletes.add(name, row, 0);
         };
-        fewer(saved, count(was, saved) - count(db, now));
-        for (const { from, column, left } of columns)
+        fewer(saved, count(was, from) - count(db, table));
+        for (const { key, column, left } of columns)
           fewer(
-            from,
-            count(was, saved, ` WHERE ${some(column)}`) -
-              count(db, now, ` WHERE nullif(${left}, '') IS NOT NULL`),
+            key,
+            count(was, from, ` WHERE ${some(column)}`) -
+              count(db, table, ` WHERE nullif(${left}, '') IS NOT NULL`),
           );
       }
     }
@@ -236,8 +245,8 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
     for (const { name } of rows(db, `SELECT DISTINCT name FROM temp."__lost"`)) {
       const [saved, [table, column]] = [String(name), parts(String(name))];
       // What goes with its column, its table or its record is said there.
-      if (out.has(saved) || out.has(table)) continue;
-      const lost = `SELECT DISTINCT id FROM temp."__lost" WHERE name = ? AND id IN (SELECT id FROM main.${quoted(nowOf.get(table) ?? table)}) ORDER BY id`;
+      if (out.has(saved) || out.has(plain(table))) continue;
+      const lost = `SELECT DISTINCT id FROM temp."__lost" WHERE name = ? AND id IN (SELECT id FROM main.${quoted(shown(nowOf.get(plain(table)) ?? plain(table)))}) ORDER BY id`;
       const value = was.prepare(`${what(table, ["id", column])} WHERE id = ?`);
       for (const { id = null } of db.prepare(lost).iterate(saved) as IterableIterator<Row>)
         changes.add(saved, value.get(id));

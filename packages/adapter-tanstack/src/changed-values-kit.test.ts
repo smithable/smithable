@@ -37,7 +37,8 @@ interface Followed {
 }
 // Kit code is no project of its own here: it is loaded by path, as the other kit tests do.
 const path: string = "../templates/src/db/changed-values.ts";
-const { changedValues } = (await import(path)) as {
+const { changedValues, plain } = (await import(path)) as {
+  plain(name: string): string;
   changedValues(db: DatabaseSync, steps: Step[]): Followed;
 };
 
@@ -81,7 +82,7 @@ const columns = (...names: string[]) =>
 const same = (columns: Column[]) =>
   new Map(
     columns.flatMap(({ now, saved }) => [
-      [now.split("\0")[0] ?? "", saved.split("\0")[0] ?? ""],
+      [now.split(".")[0] ?? "", saved.split(".")[0] ?? ""],
       [now, saved],
     ]),
   );
@@ -103,8 +104,8 @@ function follow(db: DatabaseSync, steps: Step[], goes: string[] = []): Loss[] {
   was.deserialize(db.serialize());
   db.exec("BEGIN IMMEDIATE");
   try {
-    // A table's name and a column's are parted by what no name has.
-    const key = (name: string) => name.replace(".", "\0");
+    // As the app's own start writes a name.
+    const key = (name: string) => name.split(".").map(plain).join(".");
     const keyed = steps.map(({ statements, columns }) => ({
       statements,
       columns: columns.map((c) => ({
@@ -127,7 +128,7 @@ function follow(db: DatabaseSync, steps: Step[], goes: string[] = []): Loss[] {
     db.exec("COMMIT");
     return [...deletes, ...changes.map((c) => ({ ...c, name: `~${c.name}` }))].map((c) => ({
       ...c,
-      name: c.name.replace("\0", "."),
+      name: decodeURIComponent(c.name),
     }));
   } catch (error) {
     db.exec("ROLLBACK");
@@ -485,4 +486,22 @@ test("nothing written in a field that becomes required, does not stop the start"
   const db = app("text", ["8", "", null]);
   expect(run(db, [migration(field("string"), field("int", true), "integer")])).toEqual([]);
   expect(due(db)).toEqual([8, null, null]);
+});
+
+test("a record whose id changes is gone with all it held, though the totals say one record", () => {
+  const db = app("text", ["8", "9"]);
+  const own = [
+    "DELETE FROM cases WHERE id = 1",
+    "UPDATE cases SET id = 3, due = NULL WHERE id = 2",
+  ];
+  expect(without(run(db, [own]))).toEqual([["cases", 2]]);
+});
+
+test("a name is the same in capitals, as it is to SQLite", () => {
+  const db = app("text", ["8", "many"]);
+  db.exec("ALTER TABLE cases RENAME TO other; ALTER TABLE other RENAME TO Cases");
+  const change = migration(field("string"), field("int"), "integer").map((s) =>
+    s.replaceAll("`cases`", "`Cases`"),
+  );
+  expect(without(run(db, [change]))).toEqual([["~cases.due", 1]]);
 });
