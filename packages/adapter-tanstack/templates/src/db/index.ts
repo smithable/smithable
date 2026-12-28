@@ -120,18 +120,9 @@ function toRun() {
   return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
 }
 
-// A statement that begins or ends a transaction, outside texts, names, comments and a trigger's body.
-function endsIt(statement: string): boolean {
-  const bare = statement.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g,
-    " ",
-  );
-  const rest = bare.replace(
-    /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b[\s\S]*?;\s*END\b/gi,
-    " ",
-  );
-  return /(?:^|;)\s*(?:BEGIN|COMMIT|END|ROLLBACK)\b/i.test(rest);
-}
+// Whether SQL begins or ends a transaction.
+const endsIt = (sql: string): boolean =>
+  statements(sql).some((s) => /^(?:begin|commit|end|rollback)\b/.test(s));
 
 function checkReferences() {
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
@@ -219,6 +210,40 @@ const plain = (name: string) =>
     .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
     .toLowerCase();
 const columnKey = (table: string, column: string) => `${plain(table)}.${plain(column)}`;
+
+// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, or a sign.
+const TOKEN =
+  /([ \t\n\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w$\u0080-\uFFFF]+)|[\s\S]/g;
+
+// The statements in SQL, each on one line with its words and names written plainly and one space
+// between them. A trigger's own statements are part of it: it ends where SQLite ends it, at an END
+// that begins a statement.
+function statements(sql: string): string[] {
+  const all: string[] = [];
+  let words: string[] = [];
+  const end = () => {
+    if (words.length) all.push(words.join(" ").replaceAll(" . ", "."));
+    words = [];
+  };
+  for (const [sign, space, text, a, b, c, word] of sql.matchAll(TOKEN)) {
+    if (space !== undefined) continue;
+    const name =
+      text?.replaceAll("''", "'") ??
+      a?.replaceAll('""', '"') ??
+      b?.replaceAll("``", "`") ??
+      c ??
+      word;
+    if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
+    else if (
+      /^create (?:temp(?:orary)? )?trigger /.test(words.slice(0, 4).join(" ")) &&
+      words.slice(-2).join(" ") !== "; end"
+    )
+      words.push(sign);
+    else end();
+  }
+  end();
+  return all;
+}
 
 // What the tables hold: their records, and the values (not blank) in each column.
 function held(): Map<string, number> {
@@ -317,40 +342,37 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     if (name) goes.push(name);
     for (const [k] of under(key)) names.delete(k);
   };
-  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
   const temporary = new Set<string>();
   for (const i of open) {
-    // Without texts and comments, and each name written plainly.
-    const sql = (files[i]?.sql.join(";") ?? "")
-      .replace(
-        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
-        (_, a?: string, b?: string, c?: string) => {
-          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
-          return name === undefined ? " " : plain(name);
-        },
-      )
-      .replace(/[^ -~\s]+/g, encodeURIComponent)
-      .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "")
-      .toLowerCase();
-    for (const [, name = ""] of sql.matchAll(
-      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
-    ))
-      temporary.add(name);
-    for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
-      /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
-    )) {
+    // Each piece by itself: SQLite reads them so.
+    const all = (files[i]?.sql ?? []).flatMap(statements);
+    for (const sql of all) {
+      const made =
+        /^create (?:temp(?:orary)? table (?:if not exists )?(?:temp\.)?|(?:virtual )?table (?:if not exists )?temp\.)(\S+)/.exec(
+          sql,
+        )?.[1];
+      if (made) temporary.add(made);
+      const [, dropped, altered, column, to, gone] =
+        /^drop table (?:if exists )?(\S+)$|^alter table (\S+) (?:rename (?:(?:column )?(\S+) )?to (\S+)|drop (?:column )?(\S+))$/.exec(
+          sql,
+        ) ?? [];
+      const [table = "", schema] = (dropped ?? altered ?? "").split(".").reverse();
+      // A temporary table goes before the one of its name, as in SQLite, and holds nothing kept.
+      if (schema ? schema === "temp" : temporary.has(table)) {
+        if (dropped || (to && !column)) temporary.delete(table);
+        if (to && !column) temporary.add(to);
+        continue;
+      }
+      if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
+      if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
+        drop(table);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
+      // One on the name went before the rename.
       drop(now);
-      if (temporary.has(table)) {
-        drop(from);
-        if (!column) temporary.add(to);
-      }
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);

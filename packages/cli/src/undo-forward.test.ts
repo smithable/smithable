@@ -983,7 +983,7 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
     path,
     `${first}CREATE TEMP TABLE notes (id INTEGER PRIMARY KEY, body TEXT); ALTER TABLE notes RENAME TO archive; CREATE TABLE main.archive (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO main.archive SELECT * FROM main.notes; UPDATE main.notes SET body = NULL;`,
   );
-  expect(start(dir)).toContain("This version deletes notes (2 records)");
+  expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
   writeFileSync(
     path,
     `${first}DELETE FROM notes WHERE id = 1; UPDATE notes SET id = 3, body = NULL WHERE id = 2;`,
@@ -1000,6 +1000,59 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
   expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
   writeFileSync(path, `${first}ALTER TABLE NOTES RENAME COLUMN BODY TO words;`);
   expect(start(dir)).toBe("");
+});
+
+test("the command line and the app's start read SQL the same way", () => {
+  const read = (path: string) => {
+    const text = readFileSync(new URL(path, import.meta.url), "utf8");
+    return text.slice(
+      text.indexOf("// One SQL token"),
+      text.indexOf("\n}\n", text.indexOf("function statements")),
+    );
+  };
+  expect(read("./publish-drops.ts").length).toBeGreaterThan(500);
+  expect(read("./publish-drops.ts")).toBe(read("../../adapter-tanstack/templates/src/db/index.ts"));
+});
+
+test("SQL is read as SQLite reads it: an end of the transaction, a trigger, a quoted name and a temporary table", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a'), (2, 'b')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  const all = () => sql(file, "SELECT count(body) AS n FROM notes");
+  for (const ends of [
+    "CREATE TABLE scratch (x$create TRIGGER);\nDELETE FROM notes;\nEND;",
+    "DELETE FROM notes; /* a */ \uFEFFCoMmIt",
+    "CREATE TRIGGER t AFTER INSERT ON notes BEGIN SELECT CASE WHEN 1 THEN 2 END; END; DELETE FROM notes; COMMIT;",
+    "/* open --> statement-breakpoint\nDELETE FROM notes; END;",
+  ]) {
+    writeFileSync(path, `${first}${ends}`);
+    expect(start(dir), ends).toContain("begins or ends a transaction");
+    expect(all(), ends).toEqual([{ n: 2 }]);
+  }
+  const copy =
+    "CREATE TABLE main.archive AS SELECT * FROM main.notes; UPDATE main.notes SET body = NULL;";
+  for (const temp of [
+    "TEMP TABLE 'notes'",
+    "TABLE temp.notes",
+    "TEMPORARY TABLE IF NOT EXISTS [notes]",
+  ]) {
+    writeFileSync(
+      path,
+      `${first}CREATE ${temp} (id INTEGER, body TEXT); ALTER TABLE notes RENAME TO archive; ${copy}`,
+    );
+    expect(start(dir), temp).toContain("This version deletes notes.body (2 records), and");
+  }
+  // A trigger whose body has a CASE, and a temporary table that goes, take nothing.
+  writeFileSync(
+    path,
+    `${first}CREATE TRIGGER t AFTER INSERT ON notes BEGIN SELECT CASE WHEN 1 THEN 2 END; END; CREATE TEMP TABLE notes (id INTEGER); DROP TABLE notes;`,
+  );
+  expect(start(dir)).toBe("");
+  expect(all()).toEqual([{ n: 2 }]);
 });
 
 test("names with a dot, a comma or a colon are asked about and agreed to, and records no id tells apart are counted", async () => {

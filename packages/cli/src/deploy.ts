@@ -156,14 +156,16 @@ export async function deploy(
   docker(["rm", "-f", previous]);
   const hadOne = docker(["rename", name, previous]).status === 0;
   if (hadOne) docker(["stop", previous]);
-  const since = Date.now();
   const putBack = (why: string) => {
+    // By the clock of the machine the containers run on, as the copy's own time is; it may not be this
+    // one's. A container that was never made has made no copy.
+    const made = Date.parse(docker(["inspect", "-f", "{{.Created}}", name]).stdout.trim());
     docker(["rm", "-f", name]);
     let restored = false;
     if (hadOne) {
       // The new version copied the database before migrating it (src/db/index.ts); the copy goes
       // back, so the previous version never runs on a schema it does not know.
-      restored = restoreBeforeMigration(docker, name, `${name}-data`, since);
+      restored = !Number.isNaN(made) && restoreBeforeMigration(docker, name, `${name}-data`, made);
       docker(["rename", previous, name]);
       docker(["start", name]);
     }
@@ -218,7 +220,7 @@ export async function deploy(
 
 /**
  * Puts back db/before-migration.db over the database when the new version wrote it during this
- * deploy (its time is after `since`): a one-off container of the new image, as root, so the file
+ * deploy (its time is after `since`, when its container was made): a one-off container of the new image, as root, so the file
  * goes to the image's own user. Returns whether anything was put back.
  */
 function restoreBeforeMigration(
