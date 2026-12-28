@@ -2597,11 +2597,11 @@ async function importFlow(dir, base) {
   ].join("\n");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const dialog = page.getByRole("dialog", { name: /Import orders/ });
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/orders`);
     await page.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: /Import orders/ });
     await dialog.getByLabel("A CSV file").setInputFiles({
       name: "orders.csv",
       mimeType: "text/csv",
@@ -2621,7 +2621,9 @@ async function importFlow(dir, base) {
       })
       .waitFor();
     await amount.selectOption({ label: "Total" });
-    await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
+    await dialog
+      .getByText("2 rows can be read. Each is checked again when it is added.", { exact: true })
+      .waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
       .getByText(
@@ -2653,8 +2655,12 @@ async function importFlow(dir, base) {
       "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker, a calculated column left out); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
+    const shown = await dialog
+      .innerText({ timeout: 1000 })
+      .then((text) => text.trim().replaceAll("\n", " ").slice(0, 1200))
+      .catch(() => "");
     console.log(
-      `  ✗ crm import: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+      `  ✗ crm import: ${error.message.replaceAll("\n", "\n    ")}${shown ? `\n    Dialog: ${shown}` : ""}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("crm import");
   } finally {
