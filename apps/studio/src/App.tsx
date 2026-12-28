@@ -2320,7 +2320,6 @@ export function App() {
             lookAlone={lookAlone}
             toggleSmith={toggleSmith}
             speakingHidden={speakingHidden}
-            guiding={guiding}
             onCall={onCall}
             audio={audio}
             listening={listening}

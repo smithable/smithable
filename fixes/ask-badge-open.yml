@@ -1,0 +1,8 @@
+id: ask-badge-open
+title: The Ask badge stayed on screen while the chat was open.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Ask.tsx]
+migration: none
