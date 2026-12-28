@@ -5935,6 +5935,69 @@ try {
         } finally {
           await watcher.close();
         }
+
+        // "Which AI?" over the making screen (T3615): whole on a phone and a computer; an app done
+        // behind it waits, with the screen and the box, and shows once the box is closed.
+        await again();
+        const reading = await lookSeen.newPage({ viewport: { width: 1440, height: 900 } });
+        try {
+          await reading.goto(`${other}/?guide=off`);
+          await reading
+            .locator("header")
+            .first()
+            .waitFor({ timeout: 60000 * P });
+          const third = await replace(port + 2, {
+            describe: "A status page for our services",
+            ask: true,
+            wait: false,
+          });
+          if (third.status !== 202) throw new Error(JSON.stringify(third));
+          const screen = reading.locator('section[aria-label="Your app is being made"]');
+          const whichAi = screen.locator('[data-part="which-ai"]');
+          const box = screen.locator('[data-part="which-ai-overlay"]');
+          const close = box.getByRole("button", { name: "Close" });
+          await whichAi.waitFor({ timeout: 15000 * P });
+          for (const size of [
+            { width: 390, height: 844 },
+            { width: 1440, height: 900 },
+          ]) {
+            await reading.setViewportSize(size);
+            await whichAi.click();
+            await box.waitFor();
+            await wholeInWindow(box, `the Which AI? box (${size.width} px)`);
+            await close.scrollIntoViewIfNeeded();
+            await wholeInWindow(close, `its Close button (${size.width} px)`);
+            await close.click();
+            await box.waitFor({ state: "detached" });
+          }
+          await whichAi.click();
+          await box.waitFor();
+          // The page has read the finished project before the box is looked at.
+          const read = reading.waitForResponse(
+            async (response) =>
+              response.url() === `${other}/api/project` &&
+              !(await response.json().catch(() => ({ making: true }))).making,
+            { timeout: 90000 * P },
+          );
+          read.catch(() => {});
+          const sent = await post("/api/making/answer", { answers: ["Yes, they can look"] });
+          if (!sent.ok) throw new Error(`the answer was refused: ${sent.status}`);
+          await read;
+          await reading.waitForTimeout(1000);
+          if (!(await screen.isVisible()) || !(await box.isVisible()))
+            throw new Error("the app opened over the Which AI? box");
+          await close.click();
+          await screen.waitFor({ state: "detached", timeout: 30000 * P });
+          await reading
+            .locator("[data-studio-header]")
+            .getByText("Studio for Lotus Pilates", { exact: true })
+            .waitFor({ timeout: 30000 * P });
+        } catch (error) {
+          await reading.screenshot({ path: join(root, "making.png") }).catch(() => {});
+          throw error;
+        } finally {
+          await reading.close();
+        }
       },
     );
   } finally {
