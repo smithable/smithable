@@ -187,6 +187,11 @@ const ON_PURPOSE: Kept[] = [
     says: /^(the app|waiting for its address|phone code|given up)$/,
   },
   {
+    why: "compared when the mail provider refuses its sender",
+    in: /^src\/kit\/mail\.ts$/,
+    says: /^Invalid sender$/,
+  },
+  {
     why: "put in words where it is shown (refusalText in kit/refusal.ts)",
     in: /^src\/generated\/actions\//,
     says: /^This cannot be done now\.$/,

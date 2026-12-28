@@ -219,7 +219,9 @@ export function BarChart({
                       className="mt-1 w-0 min-w-full text-center text-xs text-muted-foreground"
                       title={bar.name}
                     >
-                      <span className="block truncate">{bar.short}</span>
+                      <span className="line-clamp-2 min-h-8 [overflow-wrap:anywhere]">
+                        {bar.short}
+                      </span>
                       {/* Every bar has the line when one does, so the baselines stay aligned. */}
                       {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
                     </span>

@@ -1,0 +1,11 @@
+smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: false }
+admins: [owner@acme.dev]
+defaultAccess: private
+defaultRole: member
+# A visitor's read, and a role that opens every page but reads no visits: their parts are left out.
+public:
+  read: [Person]
+roles:
+  member: all
+  guest: { pages: all, read: [Person] }

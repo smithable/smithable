@@ -96,6 +96,7 @@ export function ContactOwner({
               <Label htmlFor={`${id}-name`}>{w.yourName}</Label>
               <Input
                 id={`${id}-name`}
+                autoComplete="name"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}
@@ -108,6 +109,7 @@ export function ContactOwner({
               <Input
                 id={`${id}-email`}
                 type="email"
+                autoComplete="email"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}

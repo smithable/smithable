@@ -144,45 +144,84 @@ export async function deploy(
     );
     return 1;
   }
-  const deploymentRun = beginDeployment(dir);
   // The running version steps aside (renamed and stopped, which frees its port) and comes
   // back if the new one does not start or answer.
   const previous = `${name}-previous`;
-  docker(["rm", "-f", previous]);
-  const hadOne = docker(["rename", name, previous]).status === 0;
-  if (hadOne) docker(["stop", previous]);
+  const volume = `${name}-data`;
+  const old = namedContainer(docker, name);
+  const stale = namedContainer(docker, previous);
+  if (
+    old === undefined ||
+    stale === undefined ||
+    (stale && (!stale.stopped || docker(["rm", stale.id]).status !== 0))
+  ) {
+    io.err(
+      "Not deployed: Docker could not confirm a clear place for the previous container. No data was restored.\n",
+    );
+    return 1;
+  }
+  const deploymentRun = beginDeployment(dir);
+  const bringBack = () =>
+    Boolean(
+      old &&
+        namedContainer(docker, name) === null &&
+        docker(["rename", old.id, name]).status === 0 &&
+        docker(["start", old.id]).status === 0,
+    );
+  if (old) {
+    if (docker(["rename", old.id, previous]).status !== 0) {
+      io.err("Not deployed: Docker could not move the previous container aside.\n");
+      return 1;
+    }
+    const stopped = old.stopped || docker(["stop", old.id]).status === 0;
+    const parked = namedContainer(docker, previous);
+    if (!stopped || parked?.id !== old.id || !parked.stopped) {
+      if (parked?.id === old.id && namedContainer(docker, name) === null)
+        docker(["rename", old.id, name]);
+      io.err(
+        "Not deployed: Docker could not confirm that the previous container stopped. No data was restored.\n",
+      );
+      return 1;
+    }
+  }
+  const earlier = volumeQuiet(docker, volume) && (old ? copyThere(docker, name, volume) : "there");
+  if (!earlier) {
+    const back = volumeQuiet(docker, volume) && bringBack();
+    io.err(
+      `Not deployed: Docker could not confirm a readable, idle data volume.${back ? " The previous version runs again." : ""}\n`,
+    );
+    return 1;
+  }
   const putBack = (why: string, asked = false) => {
-    // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
-    const seen = docker(["inspect", "-f", "{{.Created}}", name]);
-    const none = /no such/i.test(seen.stderr);
-    const made = Date.parse(seen.stdout.trim());
-    docker(["rm", "-f", name]);
-    if (!hadOne) {
+    const failed = namedContainer(docker, name);
+    if (
+      failed === undefined ||
+      (failed &&
+        (namedContainer(docker, name, `smithable.deploy=${deploymentRun}`)?.id !== failed.id ||
+          docker(["rm", "-f", failed.id]).status !== 0)) ||
+      namedContainer(docker, name) !== null ||
+      !volumeQuiet(docker, volume)
+    ) {
+      io.err(
+        `${why} Docker could not confirm that the deployment had stopped. No data was restored.\n`,
+      );
+      return 1;
+    }
+    if (!old) {
       io.err(`${why}\n`);
       return 1;
     }
     // The new version copied the database before migrating it (src/db/index.ts); the copy goes
-    // back, so the previous version never runs on a schema it does not know. One that stopped to
-    // ask has changed nothing, and the copy there is an earlier one. With no time to go by it is not
-    // known which copy this is, and the previous version is not started on what may not be its own.
-    const copy =
-      asked || none
-        ? "kept"
-        : Number.isNaN(made)
-          ? undefined
-          : restoreBeforeMigration(docker, name, `${name}-data`, made);
-    docker(["rename", previous, name]);
-    if (!copy) {
-      io.err(
-        `${why} The database could not be put back as it was before the migration (db/before-migration.db in the volume ${name}-data), so the previous version was not started.\n`,
-      );
-      return 1;
-    }
-    const again = docker(["start", name]);
+    // back, so the previous version never runs on a schema it does not know: when that fails, it
+    // is not started. A version stopped by the migration preflight has not changed the data.
+    const restored = asked ? "kept" : restoreBeforeMigration(docker, name, volume, earlier);
+    const back = restored && bringBack();
     io.err(
-      again.status === 0
-        ? `${why} The previous version runs again${copy === "restored" ? ", on its database as it was before the migration" : ""}.\n`
-        : `${why} The previous version could not be started again: ${again.stderr.trim()}\n`,
+      back
+        ? `${why} The previous version runs again${restored === "restored" ? ", on its database as it was before the migration" : ""}.\n`
+        : restored
+          ? `${why} Docker could not start the previous version again.\n`
+          : `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${volume}.\n`,
     );
     return 1;
   };
@@ -191,6 +230,8 @@ export async function deploy(
     "-d",
     "--name",
     name,
+    "--label",
+    `smithable.deploy=${deploymentRun}`,
     "--restart",
     "unless-stopped",
     "-p",
@@ -213,9 +254,8 @@ export async function deploy(
   };
   for (let i = 0; i < 120; i++) {
     try {
-      const health = await fetch(`${url}/health`);
-      if (health.ok) {
-        docker(["rm", "-f", previous]);
+      if ((await fetch(`${url}/health`)).ok) {
+        if (old) docker(["rm", old.id]);
         try {
           recordDeployment(dir, snapshot, deploymentRun);
         } catch {
@@ -239,24 +279,49 @@ export async function deploy(
 
 /** What a version that stopped to ask about the app's records says, and how it is answered here. */
 export function askedBy(logs: string): string | undefined {
-  const asks = /This version [^\n]*start it with (MIGRATION_DELETES=\S+)/.exec(logs);
+  const said = /(?:This|What this) version [^\n]*Nothing has changed yet\.[^\n]*/.exec(logs)?.[0];
+  const word = /start it with (MIGRATION_DELETES=\S+)/.exec(said ?? "")?.[1];
   return (
-    asks?.[1] &&
-    `${asks[0]}\nNot deployed: nothing in the app was changed. To deploy it anyway, run the command again with ${asks[1]} before it.`
+    said &&
+    `${said}\nNot deployed: nothing in the app was changed.${word ? ` To deploy it anyway, run the command again with ${word} before it.` : ""}`
   );
 }
 
-/**
- * Puts back db/before-migration.db over the database when the new version wrote it during this
- * deploy (its time is after `since`): a one-off container of the new image, as root, so the file
- * goes to the image's own user. Undefined when that failed.
- */
-function restoreBeforeMigration(
-  docker: (args: string[]) => { status: number | null; stdout: string },
-  image: string,
-  volume: string,
-  since: number,
-): "restored" | "kept" | undefined {
+type Docker = (args: string[]) => { status: number | null; stdout: string };
+
+/** A missing container is different from an unreadable or ambiguous Docker response. */
+function namedContainer(docker: Docker, name: string, label?: string) {
+  const exact = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const answer = docker([
+    "ps",
+    "-a",
+    "--no-trunc",
+    "--filter",
+    `name=^/${exact}$`,
+    ...(label ? ["--filter", `label=${label}`] : []),
+    "--format",
+    "{{.ID}} {{.State}}",
+  ]);
+  if (answer.status !== 0) return undefined;
+  const text = answer.stdout.trim();
+  if (!text) return null;
+  const [, id, state] = /^([a-f0-9]{64}) ([a-z]+)$/.exec(text) ?? [];
+  return id && state ? { id, stopped: /^(created|exited)$/.test(state) } : undefined;
+}
+
+function volumeQuiet(docker: Docker, volume: string): boolean {
+  const answer = docker(["ps", "-a", "--filter", `volume=${volume}`, "--format", "{{.State}}"]);
+  return (
+    answer.status === 0 &&
+    answer.stdout
+      .trim()
+      .split("\n")
+      .every((line) => /^(?:created|exited)?$/.test(line))
+  );
+}
+
+/** Runs a script on an app's data in a one-off container, as root; what it said, if it went well. */
+function onData(docker: Docker, image: string, volume: string, script: string): string | undefined {
   const result = docker([
     "run",
     "--rm",
@@ -268,10 +333,41 @@ function restoreBeforeMigration(
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";if(!fs.existsSync(c)||fs.statSync(c).mtimeMs<${since}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+    `const fs=require("fs");const p=require("path");const a=fs.existsSync("/data/db/app.db")?fs.realpathSync("/data/db/app.db"):"/data/db/app.db";const at=p.dirname(a);const c=p.join(at,"before-migration.db");const id=(f)=>{const h=require("crypto").createHash("sha256"),d=fs.openSync(f),b=Buffer.alloc(1<<20);for(let n;(n=fs.readSync(d,b,0,b.length,null));)h.update(b.subarray(0,n));fs.closeSync(d);return fs.statSync(f,{bigint:true}).mtimeNs+"."+h.digest("hex")};const there=()=>fs.existsSync(at)?fs.readdirSync(at).filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id(p.join(at,n))):[];${script}`,
   ]);
-  const said = result.stdout.trim();
-  return result.status === 0 && (said === "restored" || said === "kept") ? said : undefined;
+  return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+/**
+ * Which copies of the database from before a migration are there, read before a new version starts:
+ * the one in place, and an earlier one that a start cut off left beside it, which the next puts back.
+ */
+export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
+  const said = onData(docker, image, volume, "console.log(['there',...there()].join(' '))");
+  return said && /^there(?: \d+\.[\da-f]{64})*$/.test(said) ? said : undefined;
+};
+
+/**
+ * Puts back db/before-migration.db over the database when the new version wrote it: when it is
+ * none of the files in `earlier`, those there before that version started. No time is taken for
+ * later than another, since a clock can be set back: a file is known by its own time and what is
+ * in it. Not by its number, which a sandbox (gVisor) gives anew in each container. The file goes to the image's own user. What the database still has in its log is written into it first, so a
+ * restore cut off at any step loses nothing.
+ * Undefined when it failed.
+ */
+export function restoreBeforeMigration(
+  docker: Docker,
+  image: string,
+  volume: string,
+  earlier: string,
+): "restored" | "kept" | undefined {
+  const said = onData(
+    docker,
+    image,
+    volume,
+    `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}if(fs.existsSync(a)){const{DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(a);if(d.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)throw new Error("busy");d.close()}for(const f of ["-wal","-shm"])fs.rmSync(a+f,{force:true});fs.renameSync(c,a);fs.chownSync(a,65532,65532);console.log("restored")`,
+  );
+  return said === "restored" || said === "kept" ? said : undefined;
 }
 
 /**
@@ -490,8 +586,23 @@ volumes:
   return 0;
 }
 
+/**
+ * Whether the app's mail library takes this as MAIL_FROM: an address, alone or after a name. It
+ * refuses a name with @ in it that is not in double quotes, and anything after the address. Quotes
+ * round the whole value are taken off first, as the kit does (mail.ts).
+ */
+function isSender(from: string): boolean {
+  const whole = from.replace(/^\s*(["'])(.*)\1\s*$/, "$2");
+  const plain = whole.replace(/"(?:[^"\\]|\\.)*"/g, "quoted").trim();
+  const [, name = "", address, after] = /^([^<]*)<([^<>]*)>?(.*)$/.exec(plain) ?? [];
+  if (address === undefined) return /^[^@]*@[^\s@]+$/.test(plain);
+  return address.includes("@") && !after && (!name.includes("@") || name.trim() === address);
+}
+
 /** Email sign-in mails its codes: without mail settings in the environment nobody can sign in. */
 export function mailWarning(dir: string, env: NodeJS.ProcessEnv): string | undefined {
+  if ((env.SMTP_URL || env.SMTP_HOST) && env.MAIL_FROM && !isSender(env.MAIL_FROM))
+    return 'Warning: MAIL_FROM is not a sender, so no mail can go out. Write a name and an address, Acme <hello@acme.example>, with a name that has @ in it in double quotes: "Acme @ Work" <hello@acme.example>.';
   const path = join(dir, "smithable.auth.yml");
   if (!existsSync(path)) return undefined;
   const { auth } = validateAuth({ path, text: readFileSync(path, "utf8") });

@@ -126,22 +126,41 @@ export function mailMode(): "held" | "testers" | "all" | undefined {
   return mailConfigured() ? mode : "held";
 }
 
+/** MAIL_FROM without quotes round the whole of it: a shell takes them off, an env file may not. */
+export const mailFrom = () => process.env.MAIL_FROM?.replace(/^\s*(["'])(.*)\1\s*$/, "$2");
+
+/** The address in MAIL_FROM alone: the name beside it may have an @ of its own. */
+export const mailAddress = () => {
+  const from = mailFrom();
+  return (from && /^.*<([^<>]*)>/.exec(from)?.[1])?.trim() ?? from?.replace(/\(.*\)/, "").trim();
+};
+
+/** The mail library refuses a sender that is not an address: the log says which setting it is. */
+function sayRefused(error: unknown): never {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  if (code === "EENVELOPE" && String(message).startsWith("Invalid sender"))
+    log.error(
+      'No mail can go out: MAIL_FROM is not a sender. Write a name and an address, Acme <hello@acme.example>, with a name that has @ in it in double quotes: "Acme @ Work" <hello@acme.example>',
+    );
+  throw error;
+}
+
 /** Sends a mail, or writes it to the outbox when the app has no SMTP settings. */
 export async function sendMail(mail: Mail): Promise<void> {
   // Sent by the app, not typed in a mail client (RFC 3834): auto-responders do not answer it, and
   // a mailbox watcher does not take it back in as a new mail.
   const message = {
-    from: process.env.MAIL_FROM ?? "app@localhost",
+    from: mailFrom() ?? "app@localhost",
     ...mail,
     headers: { "Auto-Submitted": "auto-generated" },
   };
   const settings = smtp();
   if (settings) {
-    await createTransport(settings).sendMail(message);
+    await createTransport(settings).sendMail(message).catch(sayRefused);
     return;
   }
   const transport = createTransport({ streamTransport: true, buffer: true, newline: "unix" });
-  const info = await transport.sendMail(message);
+  const info = await transport.sendMail(message).catch(sayRefused);
   mkdirSync(outboxDir(), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const id = String(info.messageId)

@@ -7,6 +7,8 @@ type Element = { type: unknown; props: Props; key?: unknown };
 type Drawn = { type: string; props: Props };
 type Held = { deps?: unknown[]; stop?: unknown };
 const hooks = vi.hoisted(() => ({ values: new Map<string, unknown>(), at: "", cursor: 0 }));
+const told = vi.hoisted(() => vi.fn<(text: string) => void>());
+vi.mock("../templates/src/kit/announce", () => ({ announce: told }));
 
 vi.mock("react", () => {
   function useState(initial?: unknown) {
@@ -143,6 +145,7 @@ afterEach(() => {
   hooks.values.clear();
   taken.clear();
   load.mockClear();
+  told.mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -273,4 +276,104 @@ test("a save refused for something else keeps the time chosen", async () => {
   await submit();
   look();
   await vi.waitFor(() => expect(look().time).toEqual(["09:00"]));
+});
+
+const words = () => told.mock.calls.map(([text]) => text);
+const settled = async (look: () => unknown, count: number) =>
+  vi.waitFor(() => {
+    look();
+    expect(told.mock.calls).toHaveLength(count);
+  });
+
+test("a day already chosen tells that it looks, and then what it found", async () => {
+  const { form, look } = picker("2026-10-07T09:00");
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  expect(words()).toEqual(["Looking for free times…", "2 free times."]);
+});
+
+test("with no day chosen the two looks of the first are told as one", async () => {
+  const { form, look } = picker();
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(words()).toEqual(["Looking for free times…", "2 free times."]);
+});
+
+test("a day with none free is told so", async () => {
+  taken.add("2026-10-07T09:00:00.000Z").add("2026-10-07T10:00:00.000Z");
+  const { form, look } = picker("2026-10-07T11:00");
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  expect(words()).toEqual(["Looking for free times…", "No free times this day."]);
+});
+
+test("a look that failed tells no count, and the next one is told", async () => {
+  load.mockRejectedValueOnce(new Error("offline"));
+  const { form, look } = picker();
+  form.values = { serviceId: "1" };
+  look();
+  await vi.waitFor(() => expect(() => look().button("Look again")).not.toThrow());
+  expect(words()).toEqual(["Looking for free times…"]);
+  look().button("Look again").press();
+  await settled(look, 3);
+  expect(words().slice(1)).toEqual(["Looking for free times…", "2 free times."]);
+});
+
+test("the strip scrolls sideways to a chosen day that is out of sight", async () => {
+  const { form, page } = picker("2026-10-17T09:00");
+  form.values = { serviceId: "1" };
+  const [chosen, ...others] = page().filter((d) => d.props.ref);
+  expect([text(chosen?.props.children), others.length]).toEqual(["Sat 17 Oct", 0]);
+  /** A phone's strip, 300 wide, and a day 80 wide at `left`. */
+  const at = (left: number) => {
+    const strip = {
+      scrollLeft: 0,
+      getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }),
+    };
+    const reveal = chosen?.props.ref as (day: unknown) => void;
+    reveal({
+      parentElement: strip,
+      getBoundingClientRect: () => ({ left, right: left + 80, width: 80 }),
+    });
+    return strip.scrollLeft;
+  };
+  expect(at(900)).toBe(790); // In the middle of the strip.
+  expect(at(100)).toBe(0); // In sight: left where it is.
+});
+
+test("a strip that narrows later scrolls to the chosen day again", () => {
+  let resized = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(on: () => void) {
+        resized = on;
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const { form, page } = picker("2026-10-17T09:00");
+  form.values = { serviceId: "1" };
+  const ref = page().find((d) => d.props.ref)?.props.ref as (day: unknown) => () => void;
+  let width = 900;
+  const strip = {
+    scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, right: width, width }),
+  };
+  const stop = ref({
+    parentElement: strip,
+    getBoundingClientRect: () => ({ left: 500, right: 580, width: 80 }),
+  });
+  expect(strip.scrollLeft).toBe(0);
+  width = 300;
+  resized();
+  expect(strip.scrollLeft).toBe(390);
+  stop();
+  expect(disconnect).toHaveBeenCalledOnce();
 });

@@ -42,6 +42,8 @@ pages:
 
 test("a public landing's hero leads visitors to its own form, not to a page only members open", () => {
   const page = landing("{}", "home");
+  // The visitor's own contact details are theirs to have offered.
+  expect(page).toMatch(/<ModelForm[\s\S]*?\n\s+ownDetails\n/);
   // The hero and the call to action both lead to the form.
   expect(page.match(/link=\{\{ to: "\/", hash: "contact", label: w\.contactUs \}\}/g)?.length).toBe(
     2,

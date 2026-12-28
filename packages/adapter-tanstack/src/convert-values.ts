@@ -47,8 +47,15 @@ function number(text: string, decimals: number): string {
   const shape = decimals
     ? `(${digits}) NOT GLOB '*[^0-9.]*' AND (${digits}) GLOB '[0-9]*' AND (${digits}) GLOB '*[0-9]' AND (${digits}) NOT GLOB '*.*.*'${decimals === 2 ? ` AND (${digits}) NOT GLOB '*.[0-9][0-9][0-9]*'` : ""}`
     : `(${digits}) <> '' AND (${digits}) NOT GLOB '*[^0-9]*'`;
-  return `${shape} AND length(${digits}) <= 15`;
+  // SQLite reads a text as far as a character 0.
+  return `${shape} AND length(${digits}) <= 15 AND instr(${text}, char(0)) = 0`;
 }
+
+/**
+ * An amount a number with decimals holds to the cent: fifteen digits in all. Of more, a cent is not told from
+ * the next, and SQLite makes what it cannot hold into its largest number.
+ */
+const holds = (amount: string) => `abs(${amount}) < 10000000000000`;
 
 /** A text that is a day of the calendar, written 2026-12-25: SQLite moves 30 February on. */
 const day = (text: string) =>
@@ -97,13 +104,16 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
       case "decimal":
         return when(number(text, 15), `CAST(${text} AS REAL)`);
       case "money":
-        return when(number(text, 2), `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`);
+        return when(
+          `${number(text, 2)} AND ${holds(`CAST(${text} AS REAL)`)}`,
+          `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`,
+        );
       case "bool":
         return `CASE WHEN lower(${text}) IN ('true', 'yes', '1') THEN 1 WHEN lower(${text}) IN ('false', 'no', '0') THEN 0 END`;
       case "date":
         return when(day(text), text);
       case "datetime":
-        return `CASE WHEN ${day(text)} THEN ${noon(text)} WHEN ${text} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]*' AND ${day(`substr(${text}, 1, 10)`)} THEN ${ms(text)} END`;
+        return `CASE WHEN ${day(text)} THEN ${noon(text)} WHEN ${text} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]*' AND ${day(`substr(${text}, 1, 10)`)} AND instr(${text}, char(0)) = 0 THEN ${ms(text)} END`;
       default:
         return "NULL";
     }
@@ -115,8 +125,6 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   if (was === "datetime" && is === "date")
     return when(isNumber, `strftime('%Y-%m-%d', ${column} / 1000, 'unixepoch')`);
   const amount = `${isNumber} AND `;
-  // What the app holds exactly, in cents; SQLite makes more than it can hold into its largest number.
-  const holds = `abs(${column}) <= 90071992547409`;
   const whole = (value: string) => `${value} = CAST(${value} AS INTEGER)`;
   if (is === "bool" && (was === "int" || was === "decimal"))
     return when(`${amount}${column} IN (0, 1)`, `CAST(${column} AS INTEGER)`);
@@ -124,13 +132,14 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   if (was === "int" && is === "decimal") return when(isNumber, `CAST(${column} AS REAL)`);
   if (was === "decimal" && is === "int")
     return when(`${amount}${whole(column)}`, `CAST(${column} AS INTEGER)`);
-  if (was === "int" && is === "money") return when(`${amount}${holds}`, `${column} * 100`);
+  if (was === "int" && is === "money")
+    return when(`${amount}abs(${column}) <= 90071992547409`, `${column} * 100`);
   if (was === "money" && is === "int")
     return when(`${amount}${column} % 100 = 0`, `${column} / 100`);
   if (was === "money" && is === "decimal") return when(isNumber, `${column} / 100.0`);
   if (was === "decimal" && is === "money")
     return when(
-      `${amount}${holds} AND abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
+      `${amount}${holds(column)} AND abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
       `CAST(round(${column} * 100) AS INTEGER)`,
     );
   // A number is no day, and a day no number.
@@ -176,7 +185,11 @@ function cutValue(was?: Stored, is?: Stored): string | undefined {
   // A text's part of a second, unless it is nothing but zeros.
   if (wrote && is === "datetime")
     return `(${text} GLOB '*:[0-9][0-9].[0-9]*' AND CAST('0' || substr(${text}, instr(${text}, '.')) AS REAL) > 0)`;
+  // SQLite can compare the original integer exactly with the rounded floating-point value.
+  if (was === "int" && is === "decimal") return `"was" IS NOT CAST("was" AS REAL)`;
   if (was === "datetime" && is === "text") return `"was" % 1000 <> 0`;
+  // More than fifteen digits: the last cents are not kept.
+  if (was === "money" && (is === "decimal" || is === "text")) return `abs("was") > 999999999999999`;
   // What is finer than a cent.
   if (was === "decimal" && is === "money") return `round("was", 2) <> "was"`;
   // Noon is what a day without a time was given, and is given again when this is undone.

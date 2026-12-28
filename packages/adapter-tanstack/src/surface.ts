@@ -14,6 +14,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions/inputs.js";
 import { names, texts } from "./shared.js";
+import { hasTimerSteps } from "./timer-steps.js";
 import { useModule } from "./use.js";
 
 export interface SurfaceEntry {
@@ -35,6 +36,7 @@ export interface SurfaceEntry {
 }
 
 const RECORDS = "Records, as the person asking may read and change them";
+const TIMER_WORK = "#/kit/timer-work.server";
 const ASKING = "Who is asking, and where";
 const POINTS = "The types of what your code is given";
 const TELLING = "Telling people and services";
@@ -58,6 +60,13 @@ export const SURFACE: readonly SurfaceEntry[] = [
     module: "#/generated/use/together.server",
     names: ["together", "Use", "Claim"],
     covered: [app("together.test.ts")],
+  },
+  {
+    group: RECORDS,
+    module: TIMER_WORK,
+    names: ["step"],
+    when: "in an app with a clock timer that runs a custom action",
+    covered: [cli("surface-check.test.ts")],
   },
   {
     group: ASKING,
@@ -262,6 +271,7 @@ export function surfaceOf(ir: SpecIR, content: ContentIR = emptyContent()): Surf
     return [a.inputType, a.outputType, ...(action.custom && action.touches ? [a.touches] : [])];
   };
   return SURFACE.flatMap(({ module, names: given, test }): SurfaceModule[] => {
+    if (module === TIMER_WORK && !hasTimerSteps(ir)) return [];
     const more = test ? { test } : {};
     if (module.includes("<model>"))
       return ir.models.map((model) => ({

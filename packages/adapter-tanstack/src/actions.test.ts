@@ -395,7 +395,9 @@ pages:
   tasks: { crud: Task, actions: [close] }
 `);
   const data = files("src/generated/task.server.ts");
-  expect(data).toContain("ownedAfter<V extends Partial<");
+  expect(data).toContain(
+    "ownedAfter(viewer: Viewer | null, given: Partial<TaskSettable>, current: typeof schema.tasks.$inferSelect): Partial<TaskSettable>",
+  );
   expect(data).toContain("taskData.ownedAfter(viewer, given, current)");
   expect(files("src/generated/actions/close.server.ts")).toContain(
     "taskData.checkUpdate(tx, viewer, p.id, taskData.ownedAfter(viewer, p.values, before)",

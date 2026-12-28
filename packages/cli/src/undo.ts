@@ -15,13 +15,14 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
+  replayedMigrations,
   restoreDatabase,
   type SnapshotRows,
   signInsGone,
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
-import { applyPending, runTools } from "./generate.js";
+import { applyPending, type MigrationPlan, runTools } from "./generate.js";
 import {
   discardChanges,
   git,
@@ -62,6 +63,7 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
 import { scratchPrefix } from "./stale-work.js";
+import { projectMigrations } from "./taken-back.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -868,6 +870,7 @@ async function undoLocked(
     io.err(`${stops}\n`);
     return 1;
   }
+  const had = projectMigrations(dir).length;
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
@@ -881,6 +884,7 @@ async function undoLocked(
       target,
       touched.filter(Boolean),
       forward,
+      had,
       flags.studio,
     );
     if (!reverted) return 1;
@@ -947,6 +951,7 @@ async function revertNewest(
   target: Change,
   touched: string[],
   forward: boolean,
+  before: number,
   studio?: StudioUndoWords,
 ): Promise<{ signInsGone: number } | undefined> {
   const id = randomUUID();
@@ -990,6 +995,13 @@ async function revertNewest(
     return undefined;
   }
   try {
+    const replay =
+      forward && copy && database && snapshot ? replayedMigrations(dir, copy, id) : undefined;
+    if (forward && copy && database && !replay)
+      return fail(
+        "The undo could not verify the migrations it would replay from the saved copy.",
+        true,
+      );
     // The migrations stay as they are now. The revert clashes there with any written since (an
     // undo of a later change writes one), which is no clash of the changes themselves.
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
@@ -1010,13 +1022,21 @@ async function revertNewest(
     if (copy) restoreDatabase(dir, copy, today, warn);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
-      const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
+      const plan: MigrationPlan = {
+        ...undoMigration(dir, target.sha, name, database),
+        before,
+        replay,
+        trial: true,
+      };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
       if (
         copy &&
         database &&
-        !(restoreDatabase(dir, copy, today, warn) && (await applyPending(dir, io)))
+        !(
+          restoreDatabase(dir, copy, today, warn) &&
+          (await applyPending(dir, io, undefined, { ...plan, trial: false }))
+        )
       )
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -958,6 +958,89 @@ test("a number is one side's own, or the merged file's length where both changed
   // Neither changed the number, and the two together are longer.
   assert.deepEqual(said([{ a: 9 }, { a: 9 }, { a: 9 }], { a: 10 }), { a: 10 });
   assert.deepEqual(said([{ a: 9 }, { a: 9 }, {}], {}), {});
+});
+
+function mergeKitRows(...sides) {
+  const dir = scratchDir("merge-kit-rows-");
+  const file = join(dir, "kit-size.test.ts");
+  const working = "the unresolved working copy\n";
+  writeFileSync(file, working);
+  const sources = Object.fromEntries(
+    ["a.ts", "b.ts", "c.ts", "d.ts"].map((part) => [`src/kit/${part}`, "line\n"]),
+  );
+  writeFileSync(
+    join(dir, "templates.gen.ts"),
+    `export const TEMPLATES = ${JSON.stringify(sources)};\n`,
+  );
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const objects = sides.map((rows) =>
+    execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: dir,
+      encoding: "utf8",
+      input: `const LINES: Record<string, number> = {\n${rows.join("\n")}\n};\n`,
+    }).trim(),
+  );
+  const helper = fileURLToPath(new URL("./kit-size-merge.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [helper, file, ...objects], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+  });
+  return { run, text: readFileSync(file, "utf8"), working };
+}
+
+test("the kit-size helper merges numbers and inline comments independently", () => {
+  const base = [
+    '  "a.ts": 10, // base a',
+    '  "b.ts": 10, // base b',
+    '  "c.ts": 10, // too old',
+    '  "d.ts": 10,',
+  ];
+  const { run, text } = mergeKitRows(
+    base,
+    [
+      '  "a.ts": 12, // base a',
+      '  "b.ts": 10, /* from branch */',
+      '  "c.ts": 10,',
+      '  "d.ts": 10, // from both',
+    ],
+    [
+      '  "a.ts": 10, // from main',
+      '  "b.ts": 15, // base b',
+      '  "c.ts": 11, // too old',
+      '  "d.ts": 10, // from both',
+    ],
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(
+    text,
+    'const LINES: Record<string, number> = {\n  "a.ts": 12, // from main\n  "b.ts": 15, /* from branch */\n  "c.ts": 11,\n  "d.ts": 10, // from both\n};\n',
+  );
+});
+
+test("the kit-size helper leaves its file alone on conflicting comment edits", () => {
+  const { run, text, working } = mergeKitRows(
+    ['  "a.ts": 10, // base'],
+    ['  "a.ts": 12, // from branch'],
+    ['  "a.ts": 13, // from main'],
+  );
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /conflicting comments on a\.ts/);
+  assert.equal(text, working);
+});
+
+test("the kit-size helper leaves its file alone on malformed or duplicate rows", () => {
+  const valid = ['  "a.ts": 10, // a comment'];
+  for (const [invalid, diagnostic] of [
+    [['  "a.ts": 12 // missing comma'], /a line that is no number/],
+    [['  "a.ts": 12, /* comment */ invalid /* a second comment */'], /a line that is no number/],
+    [[...valid, '  "a.ts": 12, // duplicate'], /more than one number for a\.ts/],
+  ]) {
+    const { run, text, working } = mergeKitRows(valid, invalid, valid);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, diagnostic);
+    assert.equal(text, working);
+  }
 });
 
 // Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the

@@ -10,12 +10,12 @@ import {
   renameSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fold } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
@@ -129,18 +129,10 @@ function toRun() {
   return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
 }
 
-// A statement that begins or ends a transaction, outside texts, names, comments and a trigger's body.
-function endsIt(statement: string): boolean {
-  const bare = statement.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g,
-    " ",
-  );
-  const rest = bare.replace(
-    /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b[\s\S]*?;\s*END\b/gi,
-    " ",
-  );
-  return /(?:^|;)\s*(?:BEGIN|COMMIT|END|ROLLBACK)\b/i.test(rest);
-}
+// Whether SQL begins or ends a transaction, or may: a migration has no use for a parameter, and
+// SQLite takes nearly anything as part of one's name.
+const endsIt = (sql: string): boolean =>
+  statements(sql).some((s) => /^(?:begin|commit|end|rollback)\b|(?:^| )\?(?: |$)/.test(s));
 
 function checkReferences() {
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
@@ -150,7 +142,7 @@ function checkReferences() {
 // The earlier copy waits under the number of migrations the database had. Still that many: the start
 // that put it there did not get through, so it is put back. What else a start left goes.
 function putBack(applied: number) {
-  const folder = join(dataDir, "db");
+  const folder = dirname(AGREED);
   const copy = join(folder, "before-migration.db");
   const earlier = `${copy}.${applied}`;
   if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, copy);
@@ -159,17 +151,46 @@ function putBack(applied: number) {
     if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
 }
 
-// Applies what is to come on a database that has migrations; false when it has none yet. In one
-// transaction that holds off every other writer, so what is checked and copied is what is migrated.
-function applyPending(): boolean {
+// Applies what is to come, in one transaction that holds off every other writer: what is checked and
+// copied is what is migrated, and a migration that fails leaves nothing, on a new database too.
+function applyPending() {
   const run = toRun();
   const { applied, files, skipped } = run;
-  if (applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations"))
-    return false;
-  const folder = join(dataDir, "db");
+  const expected = process.env.APP_CHANGE_MIGRATIONS;
+  // Another database is neither looked at nor copied, so none is opened: said before anything runs.
+  for (const [i, file] of files.entries())
+    if (
+      i >= applied &&
+      !skipped.has(i) &&
+      file.sql.flatMap(statements).some((s) => /^(?:at|de)tach\b/.test(s))
+    )
+      throw new Error(
+        `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
+      );
+  const folder = dirname(AGREED);
   const earlier = join(folder, `before-migration.db.${applied}`);
-  if (files.length <= applied) return true;
+  if (files.length <= applied) return;
   const apply = sqlite.transaction(() => {
+    const fresh =
+      applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
+    if (expected !== undefined) {
+      const { from, hashes } = JSON.parse(expected) as { from: number; hashes: string[] };
+      const live = appliedCount() ?? 0;
+      if (live !== applied || (!fresh && live < from))
+        throw new Error(
+          "The development database has not applied the migrations before this change. Nothing was applied; make the change again.",
+        );
+      if (
+        files
+          .slice(from)
+          .map((file) => file.hash)
+          .join() !== hashes.join()
+      )
+        throw new Error(
+          "The change's migration was edited while the change was being made. Nothing was applied; make the change again.",
+        );
+      checkMigrations(false);
+    }
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS main.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
     );
@@ -183,43 +204,83 @@ function applyPending(): boolean {
       for (const statement of skipped.has(i) ? [] : file.sql) {
         if (endsIt(statement))
           throw new Error(
-            `The migration ${run.tags[i]} begins or ends a transaction, so it could not be taken back when it fails. Take that statement out: the app runs every migration in one of its own.`,
+            `The migration ${run.tags[i]} begins or ends a transaction, or holds a parameter (? or $name), so it could not be taken back when it fails. Take that out: the app runs every migration in one of its own.`,
           );
         sqlite.exec(statement);
       }
-      ran?.();
       list.run(file.hash, file.folderMillis);
+      // After the list: a trigger on it is part of what the migration did.
+      ran?.();
     }
     checkMigrations(true);
     checkReferences();
     const agreed = check.agreed();
-    // The copy last: whatever fails before it leaves the earlier one.
-    if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
-    keepCopy(earlier);
+    // The copy last: whatever fails before it leaves the earlier one. The yes on a line of its own,
+    // also after one that a stop cut short.
+    if (agreed) appendFileSync(AGREED, `\n${agreed}\n`, { flush: true });
+    if (!fresh) keepCopy(earlier);
   });
+  const used = existsSync(AGREED) ? statSync(AGREED).size : 0;
   try {
     apply.immediate();
   } catch (error) {
-    // The last step can fail too (a full disk).
+    // The last step can fail too (a full disk). Nothing was deleted, so a yes given stays good.
+    if (existsSync(AGREED)) truncateSync(AGREED, used);
     putBack(applied);
     throw error;
   }
   rmSync(earlier, { force: true });
-  return true;
 }
 
-// The database's own tables: not a temporary one, nor what a search index keeps for itself.
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+// The database's own tables: not a temporary one, nor what a search index keeps for itself. Asked
+// as PRAGMA statements: a table of the owner's can bear the name pragma_table_list.
 const tablesIn = (handle: Database.Database) =>
-  (
-    handle
-      .prepare(
-        "select name from pragma_table_list where schema = 'main' and type in ('table', 'virtual') and name not like 'sqlite\\_%' escape '\\'",
-      )
-      .all() as { name: string }[]
-  ).map(({ name }) => name);
+  (handle.pragma("main.table_list") as { name: string; type: string }[])
+    .filter(({ name, type }) => /^(?:table|virtual)$/.test(type) && !/^sqlite_/i.test(name))
+    .map(({ name }) => name);
 
 const columnsOf = (handle: Database.Database, table: string) =>
-  handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
+  (handle.pragma(`main.table_info(${quoted(table)})`) as { name: string }[]).map(
+    ({ name }) => name,
+  );
+
+// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
+// parameter's sign, or another sign.
+const TOKEN =
+  /([ \t\n\v\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w\u0080-\uFFFF][\w$\u0080-\uFFFF]*)|([$@#:])|[\s\S]/g;
+
+// The statements in SQL, each on one line with its words and names written plainly and one space
+// between them. A trigger's own statements are part of it: it ends where SQLite ends it, at an END
+// that begins a statement. A parameter is a ?: what follows one is not read as SQLite does.
+function statements(sql: string): string[] {
+  const all: string[] = [];
+  let words: string[] = [];
+  const end = () => {
+    if (words.length) all.push(words.join(" ").replaceAll(" . ", "."));
+    words = [];
+  };
+  for (const [sign, space, text, a, b, c, word, parameter] of sql.matchAll(TOKEN)) {
+    if (space !== undefined) continue;
+    const name =
+      text?.replaceAll("''", "'") ??
+      a?.replaceAll('""', '"') ??
+      b?.replaceAll("``", "`") ??
+      c ??
+      word;
+    if (parameter) words.push("?");
+    else if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
+    else if (
+      /^create (?:temp(?:orary)? )?trigger /.test(words.slice(0, 4).join(" ")) &&
+      words.slice(-2).join(" ") !== "; end"
+    )
+      words.push(sign);
+    else end();
+  }
+  end();
+  return all;
+}
 
 // A version that deletes what people saved here starts only when that was agreed to: a table or a
 // column that goes with something in it, or one that holds less once the migrations have run, or one
@@ -249,61 +310,74 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     plain(name),
     ...columnsOf(sqlite, name).map((column) => columnKey(name, column)),
   ]);
-  const extra = new Set(
-    there.filter((key) => !known.includes(key) && key.split(".")[0] !== "__drizzle_migrations"),
-  );
+  const extra = new Set(there.filter((key) => !known.includes(key)));
   const names = new Map([...known, ...extra].map((name) => [name, name]));
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const goes: string[] = [];
   const drop = (key: string) => {
     const name = names.get(key);
     if (name) goes.push(name);
+    // What the owner's own made in a table of the app's is named as well: nothing else tells of it.
+    if (name && known.includes(name))
+      goes.push(...under(key).flatMap(([, n]) => (known.includes(n) ? [] : [n])));
     for (const [k] of under(key)) names.delete(k);
+  };
+  const takesPlace = (sql: string, table: string, all: string[]) => {
+    const bare = (s: string) => s.replaceAll(" main.", " ");
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(bare(sql)) ?? [];
+    const starts = [`insert into ${made} `, `create table ${made} as `];
+    const filled = (s: string) =>
+      starts.some((start) => bare(s).startsWith(start)) && bare(s).endsWith(` from ${table}`);
+    return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   // Each migration's columns, by their names after it, before it and in the database.
   const steps = new Map<number, Step>();
-  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
   const temporary = new Set<string>();
   for (const i of open) {
     const were = new Map([...names].map(([name, saved]) => [saved, name]));
-    // Without texts and comments, and each name written plainly.
-    const sql = (files[i]?.sql.join(";") ?? "")
-      .replace(
-        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
-        (_, a?: string, b?: string, c?: string) => {
-          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
-          return name === undefined ? " " : plain(name);
-        },
-      )
-      .replace(/[^ -~\s]+/g, encodeURIComponent)
-      .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "")
-      .toLowerCase();
-    for (const [, name = ""] of sql.matchAll(
-      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
-    ))
-      temporary.add(name);
-    for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
-      /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
-    )) {
+    // Each piece by itself: SQLite reads them so.
+    const all = (files[i]?.sql ?? []).flatMap(statements);
+    const moved = new Set<string>();
+    for (const sql of all) {
+      const made =
+        /^create (?:temp(?:orary)? table (?:if not exists )?(?:temp\.)?|(?:virtual )?table (?:if not exists )?temp\.)(\S+)/.exec(
+          sql,
+        )?.[1];
+      if (made) temporary.add(made);
+      const [, dropped, altered, column, to, gone] =
+        /^drop table (?:if exists )?(\S+)$|^alter table (\S+) (?:rename (?:(?:column )?(\S+) )?to (\S+)|drop (?:column )?(\S+))$/.exec(
+          sql,
+        ) ?? [];
+      const [table = "", schema] = (dropped ?? altered ?? "").split(".").reverse();
+      // A temporary table goes before the one of its name, as in SQLite, and holds nothing kept.
+      if (schema ? schema === "temp" : temporary.has(table)) {
+        if (dropped || (to && !column)) temporary.delete(table);
+        if (to && !column) temporary.add(to);
+        continue;
+      }
+      if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
-      if (dropped || table.startsWith("__new_")) continue;
+      if (dropped && !all.some((s) => takesPlace(s, table, all))) drop(table);
+      // One these migrations made holds nothing that was there before, but what it was given.
+      if (dropped || !names.has(table)) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
-      drop(now);
-      if (temporary.has(table)) {
-        drop(from);
-        if (!column) temporary.add(to);
-      }
+      // One on the name went before the rename; a rename may be of capitals only.
+      if (now !== from) drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
+        moved.add(now + key.slice(from.length));
       }
     }
     const left = new Set(shape(i));
-    for (const [key, name] of [...names]) if (!left.has(key) && !extra.has(name)) drop(key);
+    for (const [key, name] of [...names]) {
+      if (left.has(key)) continue;
+      // Renamed by the owner's own SQL, which no snapshot tells of: followed as what is theirs.
+      if (moved.has(key)) extra.add(name);
+      if (!extra.has(name)) drop(key);
+    }
     const columns = [...names].flatMap(([now, saved]): Column[] => {
       const before = left.has(now) ? were.get(saved) : undefined;
       return before?.includes(".") ? [{ now, before, saved }] : [];
@@ -321,7 +395,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const was = connect(join(dataDir, "db", "app.db"));
     let lost: { deletes: Loss[]; changes: Loss[] };
     try {
-      lost = values.losses(was, names, goes);
+      lost = values.losses(was, names, goes, known);
     } finally {
       was.close();
     }
@@ -330,14 +404,24 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       ...deletes.map(({ name, mark }) => `${name}=${mark}`),
       ...changes.map(({ name, mark }) => `~${name}=${mark}`),
     ];
-    const plan = createHash("sha256")
-      .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
-      .digest("hex")
-      .slice(0, 32);
+    // Under another name it has another list of the used ones.
+    if (asks.length > 0 && statSync(join(dataDir, "db", "app.db")).nlink > 1)
+      throw new Error(
+        "This version deletes or changes what people have saved, and the database file has a second name (a hard link), so a yes to it could be used twice. Nothing has changed yet. Remove the other name, or make a copy of the file, and start again.",
+      );
+    const plan = (from: number) =>
+      createHash("sha256")
+        .update([from, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
+        .digest("hex")
+        .slice(0, 32);
     const [yes = "", agrees = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
     const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
     const counts =
-      yes.startsWith(`${plan}.`) && /^[0-9a-f]{8}$/.test(yes.slice(33)) && !used.includes(yes);
+      // Given for a database with fewer of them it covers more than is still to run here: an older
+      // version was put back on this one.
+      Array.from({ length: applied + 1 }, (_, from) => plan(from)).includes(yes.slice(0, 32)) &&
+      /^\.[0-9a-f]{8}$/.test(yes.slice(32)) &&
+      !used.includes(yes);
     if (asks.every((name) => counts && agrees.split(",").includes(name)))
       return counts ? yes : undefined;
     const list = (of: Loss[]) =>
@@ -351,7 +435,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
         : "",
     ].filter(Boolean);
     throw new Error(
-      `This version ${what.join(". It also ")}. Nothing has changed yet. To ${deletes.length ? "delete" : "change"} them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${asks.join(",")}`,
+      `This version ${what.join(". It also ")}. Nothing has changed yet. To ${deletes.length ? "delete" : "change"} them, start it with MIGRATION_DELETES=${plan(applied)}.${randomUUID().slice(0, 8)}:${asks.join(",")}`,
     );
   };
   return { watch, agreed };
@@ -366,7 +450,7 @@ function checkColumns(last: number) {
     tables: Record<string, { columns: Record<string, unknown> }>;
   };
   for (const [table, { columns }] of Object.entries(tables)) {
-    const has = sqlite.prepare("select name from pragma_table_info(?)").pluck().all(table);
+    const has = columnsOf(sqlite, table);
     const gone = Object.keys(columns).filter((column) => !has.includes(column));
     if (gone.length > 0)
       throw new Error(
@@ -379,7 +463,7 @@ function checkColumns(last: number) {
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
 function keepCopy(earlier: string) {
-  const copy = join(dataDir, "db", "before-migration.db");
+  const copy = join(dirname(AGREED), "before-migration.db");
   rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
   const reader = connect(join(dataDir, "db", "app.db"));
@@ -396,7 +480,8 @@ function keepCopy(earlier: string) {
 // The migrator reads what is applied before its transaction begins, so two processes that start
 // in the same moment could both apply the same migration. One at a time: the others wait here,
 // and the lock goes with its process however that ends.
-const turn = new Database(join(dataDir, "db", "migrating.lock"), { timeout: 60_000 });
+// Beside the database itself, wherever a link to it stands.
+const turn = new Database(join(dirname(AGREED), "migrating.lock"), { timeout: 60_000 });
 
 // Some changes rebuild a table (e.g. making a column required). SQLite only lets a migration do
 // that with foreign keys off, and ignores switching them off inside the migration's transaction;
@@ -406,7 +491,7 @@ try {
   turn.exec("BEGIN EXCLUSIVE");
   putBack(appliedCount() ?? 0);
   checkMigrations(false);
-  if (!applyPending()) migrate(own, { migrationsFolder: "drizzle" });
+  applyPending();
   checkMigrations(true);
   checkReferences();
   // Visitors' copies from before a start are made from an older database (and its migrations): gone.
