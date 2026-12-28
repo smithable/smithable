@@ -7,6 +7,7 @@ import {
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { TEMPLATES } from "./templates.gen.js";
 
 const spec = `smithable: 0.1
 app: { name: Workshop }
@@ -67,5 +68,11 @@ test("the contact band takes its details from the existing site footer data", ()
   );
   expect(adapted.find(({ path }) => path === "src/generated/site.ts")?.content).toContain(
     "Monday 09–16",
+  );
+});
+
+test("the footer's last row stands level with and without a way in", () => {
+  expect(TEMPLATES["src/kit/Landing.tsx"]).toContain(
+    'className="mt-10 flex flex-wrap items-center justify-between',
   );
 });
