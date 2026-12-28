@@ -54,8 +54,8 @@ const MOVES =
  * What an app that has run the first `published` migrations loses when it runs the rest, by the
  * names it knows them under. A change and its undo that are both still to come are not run
  * (taken-back.ts) and lose nothing; with another migration between them they are, and what the
- * change dropped comes back empty. The app's own start carries the same rule (checkDeletes in
- * templates/src/db/index.ts), with the records it has.
+ * change dropped comes back empty. The app's own start carries the same rule (deletes in
+ * templates/src/db/index.ts), and counts what is there before and after.
  */
 export function publishDrops(dir: string, published: number): Dropped[] {
   if (published < 1) return [];
@@ -109,9 +109,12 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
   `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
 
-/** Whether a yes is for this plan and what goes in it; the app itself sees to that it counts once. */
+/**
+ * Whether a yes is for this plan. The app itself, which knows what each holds, sees to that it names
+ * all that is lost, and that it counts once.
+ */
 export const agreesTo = (yes: string | undefined, agree: string): boolean =>
-  yes?.replace(/\.[0-9a-f]{8}:/, ":") === agree.replace(/\.[0-9a-f]{8}:/, ":");
+  yes?.split(".")[0] === agree.split(".")[0];
 
 /** The dropped values in the app's own words, by the spec and the labels of a commit. */
 export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {

@@ -1,6 +1,6 @@
 // Smithable app kit: opens the SQLite database under DATA_DIR and applies pending migrations.
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -104,34 +104,58 @@ function toRun() {
 // Applies what is to come on a database that has migrations; false when it has none yet. In one
 // transaction that holds off every other writer, so what is checked and copied is what is migrated.
 function applyPending(): boolean {
-  const { applied, files, skipped } = toRun();
+  const run = toRun();
+  const { applied, files, skipped } = run;
   if (applied === 0) return false;
   if (files.length <= applied) return true;
   const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
   const apply = sqlite.transaction(() => {
-    const agreed = checkDeletes();
-    keepCopy();
+    // In development the change itself asked.
+    const check = import.meta.env?.DEV ? undefined : deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
       if (!skipped.has(i)) for (const statement of file.sql) sqlite.exec(statement);
       list.run(file.hash, file.folderMillis);
     }
+    const agreed = check?.();
+    keepCopy();
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
   });
   apply.immediate();
   return true;
 }
 
+// What the tables hold: their records, and the values (not blank) in each `table.column`. Of the
+// tables in `untrashed`, only what is not in the trash.
+function held(untrashed: string[] = []): Map<string, number> {
+  const found = new Map<string, number>();
+  const tables = sqlite
+    .prepare("select name from sqlite_master where type = 'table'")
+    .pluck()
+    .all();
+  for (const table of tables as string[]) {
+    const columns = sqlite.prepare("select name from pragma_table_info(?)").pluck().all(table);
+    const row = sqlite
+      .prepare(
+        `select count(*) as n${columns.map((c, i) => `, count(nullif("${c}", '')) as c${i}`).join("")} from "${table}"${untrashed.includes(table) ? " where deleted_at is null" : ""}`,
+      )
+      .get() as Record<string, number>;
+    found.set(table, row.n ?? 0);
+    for (const [i, column] of columns.entries()) found.set(`${table}.${column}`, row[`c${i}`] ?? 0);
+  }
+  return found;
+}
+
 // A version that deletes what people saved here starts only when that was agreed to: a table or a
-// column that goes, with something in it. MIGRATION_DELETES agrees to those it names, for this very
-// plan: how many migrations the database has, and the name and text of each, those to come too. Any
-// other plan, or anything more that goes, is asked again. Each yes counts once: the used ones are
-// kept beside the database, so an older copy put back is not emptied by a yes from before. It stops before anything is written, the
-// copy from before the last migration included. In development the change itself asked.
+// column that goes with something in it, or one that holds less once the migrations have run.
+// MIGRATION_DELETES agrees to those it names, for this very plan: how many migrations the database
+// has, and the name and text of each, those to come too. Any other plan, or another table or
+// column, is asked again. Each yes counts once: the used ones are kept beside the database, so an
+// older copy put back is not emptied by a yes from before. Called before the migrations run, and
+// what it gives after them, in the same transaction: a refusal leaves everything as it was, the
+// copy from before the last migration too.
 const AGREED = join(dataDir, "db", "agreed-deletes");
-function checkDeletes(): string | undefined {
-  const { applied, files, tags, open } = toRun();
-  if (import.meta.env?.DEV || applied === 0 || open.length === 0) return undefined;
+function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   const shape = (i: number) => {
     const { tables } = JSON.parse(
       readFileSync(`drizzle/meta/${String(i).padStart(4, "0")}_snapshot.json`, "utf8"),
@@ -170,28 +194,47 @@ function checkDeletes(): string | undefined {
     const left = new Set(shape(i));
     for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
   }
-  const lost = goes.flatMap((name) => {
-    const [table, column] = name.split(".");
-    const { n } = sqlite
-      .prepare(
-        `select count(*) as n from "${table}"${column ? ` where "${column}" is not null` : ""}`,
-      )
-      .get() as { n: number };
-    return n ? [{ name, n }] : [];
-  });
-  const plan = createHash("sha256")
-    .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
-    .digest("hex")
-    .slice(0, 32);
-  const [yes = "", agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
-  const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
-  const counts = yes.startsWith(`${plan}.`) && !used.includes(yes);
-  if (lost.every(({ name }) => counts && agreed.split(",").includes(name)))
-    return counts && goes.length > 0 ? yes : undefined;
-  const says = lost.map(({ name, n }) => `${name} (${n === 1 ? "1 record" : `${n} records`})`);
-  throw new Error(
-    `This version deletes ${says.join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${lost.map((l) => l.name).join(",")}`,
-  );
+  // What the app's own migrations take along with a trash or a kind of record that goes.
+  const along = new Set<string>();
+  for (const statement of open.flatMap((i) => files[i]?.sql ?? [])) {
+    const [, row, table, column] =
+      /^\s*(?:DELETE FROM `([^`]+)`|UPDATE `([^`]+)` SET `([^`]+)` = NULL) WHERE [^;]*`__trash`/.exec(
+        statement,
+      ) ??
+      /^\s*DELETE FROM `(record_links|sent_documents|sequences)`/.exec(statement) ??
+      [];
+    if (row || table) along.add(row ?? `${table}.${column}`);
+  }
+  const before = held();
+  const untrashed = goes.flatMap((name) => /^([^.]+)\.deleted_at$/.exec(name)?.[1] ?? []);
+  const kept = untrashed.length > 0 ? held(untrashed) : before;
+  /** The yes that was used, to be kept with the used ones. */
+  return (): string | undefined => {
+    const after = held();
+    const lost = new Map(goes.map((name) => [name, before.get(name) ?? 0]));
+    const some = [...lost.values()].some((n) => n > 0);
+    for (const [now, name] of names) {
+      if (some && (along.has(now) || along.has(now.split(".")[0] ?? ""))) continue;
+      lost.set(name, (kept.get(name) ?? 0) - (after.get(now) ?? 0));
+    }
+    // A table that lost records says it for its columns.
+    const says = [...lost].filter(
+      ([name, n]) =>
+        n > 0 && !(name.includes(".") && (lost.get(name.split(".")[0] ?? "") ?? 0) > 0),
+    );
+    const plan = createHash("sha256")
+      .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
+      .digest("hex")
+      .slice(0, 32);
+    const [yes = "", agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
+    const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
+    const counts = yes.startsWith(`${plan}.`) && !used.includes(yes);
+    if (says.every(([name]) => counts && agreed.split(",").includes(name)))
+      return counts && goes.length + says.length > 0 ? yes : undefined;
+    throw new Error(
+      `This version deletes ${says.map(([name, n]) => `${name} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
+    );
+  };
 }
 
 // A database that a newer version migrated runs an older one only while it still has every column
@@ -217,14 +260,15 @@ function checkColumns(last: number) {
 // version then fails to come up, so a rollback never runs old code on a changed schema.
 function keepCopy() {
   const copy = join(dataDir, "db", "before-migration.db");
-  if (existsSync(copy)) rmSync(copy);
+  rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
   const reader = connect(join(dataDir, "db", "app.db"));
   try {
-    reader.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+    reader.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}.new'`);
   } finally {
     reader.close();
   }
+  renameSync(`${copy}.new`, copy);
 }
 
 // The migrator reads what is applied before its transaction begins, so two processes that start

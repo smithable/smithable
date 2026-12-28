@@ -366,13 +366,16 @@ export function deletedSince(dir: string, commit: string): PublishDeletes | unde
     ? (JSON.parse(text) as { entries: { tag: string; when: number }[] }).entries
     : [];
   const now = journalOf(dir);
-  // Its migrations are this version's first ones, the files too: else the app would not start.
-  const same = had.every(
-    ({ tag, when }, i) =>
-      now[i]?.tag === tag &&
-      now[i]?.when === when &&
-      showAt(dir, commit, `drizzle/${tag}.sql`) === treeText(join(dir, "drizzle", `${tag}.sql`)),
-  );
+  // Its migrations are this version's first ones, the files too: else the app would not start. An
+  // older version has fewer, starts on the newer database as it is, and deletes nothing.
+  const same = had
+    .slice(0, now.length)
+    .every(
+      ({ tag, when }, i) =>
+        now[i]?.tag === tag &&
+        now[i]?.when === when &&
+        showAt(dir, commit, `drizzle/${tag}.sql`) === treeText(join(dir, "drizzle", `${tag}.sql`)),
+    );
   const auth = showAt(dir, commit, "smithable.auth.yml");
   return same ? deletesSince(dir, had.length, { spec, ...(auth ? { auth } : {}) }) : undefined;
 }

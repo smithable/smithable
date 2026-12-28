@@ -333,9 +333,9 @@ export const COMMANDS: Command[] = [
     name: "release-deletes",
     usage: "release-deletes --from <commit> [--json] [--dir <dir>]",
     text: [
-      "Say which tables and columns this version deletes in an app that runs the version of a",
-      "commit, and the MIGRATION_DELETES the new one is started with once that is agreed to; it",
-      "fails when the project does not go on from that version (--json for programs)",
+      "Say which tables and columns this version deletes in an app that runs the version of the",
+      "commit after --from, and the MIGRATION_DELETES the new one is started with once that is",
+      "agreed to; it fails when the project does not go on from that version (--json for programs)",
     ],
     options: ["from", "json", "dir"],
   },

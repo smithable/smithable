@@ -685,6 +685,64 @@ test("a table dropped and made again in one migration, and a renamed migration, 
   expect(live(dir)).toHaveLength(2);
 });
 
+test.each([
+  [
+    "quoted another way",
+    'DROP TABLE "dishes";--> statement-breakpoint\nCREATE TABLE "dishes" (id INTEGER PRIMARY KEY, name TEXT, allergens TEXT, budget TEXT, place TEXT);',
+    "dishes (2 records)",
+    "dishes",
+  ],
+  [
+    "rebuilt without a column's values",
+    "CREATE TABLE `__new_dishes` (id INTEGER PRIMARY KEY, name TEXT, allergens TEXT, budget TEXT, place TEXT);--> statement-breakpoint\nINSERT INTO `__new_dishes` (id, name, allergens) SELECT id, name, allergens FROM `dishes`;--> statement-breakpoint\nDROP TABLE `dishes`;--> statement-breakpoint\nALTER TABLE `__new_dishes` RENAME TO `dishes`;",
+    "dishes.budget (1 record)",
+    "dishes.budget",
+  ],
+  [
+    "with records deleted",
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nDELETE FROM dishes WHERE id = 2;",
+    "dishes (1 record)",
+    "dishes",
+  ],
+])("a migration %s is measured by what it leaves", async (_, text, loses, names) => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  writeFileSync(join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`), text);
+  const kept = readFileSync(join(dir, "live/db/before-migration.db"));
+  const had = live(dir);
+  const said = start(dir);
+  expect(said).toContain(`This version deletes ${loses}, and`);
+  expect(live(dir)).toEqual(had);
+  expect(readFileSync(join(dir, "live/db/before-migration.db"))).toEqual(kept);
+  expect(word(said).split(":")[1]).toBe(names);
+  expect(start(dir, "live", word(said))).toBe("");
+});
+
+test("a trash that goes is one loss, with what its emptying takes along", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await pulled(dir, { ...START, deleted_at: "string", twin: "string" });
+  expect(start(dir)).toBe("");
+  const file = join(dir, "live/db/app.db");
+  sql(file, "INSERT INTO dishes VALUES (2, 'Stew', 'nuts', 'today', NULL)");
+  sql(file, "UPDATE dishes SET twin = '2' WHERE id = 1");
+  await pulled(dir, { ...START, twin: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const empties = [
+    "CREATE TABLE `__trash` AS SELECT 'dishes' AS `t`, `id` FROM `dishes` WHERE `deleted_at` IS NOT NULL;",
+    "UPDATE `dishes` SET `twin` = NULL WHERE `twin` IN (SELECT `id` FROM `__trash` WHERE `t` = 'dishes');",
+    "DELETE FROM `dishes` WHERE `id` IN (SELECT `id` FROM `__trash` WHERE `t` = 'dishes');",
+    "DROP TABLE `__trash`;",
+    "ALTER TABLE `dishes` DROP COLUMN `deleted_at`;",
+  ];
+  writeFileSync(path, empties.join("--> statement-breakpoint\n"));
+  const said = start(dir);
+  expect(said).toContain("This version deletes dishes.deleted_at (1 record), and");
+  expect(live(dir)).toHaveLength(2);
+  expect(start(dir, "live", word(said))).toBe("");
+  expect(live(dir)).toHaveLength(1);
+});
+
 test("a column that goes empty starts without a question", async () => {
   const dir = await filled(false);
   sql(join(dir, "live/db/app.db"), "UPDATE dishes SET budget = NULL");
@@ -710,6 +768,11 @@ test("a host asks what a version deletes in the one a commit holds, and gets the
     agree: expect.stringMatching(`^${plain(agree).replace(":", "\\.[0-9a-f]{8}:")}$`),
   });
   expect(start(dir, "live", ask().agree)).toBe("");
+  // Going back to an older version runs no migration, so it deletes nothing.
+  const newest = git(dir, ["rev-parse", "HEAD"]).out;
+  git(dir, ["checkout", "-q", "--detach", live]);
+  expect(ask(newest)).toEqual({ status: 0, known: true, deletes: [] });
+  git(dir, ["checkout", "-q", "--detach", newest]);
   // Not known is never nothing: a commit that is not there, and a migration changed since.
   expect(ask("0".repeat(40))).toEqual({ status: 1, known: false });
   writeFileSync(join(dir, "drizzle/0001_addField.sql"), "SELECT 1;");
