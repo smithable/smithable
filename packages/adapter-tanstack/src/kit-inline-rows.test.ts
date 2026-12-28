@@ -437,7 +437,7 @@ test("a row's control gets what the form's gets, a refused save's error too", as
     return null;
   };
   const refusal = new Error("not-free:");
-  const update = vi.fn(async () => {
+  const update = vi.fn(async (): Promise<void> => {
     throw refusal;
   });
   const startsAt = {
@@ -501,4 +501,11 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
   await vi.waitFor(() => expect(empty().control.refused).toBe(refusal));
   expect((empty().control.values as Props).barberId).toBe("5");
+  // Once a save goes through, the refused time may be written again without it.
+  update.mockImplementationOnce(async () => {});
+  (empty().control.onChange as (value: string) => void)("2026-10-05T11:00");
+  pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
+  await vi.waitFor(() => expect(empty().control.value).toBe(""));
+  (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
+  expect(empty().control.refused).toBeUndefined();
 });

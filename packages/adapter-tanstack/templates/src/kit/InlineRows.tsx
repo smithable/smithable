@@ -236,6 +236,8 @@ function InlineRow({
         once.current,
       );
       once.current = undefined;
+      // Saved: an earlier refusal is not of anything written from now on.
+      setRefused(undefined);
       if (row) setSaved(inputs);
       else setInputs(start());
     } catch (e) {
