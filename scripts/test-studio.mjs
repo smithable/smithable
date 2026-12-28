@@ -3673,14 +3673,16 @@ try {
         const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
         const from = spec.indexOf("\n  home:");
         if (from < 0) return "";
-        // Home's own lines only: up to the next key at its indent or less (the next page) or the end.
-        const next = spec.slice(from + 1).search(/\n {0,2}[^ \n]/);
-        const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
-        return ["contact", "hero", "footer"]
-          .map((key) => [key, home.indexOf(`${key}:`)])
-          .filter(([, at]) => at >= 0)
-          .sort((a, b) => a[1] - b[1])
-          .map(([key]) => key)
+        // Home's own lines only, comment lines left out: up to the next key at its indent or less
+        // (the next page) or the end.
+        const [, ...rest] = spec
+          .slice(from + 1)
+          .split("\n")
+          .filter((line) => !/^\s*#/.test(line));
+        const next = rest.findIndex((line) => /^ {0,2}[^ \r]/.test(line));
+        // A section's key is six spaces in; the same word deeper down is a section's own.
+        return (next < 0 ? rest : rest.slice(0, next))
+          .flatMap((line) => line.match(/^ {6}(contact|hero|footer):/)?.[1] ?? [])
           .join(", ");
       };
       if (homeOrder() !== "hero, contact, footer")
