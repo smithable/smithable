@@ -734,9 +734,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -819,19 +821,27 @@ ${
     ? `
 const CUSTOM_TIMERS = new Set(${JSON.stringify(custom)});
 
+function continuationProblem(tx: Pick<TimerTx, "select">, id: number, name: string, started: string): string | undefined {
+  const run = tx.select().from(runs).where(and(eq(runs.id, id), eq(runs.outcome, "unknown"))).get();
+  const next = run && openStep(id, tx);
+  if (!run || !CUSTOM_TIMERS.has(run.timer) || next?.key !== "step:" + name || next.startedAt.toISOString() !== started)
+    return "This timer step can no longer be continued.";
+  const first = tx.select().from(runs).where(at(sighting(run.timer))).get();
+  if (!first || (first.outcome !== RULES.get(run.timer) && first.outcome !== "seen") ||
+      clockRetryAt(run.due, first.ranAt.getTime()) === undefined)
+    return "This timer step cannot be continued under the current timer rule.";
+}
+
 export function canContinueTimer(id: number, name: string, started: string): boolean {
-  const run = db.select().from(runs).where(and(eq(runs.id, id), eq(runs.outcome, "unknown"))).get();
-  const next = run && openStep(id);
-  return Boolean(run && CUSTOM_TIMERS.has(run.timer) && next &&
-    next.key === "step:" + name && next.startedAt.toISOString() === started);
+  return continuationProblem(db, id, name, started) === undefined;
 }
 
 /** Keep the completed steps and let the next tick retry the one the administrator selected. */
 export function continueTimer(id: number, name: string, started: string): void {
   db.transaction((tx) => {
     const where = and(eq(runs.id, id), eq(runs.outcome, "unknown"));
-    if (!canContinueTimer(id, name, started))
-      throw new Conflict("This timer step can no longer be continued.");
+    const problem = continuationProblem(tx, id, name, started);
+    if (problem) throw new Conflict(problem);
     if (tx.update(runs).set({ outcome: "failed", tries: sql\`min(\${runs.tries}, \${TRIES - 1})\`, ranAt: new Date() })
         .where(where).run().changes !== 1) throw new Conflict("This timer step is already being continued.");
     allowStepRetry(tx, id, "step:" + name);
@@ -892,6 +902,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -923,8 +938,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }

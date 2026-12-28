@@ -1,13 +1,27 @@
+import type { SpecIR } from "@smithable/core";
+import { actionNames } from "./actions.js";
 import { HEADER } from "./shared.js";
 
-export function timerStepsTestModule(timer: string, mail: boolean): string {
+export function timerStepsTestModule(ir: SpecIR, timer: string, mail: boolean): string {
+  const run = ir.timers.find((entry) => entry.name === timer)?.run;
+  const action = ir.actions.find((entry) => entry.name === run);
+  if (!action) throw new Error("Missing custom timer action");
+  const names = actionNames(action);
   return `${HEADER}import { and, eq } from "drizzle-orm";
-import { expect, test${mail ? ", vi" : ""} } from "vitest";
+import { expect, test, vi } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns, _timerSteps as timerSteps${mail ? ", outgoingMail" : ""} } from "#/db/schema";
 import { step } from "#/kit/timer-work.server";
-import { attempt, canContinueTimer, continueTimer, leftActing } from "./timers.server";
+import { wallTime } from "#/kit/zoned";
+import { app } from "./app";
+import { attempt, canContinueTimer, continueTimer, leftActing, tick } from "./timers.server";
 ${mail ? 'import { queueMail } from "#/kit/outgoing.server";\n' : ""}
+const delivery = vi.hoisted(() => vi.fn());
+vi.mock("${names.module}.server", async (original) => ({
+  ...await original<typeof import("${names.module}.server")>(),
+  ${names.run}: async () => { await step("delivery", delivery); },
+}));
+
 const timer = ${JSON.stringify(timer)};
 const suite = \`steps-\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer, record: 0, due: suite + due });
@@ -31,29 +45,63 @@ test("a named step stays finished and returns its original value on every try", 
   expect(read("-named")?.outcome).toBe("done");
 });
 
-test("an interrupted step needs an explicit continuation for the current stop", async () => {
-  const run = runOf("-interrupted");
-  const started = new Date(Date.now() - 3_600_000);
-  const { id } = db.insert(timerRuns).values({ ...run, outcome: "acting", ranAt: started }).returning({ id: timerRuns.id }).get();
-  db.insert(timerSteps).values({ runId: id, key: "step:delivery", status: "started", startedAt: started }).run();
-  leftActing(timer);
-  let calls = 0;
-  const work = async (_owned: unknown, once: (action: () => Promise<unknown>) => Promise<void>) => {
-    await once(() => step("delivery", () => { calls++; }));
-    return "done";
+test("tick resumes an interrupted step only while its due time belongs to the current rule", async () => {
+  const marker = (name: string, due: string) =>
+    and(eq(timerRuns.timer, name), eq(timerRuns.record, 0), eq(timerRuns.due, due));
+  const seen = marker(timer, "seen");
+  const last = marker("", "tick");
+  const saved = [seen, last].flatMap((where) => db.select().from(timerRuns).where(where).all());
+  const before = new Date("2001-02-01T10:00:00Z");
+  const after = new Date("2001-02-01T10:05:00Z");
+  const start = (date: string) => {
+    const started = new Date(date);
+    const due = wallTime(started, app.timeZone);
+    const { id } = db.insert(timerRuns).values({
+      timer, record: 0, due, outcome: "acting", ranAt: started,
+    }).returning({ id: timerRuns.id }).get();
+    db.insert(timerSteps).values({ runId: id, key: "step:delivery", status: "started", startedAt: started }).run();
+    leftActing(timer);
+    return { id, started: started.toISOString() };
   };
-  await attempt(run, undefined, work);
-  expect(read("-interrupted")?.outcome).toBe("unknown");
-  expect(calls).toBe(0);
-  expect(db.select().from(auditLog).where(eq(auditLog.action, "timer stopped at a step")).all())
-    .toContainEqual(expect.objectContaining({ details: expect.objectContaining({ ids: [id], step: "delivery", started: started.toISOString() }) }));
-  expect(canContinueTimer(id, "delivery", started.toISOString())).toBe(true);
-  expect(() => continueTimer(id, "anything else", started.toISOString())).toThrow();
-  continueTimer(id, "delivery", started.toISOString());
-  expect(canContinueTimer(id, "delivery", started.toISOString())).toBe(false);
-  await attempt(run, undefined, work);
-  expect(calls).toBe(1);
-  expect(read("-interrupted")?.outcome).toBe("done");
+  const state = (id: number) => db.select().from(timerRuns).where(eq(timerRuns.id, id)).get()?.outcome;
+  const runTick = async (now: Date) => {
+    db.insert(timerRuns).values({ timer: "", record: 0, due: "tick", outcome: "done", ranAt: now })
+      .onConflictDoUpdate({ target: [timerRuns.timer, timerRuns.record, timerRuns.due], set: { ranAt: now } }).run();
+    await tick(now);
+  };
+  const changeRule = () => {
+    db.update(timerRuns).set({ outcome: "previous clock rule" }).where(seen).run();
+  };
+  try {
+    changeRule();
+    await runTick(before);
+    const current = start("2001-02-01T10:01:00Z");
+    expect(state(current.id)).toBe("unknown");
+    expect(db.select().from(auditLog).where(eq(auditLog.action, "timer stopped at a step")).all())
+      .toContainEqual(expect.objectContaining({ details: expect.objectContaining({ ids: [current.id], step: "delivery", started: current.started }) }));
+    expect(canContinueTimer(current.id, "delivery", current.started)).toBe(true);
+    expect(() => continueTimer(current.id, "anything else", current.started)).toThrow();
+    continueTimer(current.id, "delivery", current.started);
+    expect(canContinueTimer(current.id, "delivery", current.started)).toBe(false);
+    await runTick(after);
+    expect(state(current.id)).toBe("done");
+    expect(delivery).toHaveBeenCalledTimes(1);
+
+    const obsolete = start("2001-02-01T10:02:00Z");
+    changeRule();
+    expect(canContinueTimer(obsolete.id, "delivery", obsolete.started)).toBe(false);
+    await runTick(after);
+    expect(canContinueTimer(obsolete.id, "delivery", obsolete.started)).toBe(false);
+    expect(() => continueTimer(obsolete.id, "delivery", obsolete.started)).toThrow("current timer rule");
+    await runTick(after);
+    expect(state(obsolete.id)).toBe("unknown");
+    expect(db.select().from(timerSteps).where(eq(timerSteps.runId, obsolete.id)).get()?.status).toBe("started");
+    expect(delivery).toHaveBeenCalledTimes(1);
+  } finally {
+    db.delete(timerRuns).where(seen).run();
+    db.delete(timerRuns).where(last).run();
+    if (saved.length) db.insert(timerRuns).values(saved).run();
+  }
 });
 ${
   mail

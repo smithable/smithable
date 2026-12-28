@@ -22,7 +22,7 @@ export const timers: SectionGenerator = {
               generated("src/generated/timer-steps.server.ts", timerStepsModule()),
               generated(
                 "src/generated/timer-steps.test.ts",
-                timerStepsTestModule(timer, hasOutbox(ir)),
+                timerStepsTestModule(ir, timer, hasOutbox(ir)),
               ),
             ]),
         ]

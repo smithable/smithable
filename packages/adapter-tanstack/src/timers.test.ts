@@ -140,7 +140,9 @@ outgoing:
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',
   );
-  expect(timers).toContain('const marker = { timer, record: 0, due: "seen" };');
+  expect(timers).toContain(
+    'const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });',
+  );
   expect(timers).toContain("const first = firstSeen(name, RULES.get(name)!, now);");
   expect(timers).toContain("const since = new Date(Math.max(first, last));");
   expect(file("src/generated/timers.test.ts")).toContain(

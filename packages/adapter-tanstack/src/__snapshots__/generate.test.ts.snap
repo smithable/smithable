@@ -35509,9 +35509,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -35781,6 +35783,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -35812,8 +35819,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -44072,7 +44079,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "59aa45d9 generated",
+  "src/generated/timers.server.ts": "3f3ba827 generated",
   "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -67882,9 +67889,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -68015,6 +68024,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -68046,8 +68060,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -72744,7 +72758,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "47af913b generated",
+  "src/generated/timers.server.ts": "8c703a15 generated",
   "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/trash.server.ts": "c9f0567e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -81125,9 +81139,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -81306,6 +81322,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -81337,8 +81358,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -85186,7 +85207,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "5cd545e3 generated",
+  "src/generated/timers.server.ts": "72685d2d generated",
   "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -139099,9 +139120,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -139232,6 +139255,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -139263,8 +139291,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -144968,7 +144996,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "b83eaa54 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "d5e668fd generated",
-  "src/generated/timers.server.ts": "27dac33f generated",
+  "src/generated/timers.server.ts": "3914679d generated",
   "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/component.server.ts": "e674546a generated",
@@ -180822,9 +180850,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -181009,6 +181039,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -181040,8 +181075,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -196564,7 +196599,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "ff77ca8e generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "2d45481d generated",
+  "src/generated/timers.server.ts": "126a7347 generated",
   "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/trash.server.ts": "783e3d01 generated",
   "src/generated/uploads.ts": "6b461a2d generated",
