@@ -13,7 +13,7 @@ export const STACK_INSTALL_INPUTS = {
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    nodemailer: "10.6.11",
+    nodemailer: "11.4.1",
     react: "19.3.1",
     "react-dom": "19.3.1",
     srvx: "1.0.10",
@@ -114,14 +114,7 @@ export const RELEASE_AGE_EXCEPTIONS: readonly {
   version: string;
   advisories: readonly string[];
   task: string;
-}[] = [
-  {
-    name: "nodemailer",
-    version: "10.6.11",
-    advisories: ["GHSA-ppgq-hq5v-jvjg"],
-    task: "T4748",
-  },
-];
+}[] = [];
 
 /** The tested stack profile and the managed pins installed with it. */
 export const STACK_PROFILE = {
