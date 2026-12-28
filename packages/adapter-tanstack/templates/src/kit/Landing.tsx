@@ -2089,7 +2089,7 @@ function HeroView({
         >
           <AiMarked generated={image.generated} kind={image.kind} full className="w-full">
             <img
-              data-photo="tone"
+              data-photo="plain"
               src={image.src}
               alt={image.alt}
               srcSet={image.srcSet}
@@ -3212,7 +3212,7 @@ function GalleryView({
             <figure>
               <button
                 type="button"
-                className="relative block w-full overflow-hidden rounded-[var(--picture-radius,var(--radius-lg))] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                className="relative block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                 aria-label={w.openPicture(item.image.alt)}
                 onClick={() => {
                   show(i);
@@ -3426,7 +3426,7 @@ function MediaTextView({
                   <button
                     type="button"
                     aria-label={w.openPicture(photo.alt)}
-                    className="block w-full overflow-hidden rounded-[var(--picture-radius,var(--radius-lg))] border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                    className="block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     onClick={() => {
                       show(index);
                       dialog.current?.showModal();
@@ -3442,7 +3442,7 @@ function MediaTextView({
                         loading="lazy"
                         {...mediaSize(aspect)}
                         className={cn(
-                          "block w-full [--photo-radius:var(--radius-lg)]",
+                          "block w-full",
                           mediaClasses({ fit, aspect, focal }),
                         )}
                       />
@@ -3470,7 +3470,7 @@ function MediaTextView({
           >
             <button
               type="button"
-              className="block w-full overflow-hidden rounded-[var(--picture-radius,var(--radius-lg))] bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              className="block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               aria-label={w.openPicture(image.alt)}
               onClick={() => dialog.current?.showModal()}
             >

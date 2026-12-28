@@ -1098,7 +1098,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
                 aria-label={w.pictureOf(i + 1, pictures.length)}
                 onClick={() => setAt(i)}
                 className={cn(
-                  "block overflow-hidden rounded-[var(--picture-radius,var(--radius-md))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  "block overflow-hidden rounded-[min(var(--picture-radius,var(--radius-md)),var(--radius-md))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   i === at ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100",
                 )}
               >

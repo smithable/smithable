@@ -20,9 +20,10 @@ test("every picture and film of the kit says what the theme does to it (data-pho
   expect(pictures.length).toBeGreaterThan(30);
   const unmarked = pictures.filter((p) => !p.tag.includes("data-photo="));
   expect(unmarked).toEqual([]);
-  // The exceptions, by name: logos, and a picture being uploaded or checked.
+  // The exceptions, by name: logos, a licensed cut-out, and a picture being uploaded or checked.
   expect(marked("plain").sort()).toEqual([
     "AppShell.tsx",
+    "Landing.tsx",
     "Landing.tsx",
     "Landing.tsx",
     "PictureInput.tsx",
