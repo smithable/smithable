@@ -2594,7 +2594,9 @@ async function importFlow(dir, base) {
       })
       .waitFor();
     await amount.selectOption({ label: "Total" });
-    await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
+    await dialog
+      .getByText("2 rows can be read. Each is checked again when it is added.", { exact: true })
+      .waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
       .getByText(
