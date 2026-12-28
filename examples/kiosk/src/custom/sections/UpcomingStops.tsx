@@ -136,27 +136,29 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
             ))}
           </ol>
         ) : (
-          <p className="text-muted-foreground">
-            {failed
-              ? "Stops could not load. Please try again."
-              : stops
-                ? "No stop planned."
-                : "Loading stops…"}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-muted-foreground">
+              {failed
+                ? "Stops could not load. Please try again."
+                : stops
+                  ? "No stop planned."
+                  : "Loading stops…"}
+            </p>
+            {failed && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((current) => current + 1);
+                }}
+              >
+                Try again
+              </button>
+            )}
+          </div>
         )}
       </div>
-      {failed && (
-        <button
-          type="button"
-          className="mt-3 flex min-h-11 items-center rounded-md border border-border px-4 font-semibold hover:bg-muted"
-          onClick={() => {
-            setFailed(false);
-            setAttempt((current) => current + 1);
-          }}
-        >
-          Retry
-        </button>
-      )}
       <AppLink
         href="/catering"
         className="mt-4 inline-flex min-h-11 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"

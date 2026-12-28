@@ -6396,7 +6396,7 @@ async function kioskScheduleFlow(dir, base) {
       { times: 1 },
     );
     await showAt("2026-11-21T12:55:00.000Z");
-    const retry = upcoming.getByRole("button", { name: "Retry", exact: true });
+    const retry = upcoming.getByRole("button", { name: "Try again", exact: true });
     await upcoming.getByText("Stops could not load. Please try again.", { exact: true }).waitFor();
     await retry.click();
     await upcoming.getByRole("heading", { name: "Saturday market", exact: true }).waitFor();
