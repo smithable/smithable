@@ -75,11 +75,11 @@ const count = (db: Reads, table: string, where = "") =>
 function apart(db: Reads, table: string) {
   const own = db
     .prepare(
-      `SELECT 1 WHERE (SELECT group_concat(lower(name)) FROM pragma_table_info(?1, 'main') WHERE pk > 0) = 'id'
-      OR EXISTS (SELECT 1 FROM pragma_index_list(?1, 'main') l WHERE l."unique" AND NOT l.partial
+      `SELECT 1 WHERE (SELECT group_concat(lower(name)) FROM pragma_table_info(?, 'main') WHERE pk > 0) = 'id'
+      OR EXISTS (SELECT 1 FROM pragma_index_list(?, 'main') l WHERE l."unique" AND NOT l.partial
         AND (SELECT group_concat(lower(name)) FROM pragma_index_info(l.name, 'main')) = 'id')`,
     )
-    .get(table);
+    .get(table, table);
   if (!own) return false;
   const most = Number.MAX_SAFE_INTEGER;
   const odd = ` WHERE id IS NULL OR (typeof(id) = 'integer' AND id NOT BETWEEN -${most} AND ${most})`;

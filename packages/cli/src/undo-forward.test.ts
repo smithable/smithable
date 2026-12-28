@@ -88,6 +88,8 @@ module.exports = class {
   pragma(s) { return this.db.prepare("PRAGMA " + s).all(); }
   exec(s) { this.db.exec(s); return this; }
   prepare(s) {
+    // As the package itself, which takes a numbered parameter for a named one.
+    if (/\\?\\d/.test(s)) throw new RangeError("Too many parameter values were provided");
     const q = this.db.prepare(s);
     return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
       iterate: (...a) => q.iterate(...a),
