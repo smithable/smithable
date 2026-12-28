@@ -10,6 +10,7 @@ import {
   type SpecIR,
   storageOf,
 } from "@smithable/core";
+import { isOldAppCard } from "./card.js";
 import { showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
 import { isNode, type Node, program } from "./surface-check.js";
@@ -144,7 +145,8 @@ function retyped(dir: string, ir: SpecIR, snapshot: Snapshot): string[] {
       const text = existsSync(join(dir, path))
         ? treeText(join(dir, path))
         : showAt(dir, "HEAD", path);
-      if (!text) {
+      // The old generated app card sometimes occupied the Card model's path.
+      if (!text || isOldAppCard(path, text)) {
         return persisted.some((field) =>
           ambiguousInteger(
             columnOf(model.name, field.name, storageOf(field) === "reference").column,
