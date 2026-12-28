@@ -40,7 +40,8 @@ function needed(words: Element, picture: HTMLImageElement): number {
   // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave): from their place
   // at rest, all of that way counts.
   const risen = Number.parseFloat(getComputedStyle(words).translate.split(" ")[1] ?? "") || 0;
-  const way = words.getAnimations().length ? 96 : 0;
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const way = words.getAnimations().length ? Math.ceil(6 * rem) : 0;
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
   const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
@@ -89,7 +90,8 @@ export function WordShade({ film }: { film?: boolean }) {
     const picture = words
       ?.closest("[data-hero]")
       ?.querySelector<HTMLImageElement>("img.object-cover");
-    if (film || !words || !picture) return setShade(FULL);
+    // A moving picture is read by its first frame alone, so it counts as a film.
+    if (film || !words || !picture || /\.gif$/i.test(picture.src)) return setShade(FULL);
     const measure = () => {
       if (!picture.complete) return;
       // One that did not come leaves the page's own ground, which may be white.
