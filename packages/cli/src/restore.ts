@@ -339,7 +339,11 @@ export function planText(plan: RestorePlan): string {
   if (plan.kept.length) lines.push(keptWords(plan));
   lines.push(...plan.required);
   const refusal = lossRefusal(plan);
-  lines.push(refusal ?? "Your records stay as they are.");
+  // What a published app's may lose is said above (required).
+  const kept = plan.required.length
+    ? "No record here loses a value."
+    : "Your records stay as they are.";
+  lines.push(refusal ?? kept);
   return `${lines.join("\n")}\n`;
 }
 

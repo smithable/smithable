@@ -316,7 +316,8 @@ export function choicesJoined(dir: string, before: SpecIR, effects: Effect[]): s
       ?.fields.find((f) => f.name === e.field)?.type;
     if (type?.kind !== "choice") return [];
     const { renamed } = e;
-    const becomes = (value: string) => renamed[value] ?? value;
+    const becomes = (value: string) =>
+      (Object.hasOwn(renamed, value) ? renamed[value] : undefined) ?? value;
     const { table, column } = columnOf(e.model, e.field);
     const held = (value: string) => {
       const n = countValue(dir, table, column, value) ?? 0;
@@ -343,7 +344,9 @@ export function choicesKept(before: SpecIR, effects: Effect[]): string[] {
       .find((m) => m.name === e.model)
       ?.fields.find((f) => f.name === e.field)?.type;
     if (type?.kind !== "choice") return [];
-    const gone = type.values.filter((v) => !e.choices.includes(v) && !(v in (e.renamed ?? {})));
+    const gone = type.values.filter(
+      (v) => !e.choices.includes(v) && !Object.hasOwn(e.renamed ?? {}, v),
+    );
     return gone.length ? [saysKept(`${e.model}.${e.field}`, gone)] : [];
   });
 }

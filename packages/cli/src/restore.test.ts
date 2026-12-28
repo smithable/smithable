@@ -949,6 +949,10 @@ test("a version with another type for a field names the values that do not fit, 
   expect(asked.stderr).toContain(
     "Customer.notes gets a different type. The records of an app that is already published are not counted here: a value there that does not fit is cleared or changed.",
   );
+  const plan = restorePlan(dir, numbers);
+  expect(typeof plan === "string" ? plan : planText(plan)).toContain(
+    "No record here loses a value.",
+  );
   await applied(dir, numbers, { yes: true });
   const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
   expect(migration?.converts?.map((c) => [c.table, c.column])).toEqual([["customers", "notes"]]);
