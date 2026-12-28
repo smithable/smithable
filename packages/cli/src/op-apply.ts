@@ -35,7 +35,13 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
+import {
+  conversionFills,
+  conversionRecords,
+  conversions,
+  requiredFills,
+  requiredMisfits,
+} from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   databasePath,
@@ -530,7 +536,8 @@ export async function applyAndCheckpoint(
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
   // A plan's own questions name its choices.
-  const joined = plan ? [] : choicesJoined(dir, before, result.effects);
+  const choiceRecords: string[] = [];
+  const joined = plan ? [] : choicesJoined(dir, before, result.effects, choiceRecords);
   const destructive =
     destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0 || joined.length > 0;
   const reviewedRevision =
@@ -571,7 +578,6 @@ export async function applyAndCheckpoint(
     return 1;
   }
   for (const says of elsewhere) v.consequences.push({ about: "records", says, undo: "full" });
-  for (const says of joined) v.consequences.push({ about: "records", says, undo: "data-snapshot" });
   for (const says of plan ? [] : choicesKept(before, result.effects))
     v.consequences.push({ about: "records", says, undo: "full" });
   // An import reads its file and looks its references up before anything is written: a dry
@@ -673,6 +679,24 @@ export async function applyAndCheckpoint(
   }
   // The records the yes is given for, looked at once more in the transaction that migrates.
   let agreed: Agreed | undefined;
+  const forwardRecords = plan ? [] : [...conversionRecords(before, after, names), ...choiceRecords];
+  const hadDatabase = forwardRecords.length > 0 && existsSync(databasePath(dir));
+  const readHeld = (queries: string[], strict: boolean) => {
+    try {
+      return heldRecords(dir, queries, strict);
+    } catch {
+      io.err("The records this change takes values from could not be read. Nothing was changed.\n");
+      return undefined;
+    }
+  };
+  if (forwardRecords.length) {
+    const held = readHeld(forwardRecords, true);
+    if (held === undefined) return 1;
+    agreed = { queries: forwardRecords, held, strict: true };
+  }
+  const choices = joined.map((say) => say());
+  for (const says of choices)
+    v.consequences.push({ about: "records", says, undo: "data-snapshot" });
   if (
     (destructive && (confirmation || !flags.yes)) ||
     confirmation?.only ||
@@ -700,7 +724,7 @@ export async function applyAndCheckpoint(
         : dataImpact(dir, before, after, result.effects, args);
     const sentences = (all: string[]) => all.filter(Boolean).join(" ");
     const effect = destructive
-      ? sentences([loses, ...joined, media, ...taken, ...opens, ...elsewhere])
+      ? sentences([loses, ...choices, media, ...taken, ...opens, ...elsewhere])
       : "";
     const impact = effect ? `${result.description}: ${effect}` : result.description;
     const pictureChoice =
@@ -715,14 +739,20 @@ export async function applyAndCheckpoint(
     if (confirmation && !alreadyShown) {
       countConsequences(dir, before, result.effects, consequences);
       const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
-      try {
-        if (plan?.records?.length)
-          agreed = { queries: plan.records, held: heldRecords(dir, plan.records) };
-      } catch {
-        io.err(
-          "The records this change takes values from could not be read. Nothing was changed.\n",
-        );
-        return 1;
+      if (plan?.records?.length) {
+        const held = readHeld(plan.records, false);
+        if (held === undefined) return 1;
+        agreed = { queries: plan.records, held };
+      }
+      if (agreed?.strict) {
+        const held = readHeld(agreed.queries, true);
+        if (held === undefined) return 1;
+        if (held !== agreed.held) {
+          io.err(
+            "The affected records changed while the question was prepared. Review it again.\n",
+          );
+          return 1;
+        }
       }
       const digest = createHash("sha256")
         .update(
@@ -748,7 +778,7 @@ export async function applyAndCheckpoint(
             sentences([
               ...namesGone(result.effects),
               loses,
-              ...joined,
+              ...choices,
               media,
               ...taken,
               ...elsewhere,
@@ -1040,7 +1070,7 @@ export async function applyAndCheckpoint(
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
       // No database, no records: whatever makes one now has nothing in it that was asked about.
-      ...(agreed && existsSync(databasePath(dir)) ? { agreed } : {}),
+      ...(agreed && (hadDatabase || existsSync(databasePath(dir))) ? { agreed } : {}),
       before: had,
       apply: true,
     } as MigrationPlan;

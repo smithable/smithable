@@ -260,6 +260,81 @@ function edit(dir: string, sql: string) {
   db.close();
 }
 const kept = (dir: string) => readFileSync(join(dir, "smithable.yml"), "utf8");
+
+test.each([
+  {
+    name: "conversion",
+    from: "string",
+    to: "int",
+    values: ["x", "12"],
+    renames: [],
+    changeValue: "CASE id WHEN 1 THEN 'y' ELSE '12' END",
+    moveLoss: "CASE id WHEN 1 THEN '12' ELSE 'y' END",
+  },
+  {
+    name: "choice remap",
+    from: LEVELS,
+    to: "low | mid",
+    values: ["high", "mid"],
+    renames: ["high=mid"],
+    changeValue: "CASE id WHEN 1 THEN 'mid' ELSE 'high' END",
+    moveLoss: "CASE id WHEN 1 THEN 'high' ELSE 'mid' END",
+  },
+])(
+  "forward $name needs fresh consent when the same counts cover different records",
+  async (row) => {
+    const dir = project(row.from, row.values);
+    ensureRepository(dir);
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-qm", "Fixture"]);
+    const before = kept(dir);
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
+    const args = { model: "Ticket", field: "due", type: row.to, renames: row.renames };
+    const attempt = async (digest?: string) => {
+      const offer = vi.fn();
+      const io = captureIo();
+      const code = await runOperation(dir, io, "changeField", args, {
+        yes: digest !== undefined,
+        confirmation: { project: dir, mediaChoice: false, offer, ...(digest ? { digest } : {}) },
+      });
+      return { code, digest: offer.mock.calls[0]?.[0], said: io.stderr };
+    };
+    const first = await attempt();
+    expect(first).toMatchObject({ code: 1, digest: expect.any(String) });
+    edit(dir, `UPDATE "${table}" SET due = ${row.changeValue}`);
+    const second = await attempt(first.digest);
+    expect(second).toMatchObject({ code: 1, digest: expect.any(String) });
+    expect(second.digest).not.toBe(first.digest);
+    expect(second.said).toBe(first.said);
+    edit(dir, `UPDATE "${table}" SET due = ${row.moveLoss}`);
+    const third = await attempt(second.digest);
+    expect(third).toMatchObject({ code: 1, digest: expect.any(String) });
+    expect(third.digest).not.toBe(second.digest);
+    expect(third.said).toBe(first.said);
+    expect(kept(dir)).toBe(before);
+    expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+    expect((await attempt(third.digest)).code).toBe(0);
+  },
+);
+
+test("forward conversion refuses when the previous stored column cannot be read", async () => {
+  const dir = project("string", ["x", "12"]);
+  const before = kept(dir);
+  edit(dir, `ALTER TABLE "${table}" DROP COLUMN due`);
+  const io = captureIo();
+  const offer = vi.fn();
+  const args = { model: "Ticket", field: "due", type: "int" };
+  expect(
+    await runOperation(dir, io, "changeField", args, {
+      yes: false,
+      confirmation: { project: dir, mediaChoice: false, offer },
+    }),
+  ).toBe(1);
+  expect(io.stderr).toContain("The records this change takes values from could not be read");
+  expect(offer).not.toHaveBeenCalled();
+  expect(kept(dir)).toBe(before);
+});
 const MORE = "low | mid | top | urgent";
 const moreChoices = (values: unknown[]) => {
   const dir = project(levels("low | mid"), values);

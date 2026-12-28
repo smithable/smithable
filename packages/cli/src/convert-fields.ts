@@ -149,7 +149,7 @@ const judged = (
   rule: string,
   lost: string,
   instead: string | undefined,
-) => `WITH fits AS (SELECT "id", "${column}" AS "was", ${rule} AS "fit" FROM "${table}"),
+) => `WITH fits AS (SELECT source."id", source."${column}" AS "was", ${rule} AS "fit" FROM "${table}" AS source),
           both AS (SELECT "id", "was", "fit", ${instead === undefined ? '"fit"' : `coalesce("fit", ${instead})`} AS "now" FROM fits),
           judged AS (SELECT *, (${lost}) AS "lost" FROM both)`;
 
@@ -192,8 +192,7 @@ function countRule(
 }
 const countMisfits = asProject("countMisfits", countRule);
 
-/** For each field that changes type, what becomes of the development records' values. */
-export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names): Misfits[] {
+function conversionChecks(before: SpecIR, after: SpecIR, names: Names) {
   const fills = conversionFills(before, after, names);
   return converted(before, after, names).flatMap((c) => {
     const { table, column } = columnOf(c.was.model, c.was.field.name);
@@ -202,6 +201,24 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
     const lost = valueCheck(c.was.field, c.field)?.lost;
     if (!lost) return [];
     const rule = ruleFor(c, `"${column}"`);
+    return [{ ...c, table, column, lost, rule, instead }];
+  });
+}
+
+/** The affected records, even if an earlier read could not count them or found none. */
+export function conversionRecords(before: SpecIR, after: SpecIR, names: Names): string[] {
+  return conversionChecks(before, after, names)
+    .filter(({ was, field, instead }) => !keepsAll(was.field, field) || instead !== undefined)
+    .map(
+      ({ table, column, rule, lost, instead }) =>
+        `${judged(table, column, rule, lost, instead)} SELECT ${heldColumns("was")} FROM judged WHERE "lost" OR ("fit" IS NULL AND "now" IS NOT NULL) ORDER BY "id"`,
+    );
+}
+
+/** For each field that changes type, what becomes of the development records' values. */
+export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names): Misfits[] {
+  return conversionChecks(before, after, names).flatMap((c) => {
+    const { table, column, rule, lost, instead } = c;
     const counts = countMisfits(dir, table, column, rule, lost, instead);
     return counts
       ? [

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 export interface Agreed {
   queries: string[];
   held: string;
+  strict?: true;
 }
 
 /** Marks the refusal of a migration whose records are no longer those the yes was given for. */
@@ -16,14 +17,19 @@ export const heldColumns = (column: string) =>
   `CAST("id" AS TEXT) AS "id", typeof("${column}") AS "kind", CASE typeof("${column}") WHEN 'real' THEN "${column}" WHEN 'blob' THEN hex("${column}") ELSE CAST("${column}" AS TEXT) END AS "held"`;
 
 /** What these queries find, as one short text that differs when any of it does. A table or column that is not there holds nothing. */
-export function heldDigest(queries: string[], rows: (query: string) => Iterable<object>): string {
+export function heldDigest(
+  queries: string[],
+  rows: (query: string) => Iterable<object>,
+  strict = false,
+): string {
   const hash = createHash("sha256");
   for (const query of queries) {
     hash.update(`${JSON.stringify(query)}\n`);
     try {
       for (const row of rows(query)) hash.update(`${JSON.stringify(Object.values(row))}\n`);
     } catch (error) {
-      if (!/no such (table|column)/.test(error instanceof Error ? error.message : "")) throw error;
+      if (strict || !/no such (table|column)/.test(error instanceof Error ? error.message : ""))
+        throw error;
     }
   }
   return hash.digest("hex");

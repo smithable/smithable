@@ -430,8 +430,9 @@ export function applyMigrations(
         throw new ByHand();
       }
       if (migration?.agreed) {
-        const held = heldDigest(migration.agreed.queries, (query) => db.prepare(query).iterate());
-        if (held !== migration.agreed.held)
+        const { queries, held: expected, strict } = migration.agreed;
+        const held = heldDigest(queries, (query) => db.prepare(query).iterate(), strict);
+        if (held !== expected)
           throw new Error(`other records would lose a value now (${RECORDS_CHANGED})`);
       }
     };

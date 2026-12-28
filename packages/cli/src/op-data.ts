@@ -16,6 +16,7 @@ import {
 } from "@smithable/core";
 import { fieldBefore, misfits, saysMisfits } from "./convert-fields.js";
 import { countOutside, countValue, countValues, roleHolders } from "./database.js";
+import { heldColumns } from "./held-records.js";
 import { followedSamples, lacks, sampleRows, sampleText } from "./op-samples.js";
 import { treeText } from "./secrets.js";
 import { trashImpact } from "./trash-off.js";
@@ -306,9 +307,15 @@ export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string
 /**
  * The choices a change empties, or makes one with another, each in a sentence with how many records
  * of this project hold them. Asked first: afterwards nothing tells which record had which, and an
- * undo reaches this project's records only. A choice that only gets another name loses nothing.
+ * undo reaches this project's records only. Read the counts when the question is made. A choice
+ * that only gets another name loses nothing.
  */
-export function choicesJoined(dir: string, before: SpecIR, effects: Effect[]): string[] {
+export function choicesJoined(
+  dir: string,
+  before: SpecIR,
+  effects: Effect[],
+  records: string[],
+): (() => string)[] {
   return effects.flatMap((e) => {
     if (e.kind !== "change-field" || !e.renamed) return [];
     const type = before.models
@@ -327,10 +334,22 @@ export function choicesJoined(dir: string, before: SpecIR, effects: Effect[]): s
       "Undo brings them back here, but not in an app that is already published, whose records are not counted here.";
     return [...new Set(type.values.filter((v) => becomes(v) !== v).map(becomes))].flatMap((to) => {
       const from = type.values.filter((v) => becomes(v) === to);
+      if (!to || from.length > 1) {
+        const values = from.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ");
+        records.push(
+          `SELECT ${heldColumns(column)} FROM "${table}" AS source WHERE source."${column}" IN (${values}) ORDER BY source."id"`,
+        );
+      }
       if (!to)
-        return `this leaves ${e.model}.${e.field} empty where it is ${from.map((v) => `"${v}"`).join(" or ")}; here ${from.map(held).join(", ")}. ${after}`;
+        return [
+          () =>
+            `this leaves ${e.model}.${e.field} empty where it is ${from.map((v) => `"${v}"`).join(" or ")}; here ${from.map(held).join(", ")}. ${after}`,
+        ];
       return from.length > 1
-        ? `this makes ${from.map((v) => `"${v}"`).join(" and ")} one choice of ${e.model}.${e.field}, "${to}", and which record had which is not known afterwards; here ${from.map(held).join(", ")}. ${after}`
+        ? [
+            () =>
+              `this makes ${from.map((v) => `"${v}"`).join(" and ")} one choice of ${e.model}.${e.field}, "${to}", and which record had which is not known afterwards; here ${from.map(held).join(", ")}. ${after}`,
+          ]
         : [];
     });
   });
