@@ -3,7 +3,12 @@
 import { createHash, type Hash } from "node:crypto";
 import type Database from "better-sqlite3";
 
-/** A `table.column` by its name after a migration, before it, and when this start began. */
+/** A column's key: its table's name and its own, parted by what no name has. */
+export const columnKey = (table: string, column: string) => `${table}\0${column}`;
+const parts = (key: string) => key.split("\0") as [table: string, column: string];
+const shown = (key: string) => key.replace("\0", ".");
+
+/** A column's key after a migration, before it, and when this start began. */
 export interface Column {
   now: string;
   before: string;
@@ -36,22 +41,31 @@ const saidBy = (statements: string[]) =>
   new Map(
     [...statements.join("\n").matchAll(SAID)].map(([, line = ""]) => {
       const { column, ...check } = JSON.parse(line) as Check & { column: string };
-      return [column, check as Check];
+      return [column.replace(".", "\0"), check as Check];
     }),
   );
 // One statement that leaves every record as it is, but for a column it takes out.
 const LEAVES =
-  /^\s*(?:--[^\n]*\n\s*)*(?:ALTER TABLE \S+ (?:ADD|RENAME|DROP)|CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE TABLE)\b[^;]*;?\s*$/i;
+  /^\s*(?:--[^\n]*\n\s*)*(?:ALTER TABLE (?:`[^`]+`|"[^"]+"|\w+) (?:ADD|RENAME|DROP)|CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE TABLE)\b[^;]*;?\s*$/i;
 
 type Reads = Pick<Database.Database, "prepare">;
 type Row = Record<string, string | number | null>;
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
-const parts = (name: string) => name.split(".") as [table: string, column: string];
 const columnsOf = (db: Reads, table: string) =>
   (
     db.prepare("SELECT name FROM pragma_table_info(?, 'main')").all(table) as { name: string }[]
   ).map(({ name }) => name);
+const count = (db: Reads, table: string, where = "") =>
+  (db.prepare(`SELECT count(*) AS n FROM main.${quoted(table)}${where}`).get() as { n: number }).n;
+/** Whether an id of its own, one that is read as it is, finds each record: the table's key. */
+function apart(db: Reads, table: string) {
+  const keys = db.prepare("SELECT name FROM pragma_table_info(?, 'main') WHERE pk > 0").all(table);
+  if (keys.length !== 1 || (keys[0] as { name: string }).name !== "id") return false;
+  const most = Number.MAX_SAFE_INTEGER;
+  const odd = ` WHERE id IS NULL OR (typeof(id) = 'integer' AND id NOT BETWEEN -${most} AND ${most})`;
+  return count(db, table, odd) === 0;
+}
 const rows = (db: Reads, sql: string) => db.prepare(sql).iterate() as IterableIterator<Row>;
 
 function tally() {
@@ -97,25 +111,28 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       for (const { now, saved, was } of kept) {
         const [table, column] = parts(now);
         const check = said.get(now) ?? ANY;
-        const both = `WITH "__both" AS (SELECT k.id AS id, k.was AS "was", t.${quoted(column)} AS "now" FROM ${was} k JOIN main.${quoted(table)} t ON t.id = k.id)`;
+        const both = `WITH "__both" AS (SELECT k.id AS id, k.was AS "was", t.${quoted(column)} AS "now", t.id IS NULL AS away FROM ${was} k LEFT JOIN main.${quoted(table)} t ON t.id = k.id)`;
         let without = 0;
         try {
           if (check.without)
             ({ n: without } = db
-              .prepare(`${both} SELECT count(*) AS n FROM "__both" WHERE ${check.without}`)
+              .prepare(
+                `${both} SELECT count(*) AS n FROM "__both" WHERE NOT away AND (${check.without})`,
+              )
               .get() as { n: number });
+          // One that is away may come back with another value, or none.
           db.prepare(
-            `${both} INSERT INTO temp."__lost" SELECT ?, id FROM "__both" WHERE ${check.lost}`,
+            `${both} INSERT INTO temp."__lost" SELECT ?, id FROM "__both" WHERE CASE WHEN away THEN trim("was") <> '' ELSE (${check.lost}) END`,
           ).run(saved);
         } catch (cause) {
           throw new Error(
-            `What this version does to the values in ${saved} could not be checked. Nothing has changed yet.`,
+            `What this version does to the values in ${shown(saved)} could not be checked. Nothing has changed yet.`,
             { cause },
           );
         }
         if (without > 0)
           throw new Error(
-            `This version needs a value in ${saved} that ${without === 1 ? "1 record does" : `${without} records do`} not have: what is there does not fit. Nothing has changed yet. Start the version from before again and correct ${without === 1 ? "it" : "them"} there.`,
+            `This version needs a value in ${shown(saved)} that ${without === 1 ? "1 record does" : `${without} records do`} not have: what is there does not fit. Nothing has changed yet. Start the version from before again and correct ${without === 1 ? "it" : "them"} there.`,
           );
         db.exec(`DROP TABLE ${was}`);
       }
@@ -128,34 +145,49 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
    */
   function losses(was: Reads, names: Map<string, string>, goes: string[]) {
     const [deletes, changes] = [tally(), tally()];
+    // Each value whole: quote() ends a text at a character 0.
+    const exact = (c: string) =>
+      `CASE typeof(${c}) WHEN 'text' THEN 'x' || hex(${c}) ELSE quote(${c}) END AS ${c}`;
     const what = (table: string, columns: string[]) =>
-      `SELECT ${columns.map((c) => `quote(${quoted(c)}) AS ${quoted(c)}`).join(", ")} FROM main.${quoted(table)}`;
+      `SELECT ${columns.map((c) => exact(quoted(c))).join(", ")} FROM main.${quoted(table)}`;
     const some = (column: string) => `nullif(${quoted(column)}, '') IS NOT NULL`;
     const whole = (name: string) => {
       const [table, column] = parts(name);
       const all = columnsOf(was, table);
-      const columns = column ? all.filter((c) => c === "id" || c === column) : all;
+      // With the time a record was put in the trash goes that it is there, so the record itself.
+      const columns =
+        column && column !== "deleted_at" ? all.filter((c) => c === "id" || c === column) : all;
       if (!columns.includes(column ?? columns[0] ?? "")) return;
       const where = column ? ` WHERE ${some(column)}` : "";
       for (const row of rows(was, what(table, columns) + where)) deletes.add(name, row);
     };
-    for (const name of goes) whole(name);
+    // What the statements took out, whether or not they were read right.
+    const out = new Set(goes);
+    for (const [now, saved] of names) {
+      const [table, column] = parts(now);
+      const has = columnsOf(db, table);
+      if (has.length === 0 ? !column : column && !has.includes(column)) out.add(saved);
+    }
+    for (const name of out) whole(name);
 
     const tables = steps.every((s) => s.statements.every((text) => LEAVES.test(text)))
       ? []
-      : [...names].filter(([now]) => !now.includes("."));
+      : [...names].filter(([now]) => !now.includes("\0"));
     for (const [now, saved] of tables) {
       const [had, has] = [columnsOf(was, saved), columnsOf(db, now)];
       const columns = [...names].flatMap(([to, from]) => {
         const [column, left] = [parts(from)[1], parts(to)[1]];
-        return to.startsWith(`${now}.`) && had.includes(column) && !followed.has(from)
-          ? [{ from, column, left: has.includes(left) ? quoted(left) : "NULL" }]
+        return to.startsWith(columnKey(now, "")) &&
+          had.includes(column) &&
+          has.includes(left) &&
+          !followed.has(from)
+          ? [{ from, column, left: quoted(left) }]
           : [];
       });
-      if (has.length === 0) whole(saved);
-      else if (had.includes("id") && has.includes("id")) {
+      if (has.length === 0) continue;
+      if (apart(was, saved) && apart(db, now)) {
         // Its trash goes, and is asked about as that.
-        const trash = goes.includes(`${saved}.deleted_at`) ? "deleted_at IS NOT NULL" : "0";
+        const trash = out.has(columnKey(saved, "deleted_at")) ? some("deleted_at") : "0";
         const text = (values: string[]) =>
           values.map((v, i) => `, CAST(nullif(${v}, '') AS TEXT) AS c${i}`).join("");
         const left = db.prepare(
@@ -166,7 +198,7 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
           was.prepare(`${what(saved, ["id", c.column])} WHERE id = ?`),
         );
         // The app's own tables, which follow its names, have no such time.
-        const people = has.includes("updated_at");
+        const people = had.includes("updated_at");
         const before = `SELECT id, ${trash} AS trashed${text(columns.map((c) => quoted(c.column)))} FROM main.${quoted(saved)} ORDER BY id`;
         for (const row of rows(was, before)) {
           const id = row.id ?? null;
@@ -183,19 +215,13 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
           }
         }
       } else {
-        // Without an id there are only the totals, and the mark is of all that is there.
-        const count = (db: Reads, table: string, where: string) =>
-          (
-            db.prepare(`SELECT count(*) AS n FROM main.${quoted(table)}${where}`).get() as {
-              n: number;
-            }
-          ).n;
+        // Where no id tells the records apart there are only the totals, and the mark is of all that is there.
         const fewer = (name: string, n: number) => {
           if (n <= 0) return;
           deletes.add(name, n, n);
           for (const row of rows(was, what(saved, had))) deletes.add(name, row, 0);
         };
-        fewer(saved, count(was, saved, "") - count(db, now, ""));
+        fewer(saved, count(was, saved) - count(db, now));
         for (const { from, column, left } of columns)
           fewer(
             from,
@@ -206,15 +232,18 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
     }
 
     // The values followed, by what they were before any of the migrations.
-    const lost = `SELECT DISTINCT name, id FROM temp."__lost" ORDER BY name, id`;
-    for (const { name, id } of rows(db, lost)) {
-      const [table = "", column = ""] = String(name).split(".");
-      // What goes with its column or its table is said there.
-      if (goes.includes(String(name)) || goes.includes(table)) continue;
-      changes.add(String(name), was.prepare(`${what(table, ["id", column])} WHERE id = ?`).get(id));
+    const nowOf = new Map([...names].map(([now, saved]) => [saved, now]));
+    for (const { name } of rows(db, `SELECT DISTINCT name FROM temp."__lost"`)) {
+      const [saved, [table, column]] = [String(name), parts(String(name))];
+      // What goes with its column, its table or its record is said there.
+      if (out.has(saved) || out.has(table)) continue;
+      const lost = `SELECT DISTINCT id FROM temp."__lost" WHERE name = ? AND id IN (SELECT id FROM main.${quoted(nowOf.get(table) ?? table)}) ORDER BY id`;
+      const value = was.prepare(`${what(table, ["id", column])} WHERE id = ?`);
+      for (const { id = null } of db.prepare(lost).iterate(saved) as IterableIterator<Row>)
+        changes.add(saved, value.get(id));
     }
     db.exec(`DROP TABLE temp."__lost"`);
-    const order = [...goes, ...names.values()];
+    const order = [...out, ...names.values()];
     return { deletes: deletes.losses(order), changes: changes.losses(order) };
   }
   return { watch, losses };

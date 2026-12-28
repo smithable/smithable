@@ -151,19 +151,33 @@ export async function deploy(
   docker(["rm", "-f", previous]);
   const hadOne = docker(["rename", name, previous]).status === 0;
   if (hadOne) docker(["stop", previous]);
-  const since = Date.now();
-  const putBack = (why: string) => {
+  const putBack = (why: string, asked = false) => {
+    // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
+    const made = Date.parse(docker(["inspect", "-f", "{{.Created}}", name]).stdout.trim());
     docker(["rm", "-f", name]);
-    let restored = false;
-    if (hadOne) {
-      // The new version copied the database before migrating it (src/db/index.ts); the copy goes
-      // back, so the previous version never runs on a schema it does not know.
-      restored = restoreBeforeMigration(docker, name, `${name}-data`, since);
-      docker(["rename", previous, name]);
-      docker(["start", name]);
+    if (!hadOne) {
+      io.err(`${why}\n`);
+      return 1;
     }
+    // The new version copied the database before migrating it (src/db/index.ts); the copy goes
+    // back, so the previous version never runs on a schema it does not know. One that stopped to
+    // ask has changed nothing, and the copy there is an earlier one.
+    const copy =
+      asked || Number.isNaN(made)
+        ? "kept"
+        : restoreBeforeMigration(docker, name, `${name}-data`, made);
+    docker(["rename", previous, name]);
+    if (!copy) {
+      io.err(
+        `${why} The database could not be put back as it was before the migration (db/before-migration.db in the volume ${name}-data), so the previous version was not started.\n`,
+      );
+      return 1;
+    }
+    const again = docker(["start", name]);
     io.err(
-      `${why}${hadOne ? ` The previous version runs again${restored ? ", on its database as it was before the migration" : ""}.` : ""}\n`,
+      again.status === 0
+        ? `${why} The previous version runs again${copy === "restored" ? ", on its database as it was before the migration" : ""}.\n`
+        : `${why} The previous version could not be started again: ${again.stderr.trim()}\n`,
     );
     return 1;
   };
@@ -209,12 +223,12 @@ export async function deploy(
       }
       // One that stopped to ask still answers, and only that it failed.
       const asks = askedBy(logs(200));
-      if (asks) return putBack(asks);
+      if (asks) return putBack(asks, true);
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
   const asks = askedBy(logs(200));
-  if (asks) return putBack(asks);
+  if (asks) return putBack(asks, true);
   return putBack(`${logs(20)}\nThe container started but ${url}/health did not answer.`);
 }
 
@@ -230,14 +244,14 @@ export function askedBy(logs: string): string | undefined {
 /**
  * Puts back db/before-migration.db over the database when the new version wrote it during this
  * deploy (its time is after `since`): a one-off container of the new image, as root, so the file
- * goes to the image's own user. Returns whether anything was put back.
+ * goes to the image's own user. Undefined when that failed.
  */
 function restoreBeforeMigration(
   docker: (args: string[]) => { status: number | null; stdout: string },
   image: string,
   volume: string,
   since: number,
-): boolean {
+): "restored" | "kept" | undefined {
   const result = docker([
     "run",
     "--rm",
@@ -251,7 +265,8 @@ function restoreBeforeMigration(
     "-e",
     `const fs=require("fs");const c="/data/db/before-migration.db";if(!fs.existsSync(c)||fs.statSync(c).mtimeMs<${since}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
   ]);
-  return result.status === 0 && result.stdout.trim() === "restored";
+  const said = result.stdout.trim();
+  return result.status === 0 && (said === "restored" || said === "kept") ? said : undefined;
 }
 
 /**

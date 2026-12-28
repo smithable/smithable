@@ -237,7 +237,7 @@ test("a default in a value's place is a loss, and in the place of nothing is non
 test("a required field with nothing to put in it is left without, whatever is agreed to", () => {
   expect(judged("text", "int", ["8", "many", "", null], { required: true })).toEqual({
     lost: ["many"],
-    without: ["many", ""],
+    without: ["many"],
   });
 });
 

@@ -95,7 +95,8 @@ export function publishLosses(dir: string, published: number): Dropped[] {
       .replaceAll("--> statement-breakpoint", ";")
       .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
       .replace(/["`[\]]/g, "")
-      .replace(/\s+/g, " ");
+      .replace(/\s+/g, " ")
+      .replace(/\bmain ?\. ?/gi, "");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);

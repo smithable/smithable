@@ -46,14 +46,17 @@ function retyped(dir: string, ir: SpecIR): string[] {
       ? treeText(join(dir, path))
       : showAt(dir, "HEAD", path);
     if (!text) return [];
+    // However it is indented or quoted since; the model's own fields stand the furthest out.
+    const found = [
+      ...text
+        .replaceAll("\r\n", "\n")
+        .matchAll(
+          /^([ \t]+)name: ["']([^"']+)["'],\n(?:\1label: .*\n)?\1kind: ["']([a-z]+)["'],\n\1required: \w+,\n(?!\1computed: true)/gm,
+        ),
+    ].map(([, indent = "", name, kind]) => ({ depth: indent.length, name, kind }));
+    const depth = Math.min(...found.map((f) => f.depth));
     const kinds = new Map(
-      [
-        ...text
-          .replaceAll("\r\n", "\n")
-          .matchAll(
-            /^ {6}name: "([^"]+)",\n(?: {6}label: .*\n)? {6}kind: "([a-z]+)",\n {6}required: \w+,\n(?! {6}computed: true)/gm,
-          ),
-      ].map(([, name, kind]) => [name, kind]),
+      found.filter((f) => f.depth === depth).map(({ name, kind }) => [name, kind]),
     );
     return model.fields.flatMap((field) => {
       const kind = kinds.get(field.name);
