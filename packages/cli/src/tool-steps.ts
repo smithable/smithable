@@ -377,7 +377,7 @@ export function applyMigrations(
     // back. It also refuses a migration that opens another database or ends its transaction.
     const db = sqlite as unknown as Ledger;
     if (
-      readdirSync(join(data, "db")).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
+      readdirSync(beside).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
       files()
         .slice(appliedRows(db).length)
         .some((f) => f.sql.some(refusedAtStart))
@@ -393,7 +393,10 @@ export function applyMigrations(
       // Again under the lock: it may have come while this waited, and only the app's own start looks.
       if (addedByHandHere(dir)) throw new ByHand();
     };
-    applyAll(db, files(), migration?.trial ? undefined : tags, start, () => {
+    const read = files();
+    const changed = migration && notAsListed(migration, read);
+    if (changed) throw new Refused(changed);
+    applyAll(db, read, migration?.trial ? undefined : tags, start, () => {
       const after = check(true);
       if (after) throw new Refused(after);
       const broken = sqlite?.pragma("foreign_key_check") as unknown[];
@@ -435,6 +438,18 @@ interface MigrationFile {
   sql: string[];
   hash: string;
   folderMillis: number;
+}
+
+/** Why a change does not apply its own migrations: they are no longer as they were written. */
+export function notAsListed(
+  { listed }: MigrationPlan,
+  files: { hash: string }[],
+): string | undefined {
+  if (!listed) return undefined;
+  const same = files.slice(listed.from).map((f) => f.hash);
+  return same.join() === listed.hashes.join()
+    ? undefined
+    : "The change's migration was edited while the change was being made. Nothing was applied; make the change again.";
 }
 
 /** What the migrations left is not right: nothing of them stays, and the app's own start is not tried. */

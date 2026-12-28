@@ -1,9 +1,11 @@
 // Migrations the development database has yet to run when a change begins (somebody else's, pulled)
 // run before it, through the app's own start, which deletes nothing it was not told was agreed to. So
 // a change applies no migration but its own, the one it asked about.
-import { resolve } from "node:path";
-import { migrationsWait } from "./database.js";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { addedByHand, migrationsWait } from "./database.js";
 import { execSaid, tool } from "./io.js";
+import { statements } from "./publish-drops.js";
 
 /** What a start deletes: in words with counts, and the setting that agrees to it. */
 interface Loss {
@@ -37,11 +39,23 @@ export function otherData(dir: string): string | undefined {
     : undefined;
 }
 
+/** Whether the app's own start says what a migration deletes and waits for a yes: an older one does not. */
+const asks = (dir: string) =>
+  readFileSync(join(dir, "src/db/index.ts"), "utf8").includes("MIGRATION_DELETES");
+/** Whether a migration makes tables, columns and indexes and nothing else. */
+const onlyAdds = (dir: string, tag: string) =>
+  statements(readFileSync(join(dir, "drizzle", `${tag}.sql`), "utf8")).every((s) =>
+    /^(?:create table |create (?:unique )?index |alter table \S+ add )/.test(s),
+  );
+
 /** Runs them, if any; why the change stops here, before it writes anything, when they delete or fail. */
 export function pendingStops(dir: string): string | undefined {
   const other = otherData(dir);
   if (other) return other;
-  if (!migrationsWait(dir)) return undefined;
+  const waiting = migrationsWait(dir);
+  if (waiting.length === 0) return undefined;
+  if (!asks(dir) && !(waiting.every((tag) => onlyAdds(dir, tag)) && !addedByHand(dir)))
+    return `This project has changes from somebody else that your development database has yet to take in (${waiting.join(", ")} in drizzle/), and they may delete something: this app was made by an earlier version of Smithable, and its start does not say what they delete. Nothing was changed. Look at those files and keep a copy of the data folder; then start the app once, which runs them, and make this change again.`;
   const ran = startApp(dir);
   if (ran === true) return undefined;
   return typeof ran === "string"

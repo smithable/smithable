@@ -100,7 +100,7 @@ import {
   writtenByUpdate,
 } from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
-import { migrationsOf } from "./taken-back.js";
+import { migrationsOf, projectMigrations } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -648,6 +648,7 @@ export async function applyAndCheckpoint(
     io.err(`${stops}\n`);
     return 1;
   }
+  const had = projectMigrations(dir).length;
   const confirmation = flags.confirmation;
   if (reviewedRevision && projectRevision(dir) !== reviewedRevision) {
     io.err(
@@ -998,6 +999,7 @@ export async function applyAndCheckpoint(
       ...(plan?.recorded.op === "undo"
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
+      before: had,
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {

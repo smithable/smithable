@@ -133,7 +133,7 @@ function checkReferences() {
 // The earlier copy waits under the number of migrations the database had. Still that many: the start
 // that put it there did not get through, so it is put back. What else a start left goes.
 function putBack(applied: number) {
-  const folder = join(dataDir, "db");
+  const folder = dirname(AGREED);
   const copy = join(folder, "before-migration.db");
   const earlier = `${copy}.${applied}`;
   if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, copy);
@@ -157,7 +157,7 @@ function applyPending() {
       throw new Error(
         `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
       );
-  const folder = join(dataDir, "db");
+  const folder = dirname(AGREED);
   const earlier = join(folder, `before-migration.db.${applied}`);
   if (files.length <= applied) return;
   const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
@@ -358,10 +358,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   const takesPlace = (sql: string, table: string, all: string[]) => {
-    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const bare = (s: string) => s.replaceAll(" main.", " ");
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(bare(sql)) ?? [];
     const starts = [`insert into ${made} `, `create table ${made} as `];
     const filled = (s: string) =>
-      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
+      starts.some((start) => bare(s).startsWith(start)) && bare(s).endsWith(` from ${table}`);
     return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   const temporary = new Set<string>();
@@ -489,7 +490,7 @@ function checkColumns(last: number) {
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
 function keepCopy(earlier: string) {
-  const copy = join(dataDir, "db", "before-migration.db");
+  const copy = join(dirname(AGREED), "before-migration.db");
   rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
   const reader = connect(join(dataDir, "db", "app.db"));

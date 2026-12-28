@@ -45,8 +45,15 @@ import type { ProjectWrites } from "./project-writes.js";
 import { publishDrops } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
-import { keyOf, nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
-import { valueSql } from "./tool-steps.js";
+import {
+  keyOf,
+  nothingSql,
+  projectMigrations,
+  sayTakenBack,
+  tablesAt,
+  takesBackLine,
+} from "./taken-back.js";
+import { notAsListed, valueSql } from "./tool-steps.js";
 import {
   changeTree,
   copyCoderPackages,
@@ -135,6 +142,10 @@ export interface MigrationPlan {
   apply: boolean;
   /** Run a change and its undo as well, which are else not run: a trial on real records. */
   trial?: boolean;
+  /** How many migrations the project had when what waited was run (pending-first.ts): no more come with this one. */
+  before?: number;
+  /** Set by the tools: the change's own migrations as they were written, after the `from` before them. */
+  listed?: { from: number; hashes: string[] };
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
   /**
@@ -555,6 +566,12 @@ export async function runTools(
         );
         return 1;
       }
+      if (migration?.before !== undefined && migration.before !== known) {
+        io.err(
+          "Migrations of somebody else came in while the change was being made. Nothing was applied; make the change again.\n",
+        );
+        return 1;
+      }
       const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
       const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
@@ -578,6 +595,7 @@ export async function runTools(
         });
         if (!whole) return 1;
       }
+      if (migration) migration.listed = { from: known, hashes: migrationHashes(dir).slice(known) };
     } finally {
       finish?.();
     }
@@ -625,6 +643,18 @@ export async function applyPending(
   let ran = startApp(dir);
   // Looked at again: it may have been added since. What comes after this changes the list, and is refused.
   if (typeof ran === "object") hand = addedByHand(dir);
+  // The change's own, as they were written: the word the start gave is for the files it read.
+  const changed =
+    typeof ran === "object" &&
+    migration &&
+    notAsListed(
+      migration,
+      migrationHashes(dir).map((hash) => ({ hash })),
+    );
+  if (changed) {
+    io.err(`${changed}\n`);
+    return false;
+  }
   if (typeof ran === "object" && hand) {
     const own = new Set([
       ...publishDrops(dir, hand.applied).flatMap((d) => (d.some ? [] : [keyOf(d)])),
@@ -650,6 +680,10 @@ export async function applyPending(
   io.err("Could not confirm that every migration was applied; the change is stopped.\n");
   return false;
 }
+
+/** The project's migrations by their content, as the migrator names them. */
+const migrationHashes = (dir: string) =>
+  projectMigrations(dir).map(({ tag }) => hash(readFileSync(join(dir, "drizzle", `${tag}.sql`))));
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

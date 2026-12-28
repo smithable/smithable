@@ -178,14 +178,18 @@ function migratedSinceHere(dir: string, id: string): boolean {
 }
 
 /** Whether the project has migrations its development database, which has run some, has yet to run. */
-function migrationsWaitHere(dir: string): boolean {
-  if (!existsSync(databasePath(dir))) return false;
+function migrationsWaitHere(dir: string): string[] {
+  if (!existsSync(databasePath(dir))) return [];
   try {
     const { length } = appliedIn(databasePath(dir));
-    return length > 0 && length < projectMigrations(dir).length;
+    return length > 0
+      ? projectMigrations(dir)
+          .slice(length)
+          .map((m) => m.tag)
+      : [];
   } catch {
     // No list of them, or none that can be read: the change itself says why it cannot go on.
-    return false;
+    return [];
   }
 }
 

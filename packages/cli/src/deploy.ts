@@ -243,7 +243,7 @@ function onData(docker: Docker, image: string, volume: string, script: string): 
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";const id=(f)=>{const h=require("crypto").createHash("sha256"),d=fs.openSync(f),b=Buffer.alloc(1<<20);for(let n;(n=fs.readSync(d,b,0,b.length,null));)h.update(b.subarray(0,n));fs.closeSync(d);return fs.statSync(f,{bigint:true}).mtimeNs+"."+h.digest("hex")};const there=()=>fs.existsSync("/data/db")?fs.readdirSync("/data/db").filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id("/data/db/"+n)):[];${script}`,
+    `const fs=require("fs");const p=require("path");const a=fs.existsSync("/data/db/app.db")?fs.realpathSync("/data/db/app.db"):"/data/db/app.db";const at=p.dirname(a);const c=p.join(at,"before-migration.db");const id=(f)=>{const h=require("crypto").createHash("sha256"),d=fs.openSync(f),b=Buffer.alloc(1<<20);for(let n;(n=fs.readSync(d,b,0,b.length,null));)h.update(b.subarray(0,n));fs.closeSync(d);return fs.statSync(f,{bigint:true}).mtimeNs+"."+h.digest("hex")};const there=()=>fs.existsSync(at)?fs.readdirSync(at).filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id(p.join(at,n))):[];${script}`,
   ]);
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
@@ -275,7 +275,7 @@ export function restoreBeforeMigration(
     docker,
     image,
     volume,
-    `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}const a="/data/db/app.db";if(fs.existsSync(a)){const{DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(a);if(d.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)throw new Error("busy");d.close()}for(const f of ["-wal","-shm"])fs.rmSync(a+f,{force:true});fs.renameSync(c,a);fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+    `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}if(fs.existsSync(a)){const{DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(a);if(d.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)throw new Error("busy");d.close()}for(const f of ["-wal","-shm"])fs.rmSync(a+f,{force:true});fs.renameSync(c,a);fs.chownSync(a,65532,65532);console.log("restored")`,
   );
   return said === "restored" || said === "kept" ? said : undefined;
 }
