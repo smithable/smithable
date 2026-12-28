@@ -1,7 +1,7 @@
 id: sms-provider-reason
-title: A text that could not be sent because of an unsupported SMS_PROVIDER had the setting's value in its reason.
+title: An unsupported SMS_PROVIDER counts as none, and the app no longer repeats the setting's value.
 severity: security
-exposure: A key put in SMS_PROVIDER by mistake was written into the text's reason and into Activity.
+exposure: A key put in SMS_PROVIDER by mistake was repeated by the app, also in a text's reason and in Activity.
 owner_action: If a key was ever put in SMS_PROVIDER, replace that key with a new one.
 introduced: unknown
 affects:

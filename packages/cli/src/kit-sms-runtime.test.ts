@@ -128,6 +128,7 @@ type Kit = {
   sendPhoneCode(viewer: object, given: string): void;
   confirmPhone(viewer: object, code: string): boolean;
   smsChoices(viewer: object, offered: string[]): { phone: string | null; confirmed: boolean };
+  smsProvider(): string | null;
 };
 const lanes = globalThis as {
   appSmsLane?: (now: number) => Promise<number>;
@@ -452,6 +453,19 @@ test("an unsupported provider's value is in neither the text's reason nor Activi
   const activity = JSON.stringify(m.lines);
   expect(activity).toContain("SMS_PROVIDER is not supported");
   expect(activity).not.toContain("pasted-key-secret");
+});
+
+test.each([
+  ["46elks", "46elks"],
+  ["pasted-key-secret", null],
+  ["46ELKS", null],
+  ["", null],
+  [undefined, null],
+])("the provider the app says it has is a supported one or none (%s)", (set, said) => {
+  vi.stubEnv("SMS_PROVIDER", set);
+  warn.mockReset();
+  expect(kit.smsProvider()).toBe(said);
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test.each([

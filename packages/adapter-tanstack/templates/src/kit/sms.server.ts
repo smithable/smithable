@@ -123,9 +123,9 @@ export function queueSms(
   if (queued) sendSoon();
 }
 
-/** The SMS provider as the app is set up now (SMS_PROVIDER), for the privacy page; none unset. */
+/** The SMS provider as the app is set up now: a supported one, else none, never the setting's own text. */
 export function smsProvider(): string | null {
-  return process.env.SMS_PROVIDER || null;
+  return process.env.SMS_PROVIDER === "46elks" ? "46elks" : null;
 }
 
 /** Sends one text through the provider, or writes it when there are no settings. */
