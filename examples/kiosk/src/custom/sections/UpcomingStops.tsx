@@ -136,7 +136,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
             ))}
           </ol>
         ) : (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-3">
             <p className="text-muted-foreground">
               {failed
                 ? "Stops could not load. Please try again."
@@ -147,7 +147,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
             {failed && (
               <button
                 type="button"
-                className="inline-flex min-h-11 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
+                className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
                 onClick={() => {
                   setFailed(false);
                   setAttempt((current) => current + 1);
