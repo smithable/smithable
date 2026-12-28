@@ -1,0 +1,1 @@
+- The Modern theme, which new projects start with, draws paler lines round cards and between rows, with a soft shadow under cards. Fields and what is clicked keep their clear edge. An app that uses Modern gets this when it is next upgraded.

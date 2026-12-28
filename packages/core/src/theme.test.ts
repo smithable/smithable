@@ -371,6 +371,24 @@ test("a field's edge stands at 3:1 on the card and the page, from a quiet border
   ).toBe("#eeeeee");
 });
 
+test("Modern's lines are quiet, and its fields and text keep their contrast (T6100)", () => {
+  const modern = builtInThemes().find((t) => t.name === "modern");
+  if (!modern) throw new Error("modern");
+  for (const mode of ["light", "dark"] as const) {
+    const t = modern[mode];
+    // Seen, and paler than what is clicked: in light about 1.5:1 on a card, in dark a firmer 2:1.
+    expect(contrast(t.border, t.card), mode).toBeGreaterThan(mode === "light" ? 1.4 : 2);
+    expect(contrast(t.border, t.card), mode).toBeLessThan(2.5);
+    for (const surface of [t.background, t.card]) {
+      expect(contrast(t.input, surface), mode).toBeGreaterThanOrEqual(3);
+      expect(contrast(t.ring, surface), mode).toBeGreaterThanOrEqual(3);
+      expect(contrast(t.foreground, surface), mode).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t["muted-foreground"], surface), mode).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(hardToRead(t, mode)).toEqual([]);
+  }
+});
+
 test("the primary as text reads at 4.5:1 on every surface, and a readable primary stays as it is (T975)", () => {
   // Halftone's red on its muted paper and on its night: 3.2:1 and 3.5:1 as the theme gives it.
   for (const mode of ["light", "dark"] as const) {
