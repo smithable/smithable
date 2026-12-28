@@ -1182,6 +1182,8 @@ export function App() {
   // After a change went through: the spec as it is now, before the app has restarted with it
   // ("changed" later reloads the preview), so the left side never shows the old state.
   const guideDemo = useRef(false);
+  // The tour's own Undo is on its way: a question it asks first does not end the tour.
+  const [guideUndoes, setGuideUndoes] = useState(false);
   const catchUp = async (onRead?: (read: number) => void) => {
     if (onRead) onRead(++lastTextSave.current);
     const next = await readProject().catch(() => undefined);
@@ -1305,7 +1307,7 @@ export function App() {
     welcome.pending ||
     making ||
     message?.ok === false ||
-    Boolean(pending) ||
+    Boolean(pending && !(guideUndoes && pending.undoes)) ||
     spec.diagnostics?.some((d) => d.severity === "error");
   const tour = manual === "code" && slotOf("code") !== undefined && !narrow ? "code" : "nocode";
   // The first tour waits for the preview's page (its second stop points at the running app),
@@ -1372,6 +1374,7 @@ export function App() {
   const skipGuide = useRef<() => void>(null);
   const pauseGuide = () => {
     setGuiding(false);
+    setGuideUndoes(false);
     setGuideLine(undefined);
     setLit(undefined);
   };
@@ -1451,8 +1454,9 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: pause only when the blocking state changes
   useEffect(() => {
     if (!guiding) return;
-    if (guideBlocked || (!guideDemo.current && changeKey !== guideChange.current)) pauseGuide();
-    else if (guideDemo.current) guideChange.current = changeKey;
+    const its = guideDemo.current || guideUndoes;
+    if (guideBlocked || (!its && changeKey !== guideChange.current)) pauseGuide();
+    else if (its) guideChange.current = changeKey;
   }, [guiding, guideBlocked, changeKey]);
   // On a phone too: the guide switches to a stop's window and says it at the window's foot.
   const smithSays = narrow || floating || slotOf("smith") !== undefined;
@@ -2131,6 +2135,7 @@ export function App() {
     end: (keep) => {
       const now = live.current;
       if (!keep) {
+        setGuideUndoes(true);
         guideDemo.current = true;
         void now.undo().finally(() => {
           guideDemo.current = false;

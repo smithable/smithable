@@ -1,7 +1,7 @@
 // Smithable app kit: opens the SQLite database under DATA_DIR and applies pending migrations.
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -101,6 +101,25 @@ function toRun() {
   }
   return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
 }
+
+// A statement that begins or ends a transaction, outside texts, names, comments and a trigger's body.
+function endsIt(statement: string): boolean {
+  const bare = statement.replace(
+    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|--.*|\/\*[\s\S]*?\*\//g,
+    " ",
+  );
+  const rest = bare.replace(
+    /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b[\s\S]*?;\s*END\b/gi,
+    " ",
+  );
+  return /(?:^|;)\s*(?:BEGIN|COMMIT|END|ROLLBACK)\b/i.test(rest);
+}
+
+function checkReferences() {
+  const broken = sqlite.pragma("foreign_key_check") as unknown[];
+  if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
+}
+
 // Applies what is to come on a database that has migrations; false when it has none yet. In one
 // transaction that holds off every other writer, so what is checked and copied is what is migrated.
 function applyPending(): boolean {
@@ -110,40 +129,79 @@ function applyPending(): boolean {
   if (files.length <= applied) return true;
   const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
   const apply = sqlite.transaction(() => {
-    // In development the change itself asked.
-    const check = import.meta.env?.DEV ? undefined : deletes(run);
+    // In development the change itself asked, about the project's own data; not about any other.
+    const here = !relative(process.cwd(), resolve(dataDir)).startsWith("..");
+    const check = import.meta.env?.DEV && here ? undefined : deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
-      if (!skipped.has(i)) for (const statement of file.sql) sqlite.exec(statement);
+      for (const statement of skipped.has(i) ? [] : file.sql) {
+        if (endsIt(statement))
+          throw new Error(
+            `The migration ${run.tags[i]} begins or ends a transaction, so it could not be taken back when it fails. Take that statement out: the app runs every migration in one of its own.`,
+          );
+        sqlite.exec(statement);
+      }
       list.run(file.hash, file.folderMillis);
     }
+    checkReferences();
     const agreed = check?.();
-    keepCopy();
+    // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
+    keepCopy();
   });
   apply.immediate();
   return true;
 }
 
-// What the tables hold: their records, and the values (not blank) in each `table.column`. Of the
-// tables in `untrashed`, only what is not in the trash.
-function held(untrashed: string[] = []): Map<string, number> {
+const columnsOf = (handle: Database.Database, table: string) =>
+  handle.prepare("select name from pragma_table_info(?)").pluck().all(table) as string[];
+
+// What the tables hold: their records, and the values (not blank) in each `table.column`.
+function held(): Map<string, number> {
   const found = new Map<string, number>();
   const tables = sqlite
     .prepare("select name from sqlite_master where type = 'table'")
     .pluck()
     .all();
   for (const table of tables as string[]) {
-    const columns = sqlite.prepare("select name from pragma_table_info(?)").pluck().all(table);
+    const columns = columnsOf(sqlite, table);
     const row = sqlite
       .prepare(
-        `select count(*) as n${columns.map((c, i) => `, count(nullif("${c}", '')) as c${i}`).join("")} from "${table}"${untrashed.includes(table) ? " where deleted_at is null" : ""}`,
+        `select count(*) as n${columns.map((c, i) => `, count(nullif("${c}", '')) as c${i}`).join("")} from "${table}"`,
       )
       .get() as Record<string, number>;
     found.set(table, row.n ?? 0);
     for (const [i, column] of columns.entries()) found.set(`${table}.${column}`, row[`c${i}`] ?? 0);
   }
   return found;
+}
+
+// Of a table that lost records: how many went that were not in a trash that goes, and the values
+// that the ones still there had before (read on a connection of its own, which sees the database
+// as it was). Undefined for a table without an id.
+function survivors(table: string, now: string, trash: boolean) {
+  const reader = connect(join(dataDir, "db", "app.db"));
+  try {
+    const columns = columnsOf(reader, table);
+    if (!columns.includes("id") || !columnsOf(sqlite, now).includes("id")) return undefined;
+    const left = new Set(sqlite.prepare(`select id from "${now}"`).pluck().iterate());
+    const values = new Map(columns.map((column) => [column, 0]));
+    let gone = 0;
+    const flags = columns.map((c, i) => `, nullif("${c}", '') is not null as c${i}`).join("");
+    for (const row of reader
+      .prepare(
+        `select id, ${trash ? "deleted_at is not null" : "0"} as trashed${flags} from "${table}"`,
+      )
+      .iterate() as Iterable<Record<string, unknown>>) {
+      if (left.has(row.id))
+        for (const [i, c] of columns.entries())
+          values.set(c, (values.get(c) ?? 0) + Number(row[`c${i}`]));
+      else if (!row.trashed) gone += 1;
+    }
+    return { gone, values };
+  } finally {
+    reader.close();
+  }
 }
 
 // A version that deletes what people saved here starts only when that was agreed to: a table or a
@@ -175,7 +233,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    const sql = files[i]?.sql.join("\n") ?? "";
+    const sql = (files[i]?.sql.join("\n") ?? "").replaceAll('"', "`");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi,
     )) {
@@ -194,34 +252,24 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const left = new Set(shape(i));
     for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
   }
-  // What the app's own migrations take along with a trash or a kind of record that goes.
-  const along = new Set<string>();
-  for (const statement of open.flatMap((i) => files[i]?.sql ?? [])) {
-    const [, row, table, column] =
-      /^\s*(?:DELETE FROM `([^`]+)`|UPDATE `([^`]+)` SET `([^`]+)` = NULL) WHERE [^;]*`__trash`/.exec(
-        statement,
-      ) ??
-      /^\s*DELETE FROM `(record_links|sent_documents|sequences)`/.exec(statement) ??
-      [];
-    if (row || table) along.add(row ?? `${table}.${column}`);
-  }
   const before = held();
-  const untrashed = goes.flatMap((name) => /^([^.]+)\.deleted_at$/.exec(name)?.[1] ?? []);
-  const kept = untrashed.length > 0 ? held(untrashed) : before;
   /** The yes that was used, to be kept with the used ones. */
   return (): string | undefined => {
     const after = held();
     const lost = new Map(goes.map((name) => [name, before.get(name) ?? 0]));
-    const some = [...lost.values()].some((n) => n > 0);
     for (const [now, name] of names) {
-      if (some && (along.has(now) || along.has(now.split(".")[0] ?? ""))) continue;
-      lost.set(name, (kept.get(name) ?? 0) - (after.get(now) ?? 0));
+      if (now.includes(".")) continue;
+      const fewer = (before.get(name) ?? 0) - (after.get(now) ?? 0);
+      const kept =
+        fewer > 0 ? survivors(name, now, goes.includes(`${name}.deleted_at`)) : undefined;
+      lost.set(name, kept?.gone ?? fewer);
+      for (const [column, was] of under(now)) {
+        if (column === now) continue;
+        const had = kept?.values.get(was.slice(name.length + 1)) ?? before.get(was) ?? 0;
+        lost.set(was, had - (after.get(column) ?? 0));
+      }
     }
-    // A table that lost records says it for its columns.
-    const says = [...lost].filter(
-      ([name, n]) =>
-        n > 0 && !(name.includes(".") && (lost.get(name.split(".")[0] ?? "") ?? 0) > 0),
-    );
+    const says = [...lost].filter(([, n]) => n > 0);
     const plan = createHash("sha256")
       .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
       .digest("hex")
@@ -230,7 +278,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
     const counts = yes.startsWith(`${plan}.`) && !used.includes(yes);
     if (says.every(([name]) => counts && agreed.split(",").includes(name)))
-      return counts && goes.length + says.length > 0 ? yes : undefined;
+      return counts ? yes : undefined;
     throw new Error(
       `This version deletes ${says.map(([name, n]) => `${name} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
     );
@@ -285,8 +333,7 @@ try {
   checkMigrations(false);
   if (!applyPending()) migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);
-  const broken = sqlite.pragma("foreign_key_check") as unknown[];
-  if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
+  checkReferences();
   // Visitors' copies from before a start are made from an older database (and its migrations): gone.
   if (demo) rmSync(join(dataDir, "visitors"), { recursive: true, force: true });
 } finally {

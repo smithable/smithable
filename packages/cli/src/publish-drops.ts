@@ -14,6 +14,8 @@ export interface Dropped {
   table: string;
   /** None: the whole table. */
   column?: string;
+  /** Only what belonged to something that goes. */
+  some?: true;
 }
 
 /** Tables given another name, and the columns that got one, as `table.column` before it. */
@@ -50,6 +52,10 @@ const namesIn = (tables: Tables): string[] =>
 const MOVES =
   /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi;
 
+// A counter (sequences) is only ever moved to the kind's new name.
+const ALONG =
+  /DELETE FROM `(?!sequences`)([^`]+)`|UPDATE `([^`]+)` SET `([^`]+)` = NULL WHERE [^;]*(?:`__trash`|\(SELECT k\.`id`)/gi;
+
 /**
  * What an app that has run the first `published` migrations loses when it runs the rest, by the
  * names it knows them under. A change and its undo that are both still to come are not run
@@ -71,13 +77,14 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   const names = new Map(shape(published - 1).map((name) => [name, name]));
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const lost: Dropped[] = [];
+  const along: Dropped[] = [];
   const drop = (key: string) => {
     const [table = "", column] = names.get(key)?.split(".") ?? [];
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    const sql = files[i]?.sql ?? "";
+    const sql = (files[i]?.sql ?? "").replaceAll('"', "`");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !sql.includes(`ALTER TABLE \`__new_${dropped}\` RENAME TO`)) drop(dropped);
@@ -92,10 +99,22 @@ export function publishDrops(dir: string, published: number): Dropped[] {
         names.set(now + key.slice(from.length), name);
       }
     }
+    // What a trash or a kind of record takes along: rows of other tables, and what pointed to it.
+    for (const [, rows, table, cleared] of sql.matchAll(ALONG)) {
+      const [had = "", column] = names.get(rows ?? `${table}.${cleared}`)?.split(".") ?? [];
+      if (had) along.push({ table: had, ...(column ? { column } : {}), some: true });
+    }
     const left = new Set(shape(i));
     for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
   }
-  return lost;
+  const all = new Set<string>();
+  const trash = (d: Dropped) => !d.column && all.has(`${d.table}.deleted_at`);
+  return [...lost, ...along].filter((d) => {
+    const name = d.column ? `${d.table}.${d.column}` : d.table;
+    if (all.has(name) || (d.some && (all.has(d.table) || trash(d)))) return false;
+    all.add(name);
+    return true;
+  });
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -128,8 +147,11 @@ export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost:
     const words = content?.models[model.name];
     return (words?.pluralLabel ?? plural(words?.label ?? humanize(model.name))).toLowerCase();
   };
-  const says = lost.map(({ table, column }) => {
-    if (column === undefined) return `all ${kind(table)}`;
+  const says = lost.map(({ table, column, some }) => {
+    if (table === "record_links" && some) return "the links sent of what goes";
+    if (table === "sent_documents" && some) return "the copies sent of what goes";
+    if (column === undefined)
+      return some ? `the ${kind(table)} that go with it` : `all ${kind(table)}`;
     if (column === "deleted_at") return `the trash of ${kind(table)}`;
     const model = models.get(table);
     const field = model?.fields.find((f) => {
@@ -142,7 +164,7 @@ export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost:
     const label =
       (model && field && content?.models[model.name]?.fields[field.name]?.label) ??
       humanize(field?.name ?? column);
-    return `the ${label.toLowerCase()} values on ${kind(table)}`;
+    return `the ${label.toLowerCase()} ${some ? "" : "values "}on ${kind(table)}${some ? " that go with it" : ""}`;
   });
   return [...new Set(says)];
 }

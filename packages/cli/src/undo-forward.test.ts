@@ -89,7 +89,8 @@ module.exports = class {
   prepare(s) {
     const q = this.db.prepare(s);
     return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
-      pluck: () => ({ all: (...a) => q.all(...a).map((r) => Object.values(r)[0]) }) };
+      iterate: (...a) => q.iterate(...a),
+      pluck: () => ({ all: (...a) => q.all(...a).map((r) => Object.values(r)[0]), iterate: (...a) => q.all(...a).map((r) => Object.values(r)[0]) }) };
   }
   function(...a) { this.db.function(...a); }
   transaction(run) {
@@ -704,6 +705,12 @@ test.each([
     "dishes (1 record)",
     "dishes",
   ],
+  [
+    "with a record deleted and another one's value cleared",
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nUPDATE dishes SET allergens = NULL WHERE id = 1;--> statement-breakpoint\nDELETE FROM dishes WHERE id = 2;",
+    "dishes (1 record), dishes.allergens (1 record)",
+    "dishes,dishes.allergens",
+  ],
 ])("a migration %s is measured by what it leaves", async (_, text, loses, names) => {
   const dir = await filled(false);
   await pulled(dir, { ...EXTRA, place: "string" });
@@ -737,10 +744,70 @@ test("a trash that goes is one loss, with what its emptying takes along", async 
   ];
   writeFileSync(path, empties.join("--> statement-breakpoint\n"));
   const said = start(dir);
-  expect(said).toContain("This version deletes dishes.deleted_at (1 record), and");
+  expect(said).toContain(
+    "This version deletes dishes.deleted_at (1 record), dishes.twin (1 record), and",
+  );
+  // The command line says the same beforehand, so one yes is enough.
+  const lost = publishDrops(dir, projectMigrations(dir).length - 1);
+  expect(plain(word(said))).toBe(plain(agreement(dir, projectMigrations(dir).length - 1, lost)));
   expect(live(dir)).toHaveLength(2);
   expect(start(dir, "live", word(said))).toBe("");
   expect(live(dir)).toHaveLength(1);
+});
+
+test("a migration that cannot be taken back whole is not run, and one that fails leaves everything", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const adds = "ALTER TABLE `dishes` ADD `place` text;";
+  const copy = join(dir, "live/db/before-migration.db");
+  const [kept, had] = [readFileSync(copy), live(dir)];
+  const child =
+    "CREATE TABLE plates (id INTEGER PRIMARY KEY, dish_id INTEGER REFERENCES dishes(id));--> statement-breakpoint\nINSERT INTO plates VALUES (1, 99);";
+  for (const [text, why] of [
+    ["DELETE FROM dishes; COMMIT;", "begins or ends a transaction"],
+    ["DELETE FROM dishes;--> statement-breakpoint\n/* done */ commit", "begins or ends"],
+    [child, "left 1 broken references"],
+  ] as const) {
+    writeFileSync(path, `${adds}--> statement-breakpoint\n${text}`);
+    expect(start(dir)).toContain(why);
+    expect(live(dir)).toEqual(had);
+    expect(readFileSync(copy)).toEqual(kept);
+  }
+  // A yes that cannot be written down is not used, and the copy stays the one from before.
+  writeFileSync(path, "DELETE FROM dishes WHERE id = 2;--> statement-breakpoint\n".concat(adds));
+  const agreed = word(start(dir));
+  mkdirSync(join(dir, "live/db/agreed-deletes"));
+  expect(start(dir, "live", agreed)).not.toBe("");
+  expect(live(dir)).toEqual(had);
+  expect(readFileSync(copy)).toEqual(kept);
+  rmSync(join(dir, "live/db/agreed-deletes"), { recursive: true });
+  // The words in a text, or a trigger's own end, are no such statement.
+  writeFileSync(
+    path,
+    `${adds}--> statement-breakpoint\nCREATE TRIGGER t AFTER INSERT ON dishes BEGIN SELECT 1; END;--> statement-breakpoint\nUPDATE dishes SET place = 'x; COMMIT' WHERE id = 1;--> statement-breakpoint\nALTER TABLE "dishes" RENAME COLUMN "budget" TO "cost";`,
+  );
+  const meta = join(dir, `drizzle/meta/000${projectMigrations(dir).length - 1}_snapshot.json`);
+  writeFileSync(meta, readFileSync(meta, "utf8").replaceAll('"budget"', '"cost"'));
+  expect(start(dir)).toBe("");
+  expect(live(dir)[1]).toMatchObject({ id: 2, cost: "2400" });
+});
+
+test("a yes given for a column that turned out empty is used up all the same", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const file = join(dir, "live/db/app.db");
+  const backup = join(dir, "live/backup.db");
+  sql(file, `VACUUM INTO '${backup}'`);
+  const leaves =
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nUPDATE dishes SET budget = NULL;";
+  writeFileSync(join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`), leaves);
+  const agreed = word(start(dir));
+  sql(file, "UPDATE dishes SET budget = NULL");
+  expect(start(dir, "live", agreed)).toBe("");
+  for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+  cpSync(backup, file);
+  expect(start(dir, "live", agreed)).toContain("This version deletes dishes.budget (1 record)");
 });
 
 test("a column that goes empty starts without a question", async () => {
