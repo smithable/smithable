@@ -30,19 +30,29 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
+import { addedByHand, reopenDatabase } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
+import { otherData, startApp } from "./pending-first.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
+import { publishDrops } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
-import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
+import {
+  keyOf,
+  nothingSql,
+  projectMigrations,
+  sayTakenBack,
+  tablesAt,
+  takesBackLine,
+} from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import {
   changeTree,
@@ -132,6 +142,12 @@ export interface MigrationPlan {
   apply: boolean;
   /** Run a change and its undo as well, which are else not run: a trial on real records. */
   trial?: boolean;
+  /** How many migrations the project had when what waited was run (pending-first.ts): no more come with this one. */
+  before?: number;
+  /** Existing migrations verified on both databases when an undo intentionally restores a snapshot. */
+  replay?: { from: number; hashes: string[] };
+  /** Set by the tools: the change's own migrations as they were written, after the `from` before them. */
+  listed?: { from: number; hashes: string[] };
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
   /**
@@ -149,8 +165,9 @@ export function generateProject(dir: string, io: Io, flags: GenerateFlags): Prom
 /** A CLI writer without an authored operation must first take the explicit upgrade path. */
 export function generateStandalone(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   const instruction = runtimeUpgradeInstruction(dir);
-  if (!instruction) return generate(dir, io, flags);
-  io.err(`${instruction}\n`);
+  const stops = instruction ?? otherData(dir);
+  if (!stops) return generate(dir, io, flags);
+  io.err(`${stops}\n`);
   return Promise.resolve(1);
 }
 
@@ -551,6 +568,12 @@ export async function runTools(
         );
         return 1;
       }
+      if (migration?.before !== undefined && migration.before !== known) {
+        io.err(
+          "Migrations of somebody else came in while the change was being made. Nothing was applied; make the change again.\n",
+        );
+        return 1;
+      }
       const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
       const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
@@ -573,6 +596,18 @@ export async function runTools(
           return true;
         });
         if (!whole) return 1;
+      }
+      if (migration) {
+        const from = migration.replay?.from ?? known;
+        const hashes = migrationHashes(dir);
+        if (
+          migration.replay &&
+          hashes.slice(from, known).join() !== migration.replay.hashes.join()
+        ) {
+          io.err("The snapshot's migrations no longer match the project. Nothing was applied.\n");
+          return 1;
+        }
+        migration.listed = { from, hashes: hashes.slice(from) };
       }
     } finally {
       finish?.();
@@ -604,11 +639,40 @@ export async function applyPending(
   migration?: MigrationPlan,
 ): Promise<boolean> {
   // Here, or (undefined) by the app's own database module, in a process of its own.
-  const applied = await steps.applyMigrations(migration);
+  const other = otherData(dir);
+  if (other) {
+    io.err(`${other}\n`);
+    return false;
+  }
+  // What was added by hand (a trigger, a column) the change's own SQL knows nothing of and may
+  // delete: then always the app's own, which looks. Else only what the change is about can go.
+  let hand = addedByHand(dir);
+  const applied = hand ? undefined : await steps.applyMigrations(migration);
+  // A dev server that met the migration first refused to start on it, and stays so until told.
+  if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
   if (applied !== undefined) return applied;
-  const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
-  if (exec(command, args, dir) !== 0) {
-    io.err("`pnpm exec tsx src/db/index.ts` failed.\n");
+  // What was there before the change has run or was refused (pending-first.ts): this is the change's
+  // own, which its owner agreed to.
+  let ran = startApp(dir, undefined, migration?.listed);
+  // Looked at again: it may have been added since. What comes after this changes the list, and is refused.
+  if (typeof ran === "object") hand = addedByHand(dir);
+  if (typeof ran === "object" && hand) {
+    const own = new Set([
+      ...publishDrops(dir, hand.applied).flatMap((d) => (d.some ? [] : [keyOf(d)])),
+      ...(hand.what === "a column" ? hand.made : []),
+    ]);
+    if (!(ran.word.split(":")[1] ?? "").split(",").every((name) => own.has(name))) {
+      io.err(
+        `This change would also delete ${ran.says} in your development database, which does not come back: something was added there by hand (${hand.what}) that the change knows nothing of. The change is stopped and nothing was deleted. Take that out of the database, or make it part of the app, and try again.\n`,
+      );
+      return false;
+    }
+  }
+  if (typeof ran === "object") ran = startApp(dir, ran.word, migration?.listed);
+  if (ran !== true) {
+    io.err(
+      `${typeof ran === "string" ? `${ran}\n` : ""}\`pnpm exec tsx src/db/index.ts\` failed.\n`,
+    );
     return false;
   }
   // The app's own startup ran them in a process of its own: success only once a read-only
@@ -617,6 +681,10 @@ export async function applyPending(
   io.err("Could not confirm that every migration was applied; the change is stopped.\n");
   return false;
 }
+
+/** The project's migrations by their content, as the migrator names them. */
+const migrationHashes = (dir: string) =>
+  projectMigrations(dir).map(({ tag }) => hash(readFileSync(join(dir, "drizzle", `${tag}.sql`))));
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

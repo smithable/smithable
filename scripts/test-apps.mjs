@@ -12345,7 +12345,13 @@ async function mcpFlow(dir) {
         if (!readFileSync(join(dir, "smithable.yml"), "utf8").includes("      linkedin: url\n"))
           throw new Error("not in the spec");
         run("pnpm", ["typecheck"], dir);
-        await call("smithable_undo", {});
+        // The field may be published: what goes there is said, and its plan is the yes to it.
+        const asked = await client.callTool({ name: "smithable_undo", arguments: {} });
+        const said = asked.content[0].text;
+        const plan = /plan: "([0-9a-f]{12})"/.exec(said)?.[1];
+        if (!asked.isError || !said.includes("deletes the linkedin values on customers") || !plan)
+          throw new Error(`the undo did not ask: ${said}`);
+        await call("smithable_undo", { confirm: true, plan });
         if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("linkedin"))
           throw new Error("undo kept the field");
       } finally {
