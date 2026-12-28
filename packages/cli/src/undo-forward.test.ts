@@ -490,6 +490,44 @@ test("an undo gives the database what somebody else's migration added", async ()
   expect(publish(dir, "data")).toBe("");
 });
 
+test("Undo restores the saved database when the latest migration is listed twice", async () => {
+  const dir = await project();
+  const file = databasePath(dir);
+  const rows = () => sql(file, "SELECT * FROM dishes ORDER BY id");
+  const ledger = () =>
+    sql(file, "SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid");
+  const before = rows();
+  const fields = { ...START, budget: "string" };
+  const recorded = { op: "addField", args: { model: "Dish", field: "budget", type: "string" } };
+  await change(dir, fields, recorded);
+  const applied = ledger();
+  sql(
+    file,
+    "INSERT INTO __drizzle_migrations (hash, created_at) SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid DESC LIMIT 1",
+  );
+  sql(file, "INSERT INTO dishes (name, allergens, budget) VALUES ('Stew', 'nuts', '2400')");
+  const doubled = [ledger(), rows()];
+  const asked = captureIo();
+  expect(await undoLatest(dir, asked)).toBe(1);
+  expect(asked.stderr).toContain("drops 1 record added");
+  expect([ledger(), rows()]).toEqual(doubled);
+  const newest = "SELECT hash FROM __drizzle_migrations ORDER BY rowid DESC LIMIT 1";
+  sql(file, `UPDATE __drizzle_migrations SET created_at = created_at + 1 WHERE hash = (${newest})`);
+  const changed = [ledger(), rows()];
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  const refused = captureIo();
+  expect(await undoLatest(dir, refused, { yes: true })).toBe(1);
+  expect(refused.stderr).toContain("could not verify the migrations it would replay");
+  expect([ledger(), rows()]).toEqual(changed);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  sql(file, `UPDATE __drizzle_migrations SET created_at = created_at - 1 WHERE hash = (${newest})`);
+  const undo = captureIo();
+  expect(await undoLatest(dir, undo, { yes: true }), undo.stderr).toBe(0);
+  expect(rows()).toEqual(before);
+  expect(ledger()).toHaveLength(applied.length + 1);
+  expect(ledger().slice(0, -1)).toEqual(applied);
+});
+
 test("an undo with somebody else's migration after the change says which values go, and asks", async () => {
   const dir = await project();
   cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });

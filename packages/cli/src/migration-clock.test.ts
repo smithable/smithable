@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { databasePath, snapshotBeforeRepeat } from "./database.js";
+import { databasePath, replayedMigrations, snapshotBeforeRepeat } from "./database.js";
 import { raiseJournalTimes } from "./generate.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 import { captureIo } from "./test-io.js";
@@ -139,8 +139,11 @@ test("a list whose end is applied once more has a code of its own, with a new mi
 });
 
 test("a copy is a way out only when it is from before the migration came twice", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "repeated-migrations-"));
-  dirs.push(dir);
+  const dir = app([
+    ["a", 100],
+    ["b", 200],
+    ["c", 300],
+  ]);
   const { DatabaseSync } = await import("node:sqlite");
   const put = (path: string, tags?: string) => {
     mkdirSync(join(path, ".."), { recursive: true });
@@ -155,6 +158,7 @@ test("a copy is a way out only when it is from before the migration came twice",
   for (const [now, before, helps, known = 2] of [
     ["a b b", "a", true],
     ["a b c b c", "a b", true, 3],
+    ["a b c b c", "a b c b", false, 3],
     // A migration was waiting before the refused change.
     ["a b b", "a", false, 3],
     // Saved after it: the newest change is a later one.
@@ -173,6 +177,20 @@ test("a copy is a way out only when it is from before the migration came twice",
   }
   expect(snapshotBeforeRepeat(dir, "gone", 2)).toBe(false);
   expect(existsSync(copy("gone"))).toBe(false);
+
+  put(copy("current"), "a b c b c");
+  put(copy("s"), "a b");
+  expect(replayedMigrations(dir, "s", "current")).toEqual({
+    from: 2,
+    hashes: [row("c", 300).hash],
+  });
+  put(copy("s"), "a b c b");
+  expect(replayedMigrations(dir, "s", "current")).toBeUndefined();
+  put(copy("s"), "a b");
+  put(copy("current"), "a b x b x");
+  expect(replayedMigrations(dir, "s", "current")).toBeUndefined();
+  put(copy("current"), "a b b");
+  expect(replayedMigrations(dir, "s", "current")).toBeUndefined();
 });
 
 /** An app with stubs for better-sqlite3 and drizzle-orm, and a journal of `entries` (tag, when). */
