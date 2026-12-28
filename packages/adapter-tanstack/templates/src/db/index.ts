@@ -156,7 +156,7 @@ function putBack(applied: number) {
 function applyPending() {
   const run = toRun();
   const { applied, files, skipped } = run;
-  const expected = process.env.SMITHABLE_CHANGE_MIGRATIONS;
+  const expected = process.env.APP_CHANGE_MIGRATIONS;
   // Another database is neither looked at nor copied, so none is opened: said before anything runs.
   for (const [i, file] of files.entries())
     if (

@@ -67,6 +67,7 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 | `PORT` | `3000` | The port the server listens on. |
 | `DATA_DIR` | `data` | The folder with the database, uploads and outboxes (`/data` in the image). |
 | `MIGRATION_DELETES` | none | Agrees to what a new version deletes or changes in saved records, as its log shows it when it stops for that. It counts once, for that version on that database. |
+| `APP_CHANGE_MIGRATIONS` | none | Set by the CLI during development changes so the app can verify that the pending migrations still match the approved plan. |
 | `TRUST_PROXY` | off | `1` behind a proxy you run: the visitor's address and host are read from its `X-Forwarded-For` (last hop) and `X-Forwarded-Host`. Leave it off when the app is reached directly, or anyone could claim any address. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | none | An egress proxy for the app's outgoing calls (connections, SMS, payments, the assistant). Without one, the app checks each address itself and refuses its own machine and private networks. |
 | `NODE_ENV` | `production` in the image | In production, each mail kept in the outbox for want of mail settings is also logged as a warning. |

@@ -25,13 +25,13 @@ export function startApp(
 ): Loss | true | string {
   if (
     listed &&
-    !readFileSync(join(dir, "src/db/index.ts"), "utf8").includes("SMITHABLE_CHANGE_MIGRATIONS")
+    !readFileSync(join(dir, "src/db/index.ts"), "utf8").includes("APP_CHANGE_MIGRATIONS")
   )
     return "The app's start cannot check the change's migration baseline. Regenerate the app before trying again.";
   const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
   const { code, said } = execSaid(command, args, dir, {
     ...(agreed !== undefined || listed ? { MIGRATION_DELETES: agreed ?? "" } : {}),
-    ...(listed ? { SMITHABLE_CHANGE_MIGRATIONS: JSON.stringify(listed) } : {}),
+    ...(listed ? { APP_CHANGE_MIGRATIONS: JSON.stringify(listed) } : {}),
   });
   if (code === 0) return true;
   const [, says, word] = ASKS.exec(said) ?? [];
