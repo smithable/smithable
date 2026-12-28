@@ -32,9 +32,15 @@ export function shadeFor(pixels: ArrayLike<number>): number {
 
 /** How dark the shade must be for the words of an element, as the picture is cropped to its place. */
 function needed(words: Element, picture: HTMLImageElement): number {
-  const place = picture.offsetParent?.getBoundingClientRect();
+  const around = picture.offsetParent as HTMLElement | null;
+  const place = around?.getBoundingClientRect();
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!place || !context) return FULL;
+  // Also while they lean back together as the page scrolls on (styles.css, --hero-recede).
+  if (!around || !place || !context || Math.abs(place.width - around.offsetWidth) > 1) return FULL;
+  // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave): from their place
+  // at rest, all of that way counts.
+  const risen = Number.parseFloat(getComputedStyle(words).translate.split(" ")[1] ?? "") || 0;
+  const way = words.getAnimations().length ? 96 : 0;
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
   const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
@@ -55,12 +61,13 @@ function needed(words: Element, picture: HTMLImageElement): number {
     for (const line of range.getClientRects()) {
       if (line.width <= 1) continue;
       // Two pixels more on each side, for the letters' own reach.
-      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4];
+      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4 + way];
       Object.assign(context.canvas, { width: w, height: h });
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
-      context.drawImage(picture, left - line.left + 2, top - line.top + 2, drawnWidth, drawnHeight);
+      const above = top - (line.top - risen) + 2 + way;
+      context.drawImage(picture, left - line.left + 2, above, drawnWidth, drawnHeight);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
     }
   }
@@ -84,7 +91,9 @@ export function WordShade({ film }: { film?: boolean }) {
       ?.querySelector<HTMLImageElement>("img.object-cover");
     if (film || !words || !picture) return setShade(FULL);
     const measure = () => {
-      if (!picture.complete || !picture.naturalWidth) return;
+      if (!picture.complete) return;
+      // One that did not come leaves the page's own ground, which may be white.
+      if (!picture.naturalWidth) return setShade(FULL);
       try {
         setShade(needed(words, picture));
       } catch {
@@ -95,13 +104,13 @@ export function WordShade({ film }: { film?: boolean }) {
     const sizes = new ResizeObserver(measure);
     sizes.observe(words);
     sizes.observe(picture);
-    picture.addEventListener("load", measure);
+    for (const end of ["load", "error"]) picture.addEventListener(end, measure);
     // A font that comes late moves the lines, in a block that may keep its size.
     document.fonts.addEventListener("loadingdone", measure);
     return () => {
       document.fonts.removeEventListener("loadingdone", measure);
       sizes.disconnect();
-      picture.removeEventListener("load", measure);
+      for (const end of ["load", "error"]) picture.removeEventListener(end, measure);
     };
   });
   return (
