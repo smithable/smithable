@@ -78,7 +78,6 @@ export interface GenContext {
  * schema and operations: generateApp runs each and adds app-wide files around them.
  */
 export interface SectionGenerator {
-  key: string;
   /** Kit files only apps that use this part need (sign-in, a page pattern), and whether this one does. */
   kit?: { files: string[]; used(ctx: GenContext): boolean }[];
   files(ctx: GenContext): GeneratedFile[];
