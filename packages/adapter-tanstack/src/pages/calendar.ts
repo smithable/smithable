@@ -138,9 +138,11 @@ function calendarCode(
 
   // Other records the calendar reads that visitors may not: left out for them, the rest stays. When
   // the calendar's own are such, the page refuses them before anything is read.
-  const closed = closedToVisitors(page, model, ctx.auth);
+  // A part beside a kind's own: a role that opens the page may not read what it shows.
+  const beside = !!section && page.sections.some((s) => s.own);
+  const closed = beside || closedToVisitors(page, model, ctx.auth);
   const refusable = (target: ModelIR) => {
-    if (closed || !closedToVisitors(page, target, ctx.auth)) return false;
+    if (!beside && (closed || !closedToVisitors(page, target, ctx.auth))) return false;
     imports.add("#/kit/access", "unlessRefused");
     return true;
   };
@@ -445,11 +447,9 @@ function ${component}() {
 `;
 }
 
-/** The parts of a page drawn as a calendar. Records beside a kind's own page are not drawn yet. */
+/** The parts of a page drawn as a calendar. */
 export const calendarSections = (page: PageIR): LandingSection[] =>
-  page.pattern.kind === "landing" || page.pattern.kind === "sections"
-    ? partSections(page).filter((s) => s.model && s.view === "calendar" && s.starts)
-    : [];
+  partSections(page).filter((s) => s.model && s.view === "calendar" && s.starts);
 
 /**
  * A records section drawn as a calendar (page-sections.md §2). A model with a calendar page placed
@@ -468,7 +468,9 @@ export function sectionCalendar(
     (p) =>
       p.pattern.kind === "calendar" && p.pattern.model === model && p.pattern.starts === starts,
   );
-  const first = calendarSections(page)[0]?.name === section.name;
+  // Beside a kind's own part every calendar's keys carry its name, never to meet the kind's own.
+  const first =
+    !page.sections.some((s) => s.own) && calendarSections(page)[0]?.name === section.name;
   const fn = `get${pascal(page.id)}${pascal(section.name)}Range`;
   const { closed, view, keys, member, inAddress, code, element } = calendarCode(
     page,

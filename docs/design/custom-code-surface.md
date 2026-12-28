@@ -47,6 +47,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 |---|---|---|
 | **Records** | `#/generated/use/<model>.server`: `list`, `first`, `get`, `create`, `update`, `remove`, `saved` and `toggleSaved` where the model has them; the types of its record, values and condition | read and write that model, as the caller may |
 | **Several at once** | `#/generated/use/together.server`: `together` | the same, all or nothing |
+| **Timer steps** | `#/kit/timer-work.server`: `step`, in apps with a custom clock timer | keep a named block’s value across retries of that timer run |
 | **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |

@@ -4,6 +4,7 @@
 import { isScalar, isSeq, type ParsedNode } from "yaml";
 import { type At, mapEntries, type ParseContext } from "./context.js";
 import type { YamlEditor } from "./edit.js";
+import { valueTypeOf } from "./formula.js";
 import { type Condition, conditionFits, type FieldIR, type ModelIR, referenceWant } from "./ir.js";
 import { article } from "./naming.js";
 import { plainly, plainMissingIn } from "./plain.js";
@@ -102,7 +103,29 @@ export function conditionProblem(
     };
   }
   const said = Array.isArray(wanted) ? "a list" : JSON.stringify(wanted);
-  return { code: "invalid-where", message: unfit(field, what, said, computed, reference) };
+  const hint = computed ? compareHint(field) : undefined;
+  return {
+    code: "invalid-where",
+    message: unfit(field, what, said, computed, reference),
+    ...(hint ? { hint } : {}),
+  };
+}
+
+/** For a number or a date, where a computed field may be named: the yes/no field that compares it. */
+function compareHint(field: FieldIR): string | undefined {
+  const { name } = field;
+  const type = valueTypeOf(field);
+  const test =
+    type === "number"
+      ? `${name} > 100`
+      : type === "date"
+        ? `${name} < TODAY()`
+        : type === "datetime"
+          ? `${name} < NOW()`
+          : undefined;
+  return test
+    ? `To compare it, add a computed yes/no field, like large: { type: bool, formula: ${test} }, and write { large: true } here.`
+    : undefined;
 }
 
 /** What a condition on this field takes, and what was written instead (`said`). */
