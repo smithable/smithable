@@ -345,3 +345,67 @@ test("nothing in this repository starts a release of smithable.ai", () => {
   assert.deepEqual(lines, []);
   assert.match("gh workflow run images.yml --repo smithable/smithable-cloud --ref main", starts);
 });
+
+// T6295: a short fault at GitHub is tried again, and nothing that tests the change is.
+const whole = (step) =>
+  step.uses?.startsWith("actions/checkout@") && String(step.with?.["fetch-depth"]).includes("0");
+
+test("only a checkout, an upload tried again and figures to read may fail without failing their job", () => {
+  const allowed = Object.entries(jobs).flatMap(([job, { steps = [], ...rest }]) => {
+    assert.equal(rest["continue-on-error"], undefined, job);
+    return steps
+      .filter((step) => step["continue-on-error"] !== undefined && !whole(step))
+      .map((step) => `${job}: ${step.id ?? step.name}`);
+  });
+  assert.deepEqual(allowed, [
+    "full-apps: spec1",
+    "full-apps: spec2",
+    "full-studio: Save burst timings",
+  ]);
+});
+
+test("a lost upload of the spec checks is tried under new names, and all three lost is red", () => {
+  const uploads = jobs["full-apps"].steps.filter((step) =>
+    step.with?.name?.startsWith("spec-checks-"),
+  );
+  assert.equal(uploads.length, 3);
+  assert.equal(new Set(uploads.map((step) => step.with.name)).size, 3);
+  for (const step of uploads) {
+    assert.equal(step.uses, uploads[0].uses);
+    assert.deepEqual({ ...step.with, name: "" }, { ...uploads[0].with, name: "" });
+    assert.equal(step.with["if-no-files-found"], "error");
+    assert.ok(step["timeout-minutes"] <= 2);
+  }
+  assert.equal(uploads[0].if, undefined);
+  assert.equal(uploads[1].if, `steps.${uploads[0].id}.outcome == 'failure'`);
+  assert.equal(uploads[2].if, `steps.${uploads[1].id}.outcome == 'failure'`);
+  assert.equal(uploads[2]["continue-on-error"], undefined);
+});
+
+test("every checkout of the whole history has a limit and one more try", () => {
+  const seen = [];
+  for (const [name, job] of Object.entries(jobs)) {
+    const at = (job.steps ?? []).flatMap((step, i) => (whole(step) ? [i] : []));
+    if (!at.length) continue;
+    seen.push(name);
+    assert.deepEqual(at, [0, 1], name);
+    const [first, second] = job.steps;
+    assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`, name);
+    assert.equal(first.if, undefined, name);
+    assert.equal(first["continue-on-error"], true, name);
+    assert.equal(second["continue-on-error"], undefined, name);
+    assert.equal(second.uses, first.uses, name);
+    assert.deepEqual(second.with, first.with, name);
+    assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < job["timeout-minutes"], name);
+  }
+  assert.deepEqual(seen, [
+    "scope",
+    "secrets",
+    "policy",
+    "lint",
+    "build",
+    "units",
+    "site",
+    "full-plan",
+  ]);
+});
