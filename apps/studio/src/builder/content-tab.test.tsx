@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { SpecForm } from "./SpecForm";
-import { alternativeFor, controlOf, labelOf } from "./spec-form";
+import { alternativeFor, controlOf, kindLabel, labelOf } from "./spec-form";
 import { schemaAt } from "./spec-schema";
 
 // The Content tab lists every text the content file has, a landing page's section texts and
@@ -95,7 +95,9 @@ for (const [at, content] of Object.entries(files)) {
       }
       const schema = schemaAt(root, shown, steps);
       return escaped(
-        control?.kind === "entries" || !schema ? humanize(last) : labelOf(last, schema),
+        control?.kind === "entries" || !schema
+          ? humanize(last)
+          : (kindLabel(steps, "smithable.content.yml") ?? labelOf(last, schema)),
       );
     };
     const holding = (path: string, text: string) =>
@@ -110,3 +112,22 @@ for (const [at, content] of Object.entries(files)) {
     expect(missing).toEqual([]);
   });
 }
+
+const form = (files: Record<string, string>, part: "spec" | "content") =>
+  renderToStaticMarkup(
+    <SpecForm files={files as never} run={(async () => ({})) as never} parts={[part]} />,
+  );
+
+test("the privacy page's own text has a label of its own", () => {
+  const content = "smithableContent: 0.1\npages:\n  privacy:\n    custom: It counts the berths.\n";
+  const html = form({ content }, "content");
+  expect(html).toMatch(/<input aria-label="Your own text"[^>]*value="It counts the berths\."/);
+  expect(html).not.toContain("A page of your own, in code");
+});
+
+test("the page kind keeps its label, on a page named privacy too", () => {
+  const spec = "smithable: 0.1\napp: { name: Desk }\npages:\n  privacy: { custom: Notes }\n";
+  const html = form({ spec }, "spec");
+  expect(html).toContain("A page of your own, in code");
+  expect(html).not.toContain("Your own text");
+});
