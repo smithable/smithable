@@ -1488,6 +1488,43 @@ try {
         // Changes is closed here, so its stop is left out: three stops.
         if (docked.join() !== "preview,behavior,change")
           throw new Error(`docked tour: ${docked.join()}`);
+        // With Code mode on the shown change has its Code step too (T2418). The change is the
+        // tour's own notes field, made and undone once more.
+        await fresh.reload();
+        await codeModeOnIn(fresh);
+        const kept = readFileSync(join(dir, "smithable.yml"), "utf8");
+        await openStudioGuide(fresh);
+        const press = (name) => card.getByRole("button", { name, exact: true }).click();
+        for (const stop of ["preview", "behavior", "change"]) {
+          await fresh
+            .locator(`[data-guide-card="${stop}"]`)
+            .waitFor({ state: "attached", timeout: 20000 * P });
+          await press("Next");
+        }
+        await press("Yes");
+        for (const place of ["shown-smith", "shown-byHand", "shown-code"]) {
+          await fresh
+            .locator(`[data-guide-lit="${place}"]`)
+            .waitFor({ state: "attached", timeout: 30000 * P });
+          await press("Next");
+        }
+        // As above: the undo of a shown field asks first.
+        await press("Undo");
+        await fresh
+          .getByRole("alert")
+          .getByRole("button", { name: "Undo anyway", exact: true })
+          .click({ timeout: 30000 * P });
+        for (
+          let i = 0;
+          i < 300 * P && readFileSync(join(dir, "smithable.yml"), "utf8") !== kept;
+          i++
+        )
+          await new Promise((r) => setTimeout(r, 100));
+        if (readFileSync(join(dir, "smithable.yml"), "utf8") !== kept)
+          throw new Error("Undo left the Code step's field");
+        // Code mode off again, as this browser had it.
+        await openSettings(fresh);
+        await fresh.locator("[data-part=code-mode]").uncheck();
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
         throw error;
