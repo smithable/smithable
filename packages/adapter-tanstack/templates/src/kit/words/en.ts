@@ -185,6 +185,7 @@ export const w = {
     arrivedLate: "records added or changed too late",
     back: "back",
     because: "because",
+    blocked: "could not be taken back",
     by: "by",
     call: "call",
     column: "column",

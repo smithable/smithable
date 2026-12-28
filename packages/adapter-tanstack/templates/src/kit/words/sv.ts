@@ -189,6 +189,7 @@ export const w = {
     arrivedLate: "poster som lades till eller ändrades för sent",
     back: "tillbaka",
     because: "på grund av",
+    blocked: "kunde inte tas tillbaka",
     by: "genom",
     call: "anrop",
     column: "kolumn",
