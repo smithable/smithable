@@ -44,10 +44,9 @@ export function dropsBetween(
 
 /** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
 const plain = (name: string) =>
-  encodeURIComponent(name).replace(
-    /[.!~*'()]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
+  encodeURIComponent(name)
+    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+    .toLowerCase();
 
 /** The names of a shape: each table, and each column as `table.column`. */
 const namesIn = (tables: Tables): string[] =>
@@ -90,6 +89,8 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
+  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
+  let temporary = false;
   for (const i of open) {
     // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql ?? "")
@@ -103,16 +104,21 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       )
       .replace(/[^ -~\s]+/g, encodeURIComponent)
       .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "");
+      .replace(/\bmain ?\. ?/gi, "")
+      .toLowerCase();
+    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
+      sql,
+    );
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
+      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       // One on the name went before the rename.
       drop(now);
+      if (temporary) drop(from);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);

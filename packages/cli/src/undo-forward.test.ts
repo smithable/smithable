@@ -883,6 +883,30 @@ test("a binary id tells records apart, an empty mark is no trash, and a quoted n
   expect(start(dir)).toBe("");
 });
 
+test("a temporary table, a changed id and capital letters hide nothing, and a rename in capitals asks nothing", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a'), (2, 'b')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(
+    path,
+    `${first}CREATE TEMP TABLE notes (id INTEGER PRIMARY KEY, body TEXT); ALTER TABLE notes RENAME TO archive; CREATE TABLE main.archive (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO main.archive SELECT * FROM main.notes; UPDATE main.notes SET body = NULL;`,
+  );
+  expect(start(dir)).toContain("This version deletes notes (2 records)");
+  writeFileSync(
+    path,
+    `${first}DELETE FROM notes WHERE id = 1; UPDATE notes SET id = 3, body = NULL WHERE id = 2;`,
+  );
+  expect(start(dir)).toContain("notes.body (");
+  writeFileSync(path, `${first}ALTER TABLE Notes DROP COLUMN BODY;`);
+  expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
+  writeFileSync(path, `${first}ALTER TABLE NOTES RENAME COLUMN BODY TO words;`);
+  expect(start(dir)).toBe("");
+});
+
 test("names with a dot, a comma or a colon are asked about and agreed to, and records no id tells apart are counted", async () => {
   const dir = await filled(false);
   await pulled(dir, { ...EXTRA, place: "string" });
@@ -900,7 +924,7 @@ test("names with a dot, a comma or a colon are asked about and agreed to, and re
   writeFileSync(join(dir, "live/db/before-migration.db.new"), "part");
   const said = start(dir);
   expect(said).toContain("This version deletes sales.notes.cost,net:1 (1 record), and");
-  expect(word(said)).toMatch(/:sales%2Enotes\.cost%2Cnet%3A1$/);
+  expect(word(said)).toMatch(/:sales%2enotes\.cost%2cnet%3a1$/);
   expect(existsSync(join(dir, "live/db/before-migration.db.new"))).toBe(false);
   // Agreed to by way of a link to the database, the yes is used up for the database itself.
   const saved = readFileSync(file);

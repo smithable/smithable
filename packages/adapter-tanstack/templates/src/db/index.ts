@@ -216,12 +216,11 @@ const columnsOf = (handle: Database.Database, table: string) =>
   handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
 
 // A table's name, or a column's after its table's and a dot, with what is not a plain letter, digit
-// or line written as in a link: so no name reads as another, in the SQL, the counts or the setting.
+// or line written as in a link, in small letters as SQLite compares them: so no name reads as another, in the SQL, the counts or the setting.
 const plain = (name: string) =>
-  encodeURIComponent(name).replace(
-    /[.!~*'()]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
+  encodeURIComponent(name)
+    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+    .toLowerCase();
 const columnKey = (table: string, column: string) => `${plain(table)}.${plain(column)}`;
 
 // What the tables hold: their records, and the values (not blank) in each column.
@@ -264,6 +263,7 @@ function survivors(table: string, now: string, trash: boolean) {
     );
     const values = new Map(columns.map((column) => [plain(column), 0]));
     let gone = 0;
+    let all = 0;
     const flags = columns.map((c, i) => `, nullif(${quoted(c)}, '') is not null as c${i}`).join("");
     for (const row of reader
       .prepare(
@@ -273,9 +273,12 @@ function survivors(table: string, now: string, trash: boolean) {
       if (left.has(row.id))
         for (const [i, c] of columns.entries())
           values.set(plain(c), (values.get(plain(c)) ?? 0) + Number(row[`c${i}`]));
-      else if (!row.trashed) gone += 1;
+      else {
+        all += 1;
+        if (!row.trashed) gone += 1;
+      }
     }
-    return { gone, values };
+    return { gone, all, values };
   } finally {
     reader.close();
   }
@@ -317,6 +320,8 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     if (name) goes.push(name);
     for (const [k] of under(key)) names.delete(k);
   };
+  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
+  let temporary = false;
   for (const i of open) {
     // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql.join(";") ?? "")
@@ -329,17 +334,22 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       )
       .replace(/[^ -~\s]+/g, encodeURIComponent)
       .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "");
+      .replace(/\bmain ?\. ?/gi, "")
+      .toLowerCase();
+    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
+      sql,
+    );
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
+      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       drop(now);
+      if (temporary) drop(from);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
@@ -366,7 +376,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       lost.set(name, kept?.gone ?? fewer);
       for (const [column, was] of under(now)) {
         if (column === now) continue;
-        const had = kept?.values.get(was.slice(name.length + 1)) ?? before.get(was) ?? 0;
+        // Records that got another id are not told from those that went: then all values count.
+        const had =
+          (kept?.all === fewer ? kept.values : undefined)?.get(was.slice(name.length + 1)) ??
+          before.get(was) ??
+          0;
         lost.set(was, had - (after.get(column) ?? 0));
       }
     }
