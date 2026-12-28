@@ -48,15 +48,15 @@ interface Studio {
  * stream. Reads and events come in any order; these rules say what is kept.
  *
  * - Every read is numbered as it is asked. An answer to an earlier read than one already taken is
- *   dropped, and its caller gets the newest project instead. A failed read takes no number, so an
- *   earlier one answering after it is taken.
+ *   dropped: it changes nothing and loads nothing, and a caller of `catchUp` gets the newest
+ *   project instead. A failed read takes no number, so an earlier one answering after it is taken.
  * - A failed read says why only while no project has been read; after that, what is shown stays.
- * - Beta facts: a read asked for before the latest "beta" event carries the event's facts, not its
- *   own. The read after a change (`catchUp`) does not ask this.
+ * - What a "making", "waiting" or "beta" event said while a read was going wins over that read's
+ *   answer. A making that the latest event says has ended is not put back.
  * - Waiting requests follow the "waiting" events: a read keeps the page's, except the one after a
  *   reconnect, which takes the server's, since events were missed.
- * - "making", "waiting" and "beta" events change only a project that is shown; before that, only
- *   the beta facts are remembered for the reads on their way.
+ * - "making", "waiting" and "beta" events change a project that is shown; before that, they are
+ *   remembered for the reads on their way.
  * - The stream's first opening asks again only when the first read and the stream were not at the
  *   same point (stream-opened.ts); a later opening always does.
  */
@@ -79,10 +79,13 @@ export function useProjectReads({
   const seen = useRef<string>(undefined);
   const previewRead = useRef<Project>(undefined);
   const previewedChanges = useRef(new Set<string>());
-  // Beta events seen so far: a project read that was asked for before the last one carries the
-  // beta file as it was, and must not bring back an intro its deletion took away (T2423).
-  const betaEvents = useRef(0);
-  const lastBeta = useRef<Project["beta"] | null>(null);
+  // What the events said last, and how many of each were heard: a read asked for before one
+  // carries the older state (a deleted beta.json must not bring its intro back, T2423).
+  const heard = useRef({
+    beta: { count: 0, said: null as Project["beta"] | null },
+    waiting: { count: 0, said: undefined as string[] | undefined },
+    making: { count: 0, said: null as MakingState | null },
+  });
   const lastTextSave = useRef(0);
   const lastRead = useRef<ReadProject>(undefined);
   // Why the project could not be read the first time ("" when nothing said why).
@@ -93,28 +96,42 @@ export function useProjectReads({
     const readAfterTextSave = lastTextSave.current;
     const asked = ++projectReads.current.asked;
     const next = await api.project();
-    if (asked < projectReads.current.accepted && lastRead.current) return lastRead.current;
+    if (asked < projectReads.current.accepted && lastRead.current)
+      return { newest: lastRead.current, dropped: true };
     projectReads.current.accepted = asked;
     const project = readAfterTextSave ? { ...next, readAfterTextSave } : next;
     lastRead.current = project;
-    return project;
+    return { newest: project, dropped: false };
   }, []);
-  const sinceAsked = useCallback(
-    (asked: number) => (next: Project) =>
-      keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
-    [],
-  );
+  /** Called as a read is asked; puts on its answer what the events said while it was going. */
+  const sinceAsked = useCallback(() => {
+    const { beta, waiting, making } = heard.current;
+    const asked = { beta: beta.count, waiting: waiting.count, making: making.count };
+    return (next: Project) => {
+      const now = heard.current;
+      let project = keepNewerBeta(
+        next,
+        now.beta.count === asked.beta ? undefined : { beta: now.beta.said },
+      );
+      if (now.waiting.count !== asked.waiting) project = { ...project, waiting: now.waiting.said };
+      if (now.making.count !== asked.making && now.making.said)
+        project = { ...project, making: now.making.said };
+      return project;
+    };
+  }, []);
   const refresh = useCallback(
     async (quiet = false, eventChange?: string) => {
-      const asked = betaEvents.current;
+      const since = sinceAsked();
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
       // The first time nothing is shown yet, so a read that failed is said.
-      const next = await readProject().catch((error) => {
+      const read = await readProject().catch((error) => {
         if (!lastRead.current) setUnread(whyFailed(error));
       });
-      if (!next) return;
+      if (!read || read.dropped) return;
+      const next = read.newest;
       noticed(next);
-      setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
+      const project = since(next);
+      setProject((p) => keepWaiting(p, project));
       // The preview loads again only when the change touches the page it shows (studio-v2 §2):
       // another kind of record's field leaves it, and the person's place in it, as it is.
       const change = next.trace[0];
@@ -196,20 +213,28 @@ export function useProjectReads({
     read?: (next: ReadProject) => void,
   ) => {
     if (onRead) onRead(++lastTextSave.current);
-    const next = await readProject().catch(() => undefined);
-    if (next) {
-      noticed(next);
-      read?.(next);
-      setProject((p) => keepWaiting(p, next));
+    const since = sinceAsked();
+    const answered = await readProject().catch(() => undefined);
+    if (!answered) return;
+    const { newest, dropped } = answered;
+    if (!dropped) noticed(newest);
+    read?.(newest);
+    if (!dropped) {
+      const project = since(newest);
+      setProject((p) => keepWaiting(p, project));
     }
-    return next;
+    return newest;
   };
 
   useEffect(() => {
     const reconnected = () => {
-      const asked = betaEvents.current;
+      const since = sinceAsked();
       readProject().then(
-        (next) => setProject(sinceAsked(asked)(noticed(next))),
+        ({ newest, dropped }) => {
+          if (dropped) return;
+          const project = since(noticed(newest));
+          setProject(project);
+        },
         () => {},
       );
     };
@@ -227,6 +252,10 @@ export function useProjectReads({
       // The final "changed" brings the replacement project. Keep the making state until that
       // read, so Studio never introduces the placeholder in the gap between the two events.
       else if (event === "making") {
+        heard.current.making = {
+          count: heard.current.making.count + 1,
+          said: (data as MakingState | null) ?? null,
+        };
         if (data) {
           arrivingBuild.current = undefined;
           setProject((p) => p && { ...p, making: data as MakingState });
@@ -238,12 +267,17 @@ export function useProjectReads({
               since: previous.making.since,
             };
         }
-      } else if (event === "waiting")
-        setProject((p) => p && { ...p, waiting: (data as string[] | null) ?? undefined });
+      } else if (event === "waiting") {
+        const said = (data as string[] | null) ?? undefined;
+        heard.current.waiting = { count: heard.current.waiting.count + 1, said };
+        setProject((p) => p && { ...p, waiting: said });
+      }
       // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
       else if (event === "beta") {
-        betaEvents.current++;
-        lastBeta.current = (data as Project["beta"] | null) ?? null;
+        heard.current.beta = {
+          count: heard.current.beta.count + 1,
+          said: (data as Project["beta"] | null) ?? null,
+        };
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
       }
       // After a reconnect: the project as it is now, without reloading the preview.

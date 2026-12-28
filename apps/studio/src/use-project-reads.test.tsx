@@ -78,16 +78,24 @@ function studio() {
   };
 }
 
-test("events before the first read has answered: only the beta facts are kept for it", async () => {
+test("events heard before the first read has answered win over its answer", async () => {
   const s = studio();
   await s.event("making", { since: "now" });
   await s.event("waiting", ["later"]);
   await s.event("beta", null);
   expect(s.shown).toBeUndefined();
   await s.give(0, answer("", { beta: { limit: true }, waiting: ["first"] }));
-  expect(s.shown?.making).toBeUndefined();
-  expect(s.shown?.waiting).toEqual(["first"]);
+  expect(s.shown?.making).toEqual({ since: "now" });
+  expect(s.shown?.waiting).toEqual(["later"]);
   expect(s.shown?.beta).toBeUndefined();
+});
+
+test("a making that ended before the read answered is not put on it", async () => {
+  const s = studio();
+  await s.event("making", { since: "now" });
+  await s.event("making", null);
+  await s.give(0, answer("a"));
+  expect(s.shown?.making).toBeUndefined();
 });
 
 test("a change heard before the first read has answered asks again, and the newer answer stays", async () => {
@@ -101,8 +109,8 @@ test("a change heard before the first read has answered asks again, and the newe
   await s.give(0, answer("a"));
   expect(s.change).toBe("b");
   expect(s.hook.lastRead.current?.trace[0]?.id).toBe("b");
-  // The late answer is taken as a read that brought no new change, which loads it once more.
-  expect(s.reloads).toBe(2);
+  // The late answer is dropped: it does not load the preview once more.
+  expect(s.reloads).toBe(1);
 });
 
 test("two reads that answer in order are both shown", async () => {
@@ -226,7 +234,7 @@ test("a read after a change or an event keeps the page's waiting requests", asyn
   expect(s.shown?.waiting).toEqual(["heard"]);
 });
 
-test("a read asked for before a beta event carries the event's word, except after a change", async () => {
+test("a read asked for before a beta event carries the event's word", async () => {
   const s = studio();
   await s.give(0, answer("a", { beta: { limit: true } }));
   await s.event("changed", { change: "b" });
@@ -236,8 +244,35 @@ test("a read asked for before a beta event carries the event's word, except afte
   await s.run(() => s.hook.catchUp(undefined));
   await s.event("beta", null);
   await s.give(2, answer("c", { beta: { limit: true } }));
-  // The read after a change does not ask what was heard meanwhile: the old facts come back.
-  expect(s.shown?.beta).toEqual({ limit: true });
+  expect(s.change).toBe("c");
+  expect(s.shown?.beta).toBeUndefined();
+});
+
+test("a dropped read after a change still gives its caller the newest project", async () => {
+  const s = studio();
+  await s.give(0, answer("a"));
+  const read = vi.fn();
+  let got: Promise<Project | undefined> | undefined;
+  await s.run(() => {
+    got = s.hook.catchUp(undefined, read);
+  });
+  await s.event("changed", { change: "c" });
+  await s.give(2, answer("c"));
+  await s.give(1, answer("b"));
+  expect(s.change).toBe("c");
+  expect((await got)?.trace[0]?.id).toBe("c");
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({ trace: s.shown?.trace }));
+});
+
+test("a waiting event heard while the read after a reconnect was going wins", async () => {
+  const s = studio();
+  await s.give(0, answer("a", { waiting: ["one"] }));
+  await s.event("open");
+  await s.event("open");
+  await s.event("waiting", ["heard"]);
+  await s.give(1, answer("b", { waiting: ["old"] }));
+  expect(s.change).toBe("b");
+  expect(s.shown?.waiting).toEqual(["heard"]);
 });
 
 test("a read after a change tells its caller, and marks the project with it", async () => {
