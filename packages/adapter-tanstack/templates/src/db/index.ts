@@ -265,6 +265,8 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   };
   // Each migration's columns, by their names after it, before it and in the database.
   const steps = new Map<number, Step>();
+  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
+  let temporary = false;
   for (const i of open) {
     const were = new Map([...names].map(([name, saved]) => [saved, name]));
     // Without texts and comments, and each name written plainly.
@@ -280,6 +282,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "")
       .toLowerCase();
+    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
+      sql,
+    );
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
@@ -290,6 +295,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       drop(now);
+      if (temporary) drop(from);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
