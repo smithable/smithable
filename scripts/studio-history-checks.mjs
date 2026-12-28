@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { passOn } from "./studio-fixture.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
 
 export async function checkStudioHistory(page, phone, evidence) {
@@ -16,7 +17,8 @@ export async function checkStudioHistory(page, phone, evidence) {
   const history = changes.getByRole("list", { name: "Version history", exact: true });
   const rows = history.getByRole("listitem");
   await rows.first().getByText("Current version", { exact: true }).waitFor();
-  assert.equal(before.canRedo, true);
+  // The change undone last is a whole file saved in Code, which Redo cannot make again.
+  assert.equal(before.canRedo, false);
   assert.equal(before.trace[0].isUndo, true);
   assert.deepEqual(
     await history.locator("time").evaluateAll((times) => times.map((time) => time.dateTime)),
@@ -128,15 +130,16 @@ export async function checkStudioHistory(page, phone, evidence) {
     const sent = [];
     await page.route(applyRoute, async (route) => {
       const request = route.request().postDataJSON();
-      const response = await route.fetch();
+      const response = await passOn(route.request());
+      const { status } = response;
       if (request.confirm) {
         sent.push(request);
-        await route.fulfill({ response });
+        await route.fulfill({ status, json: await response.json() });
         return;
       }
       const review = await response.json();
       assert.match(review.plan, /^[0-9a-f]{12}$/);
-      await route.fulfill({ response, json: { ...review, plan: "000000000000" } });
+      await route.fulfill({ status, json: { ...review, plan: "000000000000" } });
     });
     await page.bringToFront();
     await old.getByRole("button", { name: "Apply this version", exact: true }).click();

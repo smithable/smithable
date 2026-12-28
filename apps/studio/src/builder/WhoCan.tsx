@@ -19,21 +19,32 @@ import type { Spec } from "../engine";
 import { Button, cx, Input, Select } from "../ui";
 import { AreaSection } from "./areas";
 import type { Run } from "./ChangeForms";
-import { PendingInput, usePendingEdit } from "./pending-edit";
+import { PendingInput, typed, useBoxText, usePendingEdit } from "./pending-edit";
 import { AREAS } from "./SpecForm";
 import { WhyAccess } from "./WhyAccess";
 import {
+  actionsQuestion,
   adminPage,
   cellSentence,
+  domainsIn,
+  type GrantEdit,
   type GridWarning,
   grantChoices,
   granted,
+  grantQueueOf,
   gridWarnings,
   headerState,
+  ownActionsSentence,
+  roleActions,
   roleSentence,
+  roleWarnings,
+  roleWords,
+  ruleChange,
+  sameDomains,
   ticked,
   visitorSentence,
   warningText,
+  withEdits,
 } from "./who-can";
 
 const GRID_CODES = [
@@ -41,6 +52,7 @@ const GRID_CODES = [
   "role-opens-nothing",
   "public-personal-data",
   "public-page-closed-records",
+  "open-shared-access",
 ];
 
 const PROVIDER_NAMES: Record<(typeof PROVIDERS)[number], string> = {
@@ -54,31 +66,45 @@ export function WhoCan({
   run,
   authText,
   marked,
+  scope,
 }: {
   spec: Spec;
   run: Run;
   /** smithable.auth.yml as written, for the validator's other diagnostics under the grid. */
   authText?: string;
+  /** The project, whose ticks are sent one after the other. */
+  scope: string;
   /** A column to mark for a moment: a role's name, or "anyone" (a click in the summary). */
   marked?: string;
 }) {
   const { ir, auth } = spec;
   const [advanced, setAdvanced] = useAdvanced();
+  // The grants' queue follows the file, the grid open or not: both controls send through it.
+  useEffect(() => {
+    if (auth) grantQueueOf(scope, auth).read(auth);
+  }, [scope, auth]);
   if (!ir || !auth)
     return (
       <p className="p-3 text-sm text-quiet">
-        {ir ? "This app has no smithable.auth.yml." : "The spec has errors; fix them in Code mode."}
+        {ir
+          ? "This app has no sign-in yet. Ask Smith to add it."
+          : "The app's description has a mistake; ask Smith to fix it."}
       </p>
     );
   const others = authText
-    ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).diagnostics.filter(
-        (d) => !GRID_CODES.includes(d.code),
-      )
+    ? [
+        ...new Set(
+          validateAuth({ path: "smithable.auth.yml", text: authText }, ir)
+            .diagnostics.filter((d) => !GRID_CODES.includes(d.code))
+            .map((d) => d.plain?.message ?? "Open Code to review the sign-in and access settings."),
+        ),
+      ]
     : [];
   // Simple first: sign-in, a sentence for each role and for visitors, the roles and Ask; every
   // grant per kind of record, page and action is Advanced, closed until asked for (A 166). Both
   // write the same file.
-  const notes = others.length + gridWarnings(ir, auth).length;
+  const warnings = gridWarnings(ir, auth);
+  const notes = others.length + warnings.length;
   const open = advanced || marked !== undefined;
   return (
     <div className="space-y-6 p-3 text-sm">
@@ -92,7 +118,13 @@ export function WhoCan({
             auth.roles.map((r) => (
               <li key={r.name}>
                 <span className="font-medium">{humanize(plural(r.name))}</span>:{" "}
-                {roleSentence(ir, r.grants)}
+                {roleSentence(ir, r.grants, auth.defaultAccess === "shared")}
+                <OwnActions ir={ir} auth={auth} role={r.name} run={run} scope={scope} />
+                {roleWarnings(warnings, r.name).map((text) => (
+                  <span key={text} role="note" className="block text-xs text-warning">
+                    {text}
+                  </span>
+                ))}
               </li>
             ))}
         </ul>
@@ -106,6 +138,7 @@ export function WhoCan({
         run={run}
         texts={spec.content?.assistant}
         voice={spec.ux?.assistant.voice}
+        dictation={spec.ux?.assistant.dictation}
       />
       <Button
         variant="ghost"
@@ -118,19 +151,75 @@ export function WhoCan({
       </Button>
       {open && (
         <>
-          {auth.signIn !== "none" && <Records auth={auth} run={run} />}
-          <Grid ir={ir} auth={auth} run={run} marked={marked} />
+          {auth.signIn !== "none" && <Records ir={ir} auth={auth} run={run} />}
+          <Grid ir={ir} auth={auth} run={run} marked={marked} scope={scope} />
           <WhyAccess ir={ir} auth={auth} />
           {others.length > 0 && (
             <ul aria-label="Other notes on who can" className="space-y-1 text-xs text-muted">
-              {others.map((d) => (
-                <li key={`${d.code}:${d.message}`}>{d.message}</li>
+              {others.map((note) => (
+                <li key={note}>{note}</li>
               ))}
             </ul>
           )}
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Writes a role's grant when its turn comes, after asking where the role's actions change by more
+ * than the ones ticked (`theirs`); refused, nothing is written and the tick is put back (T3527).
+ */
+const grantWrite =
+  (ir: SpecIR, run: Run, role: string, key: GrantKey, theirs: string[] = []) =>
+  async (names: string[], now: AuthIR) => {
+    const question = key === "actions" ? actionsQuestion(ir, now, role, names, theirs) : undefined;
+    if (question && !confirm(question)) return false;
+    return run("grant", { role, what: key, names });
+  };
+
+/**
+ * What a role runs on its own records without a grant, and the way to stop it: `actions: none`,
+ * which is every action of the role, so that is asked first (T3527).
+ */
+function OwnActions({
+  ir,
+  auth,
+  role,
+  run,
+  scope,
+}: {
+  ir: SpecIR;
+  auth: AuthIR;
+  role: string;
+  run: Run;
+  scope: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const sentence = ownActionsSentence(ir, auth, role);
+  if (!sentence) return null;
+  const stop = async () => {
+    setBusy(true);
+    // In the grid's turn: a tick of the same grant being sent is not written over.
+    await grantQueueOf(scope, auth)
+      .send({ role, key: "actions", change: () => ["none"] }, grantWrite(ir, run, role, "actions"))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span className="block text-xs text-muted">
+      {sentence}
+      {roleActions(ir, auth, role).own.length > 0 && (
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void stop()}
+          className="ml-1 px-1 py-0 text-xs text-accent underline"
+        >
+          Stop all actions for {roleWords(plural(role))}…
+        </Button>
+      )}
+    </span>
   );
 }
 
@@ -176,21 +265,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
+export function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
   const signIn = auth.signIn;
-  const [domains, setDomains] = useState(
-    signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", "),
-  );
-  const domainList = [
-    ...new Set(
-      domains
-        .toLowerCase()
-        .split(/[\s,]+/)
-        .filter((domain) => domain && domain !== "none"),
-    ),
-  ];
   const written = signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", ");
-  usePendingEdit(domainList.join(", ") !== written);
+  // Follows the file, an undo or a change from elsewhere too, until something is typed (T5151).
+  const [domains, setDomains] = useBoxText(written, sameDomains);
   if (signIn === "none")
     return (
       <Block title="Sign-in">
@@ -200,8 +279,9 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
       </Block>
     );
   const saveDomains = () => {
-    if (domainList.join(", ") !== written)
-      void run("setDomains", { domains: domainList.length ? domainList : ["none"] });
+    if (!typed(domains, sameDomains)) return;
+    const list = domainsIn(domains.text);
+    void run("setDomains", { domains: list.length ? list : ["none"] });
   };
   return (
     <Block title="Sign-in">
@@ -245,9 +325,12 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
         <span>Only these email domains</span>
         <Input
           aria-label="Only these email domains"
-          value={domains}
+          value={domains.text}
           placeholder="Any domain"
-          onChange={(e) => setDomains(e.target.value)}
+          onChange={(e) => {
+            const text = e.target.value;
+            setDomains((box) => ({ ...box, text }));
+          }}
           onBlur={saveDomains}
           onKeyDown={(e) => {
             if (e.key === "Enter") saveDomains();
@@ -270,7 +353,20 @@ const RULES: [AuthIR["defaultAccess"], string][] = [
   ["private", "Everyone sees, changes and deletes only their own records"],
 ];
 
-function Records({ auth, run }: { auth: AuthIR; run: Run }) {
+function Records({ ir, auth, run }: { ir: SpecIR; auth: AuthIR; run: Run }) {
+  // Another rule picked and not applied yet: what each role loses or gains is said first (T3272).
+  const [picked, setPicked] = useState<AuthIR["defaultAccess"]>();
+  const [busy, setBusy] = useState(false);
+  const next = picked === auth.defaultAccess ? undefined : picked;
+  usePendingEdit(next !== undefined);
+  const apply = async (access: AuthIR["defaultAccess"]) => {
+    setPicked(access);
+    setBusy(true);
+    await run("setDefaultAccess", { access });
+    setBusy(false);
+    setPicked(undefined);
+  };
+  const changes = next ? ruleChange(ir, auth, next) : [];
   return (
     <Block title="Records">
       <fieldset className="space-y-1">
@@ -280,14 +376,48 @@ function Records({ auth, run }: { auth: AuthIR; run: Run }) {
             <input
               type="radio"
               name="record-rule"
-              checked={auth.defaultAccess === value}
-              onChange={() => void run("setDefaultAccess", { access: value })}
+              checked={(next ?? auth.defaultAccess) === value}
+              disabled={busy}
+              onChange={() => setPicked(value)}
               className="mt-1"
             />
             {text}
           </label>
         ))}
       </fieldset>
+      {next && (
+        <div className="space-y-2 rounded-md border border-line p-2">
+          <div role="status">
+            {changes.length ? (
+              <>
+                <p>This changes who sees what:</p>
+                <ul aria-label="What the rule changes" className="list-disc space-y-1 pl-5">
+                  {changes.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>
+                No role there is today sees more or less by this. A role added later follows it.
+              </p>
+            )}
+          </div>
+          {next === "private" && changes.length > 0 && (
+            <p className="text-xs text-muted">
+              To let a role keep seeing everyone's, tick See for it in the grid afterwards.
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button disabled={busy} onClick={() => void apply(next)}>
+              Change the rule
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setPicked(undefined)}>
+              Keep it as it is
+            </Button>
+          </div>
+        </div>
+      )}
     </Block>
   );
 }
@@ -300,7 +430,34 @@ const ROLE_KINDS: [GrantKey, string][] = [
   ["delete", "Delete"],
 ];
 
-function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; marked?: string }) {
+function Grid({
+  ir,
+  auth: written,
+  run,
+  marked,
+  scope,
+}: {
+  ir: SpecIR;
+  auth: AuthIR;
+  run: Run;
+  marked?: string;
+  scope: string;
+}) {
+  // A tick shows at once and is put back when the change is refused (T3272).
+  const [waiting, setWaiting] = useState<GrantEdit[]>([]);
+  const auth = withEdits(written, waiting);
+  const queue = grantQueueOf(scope, written);
+  const send = async (
+    edit: GrantEdit,
+    write: (names: string[], now: AuthIR) => Promise<boolean>,
+  ) => {
+    setWaiting((now) => [...now, edit]);
+    try {
+      await queue.send(edit, write);
+    } finally {
+      setWaiting((now) => now.filter((e) => e !== edit));
+    }
+  };
   const roles = auth.signIn === "none" ? [] : auth.roles.filter((r) => r.name !== "admin");
   const warnings = gridWarnings(ir, auth);
   const shared = auth.defaultAccess === "shared";
@@ -321,10 +478,18 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
         ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [marked]);
 
-  const grant = (role: string, key: GrantKey, names: string[]) =>
-    void run("grant", { role, what: key, names });
-  const setPublic = (key: "pages" | "read" | "create", list: string[]) =>
-    void run("setPublic", { [key]: list });
+  const grant = (role: string, key: GrantKey, change: GrantEdit["change"]) =>
+    void send({ role, key, change }, grantWrite(ir, run, role, key, actions));
+  /** Opens or closes one name to anyone, in the spec's order. */
+  const setPublic = (key: "pages" | "read" | "create", name: string, on: boolean) =>
+    void send(
+      {
+        key,
+        change: (now) =>
+          grantChoices(ir, key).filter((n) => (n === name ? on : (now ?? []).includes(n))),
+      },
+      (list) => run("setPublic", { [key]: list }),
+    );
   const markOf = (w: (x: GridWarning) => boolean) => warnings.find(w);
 
   /** One role's tick box for a name of a grant. */
@@ -342,6 +507,8 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
     label?: string;
   }) => {
     const on = granted(ir, grants, k, name);
+    // What the role has, the record rule included: the same as its sentence in the summary.
+    const has = granted(ir, grants, k, name, shared);
     const fixed = grants === "all" || (k === "read" && shared);
     const warning =
       (k === "write" || k === "delete") &&
@@ -355,17 +522,15 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
         title={
           k === "read" && shared
             ? "Everyone who signs in sees all records"
-            : cellSentence(role, k, name, on)
+            : cellSentence(roleWords(role), k, name, on)
         }
       >
         <input
           type="checkbox"
-          aria-label={cellSentence(role, k, name, true)}
-          checked={on || (k === "read" && shared)}
+          aria-label={cellSentence(roleWords(role), k, name, true)}
+          checked={has}
           disabled={fixed}
-          onChange={() =>
-            grant(role, k, ticked(ir, grants === "all" ? "all" : grants[k], k, name, !on))
-          }
+          onChange={() => grant(role, k, (now) => ticked(ir, now, k, name, !on))}
         />
         {label && <span className="text-xs">{label}</span>}
         {warning && (
@@ -390,18 +555,31 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
     words: string;
   }) => {
     const state = grants === "all" ? "all" : headerState(ir, grants[k], k);
-    return (
+    const warning = markOf(
+      (w) => w.kind === "write-all-without-read-all" && w.role === role && w.key === k,
+    );
+    const box = (
       <input
         type="checkbox"
-        aria-label={`${role}: ${words}`}
+        aria-label={`${roleWords(role)}: ${words}`}
         title={state === "every" ? "Every one today, not ones added later" : words}
         checked={state === "all"}
         ref={(el) => {
           if (el) el.indeterminate = state === "every";
         }}
         disabled={grants === "all"}
-        onChange={() => grant(role, k, state === "all" ? ["none"] : ["all"])}
+        onChange={() => grant(role, k, () => (state === "all" ? ["none"] : ["all"]))}
       />
+    );
+    return warning ? (
+      <span className="inline-flex items-center gap-1">
+        {box}
+        <span role="note" className="text-xs text-warning" title={warningText(warning)}>
+          ⚠<span className="sr-only">{warningText(warning)}</span>
+        </span>
+      </span>
+    ) : (
+      box
     );
   };
 
@@ -438,20 +616,31 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
 
   return (
     <Block title="Who can">
-      <div className="overflow-x-auto">
+      {/* relative: the notes for screen readers are placed within it, so none widens the panel. */}
+      <div className="relative max-w-full overflow-x-auto">
         <table ref={tableRef} className="min-w-full border-collapse text-sm">
           <thead>
             <tr>
               <th className="sticky left-0 bg-panel px-2 py-1" />
               {roles.map((r) => {
                 const empty = markOf((w) => w.kind === "role-opens-nothing" && w.role === r.name);
+                const open = markOf(
+                  (w) => w.kind === "open-sign-up-reads-all" && w.role === r.name,
+                );
                 return (
                   <th key={r.name} data-column={r.name} className={column(r.name)}>
                     {humanize(r.name)}
-                    {empty && (
-                      <p role="note" className="max-w-40 text-xs font-normal text-warning">
-                        {warningText(empty)}
-                      </p>
+                    {[empty, open].map(
+                      (w) =>
+                        w && (
+                          <p
+                            key={w.kind}
+                            role="note"
+                            className="max-w-40 text-xs font-normal text-warning"
+                          >
+                            {warningText(w)}
+                          </p>
+                        ),
                     )}
                   </th>
                 );
@@ -494,16 +683,7 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
                         type="checkbox"
                         aria-label={cellSentence("Anyone", "pages", page.id, true)}
                         checked={open}
-                        onChange={() =>
-                          setPublic(
-                            "pages",
-                            ir.pages
-                              .map((p) => p.id)
-                              .filter((id) =>
-                                id === page.id ? !open : auth.public.pages.includes(id),
-                              ),
-                          )
-                        }
+                        onChange={() => setPublic("pages", page.id, !open)}
                       />
                       {closed && (
                         <span
@@ -547,13 +727,6 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
               const adds = auth.public.create.includes(name);
               const where = auth.public.readWhere[name];
               const personal = markOf((w) => w.kind === "public-personal-data" && w.model === name);
-              const anyone = (k: "read" | "create", on: boolean) =>
-                setPublic(
-                  k,
-                  ir.models
-                    .map((m) => m.name)
-                    .filter((m) => (m === name ? !on : auth.public[k].includes(m))),
-                );
               return (
                 <tr key={name} className="border-t border-line">
                   <th className="sticky left-0 bg-panel px-2 py-1 text-left font-normal">
@@ -587,7 +760,7 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
                           type="checkbox"
                           aria-label={`Anyone may read ${humanize(plural(name)).toLowerCase()}`}
                           checked={reads}
-                          onChange={() => anyone("read", reads)}
+                          onChange={() => setPublic("read", name, !reads)}
                         />
                         <span className="text-xs">Read</span>
                         {personal && (
@@ -608,7 +781,7 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
                           type="checkbox"
                           aria-label={cellSentence("Anyone", "create", name, true)}
                           checked={adds}
-                          onChange={() => anyone("create", adds)}
+                          onChange={() => setPublic("create", name, !adds)}
                         />
                         <span className="text-xs">Add</span>
                       </label>
@@ -619,7 +792,12 @@ function Grid({ ir, auth, run, marked }: { ir: SpecIR; auth: AuthIR; run: Run; m
                         {Object.entries(where)
                           .map(
                             ([f, v]) =>
-                              `${humanize(f).toLowerCase()} is ${[v].flat().join(" or ")}`,
+                              `${humanize(f).toLowerCase()} is ${[v]
+                                .flat()
+                                .map((x) =>
+                                  /^[A-Za-z]\w*$/.test(String(x)) ? roleWords(String(x)) : x,
+                                )
+                                .join(" or ")}`,
                           )
                           .join(" and ")}
                       </span>
@@ -697,7 +875,7 @@ function Roles({ auth, run }: { auth: AuthIR; run: Run }) {
           <li key={r.name} className="flex items-center gap-2">
             <span className="w-24 shrink-0 font-medium">{humanize(r.name)}</span>
             <PendingInput
-              aria-label={`Description of ${r.name}`}
+              aria-label={`Description of ${humanize(r.name)}`}
               defaultValue={r.description ?? ""}
               onBlur={(e) => {
                 const text = e.target.value.trim();
@@ -716,7 +894,7 @@ function Roles({ auth, run }: { auth: AuthIR; run: Run }) {
                 if (!Object.keys(rest).length) return;
                 if (
                   confirm(
-                    `Remove the ${r.name} role? It loses what it may do here. People who have it keep signing in; change their role on the users page.`,
+                    `Remove the ${roleWords(r.name)} role? It loses what it may do here. People who have it keep signing in; change their role on the users page.`,
                   )
                 )
                   void run("setRoles", { roles: rest, defaultRole: keep(rest) });
@@ -770,10 +948,7 @@ function Roles({ auth, run }: { auth: AuthIR; run: Run }) {
           />
         </div>
       )}
-      <p className="text-xs text-muted">
-        Keys for other programs are not people: set what they reach in Code mode, in
-        smithable.auth.yml (api).
-      </p>
+      <p className="text-xs text-muted">Set what other programs can reach in Code mode.</p>
     </Block>
   );
 }
@@ -787,12 +962,14 @@ function Assistant({
   run,
   texts = {},
   voice = "plain",
+  dictation = false,
 }: {
   auth: AuthIR;
   run: Run;
   /** Its texts (smithable.content.yml) and its voice (smithable.ux.yml). */
   texts?: AssistantTexts;
   voice?: Voice;
+  dictation?: boolean;
 }) {
   const now = auth.assistant;
   const who = !now ? "off" : Array.isArray(now.for) ? "roles" : now.for;
@@ -864,7 +1041,9 @@ function Assistant({
             <div key={key} className="flex items-center justify-between gap-3">
               <span>{TEXT_LABELS[key]}</span>
               <PendingInput
-                aria-label={`Ask's ${key}`}
+                aria-label={
+                  key === "name" ? "Ask's name" : `Ask: ${TEXT_LABELS[key].toLowerCase()}`
+                }
                 defaultValue={texts[key] ?? ""}
                 placeholder={TEXT_HINTS[key]}
                 onBlur={(e) => {
@@ -889,14 +1068,30 @@ function Assistant({
               className="w-56"
             />
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <span>Dictation (microphone)</span>
+            <Select
+              aria-label="Ask's dictation"
+              value={dictation ? "on" : "off"}
+              onChange={(e) => void run("setAssistantDictation", { value: e.target.value })}
+              options={[
+                ["off", "Off"],
+                ["on", "On: people may speak their question"],
+              ]}
+              className="w-56"
+            />
+          </div>
+          <p className="text-xs text-muted">
+            Dictation is off until you switch it on. It adds a microphone for the people who may
+            ask; their browser may send what they say to its maker, which Ask tells them before
+            their first use. It changes nothing about who may ask.
+          </p>
         </>
       )}
       <p className="text-xs text-muted">
-        {who === "anyone"
-          ? "Visitors are answered by the wording rules only, never by a model. "
-          : ""}
-        On the hosted service a question uses the owner's allowance, about €0.001 on the current
-        model; a self-hosted app sets ASSISTANT_URL, ASSISTANT_KEY and ASSISTANT_MODEL.
+        {who === "anyone" && "Visitors get answers from the app's built-in rules. "}
+        On smithable.ai, questions use the app owner's allowance. If you host your own app, connect
+        Ask to an AI service in your server settings.
       </p>
     </Block>
   );

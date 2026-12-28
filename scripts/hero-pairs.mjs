@@ -1,23 +1,38 @@
 // The landing page's spec-to-app hero (smithable.ai): for each starter a few real lines of its
 // smithable.yml ("Code") or of its plain-language summary ("No code"), and the app they make,
 // photographed at the hero's size at 2×. Writes docs/site/brand/hero/pairs.json (starter, tag,
-// lines, caption, picture) and docs/site/brand/hero/<starter>.webp, with a copy in --copy.
-// Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]`. Not part of `check`.
+// lines, caption, picture) and docs/site/brand/hero/<starter>.webp, with a copy in --copy when it is
+// given. No model is called.
+// Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]` (`--lines` only
+// checks every pair's lines). Not part of `check`.
+// `--2x --copy <dir>` takes a round for review at double sharpness instead, as <starter>@2x.png in that
+// folder alone: the site's pictures and pairs.json keep their size and are not written.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateAuth, validateContent, validateSpec } from "../packages/core/dist/index.js";
 import { summarize } from "../packages/index/dist/index.js";
-import { newApp, open, repo, serveDev, signIn } from "./dev-app.mjs";
+import { newApp, open, pictureContext, repo, serveDev, signIn } from "./dev-app.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    copy: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/hero" },
+    copy: { type: "string" },
+    "2x": { type: "boolean", default: false },
+    // Only check every pair's lines, with no app and no browser.
+    lines: { type: "boolean" },
     port: { type: "string", default: process.env.STARTER_SHOTS_PORT ?? "8403" },
   },
 });
+
+const twice = opts["2x"];
+if (twice && !opts.copy)
+  throw new Error("--2x takes a round for review: name its folder with --copy.");
 
 // The pairs in the loop's order, "Code" and "No code" in turn. A "Code" pair names the model and
 // the fields to show, then the page and its keys, each line as the starter has it (comments
@@ -33,7 +48,13 @@ const PAIRS = [
   },
   {
     starter: "invoicing",
-    words: [["model:Invoice", /^Rule: Invoice numbers/]],
+    // At most ten lines: the VAT fields and totals and the numbering rule are left out.
+    words: [
+      [
+        "model:Invoice",
+        /^(Rule: Invoice numbers|- a delivery date|- sent at|- a VAT note|The total excluding VAT|The VAT total)/,
+      ],
+    ],
     shot: ["invoices", "list", "admin"],
     caption: "Invoicely: a freelancer's invoices",
   },
@@ -46,7 +67,7 @@ const PAIRS = [
   },
   {
     starter: "crm",
-    words: [["model:Customer", /owns the customer|trash/]],
+    words: [["model:Customer", /owns the customer|trash|follow ups|merged/]],
     shot: ["customers", "list", "admin"],
     caption: "Acme CRM: customers and their orders",
   },
@@ -144,18 +165,35 @@ const port = Number(opts.port);
 const base = `http://localhost:${port}`;
 const out = join(repo, "docs/site/brand/hero");
 mkdirSync(out, { recursive: true });
-mkdirSync(opts.copy, { recursive: true });
+if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 const jsonFile = join(out, "pairs.json");
 const written = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, "utf8")) : [];
+
+// Every pair's lines, from the starters' own files, before any app is made: a starter grown past
+// the hero's lines is named at once, with every other one, not half an hour into a run.
+const linesOf = new Map(
+  chosen.map((pair) => {
+    const dir = join(repo, "examples", pair.starter);
+    const text = readFileSync(join(dir, "smithable.yml"), "utf8");
+    return [pair, pair.code ? codeLines(text, pair) : wordLines(dir, pair.words)];
+  }),
+);
+const tooLong = chosen.filter((p) => linesOf.get(p).length > MAX_LINES);
+if (tooLong.length)
+  throw new Error(
+    `at most ${MAX_LINES} lines: ${tooLong.map((p) => `${p.starter} has ${linesOf.get(p).length}`).join(", ")}`,
+  );
+if (opts.lines) {
+  for (const p of chosen) console.log(`${p.starter}: ${linesOf.get(p).length} lines`);
+  process.exit(0);
+}
 
 const browser = await chromium.launch();
 try {
   for (const pair of chosen) {
     const dir = newApp(pair.starter, `hero-${pair.starter}`);
     const text = readFileSync(join(dir, "smithable.yml"), "utf8");
-    const lines = pair.code ? codeLines(text, pair) : wordLines(dir, pair.words);
-    if (lines.length > MAX_LINES)
-      throw new Error(`${pair.starter}: ${lines.length} lines, at most ${MAX_LINES}`);
+    const lines = linesOf.get(pair);
     const { ir } = validateSpec({ path: "smithable.yml", text });
     const [pageId, which, who] = pair.shot;
     const spec = ir.pages.find((p) => p.id === pageId);
@@ -164,23 +202,27 @@ try {
     const stop = await serveDev(dir, port);
     try {
       // The hero shows the picture about 800 pixels wide: a desktop's page in 1600 by 1040 pixels.
-      const context = await browser.newContext({
+      const context = await pictureContext(browser, {
         viewport: { width: 1280, height: 832 },
-        deviceScaleFactor: 1.25,
+        deviceScaleFactor: twice ? 2 : 1.25,
         colorScheme: "light",
       });
       const page = await context.newPage();
-      if (who !== "visitor") await signIn(page, base, who);
+      if (who !== "visitor") await signIn(page, base, who, dir);
       await open(page, `${base}${path}`);
       await page.waitForTimeout(500); // pictures and fonts settle
-      const file = join(out, `${pair.starter}.webp`);
-      writeFileSync(file, await webp(browser, await page.screenshot({ animations: "disabled" })));
-      copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
+      const png = await page.screenshot({ animations: "disabled" });
+      const file = twice
+        ? join(opts.copy, `${pair.starter}@2x.png`)
+        : join(out, `${pair.starter}.webp`);
+      writeFileSync(file, twice ? png : await webp(browser, png));
+      if (opts.copy && !twice) copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
       console.log(`${file}  (${path} as ${who}, ${lines.length} lines)`);
       await context.close();
     } finally {
       stop();
     }
+    if (twice) continue;
     const entry = {
       starter: pair.starter,
       tag: pair.code ? "Code" : "No code",
@@ -195,7 +237,8 @@ try {
 } finally {
   await browser.close();
 }
+if (twice) process.exit(0);
 const order = (w) => PAIRS.findIndex((p) => p.starter === w.starter);
 written.sort((a, b) => order(a) - order(b));
 writeFileSync(jsonFile, `${JSON.stringify(written, null, 2)}\n`);
-copyFileSync(jsonFile, join(opts.copy, "pairs.json"));
+if (opts.copy) copyFileSync(jsonFile, join(opts.copy, "pairs.json"));

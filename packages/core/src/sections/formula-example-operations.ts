@@ -1,6 +1,8 @@
 import type { YamlValue } from "../edit.js";
 import type { CalculatorIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
+import { noSuch, plainMissingIn } from "../plain.js";
+import { nearOrNames } from "../suggest.js";
 import { fieldPath } from "./model-operations.js";
 
 type Value = string | number | boolean;
@@ -24,7 +26,17 @@ function exampleTarget(
     const [model = "", field = ""] = name.split(".");
     const m = ir.models.find((x) => x.name === model);
     const f = m?.fields.find((x) => x.name === field);
-    if (!m || !f) throw new OperationError(`There is no field ${name}: say field:Model.field.`);
+    if (!m) {
+      const withFormulas = ir.models.filter((x) => x.fields.some((y) => y.formula));
+      throw noSuch("model", model, { models: withFormulas });
+    }
+    // Only a field with a formula can have an example, so only those are offered.
+    const computed = m.fields.filter((x) => x.formula).map((x) => x.name);
+    if (!f)
+      throw new OperationError(`${model} has no field named "${field}".`, {
+        hint: nearOrNames(field, computed, `formula fields of ${model}`),
+        plain: plainMissingIn(model, "field", field, computed),
+      });
     if (!f.formula)
       throw new OperationError(`${name} has no formula, so an example has nothing to check.`);
     return {
@@ -35,7 +47,7 @@ function exampleTarget(
   if (kind === "calculator") {
     const [page = "", section] = name.split(".");
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (section === undefined) {
       if (p.pattern.kind !== "calculator")
         throw new OperationError(
@@ -50,7 +62,13 @@ function exampleTarget(
     }
     const s = p.sections.find((x) => x.name === section);
     if (!s?.calculator)
-      throw new OperationError(`${page} has no section "${section}" with a calculator.`);
+      throw new OperationError(`${page} has no section "${section}" with a calculator.`, {
+        hint: nearOrNames(
+          section,
+          p.sections.filter((x) => x.calculator).map((x) => x.name),
+          `calculator sections of ${page}`,
+        ),
+      });
     const where = p.pattern.kind === "landing" ? "landing" : "sections";
     return {
       path: ["pages", page, where, section, "calculator", "examples"],
@@ -130,9 +148,7 @@ const addFormulaExample: Operation<{
     if (!target.calculator && map)
       throw new OperationError("A field's example expects one value: the formula's result.");
     const item: YamlValue = { input, expected } as YamlValue;
-    if (spec.has(target.path))
-      spec.set(target.path, [...((spec.get(target.path) as YamlValue[] | null) ?? []), item]);
-    else spec.add(target.path.slice(0, -1), "examples", [item]);
+    spec.put(target.path, [...((spec.get(target.path) as YamlValue[] | null) ?? []), item]);
     return [];
   },
 };

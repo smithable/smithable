@@ -1,4 +1,4 @@
-import { completeJson, type Provider } from "@smithable/ai";
+import { completeJson, type Provider, type Usage } from "@smithable/ai";
 import { YamlEditor } from "@smithable/core";
 import type { SourceCorpus } from "./website-input.js";
 
@@ -155,6 +155,7 @@ export async function repairWebsiteCopy(
   factsDescription: string,
   providers: Provider[],
   diagnostic: (message: string) => void = () => {},
+  usage: Usage[] = [],
 ): Promise<Record<string, string>> {
   const phrases = sourcePhrases(corpus);
   const parsed = new Map<string, unknown>();
@@ -238,7 +239,7 @@ export async function repairWebsiteCopy(
             additionalProperties: false,
           },
         },
-        [],
+        usage,
       )) as Record<string, unknown>;
     } catch {
       diagnostic("Text rewriting could not finish; neutral wording was used.");

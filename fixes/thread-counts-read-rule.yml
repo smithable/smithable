@@ -1,0 +1,8 @@
+id: thread-counts-read-rule
+title: A conversation's message counts and unread marks now follow who may read each message.
+severity: security
+exposure: A signed-in person could see how many messages a record's conversation held, and that some were unread, counting messages they were not allowed to read; never what those messages said.
+introduced: unknown
+affects:
+  kit: [src/kit/Thread.tsx]
+migration: none

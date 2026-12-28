@@ -8,11 +8,11 @@ import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright";
 import { FONT_ASSETS } from "../packages/adapter-tanstack/dist/index.js";
 import { pairwise, VISUAL_DIMENSIONS } from "../packages/adapter-tanstack/dist/test-pairwise.js";
-import { BUILT_IN_THEMES, YamlEditor } from "../packages/core/dist/index.js";
+import { builtInThemes, YamlEditor } from "../packages/core/dist/index.js";
 import { themeText } from "../packages/look-editor/dist/theme-text.js";
 import { cli, newApp, run } from "./dev-app.mjs";
-import { P } from "./patience.mjs";
-import { checkPorts } from "./ports.mjs";
+import { answers, P } from "./patience.mjs";
+import { checkPorts, devServerArgs } from "./ports.mjs";
 import { checkLoadedFont } from "./theme-lab-checks.mjs";
 import {
   assertVisualFixture,
@@ -117,7 +117,7 @@ function setup() {
   });
   writeFileSync(join(dir, "smithable.ux.yml"), ux.text);
 }
-const modern = BUILT_IN_THEMES.find((theme) => theme.name === "modern");
+const modern = builtInThemes().find((theme) => theme.name === "modern");
 assert(modern);
 const risk = {
   viewport: "320",
@@ -310,7 +310,7 @@ async function serve() {
   // own group, and stop() reaches it and everything it started.
   const vite = createRequire(join(dir, "package.json")).resolve("vite/package.json");
   const bin = join(dirname(vite), JSON.parse(readFileSync(vite, "utf8")).bin.vite);
-  const server = spawn(process.execPath, [bin, "dev", "--port", String(port), "--strictPort"], {
+  const server = spawn(process.execPath, [bin, ...devServerArgs(port)], {
     cwd: dir,
     detached: true,
     env: { ...env, PORT: String(port), TZ: "UTC" },
@@ -335,13 +335,7 @@ async function serve() {
     }
   };
   running = stop;
-  for (let attempt = 0; attempt < 240 * P; attempt++) {
-    try {
-      if ((await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) })).ok) return stop;
-    } catch {}
-    if (server.exitCode !== null) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  if (await answers(`${base}/health`, { gone: () => server.exitCode !== null })) return stop;
   await stop();
   throw new Error(`Visual app did not start: ${log.slice(-3000)}`);
 }
@@ -438,7 +432,7 @@ try {
     await page.locator("body[data-hydrated=true]").waitFor({ timeout: 90000 * P });
     if (row.composition === "record-inline-summary") {
       const link = page
-        .locator('button[data-part="record-open"]:visible')
+        .locator('[data-part="record-open"]:visible')
         .filter({ hasText: recordName })
         .first();
       await link.click();

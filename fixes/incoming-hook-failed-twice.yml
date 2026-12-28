@@ -1,0 +1,8 @@
+id: incoming-hook-failed-twice
+title: An incoming call handled by the app's own code could act twice when a hook failed after its changes were saved.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none

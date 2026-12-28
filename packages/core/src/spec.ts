@@ -1,15 +1,19 @@
 import { isScalar, LineCounter, type ParsedNode, parseDocument, visit } from "yaml";
+import { neverImported } from "./access.js";
 import { advise } from "./advice.js";
-import { checkKeys, mapEntries, type NameReference, ParseContext } from "./context.js";
+import { checkKeys, mapEntries, type NameReference, ParseContext, TAKEN_NAME } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { reportOtherVersion } from "./format-version.js";
 import type { SpecIR } from "./ir.js";
-import { applyPlugins, type SpecPlugin } from "./plugin.js";
+import { humanize } from "./naming.js";
+import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
-import { actionsSection } from "./sections/actions.js";
+import { actionsSection, checkActionNames } from "./sections/actions.js";
 import { appSection } from "./sections/app.js";
 import { incomingSection } from "./sections/incoming.js";
 import { modelsSection } from "./sections/models.js";
-import { navigationSection } from "./sections/navigation.js";
+import { OWN_COLUMNS, ownFieldProblem } from "./sections/names.js";
+import { navigationSection, siteNavigationSection } from "./sections/navigation.js";
 import { outgoingSection } from "./sections/outgoing.js";
 import { pagesSection } from "./sections/pages.js";
 import { paymentModels, paymentsSection } from "./sections/payments.js";
@@ -33,6 +37,7 @@ export const SECTIONS: readonly SpecSection[] = [
   incomingSection,
   pagesSection,
   navigationSection,
+  siteNavigationSection,
 ];
 
 export interface SpecFile {
@@ -43,9 +48,13 @@ export interface SpecFile {
 export interface ValidateResult {
   /** Present only when there are no errors. */
   ir?: SpecIR;
+  /** The same when its only errors are names the app cannot take (TAKEN_NAME): it has all it says. */
+  readable?: SpecIR;
   diagnostics: Diagnostic[];
   /** Where the spec names its models and pages, for a rename to follow (also with errors). */
   references: NameReference[];
+  /** What the project's plugins added, which smithable.yml does not say itself. */
+  added: PluginAdditions;
 }
 
 export interface ValidateOptions {
@@ -64,9 +73,11 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     prettyErrors: false,
   });
   const ctx = new ParseContext(file.path, lines);
+  let added: PluginAdditions = new Set();
   const done = () => ({
     diagnostics: sortDiagnostics(ctx.diagnostics),
     references: ctx.nameReferences(),
+    added,
   });
 
   for (const error of doc.errors) {
@@ -95,7 +106,13 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     ? (version.value.source ?? String(version.value.value))
     : "";
   if (versionText !== SPEC_VERSION) {
-    reportVersion(ctx, version.value, versionText);
+    const codes = { old: "old-version", newer: "new-version" };
+    if (!reportOtherVersion(ctx, version.value, "spec", versionText, SPEC_VERSION, codes))
+      ctx.error(
+        version.value,
+        "invalid-version",
+        `The spec version must look like ${SPEC_VERSION}.`,
+      );
     return done();
   }
 
@@ -120,7 +137,8 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     "smithable.yml",
     { allowed, later: ["jobs"] },
   );
-  const extensions = applyPlugins(ctx, doc, byKey, plugins);
+  const { extensions, ...plugged } = applyPlugins(ctx, doc, byKey, plugins);
+  added = plugged.added;
   const parsed: Partial<SpecIR> = {};
   for (const role of options.roles ?? []) ctx.define("role", role);
   for (const section of SECTIONS) {
@@ -129,44 +147,22 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
       ctx.error(root, "missing-key", `The spec needs "${section.key}".`);
       continue;
     }
-    // Each section returns the IR value for its own key.
-    (parsed as Record<string, unknown>)[section.key] = section.parse(ctx, entry?.value, parsed);
+    // Each section returns the IR value for its own key, or nothing where unsaid means just that.
+    const value = section.parse(ctx, entry?.value, parsed);
+    if (value !== undefined) (parsed as Record<string, unknown>)[section.key] = value;
   }
   unfilled(ctx, parsed);
   triggersReachable(ctx, parsed);
   withPayments(ctx, parsed);
+  checkActionNames(ctx, parsed);
   ctx.checkReferences(options.roles ? [] : ["role"]);
 
-  if (hasErrors(ctx.diagnostics)) return done();
   const ir = { specVersion: SPEC_VERSION, ...parsed, extensions } as SpecIR;
+  const errors = ctx.diagnostics.filter((d) => d.severity === "error");
+  if (errors.length)
+    return { ...(errors.every((d) => d.code === TAKEN_NAME) ? { readable: ir } : {}), ...done() };
   advise(ctx, ir);
-  return { ir, diagnostics: sortDiagnostics(ctx.diagnostics), references: ctx.nameReferences() };
-}
-
-function reportVersion(ctx: ParseContext, at: ParsedNode | null, found: string): void {
-  if (!/^\d+\.\d+$/.test(found)) {
-    ctx.error(at, "invalid-version", `The spec version must look like ${SPEC_VERSION}.`);
-  } else if (compareVersions(found, SPEC_VERSION) < 0) {
-    ctx.error(
-      at,
-      "old-version",
-      `This spec uses format version ${found}; this Smithable reads ${SPEC_VERSION}.`,
-      "Run `smithable upgrade` to migrate the spec.",
-    );
-  } else {
-    ctx.error(
-      at,
-      "new-version",
-      `This spec uses format version ${found}, which is newer than this Smithable supports (${SPEC_VERSION}).`,
-      "Update Smithable.",
-    );
-  }
-}
-
-export function compareVersions(a: string, b: string): number {
-  const [aMajor = 0, aMinor = 0] = a.split(".").map(Number);
-  const [bMajor = 0, bMinor = 0] = b.split(".").map(Number);
-  return aMajor - bMajor || aMinor - bMinor;
+  return { ir, ...done() };
 }
 
 /** Anchors, aliases and tags make specs hard to read and unsafe to edit with operations. */
@@ -210,13 +206,32 @@ function withPayments(ctx: ParseContext, parsed: Partial<SpecIR>): void {
   for (const p of payments) {
     if (p.when !== "created") continue;
     const model = parsed.models?.find((m) => m.name === p.on);
-    if (model) model.heldByPayment = true;
+    if (model && !model.heldByPayment) {
+      model.heldByPayment = true;
+      // The column a held record has, known only now.
+      const taken = model.fields.map((f) => f.name);
+      for (const field of Object.keys(OWN_COLUMNS.heldByPayment).filter((f) => taken.includes(f)))
+        ctx.error(
+          ctx.at(`field:${model.name}.${field}`),
+          TAKEN_NAME,
+          ownFieldProblem(field, model, taken) as string,
+        );
+    }
     for (const i of parsed.incoming ?? [])
       if (i.create === p.on)
         ctx.warning(
           ctx.at(`payment:${p.name}`),
           "payment-skipped",
           `${p.on} is paid to be created, but the incoming call "${i.name}" makes ${p.on} records too: those are created unpaid, without the pay step.`,
+        );
+    // An order's lines are made with the order: nobody can pay for one of them first.
+    for (const { id, pattern } of parsed.pages ?? [])
+      if (pattern.kind === "order" && pattern.line === p.on)
+        ctx.warning(
+          ctx.at(`payment:${p.name}`),
+          "payment-blocks-order",
+          `${p.on} is paid to be created, but the order page "${id}" makes ${p.on} records as the lines of ${pattern.into}: every order there is refused.`,
+          `Let the payment be on ${pattern.into}, which is what the customer pays for.`,
         );
   }
 }
@@ -280,6 +295,22 @@ function unfilled(ctx: ParseContext, parsed: Partial<SpecIR>): void {
     if (!entry.create) continue;
     for (const v of entry.set) given.add(`${entry.create}.${v.field}`);
     for (const field of Object.values(entry.mail ?? {})) given.add(`${entry.create}.${field}`);
+  }
+  // Import asked for on a list whose records no file can hold: it is not offered, and that is said.
+  for (const page of parsed.pages ?? []) {
+    const { pattern } = page;
+    const model =
+      page.import && pattern.kind === "crud"
+        ? parsed.models?.find((m) => m.name === pattern.model)
+        : undefined;
+    const needs = model ? neverImported(model, "app") : [];
+    if (model && needs.length)
+      ctx.warning(
+        ctx.at(`import:${page.id}`),
+        "import-never",
+        `${page.id} offers no Import: every ${humanize(model.name).toLowerCase()} needs ${needs.map((f) => `"${f.name}"`).join(" and ")}, which no file can give.`,
+        `Make it optional, or take "import" away from the page.`,
+      );
   }
   for (const model of parsed.models ?? [])
     for (const f of model.fields) {

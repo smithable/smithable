@@ -1,9 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  BusyError,
   CutOffAnswerError,
   cached,
   completeJson,
+  costOf,
+  DeclinedAnswerError,
+  FailedAnswerError,
   listPrice,
+  ModelTimeoutError,
   openAICompatible,
   type Provider,
   type Usage,
@@ -83,6 +88,27 @@ test("a synchronous provider cutoff records usage and rejects even parseable tex
       currency: "USD",
     },
   ]);
+});
+
+test("a provider's ordinary error passes through as it is and records no usage", async () => {
+  for (const fails of ["sync", "async"] as const) {
+    const error = new Error("unreachable");
+    const provider: Provider = {
+      name: "custom",
+      tier: "frontier",
+      location: "elsewhere",
+      price: { input: 1, output: 2 },
+      complete() {
+        if (fails === "sync") throw error;
+        return Promise.reject(error);
+      },
+    };
+    const usage: Usage[] = [];
+    await expect(
+      completeJson(provider, { system: "s", user: "u", schema: {} }, usage),
+    ).rejects.toBe(error);
+    expect(usage).toEqual([]);
+  }
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -280,4 +306,650 @@ test("a repair, the second try after an answer that could not be applied, says s
     (fetch.mock.calls[i]?.[1]?.headers ?? {}) as Record<string, string>;
   expect(headers(0)["X-Smithable-Repair"]).toBeUndefined();
   expect(headers(1)["X-Smithable-Repair"]).toBe("1");
+});
+
+test.each([
+  ["temperature fallback", 400, "temperature is not supported"],
+  ["schema fallback", 400, "schema is not supported"],
+  ["rate-limit retry", 429, "slow down"],
+])("a refused %s never dispatches a second request", async (_kind, status, message) => {
+  const fetch = vi.fn(
+    async () => new Response(message, { status, headers: { "retry-after": "0.001" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const busy = new Error("No model calls remaining.");
+  const beforeRetry = vi.fn(() => {
+    throw busy;
+  });
+  const provider = openAICompatible({
+    name: "fixture",
+    baseUrl: "https://example.test/v1",
+    model: "fixture",
+    tier: "local",
+    location: "local",
+  });
+  await expect(
+    provider.complete({
+      system: "s",
+      user: "u",
+      schema: { type: "object" },
+      fallbackSchema: {},
+      beforeRetry,
+    }),
+  ).rejects.toBe(busy);
+  expect(beforeRetry).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+/** A server-sent events response, as Ollama streams a chat completion. */
+const streamed = (chunks: object[]) =>
+  new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n", {
+    headers: { "content-type": "text/event-stream" },
+  });
+
+test("a local model's answer is streamed, with progress, and read as one (T2453)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return streamed([
+      { model: "qwen2.5:7b", choices: [{ delta: { content: '{"n":' } }] },
+      { model: "qwen2.5:7b", choices: [{ delta: { content: "1}" }, finish_reason: "stop" }] },
+      { model: "qwen2.5:7b", choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } },
+    ]);
+  });
+  const progress: number[] = [];
+  const answer = await openAICompatible({
+    name: "local",
+    baseUrl: "http://local.invalid/v1",
+    model: "qwen2.5:7b",
+    tier: "local",
+    location: "local",
+  }).complete({ system: "s", user: "u", schema: {}, onProgress: (n) => progress.push(n) });
+  expect(bodies[0]).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  expect(answer).toEqual({
+    text: '{"n":1}',
+    model: "qwen2.5:7b",
+    inputTokens: 12,
+    outputTokens: 4,
+  });
+  expect(progress).toEqual([5, 7]);
+});
+
+test("a hosted model is asked for its answer in one piece", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ model: "m", choices: [{ message: { content: "{}" } }], usage: {} });
+  });
+  await openAICompatible({
+    name: "smithable",
+    baseUrl: "https://example.eu/v1",
+    model: "m",
+    tier: "smithable",
+    location: "eu",
+  }).complete({ system: "s", user: "u", schema: {} });
+  expect(bodies[0]).not.toHaveProperty("stream");
+});
+
+test("a streamed answer cut at the length limit is still a cut-off answer", async () => {
+  vi.stubGlobal("fetch", async () =>
+    streamed([{ choices: [{ delta: { content: "{" }, finish_reason: "length" }] }]),
+  );
+  await expect(
+    openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "m",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toBeInstanceOf(CutOffAnswerError);
+});
+
+test("a local model silent for five minutes is stopped with a timeout that says so (T2453)", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    );
+    const call = openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "qwen2.5:7b",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow(
+      "The local model (qwen2.5:7b) sent nothing for 5 minutes and was stopped.",
+    );
+    await vi.advanceTimersByTimeAsync(300_000);
+    await failed;
+    await expect(call).rejects.toBeInstanceOf(ModelTimeoutError);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Node's fetch giving up on a silent server is named a timeout, not 'fetch failed'", async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new TypeError("fetch failed", {
+      cause: Object.assign(new Error("Headers Timeout Error"), { code: "UND_ERR_HEADERS_TIMEOUT" }),
+    });
+  });
+  await expect(
+    openAICompatible({
+      name: "local",
+      baseUrl: "http://local.invalid/v1",
+      model: "qwen2.5:7b",
+      tier: "local",
+      location: "local",
+    }).complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toThrow("The local model (qwen2.5:7b) sent nothing for 5 minutes and was stopped.");
+});
+
+test("a hosted model past its three minutes is stopped with a timeout that says so", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    );
+    const call = openAICompatible({
+      name: "smithable",
+      baseUrl: "https://example.eu/v1",
+      model: "m",
+      tier: "smithable",
+      location: "eu",
+    }).complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow(
+      "The Smithable model (m) did not finish its answer within 3 minutes and was stopped.",
+    );
+    await vi.advanceTimersByTimeAsync(180_000);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const localModel = () =>
+  openAICompatible({
+    name: "local",
+    baseUrl: "http://local.invalid/v1",
+    model: "m",
+    tier: "local",
+    location: "local",
+  });
+
+/** A stream of the given text pieces, left open after them unless `close`. */
+const sse = (pieces: string[], close = true) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const piece of pieces) controller.enqueue(new TextEncoder().encode(piece));
+        if (close) controller.close();
+      },
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+
+test("a stream ends at [DONE], even when the server keeps it open", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+        "data: [DONE]\n\n",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("an event's data may span lines, and pieces may split anywhere", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r\ndata: {"content":"{\\"a\\"',
+      ':1}"},"finish_reason":"stop"}]}\r\n\r\n',
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe(
+    '{"a":1}',
+  );
+});
+
+test("an error event is an error, never a shorter answer", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{\\"a\\""}}]}\n\n',
+      'data: {"error":{"message":"model runner has unexpectedly stopped"}}\n\n',
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local answered with an error: model runner has unexpectedly stopped",
+  );
+});
+
+test("a stream that ends before its answer is finished is an error", async () => {
+  vi.stubGlobal("fetch", async () => sse(['data: {"choices":[{"delta":{"content":"{"}}]}\n\n']));
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("a local server that ignores stream answers in one body, heard as it comes", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              const body = JSON.stringify({ choices: [{ message: { content: "{}" } }] });
+              // Bytes for six minutes, never five minutes apart: not silence.
+              for (const piece of [body.slice(0, 10), body.slice(10, 20), body.slice(20)]) {
+                controller.enqueue(new TextEncoder().encode(piece));
+                await new Promise((r) => setTimeout(r, 180_000));
+              }
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+    );
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(540_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an event named error is an error, even when [DONE] follows", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{}"}}]}\n\n',
+      'event: error\ndata: {"message":"failed"}\n\n',
+      "data: [DONE]\n\n",
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    'local answered with an error: {"message":"failed"}',
+  );
+});
+
+test("a stream cut inside its last event, [DONE] unconfirmed, is unfinished", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(['data: {"choices":[{"delta":{"content":"{"}}]}\n\n', "data: [DONE]"]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("a stream ending [DONE] with lone CRs is done, even when the server keeps it open", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\r\r',
+        "data: [DONE]\r\r",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("lines may end in a lone CR, and a CRLF split between pieces is one line end", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r',
+      '\ndata: {"content":"{}"},"finish_reason":"stop"}]}\r\r',
+      "data: [DONE]\r\r",
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("a CRLF split between pieces leaves a following blank line a blank line", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse(
+      [
+        'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+        "data: [DONE]\r",
+        "\n",
+        "\n",
+      ],
+      false,
+    ),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("an event the stream ends inside is unfinished, even after a finish reason", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\n',
+      "event: error\ndata: failed",
+    ]),
+  );
+  await expect(localModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "local stopped sending before its answer was finished.",
+  );
+});
+
+test("silence counts from the headers: headers at four minutes, a first piece at six, is no timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", async () => {
+      await new Promise((r) => setTimeout(r, 240_000));
+      return new Response(
+        new ReadableStream({
+          async start(controller) {
+            await new Promise((r) => setTimeout(r, 120_000));
+            controller.enqueue(
+              new TextEncoder().encode(
+                'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+              ),
+            );
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(400_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a response given up for a retry is let go before the retry", async () => {
+  const cancelled: string[] = [];
+  const answers = [
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("slow down"));
+        },
+        cancel() {
+          cancelled.push("429");
+        },
+      }),
+      { status: 429, headers: { "retry-after": "0.001" } },
+    ),
+    new Response(
+      'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } },
+    ),
+  ];
+  vi.stubGlobal("fetch", async () => answers.shift() as Response);
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+  expect(cancelled).toEqual(["429"]);
+});
+
+test("an empty piece between a CR and its LF keeps them one line end (T2921)", async () => {
+  vi.stubGlobal("fetch", async () =>
+    sse([
+      'data: {"choices":[{"delta":\r',
+      "",
+      '\ndata: {"content":"{}"},"finish_reason":"stop"}]}\n\n',
+      "data: [DONE]\n\n",
+    ]),
+  );
+  expect((await localModel().complete({ system: "s", user: "u", schema: {} })).text).toBe("{}");
+});
+
+test("a 429 is let go before its backoff, not after it (T2921)", async () => {
+  vi.useFakeTimers();
+  try {
+    const cancelled: number[] = [];
+    const fetch = vi.fn(async () =>
+      fetch.mock.calls.length === 1
+        ? new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("slow down"));
+              },
+              cancel() {
+                cancelled.push(Date.now());
+              },
+            }),
+            { status: 429, headers: { "retry-after": "10" } },
+          )
+        : streamed([{ choices: [{ delta: { content: "{}" }, finish_reason: "stop" }] }]),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const started = Date.now();
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(cancelled).toEqual([started]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a local server sending a long error is heard, and its error said (T2921)", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              // Six minutes of an error body, never five minutes apart: not silence.
+              for (const piece of ["model ", "runner ", "failed"]) {
+                controller.enqueue(new TextEncoder().encode(piece));
+                await new Promise((r) => setTimeout(r, 180_000));
+              }
+              controller.close();
+            },
+          }),
+          { status: 500 },
+        ),
+    );
+    const call = localModel().complete({ system: "s", user: "u", schema: {} });
+    const failed = expect(call).rejects.toThrow("local answered 500: model runner failed");
+    await vi.advanceTimersByTimeAsync(600_000);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const hostedModel = () =>
+  openAICompatible({
+    name: "hosted",
+    baseUrl: "https://example.eu/v1",
+    model: "m",
+    tier: "smithable",
+    location: "eu",
+    price: { input: 1, output: 1 },
+  });
+
+test.each([429, 529])(
+  "a %i is tried again three times at most, each try counted",
+  async (status) => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(async () => new Response("overloaded", { status }));
+      vi.stubGlobal("fetch", fetch);
+      const beforeRetry = vi.fn();
+      const call = hostedModel().complete({ system: "s", user: "u", schema: {}, beforeRetry });
+      const failed = expect(call).rejects.toThrow(`hosted answered ${status}: overloaded`);
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await failed;
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(beforeRetry).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test("a server's own fault is not tried again here", async () => {
+  const fetch = vi.fn(async () => new Response("broken", { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(hostedModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "hosted answered 503: broken",
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a wait of half a minute is waited for", async () => {
+  vi.useFakeTimers();
+  try {
+    const answers = [
+      new Response("busy", { status: 429, headers: { "retry-after": "30" } }),
+      Response.json({ choices: [{ message: { content: "{}" } }] }),
+    ];
+    vi.stubGlobal("fetch", async () => answers.shift());
+    const call = hostedModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["seconds", "3600"],
+  ["a date", "Fri, 25 Dec 2026 11:00:30 GMT"],
+])("a longer wait, in %s, fails at once with the time it is busy until", async (_, retryAfter) => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-25T10:00:30Z") });
+  try {
+    const cancelled = vi.fn();
+    const fetch = vi.fn(
+      async () =>
+        new Response(new ReadableStream({ cancel: cancelled }), {
+          status: 429,
+          headers: { "retry-after": retryAfter },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const beforeRetry = vi.fn();
+    const error = await hostedModel()
+      .complete({ system: "s", user: "u", schema: {}, beforeRetry })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(BusyError);
+    expect(error.message).toBe("hosted answered 429: busy until 2026-12-25 11:01 UTC.");
+    expect(error.until).toEqual(new Date("2026-12-25T11:00:30Z"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(beforeRetry).not.toHaveBeenCalled();
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["a content filter", { message: { content: "" }, finish_reason: "content_filter" }],
+  ["a refusal", { message: { content: '{"a"' }, finish_reason: "refusal" }],
+  ["a refusal's text", { message: { content: null, refusal: "No." }, finish_reason: "stop" }],
+])("%s is said as a refusal, counted, and not asked again", async (_, choice) => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      model: "m",
+      choices: [choice],
+      usage: { prompt_tokens: 10, completion_tokens: 2 },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const usage: Usage[] = [];
+  const call = completeJson(hostedModel(), { system: "s", user: "u", schema: {} }, usage);
+  await expect(call).rejects.toBeInstanceOf(DeclinedAnswerError);
+  await expect(call).rejects.toMatchObject({
+    message: "The model declined the request.",
+    completion: { text: "" },
+  });
+  expect(usage).toMatchObject([{ inputTokens: 10, outputTokens: 2, cost: 12 / 1e6 }]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a refusal in a stream is said as one", async () => {
+  vi.stubGlobal("fetch", async () =>
+    streamed([
+      { choices: [{ delta: { refusal: "I can" } }] },
+      { choices: [{ delta: { refusal: "not." }, finish_reason: "stop" }] },
+    ]),
+  );
+  await expect(
+    localModel().complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toBeInstanceOf(DeclinedAnswerError);
+});
+
+const spent = { text: "{}", model: "m", inputTokens: 100, outputTokens: 20 };
+test.each([
+  ["an answer", undefined],
+  ["a cut-off answer", new CutOffAnswerError(spent)],
+  ["a failed run", new FailedAnswerError("It ended.", "error", spent)],
+  ["a refusal", new DeclinedAnswerError(spent)],
+])(
+  "%s is counted, and without a known price its cost is unknown, not nothing",
+  async (_, error) => {
+    const ask = async (price?: Provider["price"]) => {
+      const usage: Usage[] = [];
+      const provider: Provider = {
+        name: "custom",
+        tier: "frontier",
+        location: "elsewhere",
+        ...(price ? { price } : {}),
+        complete: async () => {
+          if (error) throw error;
+          return spent;
+        },
+      };
+      const call = completeJson(provider, { system: "s", user: "u", schema: {} }, usage);
+      if (error) await expect(call).rejects.toBe(error);
+      else expect(await call).toEqual({});
+      return usage;
+    };
+    const used = { provider: "custom", tier: "frontier", model: "m", currency: "EUR" };
+    const priced = await ask({ input: 1, output: 5 });
+    expect(priced).toEqual([{ ...used, inputTokens: 100, outputTokens: 20, cost: 0.0002 }]);
+    const unknown = await ask();
+    expect(unknown).toStrictEqual([{ ...used, inputTokens: 100, outputTokens: 20 }]);
+    expect(costOf(priced)).toBe(0.0002);
+    expect(costOf([...priced, ...unknown])).toBeUndefined();
+  },
+);
+
+test("a hosted model without a known price has none; a local one and a kept answer cost nothing", async () => {
+  const model = (tier: "local" | "smithable") =>
+    openAICompatible({
+      name: tier,
+      baseUrl: "http://model",
+      model: "some-model",
+      tier,
+      location: "local",
+    });
+  expect(model("smithable").price).toBeUndefined();
+  expect(model("local").price).toEqual({ input: 0, output: 0 });
+  const usage: Usage[] = [];
+  const kept = cached(model("smithable"), {
+    get: async () => JSON.stringify(spent),
+    set: async () => {},
+  });
+  await completeJson(kept, { system: "s", user: "u", schema: {} }, usage);
+  expect(usage).toMatchObject([{ cost: 0, cached: true }]);
 });

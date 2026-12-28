@@ -1,0 +1,8 @@
+id: kit-search-motion-feedback
+title: Record search failures looked like empty results, landing motion could ignore visitor preferences, and some errors gave no next step or announcement.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Combobox.tsx, src/kit/Landing.tsx, src/kit/SignIn.tsx, src/kit/words/en.ts, src/kit/words/sv.ts]
+migration: none

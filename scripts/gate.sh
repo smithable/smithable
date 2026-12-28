@@ -4,7 +4,7 @@
 # out) and push memory until Claude Code stops background work.
 #   usage (from a worktree): SESSION=<name> TEST_APPS_PORT=… TEST_STUDIO_PORT=… scripts/gate.sh
 #          scripts/gate.sh --queue     who is running and who waits, in order
-#          scripts/gate.sh --idle      exit 0 when no gate runs or waits, else 1 (for a wait loop)
+#          scripts/gate.sh --idle      exit 0 when no gate runs or waits and no unit run (scripts/verify.sh) goes, else 1 (for a wait loop)
 #          scripts/gate.sh --plan      what a gate would run here
 # Any other argument exits 2 at once, without a ticket: a copy too old to know a flag must not
 # read it as "run a gate" (T1520).
@@ -13,7 +13,13 @@
 # Turns go round the sessions: the session that has had the fewest turns since the queue was
 # last empty goes first, then by arrival. So queueing five gates does not hold the others up,
 # and does not get a session through sooner either: a gate tests the worktree as it is when its
-# turn comes, so several small changes in one worktree cost one gate, not one each.
+# turn comes, so several small changes in one worktree cost one gate, not one each. CI's runner
+# (SESSION=ci), whose check can hold a release, takes the next turn after the running gate, but
+# never twice in a row while a session waits (T2007); since T2449 no job of the workflow runs
+# on the machine's runner (docs/ci.md), so that rule and GATE_BASICS_DONE below wait for a run
+# that is put back there. A worktree behind main orders the queue
+# without that rule, and two gates could each wait for the other: a lock left free for ten
+# seconds sends the new rule back to the plain order.
 #
 # When too many are ahead, it does not wait: it exits 75 and says to let CI run the full check
 # instead (the pull request's `full-ci` label; the examples run there as parallel jobs, about six
@@ -21,8 +27,17 @@
 # counted: 1 by default, so with two or more ahead, which is about twenty minutes of waiting.
 # Busy alone is not enough (Johan, 2026-10-05). GATE_AHEAD_MAX=99 waits whatever the queue.
 #
+# GitHub's full check stands for this gate in every case (Johan, 2026-12-13): the pull request's
+# full-ci label runs the same plan, apps and Studio's check on GitHub's runners, each step by the
+# script this gate runs (T2449; the table in docs/development.md), and its Studio walk decides
+# the check (T2637 is fixed). Read that check on the exact head that is merged. A change to
+# generated apps' database migrations, sign-in, sessions or access rules carries all-apps too, so
+# that every example app runs. A gate here is for when GitHub cannot run (GATE_ALL_APPS=1 for
+# what all-apps runs); the pre-push lint and build stay.
+#
 # The gate runs what the change needs (plan below; Johan, 2026-10-22: speed first): lint, build,
-# the units and the site always; the example apps and Studio's check by what changed, every app
+# the units and the site always (a change of test files alone, without GATE_ALL_APPS=1: those
+# tests and no site); the example apps and Studio's check by what changed, every app
 # unless the change is only Studio's web app, only examples or only the adapter's page patterns;
 # the visual matrix (pnpm test:visual, fourteen cases in a browser, three to four minutes) only
 # when the kit's templates, the adapter's page patterns or themes, the look editor or the visual
@@ -82,7 +97,8 @@ mkdir -p "$home/.gate-failed"
 chmod g+ws "$home/.gate-failed" 2>/dev/null || true
 # Folders the tests, the apps' checks and the lab left under /tmp: dropped once a day old, so a
 # machine that runs gates all day does not fill up (the tests now remove their own as they end).
-find "${TMPDIR:-/tmp}" -mindepth 1 -maxdepth 1 \( -name 'smithable-*' -o -name 'ui-lab-*' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+# One that a process still uses is left (scripts/sweep-tmp.sh).
+"$(dirname "${BASH_SOURCE[0]}")/sweep-tmp.sh" >/dev/null 2>&1 || true
 
 # The waiting gates in the order of their turns: "<ticket> <session> <worktree>" a line. A
 # ticket is "<arrival>.<pid>" and holds "session<TAB>worktree"; one whose process is gone is dropped.
@@ -96,9 +112,12 @@ waiting() {
     IFS=$'\t' read -r who where < "$t" || continue
     printf '%s\t%s\t%s\n' "${t##*/}" "$who" "$where"
   done | sort -n |
-    awk -F'\t' -v served="$(tr '\n' '\t' < "$turns")" '
-      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") n[had[i]]++ }
-      { n[$2]++; print n[$2] "\t" $0 }' |
+    awk -F'\t' -v served="$(tr '\n' '\t' < "$turns")" -v plain="${plain:-}" '
+      BEGIN { m = split(served, had, "\t"); for (i = 1; i <= m; i++) if (had[i] != "") { n[had[i]]++; last = had[i] } }
+      { rank = ++n[$2] }
+      !plain && $2 == "ci" && last == "ci" { rank += 1000 }
+      !plain && $2 == "ci" && last != "ci" && !first++ { rank = 0 }
+      { print rank "\t" $0 }' |
     sort -s -n -k1,1 | cut -f2-
 }
 
@@ -109,6 +128,23 @@ running() {
   if (exec 8>>"$lock"; flock -n 8 && rm -f "$lock.who" "$lock.step"); then
     return 1
   fi
+}
+
+# The unit runs now going (scripts/verify.sh keeps a note "$home/.verify.<pid>" while it runs): one line
+# "<session><TAB><worktree>" each. A note whose run is gone is dropped (T2417).
+# GATE_VERIFY_PROC names a fixture directory for the tests.
+verifying() {
+  local t pid who where
+  for t in "$home"/.verify.*; do
+    [ -e "$t" ] || continue
+    pid=${t##*.}
+    if [[ $pid =~ ^[0-9]+$ ]] && tr '\0' ' ' 2>/dev/null < "${GATE_VERIFY_PROC:-/proc}/$pid/cmdline" | grep -q 'verify\.sh'; then
+      IFS=$'\t' read -r who where < "$t" || continue
+      printf '%s\t%s\n' "$who" "$where"
+    else
+      rm -f "$t" 2>/dev/null
+    fi
+  done
 }
 
 # What the change touches, against main: committed on the branch, uncommitted, and new files
@@ -202,12 +238,15 @@ fi
 if [ "${1:-}" = --idle ]; then
   # The queue first: a gate takes the lock before its ticket goes, so it is seen in one or the other.
   if [ -n "$(waiting)" ] || running; then exit 1; fi
+  # A unit run (scripts/verify.sh) loads the machine like a gate does (T2417); its own check asks for the gates alone.
+  if [ -z "${GATE_IDLE_GATES_ONLY:-}" ] && [ -n "$(verifying)" ]; then exit 1; fi
   exit 0
 fi
 
 if [ "${1:-}" = --queue ]; then
   echo "running: $(running && cat "$lock.who" 2>/dev/null || echo nothing)"
   waiting | awk -F'\t' '{ print "waiting " NR ": " $2 " in " $3 }'
+  verifying | awk -F'\t' '{ print "unit run: " $1 " in " $2 }'
   exit 0
 fi
 
@@ -228,10 +267,15 @@ if [ "$session" != ci ] && ! found=$(lint_changed); then
   exit 77
 fi
 
+# The worktree is this gate's from here until it ends: queued or running, it tests the files as they
+# are when its turn comes (scripts/worktree-busy.sh, T1947).
+busy_lib="$(dirname "$0")/worktree-busy.sh"
+if [ -r "$busy_lib" ]; then . "$busy_lib"; else busy_mark() { :; }; busy_unmark() { :; }; fi
 arrived=$(date +%s)
 ticket="$queue/$(date +%s%N).$$"
 printf '%s\t%s\n' "$session" "$(pwd)" > "$ticket"
-trap 'rm -f "$ticket"' EXIT
+trap 'rm -f "$ticket"; busy_unmark' EXIT
+busy_mark "gate.sh (session $session)"
 
 # How many gates are ahead of this one: those whose turn comes first, and the one running.
 ahead=$(waiting | awk -F'\t' -v me="${ticket##*/}" '$1 == me { exit } { n++ } END { print n + 0 }')
@@ -239,19 +283,31 @@ running && ahead=$((ahead + 1))
 if [ "$ahead" -gt "${GATE_AHEAD_MAX:-1}" ]; then
   cat >&2 <<MSG
 gate.sh: $ahead gates are ahead (about $((ahead * 9)) minutes), so this one does not wait.
-Let CI run the full check instead: run "pnpm lint && pnpm build && pnpm test" here (no lock
-needed), commit, push, and open the pull request with the label full-ci
-(gh pr create --label full-ci …, or gh pr edit <pr> --add-label full-ci). scripts/merge-green.sh
-merges it when that check has passed. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh
+Let CI run the full check instead: run scripts/verify.sh here (lint and the build among its steps; no
+lock needed; refused beside a heavy job or Studio's walk: run it when that ends), commit, push, and
+open the pull request with the label full-ci
+(node scripts/open-pr.mjs --label full-ci …, or gh pr edit <pr> --add-label full-ci once it is open); a change to generated
+apps' migrations, sign-in, sessions or access rules takes the label all-apps as well.
+scripts/merge-green.sh merges it when every job of that check has passed on the exact head; a red
+Studio walk fails the check. To wait here anyway: GATE_AHEAD_MAX=99 scripts/gate.sh (with
+GATE_ALL_APPS=1 again if this gate had it)
 MSG
   exit 75
 fi
 exec 9>"$lock"
 said=
+free=0
+plain=
 until [ "$(waiting | head -1 | cut -f1)" = "${ticket##*/}" ] && flock -n 9; do
   if [ -z "$said" ]; then
     echo "gate.sh: waiting for a turn (running: $(cat "$lock.who" 2>/dev/null || echo another gate); $(waiting | wc -l) waiting, this one included)." >&2
     said=1
+  fi
+  if running; then
+    free=0 plain=
+  else
+    free=$((free + 1))
+    [ "$free" -lt 5 ] || plain=1
   fi
   sleep 2
 done
@@ -271,6 +327,20 @@ echo "$session" >> "$turns"
 echo "$session in $(pwd) since $(date +%H:%M)" > "$lock.who"
 umask "$umask_was"
 
+# A job of its own (GATE_RUN: a Studio, a walk, a benchmark) waits for the unit runs now going, as for a
+# gate: a unit run beside it loads the machine and cost two walks (T2417). Half an hour at most (GATE_VERIFY_MAX).
+if [ -n "${GATE_RUN:-}" ]; then
+  verify_wait=$SECONDS
+  verify_said=
+  while unit_runs=$(verifying); [ -n "$unit_runs" ] && [ $((SECONDS - verify_wait)) -lt "${GATE_VERIFY_MAX:-1800}" ]; do
+    if [ -z "$verify_said" ]; then
+      echo "gate.sh: waiting for a unit run to end ($(printf '%s\n' "$unit_runs" | tr '\t\n' ' ' | cut -c1-120))."
+      verify_said=1
+    fi
+    sleep 2
+  done
+fi
+
 # Right after a boot, systemd's clean-up of /tmp runs for some minutes and takes folders a check is
 # using (T1812): a gate whose turn has come waits it out, half an hour at most (GATE_SWEEP_MAX).
 boot_wait=$SECONDS
@@ -281,16 +351,36 @@ while [ "$(timeout 10 systemctl is-active systemd-tmpfiles-setup.service 2>/dev/
   sleep "${GATE_SWEEP_EVERY:-10}"
 done
 
+# T2817: the checks start on a machine that is not busier than its cores. Three gates on 2026-12-10 failed only on
+# app and Studio start-up timeouts at a load near 14 on 8 cores. The gate reads the first figure of /proc/loadavg
+# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (10) while it is at or above the
+# cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
+# TEST_PATIENCE below is set from the load at that moment.
+# A job of its own (GATE_RUN) waits a minute at most (T4792): it holds the turn meanwhile, and on 2026-12-22 such
+# jobs held it for 143 minutes, most of them to run for less than two. One that is long and sensitive to load,
+# such as Studio's whole walk, asks for more with GATE_LOAD_WAIT.
+. "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
+load_wait=900
+[ -z "${GATE_RUN:-}" ] || load_wait=60
+wait_for_load gate.sh "${GATE_LOAD_WAIT:-$load_wait}" GATE_LOAD_WAIT
+
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
 # own checks load the machine whatever it was doing at the start (CI's run with patience 1 ran
 # out of a thirty-second wait on a quiet start), 3 when the load is already above the cores. A
 # slow answer under load is then not read as a failure (Johan, 2026-10-18).
 if [ -z "${TEST_PATIENCE:-}" ]; then
-  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
+  load=$(cut -d' ' -f1 "${GATE_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0); cores=$(nproc 2>/dev/null || echo 8)
   TEST_PATIENCE=$(awk -v l="$load" -v c="$cores" -v n="${GATE_NIGHT_CAPPED:-}" 'BEGIN { p = (l < c) ? 2 : 3; print p }')
   export TEST_PATIENCE
   echo "gate.sh: load $load on $cores cores: the checks wait ${TEST_PATIENCE} times as long (TEST_PATIENCE=$TEST_PATIENCE)."
+fi
+
+# A local gate runs three example apps at once, not half the cores: four put the load at 9 to 14
+# with nothing else running, so any job beside it failed on time limits (T3219). Given, the
+# variable wins; CI's session keeps its own count.
+if [ "${SESSION:-}" != ci ] && [ -z "${TEST_APPS_CONCURRENCY:-}" ]; then
+  export TEST_APPS_CONCURRENCY=3
 fi
 
 # While the checks run, every minute (GATE_LOAD_EVERY seconds), the load and the five busiest
@@ -346,6 +436,8 @@ p=
 # The plan, then the run. GATE_RUN runs another command in the gate's turn instead (the weekly long run of the properties, ci.md).
 # A gate that passes marks its tree for the pre-push hook (scripts/mark-verified.sh); GATE_RUN does not.
 [ -n "${GATE_RUN:-}" ] || before=$(scripts/mark-verified.sh --tree)
+# What runs in this turn may run beside its own lock (scripts/walk-guard.mjs).
+export GATE_OWN=1
 if [ -n "${GATE_RUN:-}" ]; then
   echo "gate.sh: running $GATE_RUN in the gate's turn."
   timed job bash -c "$GATE_RUN"
@@ -359,16 +451,35 @@ else
   }
   # Planned after the units: they write snapshot entries that are new, and the plan reads them.
   # With CI's hosted job standing for them, the committed snapshot has already passed there.
+  # A change of test files alone runs those tests, and no site (T2013).
+  alone=no
+  if [ "${GATE_ALL_APPS:-}" != 1 ] &&
+    files=$(GATE_CHANGED=$(changes) node scripts/gate-plan.mjs --tests-alone); then alone=yes; fi
+  units() {
+    # The gate's units step is the one local full run: scripts/test.mjs refuses any other (T2744).
+    if [ "$alone" = no ]; then SMITHABLE_FULL_UNITS=1 pnpm test; return; fi
+    [ -n "$files" ] || return 0
+    local list
+    mapfile -t list <<<"$files"
+    pnpm exec vitest run "${list[@]}"
+  }
   basics() {
     if [ "$basics_done" = no ]; then
-      timed lint pnpm lint && timed build pnpm build && timed units pnpm test && timed site pnpm site && planned
+      timed lint pnpm lint && timed build pnpm build && timed units units &&
+        { [ "$alone" = yes ] || timed site pnpm site; } && planned
     else
       echo "gate.sh: $skipped"
       planned &&
       timed build pnpm build && { [ "$studio" = no ] || timed site pnpm site; }
     fi
   }
-  basics &&
+  # The versions an app's install pulls in, read against their release times (T2118): only when
+  # the adapter changed, which is where a pin or a template's dependency comes from.
+  lockage() {
+    changes | grep -q '^packages/adapter-tanstack/' || return 0
+    timed lockage scripts/typecheck-app.sh --lock-only
+  }
+  basics && lockage &&
     case $apps in
       all) timed apps pnpm test:apps ;;
       none) true ;;

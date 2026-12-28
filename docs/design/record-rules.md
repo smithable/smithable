@@ -56,7 +56,9 @@ models:
   read-only in the form (shown as the fixed reference is shown when adding from a list) and a
   change to it is refused by the server ("Priority cannot be changed on a closed case"). An
   action's `set` may still change it: `reopenCase` sets the status, which is how a closed case
-  comes back. **`locked: true`**: set when the record is made, never changed after.
+  comes back. A field the action asks for (`set: { dueOn: }`) is free too, in that action only:
+  its dialog offers it and its write takes it, checked as the field's type and rules are on any
+  write (Fable, 2026-12-10, T2938). **`locked: true`**: set when the record is made, never changed after.
 - The lock reads the record as it is before the change, so an edit that both closes a case
   and changes its priority is refused; the action that closes it is the way. A `required`
   condition reads the record as it would be after the change (on a create, the new record), so
@@ -133,6 +135,23 @@ pages:
   or fewer users, else a chooser. The address carries `?assignee=me`, `=none` or an id, so a
   filtered view can be linked, as for every filter. `owner` keeps its Mine toggle; a model
   with both offers both.
+- Who sees the people (T3261): the names, in this filter and in every form or action that
+  picks a person for the record, go only to a role that may change everyone's records of the
+  model, with a proven address; the server gives anyone else none. Their filter has Mine and
+  Unassigned, and their form leaves the field out, as it does whose record it is. Where the
+  field is required, a saved record keeps the person it has, and a new one cannot be made by
+  them: the form says so, and `validate` warns of the role (`person-not-to-choose`).
+- Who saves one (T5675): the save goes by the same rule, in a form, an action that asks for the
+  person, the API with its key's role, an assistant's change and an import. From a role that is
+  not given the people it takes the person the record has, or none sent, and refuses any other,
+  themselves too, since the field may say who approves. A new record of theirs names nobody, or
+  its maker where the field's default is `ME()`. A person an action's `set` names is the app's
+  choice and is saved. So is one your own code saves (a custom action, a hook), told by the caller
+  the app hands it: a custom action's person is for whoever may run it.
+  The role alone decides here, proven address or not. A copy and a split carry the record's own
+  people, and a merge keeps one of those its records name: none of them can name anyone new.
+- The rules have no grant for seeing people; a directory for others is the users page's later
+  `directory`.
 - The spec reference's line "people who sign in are not filters" becomes this.
 
 ## 7. Where each part lives

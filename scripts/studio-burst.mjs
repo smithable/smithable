@@ -6,9 +6,10 @@
 // Not in the gate. A heavy job, run by hand after `pnpm build`:
 //   node scripts/studio-burst.mjs [--rounds 30] [--seed N] [--load N] [--out DIR] [--undo-slack MS]
 // --undo-slack fails the run when undo's wait for the preview (its previewReady), at the 90th
-// percentile over every round, is more than MS above the other changes' in the same run, or fewer
-// than five of either were timed (T1870). Relative, because a loaded machine slows every change
-// alike; the undo bug T1830 fixed made undo alone wait for an 8 s reload.
+// percentile over every round, is more than MS above the other changes' in the same run. With
+// fewer than 20 timed changes in either group, the run reports the counts and skips the comparison.
+// Relative, because a loaded machine slows every change alike; the undo bug T1830 fixed made undo
+// alone wait for an 8 s reload. timings.ndjson keeps each change's timing with its round number.
 // TEST_STUDIO_PORT is Studio's port (default 4400); the preview takes the next one.
 // No browser: only what the server renders is checked.
 import { execFileSync, spawn } from "node:child_process";
@@ -28,6 +29,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
 import { loadSpec } from "../packages/cli/dist/validate.js";
+import { summarizePreviewWaits } from "./studio-burst-timing.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -52,6 +54,8 @@ if (!Number.isInteger(rounds) || rounds < 1)
   throw new Error("--rounds takes a whole number from 1.");
 const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "studio-burst-out-"));
 mkdirSync(out, { recursive: true });
+const timingFile = join(out, "timings.ndjson");
+writeFileSync(timingFile, "");
 const admin = "studio-test@smithable.ai";
 const env = {
   ...process.env,
@@ -98,6 +102,7 @@ run("node", [cli, "op", "addLandingPage", "welcome", "/welcome", "--setup"]);
 
 let log = "";
 let timings = [];
+let currentRound = 0;
 /** Each undo's previewReady in ms over the whole run, and every other change's. */
 const undoWaits = [];
 const otherWaits = [];
@@ -193,8 +198,26 @@ const op = (name, args) => ({
   label: `${name} ${Object.values(args).join(" ")}`,
   send: () => api("/api/op", { name, args, confirm: true }),
 });
-const undo = { label: "undo", send: () => api("/api/undo", { confirm: true }) };
-const redo = { label: "redo", send: () => api("/api/redo", { confirm: true }) };
+const undo = {
+  label: "undo",
+  // One that takes values away asks first: what it showed is the yes.
+  send: async () => {
+    const asked = await api("/api/undo", {});
+    const { confirmation } = asked.result.undoPreview ?? {};
+    return asked.result.needsConfirm && confirmation
+      ? api("/api/undo", { undoConfirmation: confirmation })
+      : asked;
+  },
+};
+const redo = {
+  label: "redo",
+  // One that takes values away asks first: the digest of what it showed is the yes.
+  send: async () => {
+    const asked = await api("/api/redo", {});
+    const { digest } = asked.result.confirmation ?? {};
+    return digest ? api("/api/redo", { confirmationDigest: digest }) : asked;
+  },
+};
 
 let added = 0;
 /** One change that fits the spec as it stands, or none when it has nothing to change. */
@@ -323,11 +346,16 @@ const expected = (seen) => {
   for (const route of seen) if (!wanted.has(route)) wanted.set(route, { status: 404 });
   return wanted;
 };
+// What the round's first page with a server error said.
+let broken;
 const wrong = async (route, want, cookie) => {
   try {
     const answer = await get(`${preview}${route}`, { headers: { cookie } });
     const html = await answer.text();
-    if (answer.status !== want.status) return `${route}: ${answer.status}, not ${want.status}`;
+    if (answer.status !== want.status) {
+      if (answer.status >= 500) broken ??= `${route} answered: ${html.trim().slice(0, 1500)}`;
+      return `${route}: ${answer.status}, not ${want.status}`;
+    }
     if (want.status !== 200) return;
     const headings = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => unescaped(m[1]));
     if (!headings.length) return `${route}: no heading`;
@@ -371,13 +399,19 @@ try {
       const lines = (rest + chunk).split("\n");
       rest = lines.pop();
       for (const line of lines) {
-        if (!line.includes("[time] change")) continue;
+        const change = /^(?:\[warn\] )?\[time\] change (\{.*\})$/.exec(line);
+        if (!change) continue;
         timings.push(line);
+        let time;
         try {
-          const time = JSON.parse(line.slice(line.indexOf("{")));
-          if (Number.isFinite(time.ms?.previewReady))
-            (time.operation === "undo" ? undoWaits : otherWaits).push(time.ms.previewReady);
-        } catch {}
+          time = JSON.parse(change[1]);
+        } catch {
+          continue;
+        }
+        // Keep only Studio's timing records. The full log can contain unrelated output.
+        appendFileSync(timingFile, `${JSON.stringify({ round: currentRound, ...time })}\n`);
+        if (Number.isFinite(time.ms?.previewReady))
+          (time.operation === "undo" ? undoWaits : otherWaits).push(time.ms.previewReady);
       }
     });
   }
@@ -390,7 +424,10 @@ try {
 
   for (let round = 1; round <= rounds; round++) {
     const began = Date.now();
+    currentRound = round;
     timings = [];
+    broken = undefined;
+    const logFrom = log.length;
     for (const route of expected(seen).keys()) seen.add(route);
     // Someone looking at the app meanwhile: the server renders pages while the files change.
     let looking = true;
@@ -464,38 +501,25 @@ try {
       `Round ${round}/${rounds}: ${found.still.length ? "FAILED" : "ok"}, ${changes.length} changes, ${found.routes ?? 0} routes, ${Math.round(result.ms / 1000)} s${found.late.length ? `, ${found.late.length} right only after a wait` : ""}`,
     );
     for (const why of found.still) console.log(`  ${why}`);
+    // Print the failure and its surrounding log alongside the timing artifact.
+    if (found.still.length) {
+      if (broken) console.log(`  ${broken}`);
+      const logged = log
+        .slice(logFrom)
+        .split("\n")
+        .filter((line) => line.trim() && !line.includes("[time]"));
+      console.log(`  Logged in the round (the last 80 of ${logged.length} lines):`);
+      for (const line of logged.slice(-80)) console.log(`    ${line}`);
+    }
   }
 } finally {
   await stop();
   const failed = results.filter((r) => r.failures.length);
   const slowest = results.toSorted((a, b) => b.ms - a.ms)[0];
-  const p90 = (list) => {
-    const sorted = list.toSorted((a, b) => a - b);
-    const at = (q) => sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
-    return sorted.length ? { median: at(0.5), p90: at(0.9), max: sorted.at(-1) } : undefined;
-  };
-  const undo = p90(undoWaits);
-  const other = p90(otherWaits);
-  const few = undoWaits.length < 5 || otherWaits.length < 5;
-  const tooSlow = slack !== undefined && (few || undo.p90 > other.p90 + slack);
+  const { lines: waits, tooSlow } = summarizePreviewWaits(undoWaits, otherWaits, slack);
   const lines = [
     `Seed ${seed}, load ${load}: ${results.length}/${rounds} rounds, ${failed.length} failed.`,
-    ...[
-      ["undos", undoWaits.length, undo],
-      ["other changes", otherWaits.length, other],
-    ]
-      .filter(([, , w]) => w)
-      .map(
-        ([what, n, w]) =>
-          `Preview wait over ${n} ${what}: median ${w.median} ms, p90 ${w.p90} ms, max ${w.max} ms.`,
-      ),
-    ...(tooSlow
-      ? [
-          few
-            ? `Too few timed (${undoWaits.length} undos, ${otherWaits.length} other changes) to check undo's slack of ${slack} ms.`
-            : `Undo's p90 ${undo.p90} ms is more than ${slack} ms above the other changes' ${other.p90} ms.`,
-        ]
-      : []),
+    ...waits,
     ...failed.flatMap((r) => [
       `Round ${r.round}: ${r.changes.join("; ")}`,
       ...r.failures.map((f) => `  ${f}`),

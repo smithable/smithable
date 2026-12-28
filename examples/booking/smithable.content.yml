@@ -24,6 +24,9 @@ outgoing:
   sessionMoved:
     subject: Your class has a new time
     text: "{by} moved {classType}, a class you booked, from {before.startsAt} to {startsAt}. Your mat is kept for you. If the new time does not suit you, cancel the booking so the mat goes to someone else."
+  messageReceived:
+    subject: "Message from {name}"
+    text: Someone has written to the studio. Open the message to answer it.
 
 menus:
   schedule: { label: Schedule }
@@ -36,9 +39,9 @@ pages:
   privacy:
     title: Privacy
     operator:
-      name: Calm Yoga Studio Ab
-      address: Torggatan 1, 22100 Mariehamn
-      email: hello@calmyoga.example
+      name: Stillwater Yoga
+      address: Storagatan 1, 22100 Mariehamn
+      email: hello@stillwater.example
       country: Åland, Finland
       hosting: in the EU
   about:
@@ -58,9 +61,11 @@ pages:
       button: See the schedule
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
+        kind: ai-drawn
     team: { title: Who teaches }
+    callToAction: { title: Still wondering?, text: Write to us and we answer within a day., button: Write to us }
     faq:
       title: Questions before you come
       items:
@@ -74,6 +79,8 @@ pages:
           answer: Yes, with lockers and two showers. Bring a padlock or borrow one at the desk.
         - question: Can I buy a gift card?
           answer: Yes, for one class or for a month. Ask at the desk or write to us, and we will post it or keep it for you to collect.
+    week:
+      title: This week's classes
   home:
     description: Small yoga classes in Mariehamn for every level, from a first class to arm balances. See the schedule and book a mat online.
     estimate:
@@ -93,8 +100,12 @@ pages:
       secondButton: Read the blog
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
+        kind: ai-drawn
+    coming:
+      title: Next on the mat
+      text: The classes coming up, and the places left in each. Open one to book.
     classes:
       eyebrow: Small groups
       title: Our classes
@@ -120,12 +131,19 @@ pages:
       eyebrow: The studio
       title: Inside the studio
       items:
-        - image: { src: images/gallery/studio.webp, alt: A rolled-up yoga mat and a water bottle on a wooden floor by a window, generated: true }
+        - image: { src: images/gallery/studio.webp, alt: A rolled lavender yoga mat and a water bottle on the studio floor, generated: true, kind: ai-drawn }
           caption: Morning light in the studio
-        - image: { src: images/gallery/class.webp, alt: Three people stretching sideways in a bright room, generated: true }
+        - image: { src: images/gallery/class.webp, alt: Three people doing a standing side stretch on mats, generated: true, kind: ai-drawn }
           caption: Our Tuesday evening class
-        - image: { src: images/gallery/coast.webp, alt: A runner on a path by the sea at sunset, generated: true }
+        - image: { src: images/gallery/coast.webp, alt: A runner following a coastal path at sunset, generated: true, kind: ai-drawn }
           caption: Summer sessions by the sea
+    testimonials:
+      eyebrow: From the mat
+      title: What members say
+      items:
+        - { quote: "I came stiff and nervous, and left looking forward to the next week.", name: Aino, role: Comes on Tuesdays }
+        - { quote: "Small classes mean the teacher really sees what you are doing.", name: Mikael, role: Started this spring }
+        - { quote: "Booking a mat takes a moment, and cancelling is just as easy.", name: Liv, role: Mornings before work }
     contact:
       title: Questions? Write to us
       text: We answer within a day, usually the same evening. If you need to change a booking for today, call the desk instead.

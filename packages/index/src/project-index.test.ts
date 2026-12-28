@@ -168,6 +168,37 @@ describe("buildContext", () => {
     expect(slice.tokens.semantic).toBe(estimateTokens(slice.text));
   });
 
+  test("every reference between records is in the context, whatever the request names (T3269)", () => {
+    const support = buildIndex({
+      ir: spec(`smithable: 0.1
+app: { name: Support }
+models:
+  SupportCase:
+    fields:
+      title: string!
+      customerEmail: email
+      messages: Message[]
+  Message:
+    fields:
+      supportCase: SupportCase!
+      body: text!
+      author: User
+pages:
+  cases: { crud: SupportCase }
+`),
+      generated: {},
+      custom: [],
+    });
+    // T2085's request, which names no message: Message and how it reaches the case are still said.
+    const slice = buildContext(
+      support,
+      "a customer should see our answers to their request and be able to answer us back in it",
+    );
+    expect(slice.text).toContain(
+      "References between records: SupportCase.messages → Message (many: those that refer back); Message.supportCase → SupportCase; Message.author → User",
+    );
+  });
+
   test("custom code is included only when asked for, and only for the concepts found", () => {
     const slice = buildContext(index, "merge customers should also move invoices", {
       implementation: custom,

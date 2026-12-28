@@ -77,16 +77,17 @@
       const title = document.createElement("b");
       mark(title, page === hit.h ? page : `${page} › ${hit.h}`, ws);
       // The line around the first word found in the part's text, starting at a word when one
-      // starts shortly before the match.
-      const lower = hit.t.toLowerCase();
+      // starts shortly before the match. The hints help matching above but are not part of the snippet.
+      const excerpt = hit.t.replace(/<!--\s*asked as:[\s\S]*?-->/gi, "").trim();
+      const lower = excerpt.toLowerCase();
       const found = lower.indexOf(ws.find((w) => lower.includes(w)) ?? "");
       const at = Math.max(0, found - 40);
-      const space = hit.t.indexOf(" ", at);
+      const space = excerpt.indexOf(" ", at);
       const from = at && space >= 0 && space < found ? space + 1 : at;
       const line = document.createElement("span");
       mark(
         line,
-        `${from ? "…" : ""}${hit.t.slice(from, from + 140)}${hit.t.length > from + 140 ? "…" : ""}`,
+        `${from ? "…" : ""}${excerpt.slice(from, from + 140)}${excerpt.length > from + 140 ? "…" : ""}`,
         ws,
       );
       a.append(title, line);

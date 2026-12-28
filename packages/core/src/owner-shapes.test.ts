@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { actionAccess } from "./access.js";
+import { actionAccess, modelAccess, readAccess, readingRoles } from "./access.js";
 import { assistantOffer } from "./assistant.js";
 import { type AuthIR, validateAuth } from "./auth.js";
+import { appCard } from "./card.js";
+import { emptyContent } from "./content.js";
 import { explainAccess } from "./explain-access.js";
-import type { SpecIR } from "./ir.js";
+import type { ModelIR, SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 
 // An owner that is an address, and an owner one reference away (docs/design/support-portal-path.md
@@ -332,5 +334,86 @@ describe("whose a record is, in words", () => {
     expect(offer.kinds.find((k) => k.model === "Message")?.description).toContain(
       "A record belongs to its supportCase's owner.",
     );
+  });
+});
+
+describe("who reads a record owned through another: whoever may read that one", () => {
+  const messages = { kind: "model" as const, model: "Message" };
+  const message = (ir: SpecIR) => ir.models.find((m) => m.name === "Message") as ModelIR;
+  const read = (auth: string) => {
+    const app = load(portal, auth);
+    return { ...app, reads: readAccess(message(app.ir), app.ir.models, app.auth) };
+  };
+  const helper = (more: string) =>
+    authText.replace("  reader:\n    pages: [cases]\n", `  reader:\n    pages: [cases]\n${more}`);
+
+  test("a role that reads every case reads every message", () => {
+    const { ir, auth, reads } = read(helper("    read: [SupportCase]\n"));
+    expect(reads.roles).toEqual(["admin", "agent", "reader"]);
+    expect(reads.through).toBeUndefined();
+    const said = explainAccess(ir, auth, { as: "reader", record: "another's" }, messages, "read");
+    expect(said).toEqual({
+      verdict: "allowed",
+      reasons: [
+        {
+          at: { file: "smithable.yml", path: "models.Message.ownedBy" },
+          text: "Whoever may read a support case reads its messages, and reader may read every support case.",
+        },
+      ],
+    });
+    // Reading is all it gives, and only of what belongs to a case.
+    expect(modelAccess(message(ir), auth).write.roles).toEqual(["admin", "agent"]);
+    const attachment = ir.models.find((m) => m.name === "Attachment") as ModelIR;
+    expect(readAccess(attachment, ir.models, auth).roles).toEqual(["admin", "agent"]);
+  });
+
+  test("nobody is added where no other role reads the cases", () => {
+    const { reads } = read(authText);
+    expect(reads.roles).toEqual(["admin", "agent"]);
+  });
+
+  test("cases open to anyone: everyone signed in reads their messages, a visitor does not", () => {
+    const { ir, auth, reads } = read(`${authText}public: { read: [SupportCase] }\n`);
+    expect(reads.roles).toEqual(auth.roles.map((r) => r.name));
+    expect(reads.public).toBe(false);
+    expect(explainAccess(ir, auth, {}, messages, "read").verdict).toBe("denied");
+  });
+
+  test("cases open on a condition: everyone signed in reads the messages of those", () => {
+    const { ir, auth, reads } = read(
+      `${authText}public: { read: [{ SupportCase: { where: { status: closed } } }] }\n`,
+    );
+    expect(reads.roles).toEqual(["admin", "agent"]);
+    expect(reads.through).toEqual({ "supportCase.status": "closed" });
+    expect(readingRoles(message(ir), ir.models, auth)).toEqual(auth.roles.map((r) => r.name));
+    const said = explainAccess(ir, auth, { as: "reader", record: "another's" }, messages, "read");
+    expect(said.verdict).toBe("conditional");
+    expect(said.reasons.at(-1)?.text).toBe(
+      "Whoever may read a support case reads its messages: anyone may where supportCase.status is closed.",
+    );
+    const row = appCard({ ir, auth, content: emptyContent(), files: [] }).access.rows.find(
+      (r) => r.role === "reader",
+    );
+    expect(row?.models.find((m) => m.model === "Message")?.read).toEqual({
+      all: false,
+      own: true,
+      where: "supportCase.status is closed",
+    });
+  });
+
+  test("the card names the same readers", () => {
+    const spec = portal.replace(
+      "      content: text!\n",
+      "      content: text!\n      author: User\n",
+    );
+    const { ir, auth } = load(spec, helper("    read: [SupportCase]\n"));
+    const card = appCard({ ir, auth, content: emptyContent(), files: [] });
+    expect(card.people.records.find((r) => r.model === "Messages")?.readers).toEqual([
+      "admin",
+      "agent",
+      "reader",
+    ]);
+    const row = card.access.rows.find((r) => r.role === "reader");
+    expect(row?.models.find((m) => m.model === "Message")?.read.all).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { BUILT_IN_THEMES, parseTheme, type ThemeIR } from "@smithable/core";
+import { builtInThemes, parseTheme, type ThemeIR } from "@smithable/core";
 import { expect, test } from "vitest";
 import {
   changeModes,
@@ -11,7 +11,7 @@ import {
 } from "./theme-draft";
 import { getField, setField, themeText } from "./theme-text";
 
-const base = () => themeText(BUILT_IN_THEMES[0] as ThemeIR);
+const base = () => themeText(builtInThemes()[0] as ThemeIR);
 const palette = (text: string, mode: "light" | "dark") =>
   parseTheme({ path: "draft.yml", text }).theme?.[mode];
 

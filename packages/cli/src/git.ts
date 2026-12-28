@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -47,20 +49,76 @@ function numbered(dir: string, message: string): string {
     : `${text}\n\n${line}\n`;
 }
 
-export function git(dir: string, args: string[]): { ok: boolean; out: string } {
-  const who = ["commit", "revert", "tag"].includes(args[0] ?? "") ? identity(dir) : [];
+/** No hooks, no file monitor and no system configuration: a project's own settings run nothing. */
+const SAFE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+
+export function git(
+  dir: string,
+  args: string[],
+  extraEnv?: NodeJS.ProcessEnv,
+  input?: Uint8Array,
+): { ok: boolean; out: string } {
+  const who = ["commit", "commit-tree", "revert", "tag"].includes(args[0] ?? "")
+    ? identity(dir)
+    : [];
   // Every change commit gets its number here, the one place they all pass through; the
   // project's mutation lock, held by every change, keeps two from taking the same one.
   const m = args[0] === "commit" ? args.indexOf("-m") + 1 : 0;
   if (m > 0 && isChangeMessage(args[m] ?? ""))
     args = [...args.slice(0, m), numbered(dir, args[m] ?? ""), ...args.slice(m + 1)];
-  const safeConfig = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
-  const result = spawnSync("git", [...safeConfig, ...who, ...args], {
+  const result = spawnSync("git", [...SAFE_CONFIG, ...who, ...args], {
     cwd: dir,
     encoding: "utf8",
-    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
+    ...(input ? { input } : {}),
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, extraEnv),
   });
   return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
+}
+
+/**
+ * A Git command that changes nothing in the repository (show, ls-tree, ls-files, rev-list,
+ * merge-file -p), with git()'s safe configuration: its standard output untrimmed, as text and as
+ * the bytes Git wrote, its error output apart, and whether it succeeded (output past
+ * `maxBuffer`, Node's own 1 MiB unless given, is a failure).
+ */
+export function gitRead(
+  dir: string,
+  args: string[],
+  maxBuffer = 1024 * 1024,
+): { ok: boolean; out: string; bytes: Buffer; err: string } {
+  const result = spawnSync("git", [...SAFE_CONFIG, ...args], {
+    cwd: dir,
+    maxBuffer,
+    stdio: ["ignore", "pipe", "pipe"],
+    ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }),
+  });
+  const bytes = result.stdout ?? Buffer.alloc(0);
+  return {
+    ok: result.status === 0 && !result.error,
+    out: bytes.toString("utf8"),
+    bytes,
+    err: String(result.stderr ?? ""),
+  };
+}
+
+/** The most of a project's history read at once: far past what any app has, and it fails loudly. */
+const LONGEST_HISTORY = 256 * 1024 * 1024;
+
+/** The history could not be read whole: never taken for a shorter one, or for none. */
+export class HistoryError extends Error {}
+
+/**
+ * `git log` with these arguments, whose format ends or begins each commit with \x1e: one text a
+ * commit. Each holds its operation's arguments, so the whole passes git()'s 1 MiB in an app with
+ * long texts or many themes. None in a repository without a commit; else a log that fails throws.
+ */
+export function history(dir: string, args: string[]): string[] {
+  const log = gitRead(dir, ["log", ...args], LONGEST_HISTORY);
+  if (log.ok) return log.out.split("\x1e").filter((entry) => entry.trim());
+  if (!git(dir, ["rev-parse", "--verify", "-q", "HEAD"]).ok) return [];
+  throw new HistoryError(
+    "The project's history could not be read. Try again; if it stays so, see what `git log` says in the project's folder.",
+  );
 }
 
 /**
@@ -73,13 +131,25 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/** Where a project's own history stands: whether it has one, and its newest commit. */
+export interface Standing {
+  own: boolean;
+  head: { ok: boolean; out: string };
+}
+
+/** Reads it once, for a request that asks several things of the same history. */
+export function standing(dir: string): Standing {
+  const own = ownRepository(dir);
+  return { own, head: own ? git(dir, ["rev-parse", "HEAD"]) : { ok: false, out: "" } };
+}
+
 /**
  * Whether the app is as it was made (first-look.md §1): its own repository, whose commits are only
  * the start of the history and the setting up, none of them a change of the owner's or made by
  * hand. Read from the app's history, so a second browser or machine reads it the same.
  */
-export function asMade(dir: string): boolean {
-  if (!ownRepository(dir)) return false;
+export function asMade(dir: string, own = ownRepository(dir)): boolean {
+  if (!own) return false;
   // Past a handful of commits it is not new; no need to read the whole history.
   const log = git(dir, ["log", "-n", "20", "--format=%B%x00"]);
   if (!log.ok) return false;
@@ -103,9 +173,101 @@ export function ensureRepository(dir: string): void {
   git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
 }
 
+export const ROUTE_TREE = "src/routeTree.gen.ts";
+
 /** Uncommitted changes, as `git status --short` lines. */
 export function uncommitted(dir: string): string[] {
   return git(dir, ["status", "--porcelain"]).out.split("\n").filter(Boolean);
+}
+
+/** Names Git's lock on the project's index when there is one, and what to do about it; else "". */
+export function indexLock(dir: string): string {
+  const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
+  const lock = join(gitDir.out, "index.lock");
+  return gitDir.ok && existsSync(lock)
+    ? `Git's index is locked by ${lock}: another Git program is at work there, such as an editor's, or one that was stopped left the file behind. When no Git program is running, delete it.`
+    : "";
+}
+
+const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
+
+/** What the project's index, or a commit, has for these files: mode and content by name. */
+function entriesOf(dir: string, names: string[], commit?: string): Map<string, string> | undefined {
+  const from = commit ? ["ls-tree", "-z", commit] : ["ls-files", "-s", "-z"];
+  const { ok, out } = git(dir, [...from, "--", ...names], LITERAL);
+  if (!ok) return undefined;
+  const found = new Map<string, string>();
+  for (const entry of out.split("\0").filter(Boolean)) {
+    const tab = entry.indexOf("\t");
+    // "mode type content" in a commit, "mode content stage" in the index: 0, but in a merge.
+    const [mode, a, b] = entry.slice(0, tab).split(" ");
+    found.set(entry.slice(tab + 1), commit ? `${mode} ${b} 0` : `${mode} ${a} ${b}`);
+  }
+  return found;
+}
+
+/**
+ * Brings the project's index to the last commit for these files, trying for a second while another
+ * Git program holds it. Only an entry that is still as before that commit moves, looked at right
+ * before: any other version is one that someone staged meanwhile, and stays. Returns why it could
+ * not, or undefined.
+ */
+export function indexFollows(dir: string, names: string[]): string | undefined {
+  const until = Date.now() + 1000;
+  const before = entriesOf(dir, names, "HEAD^");
+  for (;;) {
+    const now = entriesOf(dir, names);
+    if (!before || !now) return "Git could not say what is staged.";
+    const same = names.filter((name) => now.get(name) === before.get(name));
+    if (!same.length) return undefined;
+    const reset = git(dir, ["reset", "-q", "--", ...same], LITERAL);
+    if (reset.ok) return undefined;
+    if (Date.now() >= until)
+      return indexLock(dir) || `Git could not bring its index along (${reset.out}).`;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
+/**
+ * The files whose index entry the last commit left behind (its index was locked, or it was killed
+ * before the index followed): still as before that commit, while the file itself is not. That
+ * version is in the history, so nothing is lost with it; any other one staged is someone's own. So
+ * is every one after a commit that is not Smithable's: Git itself brought the index along then.
+ */
+function leftBehind(dir: string): string[] {
+  const status = gitRead(dir, [
+    "status",
+    "--porcelain",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+  ]);
+  const entries = status.out.split("\0").filter(Boolean);
+  // "D " and "??" for one file: the index does not have it yet.
+  const differs = new Set(entries.filter((e) => e[1] !== " ").map((e) => e.slice(3)));
+  const staged = entries
+    .filter((e) => !" ?".includes(e[0] ?? "") && differs.has(e.slice(3)))
+    .map((e) => e.slice(3));
+  if (!status.ok || !staged.length || !ownRepository(dir)) return [];
+  const last = gitRead(dir, ["log", "-1", "--format=%B"]).out;
+  if (!/^(Revert ")?smithable: |^Smithable-/m.test(last)) return [];
+  const before = gitRead(dir, ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD^"]);
+  const others = new Set(before.out.split("\0"));
+  return before.ok ? staged.filter((name) => !others.has(name)) : [];
+}
+
+/**
+ * Before a change looks for uncommitted edits: an index the last commit left behind is brought
+ * along. The refusal when it cannot be: committing what is staged then, as the refusal for edits
+ * advises, would take the project back to before that commit.
+ */
+export function indexRefusal(dir: string): string | undefined {
+  const names = leftBehind(dir);
+  const why = names.length ? indexFollows(dir, names) : undefined;
+  return (
+    why &&
+    `The last change is made, but Git's index does not have it yet, so nothing more can be changed. ${why} Then try again. Do not commit what is staged: it is the project from before the last change.\n`
+  );
 }
 
 /**
@@ -113,7 +275,20 @@ export function uncommitted(dir: string): string[] {
  * on top of someone's edits could not be undone on its own.
  */
 export function uncommittedRefusal(dir: string, why = ""): string | undefined {
-  const dirty = uncommitted(dir);
+  let dirty = uncommitted(dir);
+  if (dirty.length) {
+    const behind = indexRefusal(dir);
+    if (behind) return behind;
+    dirty = uncommitted(dir);
+  }
+  // The route tree alone, rewritten by the preview's own router generator while an undo's or a
+  // change's files were landing, with no route file changed: Studio's generated file, put back
+  // as committed rather than blocking Studio's own next change (T2509). A changed route beside it
+  // still refuses.
+  if (dirty.length === 1 && dirty[0]?.trim() === `M ${ROUTE_TREE}`) {
+    git(dir, ["checkout", "--", ROUTE_TREE]);
+    dirty = uncommitted(dir);
+  }
   if (dirty.length === 0) return undefined;
   return `Commit or discard these changes first${why ? `, ${why}` : ""}:\n${dirty.map((l) => `  ${l}\n`).join("")}`;
 }
@@ -123,8 +298,13 @@ export function trailer(body: string, key: string): string | undefined {
   return new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1];
 }
 
-/** Puts every file back as in the last commit: undoes a failed operation's writes. */
-export function discardChanges(dir: string): void {
-  git(dir, ["checkout", "--", "."]);
-  git(dir, ["clean", "-fdq"]);
+/**
+ * Puts every file back as in the last commit: undoes a failed operation's writes. Staged ones
+ * too (T1996): `checkout -- .` alone restores from the index, so a write already added stayed.
+ * Each step is limited to `dir`, never the whole of a repository it sits in.
+ */
+export function discardChanges(dir: string, staged = true): boolean {
+  // staged=false: the old way, for a change that started on a tree with edits of someone's own.
+  const reset = staged ? git(dir, ["reset", "-q", "--", "."]).ok : true;
+  return reset && git(dir, ["checkout", "--", "."]).ok && git(dir, ["clean", "-fdq"]).ok;
 }

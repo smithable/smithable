@@ -1,0 +1,8 @@
+id: release-age-strict
+title: An install could take a version released less than a day ago, and record an exception for it in pnpm-workspace.yaml, because pnpm's own default of one day is not strict; every app now says the policy itself, strict.
+severity: fix
+exposure: A release published minutes before an install, such as one that is pulled for being malicious within hours, could have been installed and written into the app's lock.
+introduced: unknown
+affects:
+  stack: ["@tanstack/react-start"]
+migration: none

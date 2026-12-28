@@ -4,52 +4,87 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { kitSummary } from "@smithable/adapter-tanstack";
 import {
+  allowedBy,
   type Completion,
   cached,
+  costOf,
+  heldBack,
   openAICompatible,
   type Paused,
   type Proposal,
   type Provider,
-  parsePolicy,
+  partOf,
+  proposeByRule,
   proposeChange,
   type ResponseStore,
   route,
   type Usage,
 } from "@smithable/ai";
-import { PEOPLE_PATH, validateSpec } from "@smithable/core";
+import { PEOPLE_PATH } from "@smithable/core";
 import { appParts, buildContext, specLines, summarize } from "@smithable/index";
 import { anthropic } from "./anthropic.js";
 import { bedrock } from "./bedrock.js";
+import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.js";
 import { claudeCode } from "./claude-code.js";
-import { coderFromEnv, writeCode } from "./code.js";
+import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
-import { requiredButEmpty, runOperation } from "./op.js";
+import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
+import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
+import type { GoBack } from "./op-flags.js";
+import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
+import { projectCommand } from "./project-command.js";
+import { PolicyError, projectPolicy } from "./project-policy.js";
+import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
-import { loadSpec, projectThemes } from "./validate.js";
+import { specOf } from "./spec-of.js";
+import { askSpec, projectThemes } from "./validate.js";
+
+/** Ollama's own address, the local model's when none is set. */
+const LOCAL_URL = "http://localhost:11434/v1";
 
 /**
  * The models Smithable may use, from the environment (ARCHITECTURE §9.5), so keys never end
  * up in the project. A local model (Ollama by default) and the Smithable model, an open model
  * on an EU-hosted OpenAI-compatible endpoint.
  */
-/** The models the AI policy (SMITHABLE_AI_POLICY) allows, cheapest first: every caller's. */
-export function providersFor(env: NodeJS.ProcessEnv = process.env): Provider[] {
-  return route(aiProviders(env), parsePolicy(env.SMITHABLE_AI_POLICY));
+/** The models the project and host allow, cheapest first: every caller's. */
+export function providersFor(env: NodeJS.ProcessEnv = process.env, dir: string): Provider[] {
+  return route(aiProviders(env), projectPolicy(dir, env));
+}
+
+/** What to set for the models the policy keeps out only because nothing says where they run. */
+export function unsaidLocations(
+  env: NodeJS.ProcessEnv = process.env,
+  dir: string,
+): string | undefined {
+  const policy = projectPolicy(dir, env);
+  const needed = aiProviders(env)
+    .filter((p) => p.location === "unknown" && !allowedBy(policy, p))
+    .filter((p) => typeof policy === "string" || policy.allow.includes(p.name))
+    .flatMap((p) => locationNeeded(p.name, env) ?? []);
+  return needed.length ? needed.join(" ") : undefined;
+}
+
+/** The stronger model the same address has, and where it runs when that is said and known. */
+function strongerModel(model: string, env: NodeJS.ProcessEnv): Provider["stronger"] {
+  const location = env.SMITHABLE_MODEL_STRONGER_LOCATION;
+  return { model, ...(location === "eu" || location === "elsewhere" ? { location } : {}) };
 }
 
 export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
   const providers: Provider[] = [];
+  const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   if (env.SMITHABLE_LOCAL_MODEL)
     providers.push(
       openAICompatible({
         name: "local",
-        baseUrl: env.SMITHABLE_LOCAL_URL ?? "http://localhost:11434/v1",
+        baseUrl: localUrl,
         model: env.SMITHABLE_LOCAL_MODEL,
         tier: "local",
-        location: "local",
+        location: localLocation(localUrl, env.SMITHABLE_LOCAL_LOCATION),
       }),
     );
   if (env.SMITHABLE_MODEL && env.SMITHABLE_MODEL_URL) {
@@ -65,8 +100,11 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
           ? { apiKey: env.SMITHABLE_MODEL_KEY ?? modelKey() }
           : {}),
         tier: "smithable",
-        location: env.SMITHABLE_MODEL_LOCATION === "elsewhere" ? "elsewhere" : "eu",
+        location: modelLocation(env.SMITHABLE_MODEL_URL, env.SMITHABLE_MODEL_LOCATION),
         ...(env.SMITHABLE_MODEL_PRICE ? { price: { input, output } } : {}),
+        ...(env.SMITHABLE_MODEL_STRONGER?.trim()
+          ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER.trim(), env) }
+          : {}),
       }),
     );
   }
@@ -177,10 +215,11 @@ function offline(provider: Provider, store: FolderStore, looseLog?: string): Pro
  * provider and its region; none when no model is configured, so Smith answers by rule and nothing
  * leaves Studio.
  */
-export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
+export function aiDestinations(env: NodeJS.ProcessEnv = process.env, dir: string): string[] {
   const bedrock = env.SMITHABLE_BEDROCK_REGION || env.AWS_REGION || "eu-north-1";
+  const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   const where: Record<string, string> = {
-    local: "a model on this computer",
+    local: localPlace(localUrl, localLocation(localUrl, env.SMITHABLE_LOCAL_LOCATION)),
     // The hosted model's provider and place are the service's to say (ASSISTANT_PROVIDER and
     // _REGION, the same words the apps' assistant shows); without them no place is guessed (T864).
     smithable: ((provider, region) =>
@@ -207,7 +246,7 @@ export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
           ? "in the EU"
           : `in ${bedrock}`)(/^([a-z]+)\./.exec(env.SMITHABLE_FRONTIER_MODEL ?? "")?.[1])}`,
   };
-  return [...new Set(providersFor(env).map((p) => where[p.name] ?? p.name))];
+  return [...new Set(providersFor(env, dir).map((p) => where[p.name] ?? p.name))];
 }
 
 /**
@@ -215,8 +254,8 @@ export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
  * when the service says so (ASSISTANT_EU=1, for its EU levels) and its model is the only one the
  * policy allows; the engine never decides it from a region's name.
  */
-export function aiInEu(env: NodeJS.ProcessEnv = process.env): boolean {
-  const providers = providersFor(env);
+export function aiInEu(env: NodeJS.ProcessEnv = process.env, dir: string): boolean {
+  const providers = providersFor(env, dir);
   return (
     env.ASSISTANT_EU?.trim() === "1" &&
     providers.length > 0 &&
@@ -232,13 +271,32 @@ export function aiInEu(env: NodeJS.ProcessEnv = process.env): boolean {
  */
 export function speechProviders(
   env: NodeJS.ProcessEnv = process.env,
+  dir: string,
 ): { name: "browser" | "service"; onDeviceOnly?: true }[] {
-  const policy = parsePolicy(env.SMITHABLE_AI_POLICY);
+  const policy = projectPolicy(dir, env);
   if (policy === "local-only" || typeof policy !== "string") return [];
   return [
     { name: "browser", ...(policy === "eu-only" ? { onDeviceOnly: true as const } : {}) },
     ...(env.SMITHABLE_SPEECH_SERVICE ? [{ name: "service" as const }] : []),
   ];
+}
+
+/**
+ * What Studio says of the models in use. A setting that cannot be read is said in its own sentence
+ * and allows none: the project opens to be seen and mended, and a route that picks a model reads the
+ * setting itself and refuses with the same sentence (T6046).
+ */
+export function aiState(env: NodeJS.ProcessEnv = process.env, dir: string) {
+  try {
+    return {
+      ai: aiDestinations(env, dir),
+      ...(aiInEu(env, dir) ? { aiEu: true as const } : {}),
+      speech: speechProviders(env, dir),
+    };
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    return { ai: [], aiUnread: error.message, speech: [] };
+  }
 }
 
 /** A response store in a folder, which can also answer loosely (by model and user text). */
@@ -299,15 +357,21 @@ export function folderStore(folder: string, from?: string): FolderStore {
   };
 }
 
-/** The model's proposal for a request, dry-run against the project; nothing is applied. */
+/**
+ * The proposal for a request, dry-run against the project; nothing is applied. With `rulesOnly` no
+ * model is asked: undefined, and nothing logged, when the rules do not settle it.
+ */
 export async function proposeFor(
   dir: string,
   io: Io,
   request: string,
   id: string = randomUUID(),
-  around: Pick<Parameters<typeof proposeChange>[0], "conversation" | "docs"> = {},
+  around: Pick<
+    Parameters<typeof proposeChange>[0],
+    "conversation" | "docs" | "dictated" | "onCloser"
+  > & { rulesOnly?: boolean } = {},
 ): Promise<Proposal | undefined> {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const read = (name: string) =>
     existsSync(join(dir, name)) ? treeText(join(dir, name)) : undefined;
@@ -325,24 +389,37 @@ export async function proposeFor(
   // The app's own summary, the parts the request names (T755): what a question is answered from.
   const lines = specLines(files.spec, request);
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
-  const providers = providersFor();
-  const irOf = (text: string) =>
-    validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
-  const proposal = await proposeChange({
+  const providers = providersFor(process.env, dir);
+  const configured = aiProviders();
+  const unsaid = unsaidLocations(process.env, dir);
+  const held = heldBack(configured, projectPolicy(dir));
+  const { rulesOnly, ...rest } = around;
+  const options: Parameters<typeof proposeChange>[0] = {
     request,
     files,
     context,
     providers,
-    anyConfigured: aiProviders().length > 0,
+    anyConfigured: configured.length > 0,
+    unsaid,
+    heldBack: held && unsaid ? `${held} ${unsaid}` : held,
     kit: kitSummary(),
     app,
-    ...around,
+    builds: canBuild(undefined, dir),
+    ...rest,
     // What only the project's data can tell: a new required field on a table with rows.
     check: (before, after, effects) => {
-      const [was, will] = [irOf(before.spec), irOf(after.spec)];
+      const [was, will] = [before, after].map((f) => specOf({ ...f, plugins: files.plugins }));
       return was && will ? requiredButEmpty(dir, was, will, effects) : undefined;
     },
-  });
+  };
+  const proposal = rulesOnly ? proposeByRule(options) : await proposeChange(options);
+  if (!proposal) return undefined;
+  const steps =
+    proposal.kind === "change"
+      ? proposal.operations
+      : proposal.kind === "plan"
+        ? proposal.can?.operations
+        : undefined;
   // With the outcome logged under the same id (proposalOutcome), a request, its context, the
   // answer and whether it was applied: the start of a training set (ARCHITECTURE §9.2).
   logTokens(dir, {
@@ -356,9 +433,7 @@ export async function proposeFor(
         ? "generator"
         : proposal.usage.at(-1)?.tier,
     kind: proposal.kind,
-    ...(proposal.kind === "change"
-      ? { operations: proposal.operations.map(({ op, args }) => ({ op, args })) }
-      : {}),
+    ...(steps ? { operations: steps.map(({ op, args }) => ({ op, args })) } : {}),
   });
   return proposal;
 }
@@ -391,10 +466,11 @@ export function usageLine(usage: Usage[], generator?: string): string {
   const fromCache = usage.filter((u) => u.cached).length;
   // A price given in euros, a list price or Claude Code in dollars: each is totalled on its own.
   const costs = (["EUR", "USD"] as const).flatMap((currency) => {
-    const list = usage.filter((u) => u.currency === currency);
-    const sum = list.reduce((n, u) => n + u.cost, 0);
+    const list = usage.filter((u) => u.currency === currency && u.cost !== undefined);
+    const sum = costOf(list) ?? 0;
     return list.length ? [`${currency === "EUR" ? "€" : "$"}${sum.toFixed(4)}`] : [];
   });
+  if (costOf(usage) === undefined) costs.push("unknown cost");
   return `${TIER_NAMES[last.tier]} (${last.model}) · ${(input + output).toLocaleString("en")} tokens (${input.toLocaleString("en")} in, ${output.toLocaleString("en")} out)${costs.length ? ` · ${costs.join(" + ")}` : ""}${fromCache ? ` · ${fromCache} of ${usage.length} calls from the cache` : ""}`;
 }
 
@@ -408,12 +484,20 @@ export async function applyProposal(
   io: Io,
   request: string,
   proposal: Extract<Proposal, { kind: "change" }>,
-  /** The revision the proposal was made against: the first operation refuses if it moved. */
-  base?: string,
+  /** The revision the proposal was made against. */
+  base = projectRevision(dir),
+  {
+    onApplied,
+    ...status
+  }: Pick<OpFlags, "outcome" | "cutOffApart" | "runtimeChecking" | "runtimeProgress"> & {
+    /** Told the revision it left, read before anything else could change the app. */
+    onApplied?: (revision: string) => void;
+  } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
-  const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
+  const cost = costOf(proposal.usage);
   const last = proposal.usage.at(-1);
+  let revision = base;
   for (const [i, { op, args }] of proposal.operations.entries()) {
     // A change a wording rule read (no model) is recorded as the generator's, with the rule.
     const trailer = `Smithable-AI: ${JSON.stringify({
@@ -421,14 +505,19 @@ export async function applyProposal(
       tier: last?.tier ?? (proposal.generator ? "generator" : undefined),
       model: last?.model ?? proposal.generator,
       tokens: i === 0 ? tokens : 0,
-      cost: i === 0 ? Number(cost.toFixed(6)) : 0,
+      // An unknown cost is left out, never written as 0.
+      cost: i === 0 ? cost && Number(cost.toFixed(6)) : 0,
       currency: last?.currency,
     })}`;
     const code = await runOperation(dir, io, op, args, {
       yes: true,
       from: "model",
       trailer,
-      ...(i === 0 && base ? { expectedRevision: base } : {}),
+      expectedRevision: revision,
+      ...status,
+      onSuccessRevision: (after) => {
+        revision = after;
+      },
     });
     if (code !== 0) {
       if (i > 0)
@@ -436,6 +525,7 @@ export async function applyProposal(
       return code;
     }
   }
+  if (revision !== base) onApplied?.(revision);
   return 0;
 }
 
@@ -470,6 +560,205 @@ export function pausedText(paused: Paused): string {
   return `${why}; it continues on ${until}. Changes made by rule, with no model, still work.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
 }
 
+const PLACE_WORDS = {
+  query: "a list of its own",
+  action: "what a button does",
+  page: "a page of its own",
+  hooks: "what follows when a record changes",
+};
+
+/** A plan in plain lines (docs/design/honest-plan.md §3), with what building the rest takes. */
+export function planLines(plan: Extract<Proposal, { kind: "plan" }>, build?: BuildOffer): string {
+  return [
+    ...(plan.can
+      ? ["I can do a part of this:", ...plan.can.operations.map((o) => `  - ${o.description}`)]
+      : plan.note
+        ? [plan.note]
+        : []),
+    "I can't do this part:",
+    ...plan.cannot.map(({ wants, why }) => `  - ${wants}: ${why}`),
+    ...(plan.unsettled
+      ? ["I didn't manage the rest of it. That may still be possible: ask for it by itself."]
+      : []),
+    ...(plan.work.length
+      ? [
+          "It could be built as custom code:",
+          ...plan.work.map(({ does, place }) => `  - ${does} (${PLACE_WORDS[place]})`),
+          "What may still not work:",
+          ...plan.risks.map((risk) => `  - ${risk}`),
+          ...(build ? buildLines(build) : []),
+        ]
+      : ["I don't know a way to build that in this app."]),
+    ...(plan.can && plan.note ? [plan.note] : []),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The yes to a change is none to what an interrupted one takes with it: that is asked by itself.
+ * True to go on, otherwise the exit code (confirm).
+ */
+export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promise<true | number> {
+  const asked = cutOffQuestion(dir);
+  if (!asked) return true;
+  io.out(`${asked.question}\n`);
+  return confirm(io, "Go back and continue?", yes);
+}
+
+/**
+ * An interrupted change goes back before what is no operation writes or commits, a model's or a
+ * coder's work too: asked after, a yes would be paid for twice, and committed over, the change would
+ * never go back and leave the database ahead of the files. True to go on, otherwise the exit code;
+ * Studio puts the question itself (`cutOffApart`), an agent answers with its plan.
+ */
+export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Promise<true | number> {
+  const terminal = !flags.cutOffApart && !flags.mcp;
+  const shown = terminal && !flags.yes ? cutOffQuestion(dir)?.digest : undefined;
+  if (terminal) {
+    const agreed = await confirmGoingBack(dir, io, flags.yes === true);
+    if (agreed !== true) return agreed;
+  }
+  const code = await projectCommand(dir, io, async (root) => {
+    // The yes was to the records counted then; more may have been entered while it was thought over.
+    const now = terminal && !flags.yes ? cutOffQuestion(root)?.digest : undefined;
+    if (now && now !== shown) {
+      io.err("More was entered in the app meanwhile. Nothing was changed: run it again.\n");
+      return 1;
+    }
+    const went = recoverOrAsk(root, io, terminal ? { ...flags, yes: true } : flags);
+    return went === "stop" || stillCutOff(root) ? 1 : 0;
+  });
+  return code === 0 || code;
+}
+
+/** Shows a change with what to know of it, and applies it on its yes. */
+async function applyShown(
+  dir: string,
+  io: Io,
+  request: string,
+  id: string,
+  proposal: Extract<Proposal, { kind: "change" }>,
+  base: string,
+  yes: boolean,
+  onApplied?: (revision: string) => void,
+): Promise<number> {
+  io.out("Proposed change:\n");
+  for (const [i, o] of proposal.operations.entries())
+    io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
+  if (proposal.note) io.out(`${proposal.note}\n`);
+  // What it would leave wrong for visitors, before the yes (T4654).
+  for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
+  const agreed = await confirm(io, "Apply it?", yes);
+  const confirmed = agreed === true ? await confirmGoingBack(dir, io, yes) : agreed;
+  if (confirmed !== true) {
+    proposalOutcome(dir, id, "declined");
+    return confirmed;
+  }
+  let left: string | undefined;
+  const leaves = (revision: string) => {
+    left = revision;
+    onApplied?.(revision);
+  };
+  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied: leaves });
+  proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
+  if (applied !== 0) return applied;
+  // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
+  for (const { op, args } of proposal.operations) {
+    if (op !== "addQuery") continue;
+    const concept = `query:${String(args.query)}`;
+    const coder = coderFromEnv();
+    if (!coder) {
+      io.out(
+        `${concept} works with a placeholder (every record, newest first). Write its code in src/custom/queries/, or set up a coder and run: smithable code ${concept} "${request}"\n`,
+      );
+      continue;
+    }
+    const code = await writeCode(
+      dir,
+      io,
+      concept,
+      `${request}${args.intent ? ` (${String(args.intent)})` : ""}`,
+      coder,
+      // Only what goes on from here has to know that nothing came in between.
+      onApplied && left ? { revision: left, left: leaves } : undefined,
+    );
+    if (code !== 0) return code;
+  }
+  return 0;
+}
+
+const buildLines = ({ adds, note, estimate }: BuildOffer): string[] => [
+  ...(adds.length
+    ? ["Building it also does this to the app:", ...adds.map((a) => `  - ${a}`)]
+    : []),
+  ...(note ? [note] : []),
+  estimate,
+];
+
+/**
+ * A plan's two choices in the terminal, each with its own yes: the part he can do, and building the
+ * rest. --yes answers neither, since it says yes to a whole change, never to a half taken for one.
+ */
+async function takePlan(
+  dir: string,
+  io: Io,
+  request: string,
+  id: string,
+  plan: Extract<Proposal, { kind: "plan" }>,
+  base: string,
+  flags: { yes: boolean; part?: boolean; build?: boolean },
+): Promise<number> {
+  const part = partOf(plan);
+  const offer = buildOffer(dir, plan.work, request);
+  io.out(planLines(plan, offer));
+  const asks = !flags.yes && process.stdin.isTTY;
+  let took = false;
+  let now = base;
+  if (part && (flags.part || (asks && (await confirm(io, "Do the part I can?", false)) === true))) {
+    const shown = { ...part, usage: plan.usage };
+    const status = await applyShown(dir, io, request, id, shown, base, flags.yes, (after) => {
+      now = after;
+    });
+    // Not taken after all, or it failed: what is left of the plan is not gone on with.
+    if (status !== 0 || now === base) return status;
+    took = true;
+  }
+  // Asked of the app as it is now: the part may be what the rest builds on, and may be a build itself.
+  const rest = took ? buildOffer(dir, plan.work, request) : offer;
+  const told = offer && buildLines(offer).join("\n");
+  const lines = rest && buildLines(rest).join("\n");
+  if (lines && lines !== told) io.out(`${lines}\n`);
+  if (rest && (flags.build || (asks && (await confirm(io, "Build the rest?", false)) === true))) {
+    const back = await goBackFirst(dir, io, { yes: flags.yes });
+    if (back !== true) {
+      if (!took) proposalOutcome(dir, id, "declined");
+      return back;
+    }
+    const built = await buildRest(dir, io, request, plan.work, now);
+    if (!took) proposalOutcome(dir, id, built === 0 ? "applied" : "failed");
+    return built;
+  }
+  if (flags.build && !rest) {
+    if (!took) proposalOutcome(dir, id, "declined");
+    io.err(
+      `${coderRefusal(coderFromEnv(), dir) ?? "I don't know a way to build the rest in this app."}\n`,
+    );
+    return 1;
+  }
+  if (took) return 0;
+  proposalOutcome(dir, id, "declined");
+  if (!asks && (part || rest)) {
+    const ways = [
+      ...(part ? ["--part to do the part I can"] : []),
+      ...(rest ? ["--build to build the rest"] : []),
+    ];
+    io.out(`Nothing was changed. Add ${ways.join(", or ")}.\n`);
+  }
+  // Nothing that can be done is an answer, as any "I can't" is. A part not taken in a script is
+  // not, nor is a rest he did not manage.
+  return plan.unsettled || (part && !asks) ? 1 : 0;
+}
+
 /**
  * `smithable ask "<request>"`: a model proposes the operations a request means; they are
  * shown in plain language and applied only after confirmation (ARCHITECTURE §9.4).
@@ -478,18 +767,22 @@ export async function ask(
   dir: string,
   io: Io,
   request: string | undefined,
-  flags: { yes: boolean },
+  flags: { yes: boolean; part?: boolean; build?: boolean },
 ): Promise<number> {
   if (!request) {
     io.err('ask needs a request, like: smithable ask "Customers should have a website"\n');
     return 2;
   }
   const id = randomUUID();
-  const proposal = await proposeFor(dir, io, request, id);
+  const base = projectRevision(dir);
+  const proposal = await proposeFor(dir, io, request, id, {
+    onCloser: () => io.out("Looking closer…\n"),
+  });
   if (!proposal) return 1;
   io.out(
     `${usageLine(proposal.usage, proposal.kind === "change" || proposal.kind === "answer" ? proposal.generator : undefined)}\n`,
   );
+  if (proposal.kind === "plan") return takePlan(dir, io, request, id, proposal, base, flags);
   switch (proposal.kind) {
     case "failed":
       io.err(`${proposal.message}\n`);
@@ -518,38 +811,12 @@ export async function ask(
     case "paused":
       io.err(`${pausedText(proposal.paused)}\n`);
       return 1;
-  }
-  io.out("Proposed change:\n");
-  for (const [i, o] of proposal.operations.entries())
-    io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
-  if (proposal.note) io.out(`${proposal.note}\n`);
-  const confirmed = await confirm(io, "Apply it?", flags.yes);
-  if (confirmed !== true) {
-    proposalOutcome(dir, id, "declined");
-    return confirmed;
-  }
-  const applied = await applyProposal(dir, io, request, proposal);
-  proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
-  if (applied !== 0) return applied;
-  // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
-  for (const { op, args } of proposal.operations) {
-    if (op !== "addQuery") continue;
-    const concept = `query:${String(args.query)}`;
-    const coder = coderFromEnv();
-    if (!coder) {
+    case "style":
+      // Where it applies is the person's to say (smith-style-rules.md); the host command writes it.
       io.out(
-        `${concept} works with a placeholder (every record, newest first). Write its code in src/custom/queries/, or set up a coder and run: smithable code ${concept} "${request}"\n`,
+        `${proposal.note ? `${proposal.note}\n` : ""}A style rule, for any page:\n${proposal.rule}\nWrite it with: smithable style add '<rule>' (add [data-page="…"] for one page).\n`,
       );
-      continue;
-    }
-    const code = await writeCode(
-      dir,
-      io,
-      concept,
-      `${request}${args.intent ? ` (${String(args.intent)})` : ""}`,
-      coder,
-    );
-    if (code !== 0) return code;
+      return 0;
   }
-  return 0;
+  return applyShown(dir, io, request, id, proposal, base, flags.yes);
 }

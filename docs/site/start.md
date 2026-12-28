@@ -10,7 +10,7 @@ Nothing to install. Pick an example or describe your app, and it opens in your b
 
 ## On your own machine
 
-Free and open source, with no account. You need Node 24: install the command line from npm, make an app from a starter and open it in Studio, the visual editor. You can deploy it with Docker wherever you like.
+Free and open source, with no account. You need Node 26 and pnpm: install the command line from npm, make an app from a starter and open it in Studio, the visual editor. You can deploy it with Docker wherever you like.
 
 **[Getting started on your own machine](start-local.md)**
 

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { reveal } from "./open-details.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
+import { leaveField, openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
 
@@ -20,17 +22,10 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.CONTROL_GAPS_TEST_PORT ?? 5880),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
-  let server,
+  const env = studioEnv(root);
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -38,56 +33,20 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const prepare = async (name, args) => {
-      const response = await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({ name, args }),
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    };
+    studio = await startStudio({ dir, port, env });
     for (const [path, value] of [
       [["models", "Customer", "schedule"], { hours: { "mon-fri": "09:00-17:00" } }],
       [["models", "Order", "fields", "gapAmount"], { type: "decimal", min: -3.5, max: 9.5 }],
       [["models", "Order", "fields", "gapUpload"], "string"],
       [["models", "Order", "rules"], [{ id: "keepOrder", rule: "Keep every receipt." }]],
     ])
-      await prepare("editSpec", { file: "smithable.yml", path, value });
+      await op(base, "editSpec", { file: "smithable.yml", path, value });
     const project = await (await fetch(`${base}/api/project`)).json();
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -102,7 +61,7 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -136,7 +95,7 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -145,15 +104,6 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -202,8 +152,8 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     const amount = field("gapAmount");
     await reveal(amount);
     if (!(await amount.evaluate((el) => el.open))) await amount.locator(":scope > summary").click();
-    const minimum = amount.getByRole("spinbutton", { name: "min", exact: true });
-    const maximum = amount.getByRole("spinbutton", { name: "max", exact: true });
+    const minimum = amount.getByRole("spinbutton", { name: "Smallest allowed", exact: true });
+    const maximum = amount.getByRole("spinbutton", { name: "Largest allowed", exact: true });
     await reveal(minimum);
     assert.equal(await minimum.getAttribute("max"), "9.5");
     assert.equal(await maximum.getAttribute("min"), "-3.5");
@@ -234,14 +184,14 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     await reveal(rules);
     before = operations.length;
     await rules.getByRole("button", { name: "Add a rule", exact: true }).click();
-    const saveRules = rules.getByRole("button", { name: "Save rules", exact: true });
+    const saveRules = rules.getByRole("button", { name: "Save Rules", exact: true });
     assert.ok(await saveRules.isDisabled());
     assert.equal(operations.length, before);
     await rules
       .getByRole("textbox", { name: "Rule 2", exact: true })
       .fill("Send a receipt for each order.");
     await outside();
-    await save(rules, "Save rules");
+    await save(rules, "Save Rules");
     await waitStored(
       ["models", "Order", "rules"],
       [{ id: "keepOrder", rule: "Keep every receipt." }, "Send a receipt for each order."],
@@ -257,15 +207,15 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     await reveal(appRuleKey);
     const appRules = appRuleKey.getByRole("group", { name: "Edit domain rules", exact: true });
     await appRules.getByRole("button", { name: "Add a rule", exact: true }).click();
-    assert.ok(await appRules.getByRole("button", { name: "Save rules", exact: true }).isDisabled());
+    assert.ok(await appRules.getByRole("button", { name: "Save Rules", exact: true }).isDisabled());
     await appRules
       .getByRole("textbox", { name: "Rule 1", exact: true })
       .fill("Keep the app simple.");
     await outside();
-    await save(appRules, "Save rules");
+    await save(appRules, "Save Rules");
     await waitStored(["app", "rules"], ["Keep the app simple."]);
     await appRules.getByRole("button", { name: "Remove rule 1", exact: true }).click();
-    await save(appRules, "Save rules");
+    await save(appRules, "Save Rules");
     await waitStored(["app", "rules"], undefined);
     await appRules.getByRole("button", { name: "Add a rule", exact: true }).click();
     await appRules.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -274,13 +224,16 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     const customer = await entry("models", "Customer");
     const schedule = customer.locator('[data-key="schedule"]');
     await reveal(schedule.locator('[data-key="gap"]'));
-    const gap = schedule.getByRole("spinbutton", { name: "gap", exact: true });
+    const gap = schedule.getByRole("spinbutton", {
+      name: "Minutes kept free after each booking",
+      exact: true,
+    });
     assert.equal(await gap.getAttribute("min"), "0");
     before = operations.length;
     await gap.fill("-1");
     await outside();
     assert.ok(
-      await schedule.getByRole("button", { name: "Save schedule", exact: true }).isDisabled(),
+      await schedule.getByRole("button", { name: "Save Schedule", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, before);
     await schedule.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -288,17 +241,17 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
     assert.equal(await gap.inputValue(), "");
     await gap.fill("5");
     await outside();
-    await save(schedule, "Save schedule");
+    await save(schedule, "Save Schedule");
     await waitStored(["models", "Customer", "schedule", "gap"], 5);
     console.log("PASS atomic parent refuses invalid numbers and Cancel resets local input");
 
     const pageEntry = await entry("pages", "orders");
-    const favorites = pageEntry.getByRole("combobox", { name: "favorites", exact: true });
+    const favorites = pageEntry.getByRole("combobox", { name: "Favorites", exact: true });
     await reveal(pageEntry.locator('[data-key="favorites"]'));
     for (const value of [true, "only", false]) {
       await favorites.selectOption(JSON.stringify(value));
-      const savePage = pageEntry.getByRole("button", { name: "Save orders", exact: true });
-      if (await savePage.isVisible()) await save(pageEntry, "Save orders");
+      const savePage = pageEntry.getByRole("button", { name: "Save Orders", exact: true });
+      if (await savePage.isVisible()) await save(pageEntry, "Save Orders");
       await waitStored(["pages", "orders", "favorites"], value);
     }
     console.log("PASS unset favorites offers typed boolean and only modes");
@@ -336,21 +289,14 @@ test("small controls offer uploads, typed favorites, atomic rules and bounded nu
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
     }
-    if (passed) rmSync(root, { recursive: true, force: true });
   }
 });

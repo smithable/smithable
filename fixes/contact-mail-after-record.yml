@@ -1,0 +1,8 @@
+id: contact-mail-after-record
+title: A message sent from a record's contact form was lost when its mail could not be sent, and the sender saw the mail server's error.
+severity: security
+exposure: The mail server's error, shown to the sender, could name the owner's mail address. A message the app was to keep was not kept.
+introduced: unknown
+affects:
+  kit: [src/kit/ContactOwner.tsx]
+migration: none

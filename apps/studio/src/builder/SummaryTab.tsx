@@ -3,6 +3,7 @@
 // and sentence leads to its part, in No code or in Code as the person chooses.
 import type { SummarySection } from "@smithable/index";
 import { useEffect, useState } from "react";
+import { useCodeModeOn } from "../code-jump";
 import { cx } from "../ui";
 import { AreaIcon } from "./areas";
 import { AREAS } from "./SpecForm";
@@ -54,7 +55,8 @@ export function SummaryTab({
     () => setOpen((now) => openSections(sections, kept ?? (now.length ? now : undefined))),
     [sections],
   );
-  const [target, setTargetState] = useState<SummaryTarget>(() => {
+  const codeMode = useCodeModeOn();
+  const [chosenTarget, setTargetState] = useState<SummaryTarget>(() => {
     try {
       return readTarget(localStorage.getItem(TARGET_KEY));
     } catch {
@@ -67,6 +69,8 @@ export function SummaryTab({
       localStorage.setItem(TARGET_KEY, next);
     } catch {}
   };
+  // Without Code mode every link opens No code, and there is no choice to show.
+  const target = codeMode ? chosenTarget : "nocode";
   const toggle = (concept: string) => {
     const next = toggled(open, concept);
     kept = next;
@@ -88,30 +92,32 @@ export function SummaryTab({
   };
   return (
     <section aria-label="Summary" className="h-full space-y-3 overflow-auto p-4 text-sm">
-      <fieldset className="flex items-center gap-2 text-xs text-muted">
-        <legend className="sr-only">Where the links open</legend>
-        <span aria-hidden="true">Open in:</span>
-        {(
-          [
-            ["nocode", "No code"],
-            ["code", "Code"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={target === value}
-            aria-label={`Open links in ${label}`}
-            onClick={() => setTarget(value)}
-            className={cx(
-              "rounded-md border border-line px-2 py-0.5",
-              target === value ? "bg-accent-soft font-medium text-fg" : "hover:bg-subtle",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </fieldset>
+      {codeMode && (
+        <fieldset className="flex items-center gap-2 text-xs text-muted">
+          <legend className="sr-only">Where the links open</legend>
+          <span aria-hidden="true">Open in:</span>
+          {(
+            [
+              ["nocode", "No code"],
+              ["code", "Code"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={target === value}
+              aria-label={`Open links in ${label}`}
+              onClick={() => setTarget(value)}
+              className={cx(
+                "rounded-md border border-line px-2 py-0.5",
+                target === value ? "bg-accent-soft font-medium text-fg" : "hover:bg-subtle",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <p className="text-xs text-muted">The app in plain words. Each line opens where it is set.</p>
       {sections.map((section) => {
         const expanded = open.includes(section.concept);

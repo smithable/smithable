@@ -89,7 +89,17 @@ export class YamlEditor {
     const pair = this.pair(path);
     const key = pair.key as ParsedNode;
     const node = pair.value as ParsedNode | null;
-    if (this.parentMap(path).flow && node) {
+    // A value left empty has no text to replace: it goes right after the colon, or an anchor or a tag there, before any
+    // space and comment. The parser places it after them; only YAML's own white space is stepped back over.
+    const inFlow = this.parentMap(path).flow;
+    const empty = node && node.range[0] === node.range[1];
+    if (empty && value !== null && (inFlow || !isBlock(value))) {
+      const after = this.source.slice(0, node.range[0]).replace(/[ \t\r\n]+$/, "").length;
+      const plain = !inFlow && !Array.isArray(value) && !isBlock(value);
+      this.splice(after, after, ` ${plain ? scalar(value) : flow(value)}`);
+      return;
+    }
+    if (inFlow && node) {
       this.splice(node.range[0], node.range[1], flow(value));
       return;
     }
@@ -110,7 +120,7 @@ export class YamlEditor {
     }
     // Replace everything after "key:" up to the end of the value's last line.
     const colon = this.source.indexOf(":", key.range[1]);
-    const end = this.lineEnd((node ? node.range[1] : key.range[1]) - 1);
+    const end = this.lineEnd(this.itemEnd(node ?? key) - 1);
     const text = isBlock(value) ? render(value, this.indentAt(key.range[0])) : ` ${flow(value)}`;
     this.splice(colon + 1, end, text);
   }
@@ -136,7 +146,7 @@ export class YamlEditor {
 
   /**
    * Removes the entry at `path` and then any parent mapping it leaves empty, up to
-   * `keepDepth` levels (e.g. 1 keeps the top-level key).
+   * `keepDepth` levels (e.g. 1 keeps the top-level key). An item of a list stays, as {}.
    */
   removeAndPrune(path: Path, keepDepth: number): void {
     this.remove(path);
@@ -145,12 +155,12 @@ export class YamlEditor {
       const value = this.get(parent);
       const empty =
         value === null || (typeof value === "object" && Object.keys(value as object).length === 0);
-      if (!empty) return;
+      if (!empty || this.isItem(parent)) return;
       this.remove(parent);
     }
   }
 
-  /** Removes the entry at `path`, including its whole lines in block style. */
+  /** Removes the entry at `path`, including its whole lines in block style and a blank line it leaves over. */
   remove(path: Path): void {
     const pair = this.pair(path);
     const key = pair.key as ParsedNode;
@@ -166,8 +176,36 @@ export class YamlEditor {
       this.splice(before ? key.range[0] - before[0].length : key.range[0], end, "");
       return;
     }
-    const [start, stop] = this.blockEntry(pair);
+    const at = key.range[0];
+    const first = /^\s*(?:-\s+)+$/.test(this.source.slice(this.lineStart(at), at));
+    const only = this.parentMap(path).items.length === 1;
+    if (only && this.isItem(path.slice(0, -1))) {
+      // The item keeps its place in the list, so the items after it keep theirs.
+      this.splice(at, this.lineEnd(this.itemEnd(value ?? key) - 1), "{}");
+      return;
+    }
+    if (first) {
+      // The line's "- " begins the item, not this entry: what follows in the item moves up to it.
+      const next = this.lineEnd(this.itemEnd(value ?? key) - 1);
+      this.splice(at, next + (/^\s*/.exec(this.source.slice(next))?.[0].length ?? 0), "");
+      return;
+    }
+    let [start, stop] = this.blockEntry(pair);
+    // Blank lines around the entry parted it from two neighbours: one of them goes with it, or at
+    // the end of the file the one above. A text that keeps its last line breaks (|+) owns those.
+    const above = /\n([ \t]*\r?\n)$/.exec(this.source.slice(0, start));
+    const below = /^[ \t]*\r?\n/.exec(this.source.slice(stop));
+    if (above && below) stop += below[0].length;
+    else if (above && stop === this.source.length && !/[|>]\d?\+/.test(this.source))
+      start -= (above[1] as string).length;
     this.splice(start, stop, "");
+  }
+
+  /** Whether the node at `path` is an item of a list. */
+  private isItem(path: Path): boolean {
+    if (!path.length) return false;
+    const parent = path.length === 1 ? this.doc.contents : this.doc.getIn(path.slice(0, -1), true);
+    return isSeq(parent);
   }
 
   /**
@@ -203,7 +241,7 @@ export class YamlEditor {
   private blockEntry(pair: Pair<ParsedNode, ParsedNode | null>): [number, number] {
     const key = pair.key as ParsedNode;
     const value = pair.value as ParsedNode | null;
-    const end = value ? value.range[1] : key.range[1];
+    const end = this.itemEnd(value ?? key);
     let start = this.lineStart(key.range[0]);
     const indent = key.range[0] - start;
     while (start > 0) {
@@ -213,6 +251,20 @@ export class YamlEditor {
       start = above;
     }
     return [start, Math.min(this.lineEnd(end - 1) + 1, this.source.length)];
+  }
+
+  /**
+   * Writes `value` at `path`: replaced where the key is, else added (with missing mappings on
+   * the way). Undefined removes the key, and with `prune` the mappings that leaves empty, keeping
+   * `prune` levels (as removeAndPrune).
+   */
+  put(path: Path, value: YamlValue | undefined, options: { prune?: number } = {}): void {
+    if (value === undefined) {
+      if (!this.has(path)) return;
+      if (options.prune === undefined) this.remove(path);
+      else this.removeAndPrune(path, options.prune);
+    } else if (this.has(path)) this.set(path, value);
+    else this.add(path.slice(0, -1), path[path.length - 1] as string, value);
   }
 
   /** Adds `key: value` to the mapping at `path`, creating missing mappings on the way. */
@@ -234,7 +286,7 @@ export class YamlEditor {
     }
     const last = map.items[map.items.length - 1] as Pair<ParsedNode, ParsedNode | null>;
     const indent = this.indentAt(last.key.range[0]);
-    const end = last.value ? last.value.range[1] : last.key.range[1];
+    const end = this.itemEnd(last.value ?? last.key);
     const at = Math.min(this.lineEnd(end - 1) + 1, this.source.length);
     const lead = at === this.source.length && !this.source.endsWith("\n") ? "\n" : "";
     this.splice(at, at, `${lead}${indent}${scalar(key)}:${render(value, indent)}\n`);
@@ -363,7 +415,7 @@ function isBlock(value: YamlValue): value is { [key: string]: YamlValue } {
 }
 
 /** A value on one line: a scalar, [a, b] or { k: v }. */
-function flow(value: YamlValue): string {
+export function flow(value: YamlValue): string {
   if (Array.isArray(value)) return `[${value.map(flow).join(", ")}]`;
   if (isBlock(value)) {
     return `{ ${Object.entries(value)
@@ -402,7 +454,7 @@ function render(value: YamlValue, indent: string): string {
  * one line however long or with line breaks, since it goes after "key:" where anything spanning
  * lines would break.
  */
-function scalar(value: string | number | boolean | null): string {
+export function scalar(value: string | number | boolean | null): string {
   if (value === null) return "null";
   // A line break would make a block scalar ("|-"), which cannot follow "key:" on its line or
   // start a list item: such a text is double-quoted, which JSON writes as valid YAML.

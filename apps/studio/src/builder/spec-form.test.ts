@@ -19,6 +19,7 @@ import {
   renameFor,
   semanticDraftReady,
   uncovered,
+  valuesFor,
   wordOrList,
 } from "./spec-form";
 
@@ -58,7 +59,11 @@ test("a label is the description's first sentence, or the key made readable", ()
   expect(
     labelOf("currency", { description: "ISO 4217 currency code, e.g. EUR. Used for money." }),
   ).toBe("ISO 4217 currency code, e.g. EUR");
-  expect(labelOf("defaultRole", {})).toBe("Default Role");
+  expect(labelOf("defaultRole", {})).toBe("Default role");
+  // A heading is in sentence case, also when the description is too long to serve (T4912).
+  expect(labelOf("secondButton", { description: "A long sentence, ".repeat(6) })).toBe(
+    "Second button",
+  );
 });
 
 test("a key with an operation of its own goes through it; the rest through editSpec", () => {
@@ -77,6 +82,15 @@ test("a key with an operation of its own goes through it; the rest through editS
   expect(operationFor("smithable.yml", ["models", "Customer", "trash"], true)).toEqual([
     "setTrash",
     { model: "Customer", trash: true },
+  ]);
+  // The show window's switch: on and off through setWindow (T3117).
+  expect(operationFor("smithable.yml", ["models", "Film", "window"], true)).toEqual([
+    "setWindow",
+    { model: "Film", window: true },
+  ]);
+  expect(operationFor("smithable.yml", ["models", "Film", "window"], undefined)).toEqual([
+    "setWindow",
+    { model: "Film", window: false },
   ]);
   expect(operationFor("smithable.yml", ["models", "Customer", "unique"], [])).toBeUndefined();
   expect(
@@ -122,6 +136,17 @@ test("a role's grants go through grant", () => {
     "grant",
     { role: "sales", what: "delete", names: ["none"] },
   ]);
+  // No actions named is the key left out (editSpec); none only when it is what was chosen (T5767).
+  expect(operationFor(auth, ["roles", "sales", "actions"], undefined)).toBeUndefined();
+  expect(operationFor(auth, ["roles", "sales", "actions"], [])).toBeUndefined();
+  expect(operationFor(auth, ["roles", "sales", "actions"], "none")).toEqual([
+    "grant",
+    { role: "sales", what: "actions", names: ["none"] },
+  ]);
+  expect(operationFor(auth, ["roles", "sales", "actions"], ["close"])).toEqual([
+    "grant",
+    { role: "sales", what: "actions", names: ["close"] },
+  ]);
   expect(operationFor(auth, ["roles", "sales"], "all")).toEqual([
     "grant",
     { role: "sales", what: "all" },
@@ -130,8 +155,12 @@ test("a role's grants go through grant", () => {
 });
 
 test("a grant is all or a list of names, offering the app's pages, kinds of record or actions", () => {
-  const grant = [{ enum: ["all"] }, { type: "array", items: { type: "string" } }];
-  expect(wordOrList(grant)).toEqual({ word: "all", list: grant[1] });
+  const list = { type: "array", items: { type: "string" } };
+  expect(wordOrList([{ enum: ["all"] }, list])).toEqual({ words: [{ word: "all" }], list });
+  // A role's actions may be none too: a choice of its own that says what it is.
+  expect(
+    wordOrList([{ enum: ["all"] }, { enum: ["none"], description: "No action." }, list]),
+  ).toEqual({ words: [{ word: "all" }, { word: "none", says: "No action." }], list });
   expect(wordOrList([{ type: "string" }, { type: "object" }])).toBeUndefined();
   const spec = { models: { Customer: {} }, pages: { home: {} }, actions: { close: {} } };
   const auth = "smithable.auth.yml";
@@ -142,7 +171,7 @@ test("a grant is all or a list of names, offering the app's pages, kinds of reco
   expect(choicesFor("smithable.yml", ["models"], spec)).toEqual([]);
 });
 
-test("a field is renamed through renameField; other entries offer no rename", () => {
+test("an entry is renamed through its own operation; others offer no rename", () => {
   expect(renameFor("smithable.yml", ["models", "Customer", "fields", "phone"], "mobile")).toEqual([
     "renameField",
     { model: "Customer", from: "phone", to: "mobile" },
@@ -155,10 +184,19 @@ test("a field is renamed through renameField; other entries offer no rename", ()
     "renamePage",
     { from: "home", to: "start" },
   ]);
+  expect(renameFor("smithable.yml", ["actions", "merge"], "join")).toEqual([
+    "renameAction",
+    { from: "merge", to: "join" },
+  ]);
+  expect(renameFor("smithable.yml", ["queries", "churnRisk"], "atRisk")).toEqual([
+    "renameQuery",
+    { from: "churnRisk", to: "atRisk" },
+  ]);
   expect(renameFor("smithable.ux.yml", ["pages", "home"], "start")).toBeUndefined();
+  expect(renameFor("smithable.yml", ["timers", "remind"], "nudge")).toBeUndefined();
 });
 
-test("a page and an action are taken away through their own operations", () => {
+test("a page, an action and a query are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["pages", "team"], undefined)).toEqual([
     "removePage",
     { page: "team" },
@@ -166,6 +204,10 @@ test("a page and an action are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["actions", "merge"], undefined)).toEqual([
     "removeAction",
     { action: "merge" },
+  ]);
+  expect(operationFor("smithable.yml", ["queries", "atRisk"], undefined)).toEqual([
+    "removeQuery",
+    { query: "atRisk" },
   ]);
 });
 
@@ -186,6 +228,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "fields", "note"], undefined],
     ["smithable.yml", ["pages", "orders"], undefined],
     ["smithable.yml", ["actions", "ship"], undefined],
+    ["smithable.yml", ["queries", "atRisk"], undefined],
     ["smithable.ux.yml", ["pages", "orders", "icon"], "Box"],
     ["smithable.auth.yml", ["defaultAccess"], "private"],
     ["smithable.auth.yml", ["public", "read"], ["Order"]],
@@ -218,6 +261,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "schedule"], undefined],
     ["smithable.yml", ["models", "Order", "occupies"], undefined],
     ["smithable.yml", ["models", "Order", "unique"], [["customer", "number"]]],
+    ["smithable.yml", ["pages", "orders", "route"], "/sales"],
     ["smithable.yml", ["pages", "orders", "search"], ["name"]],
     ["smithable.yml", ["pages", "orders", "filters"], ["status"]],
     ["smithable.yml", ["pages", "orders", "export"], false],
@@ -240,6 +284,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.ux.yml", ["pages", "orders", "table", "totals"], ["total"]],
     ["smithable.ux.yml", ["pages", "orders", "table", "view"], "cards"],
     ["smithable.ux.yml", ["pages", "orders", "table", "sort"], "-total"],
+    ["smithable.ux.yml", ["pages", "orders", "table", "text"], "notes"],
     ["smithable.ux.yml", ["pages", "orders", "table", "actions"], "menu"],
     ["smithable.ux.yml", ["pages", "orders", "filters", "shown"], ["status"]],
     ["smithable.ux.yml", ["pages", "orders", "filters", "look"], "chips"],
@@ -262,6 +307,14 @@ test("every operation a control writes through is one core lists for its key", (
       `${file}:${path.join(".")}`,
     ).toContain(op);
   }
+});
+
+test("a card's text is a field, whatever its name, false for none, or left to the rule (T5736)", () => {
+  const set = (value: unknown) =>
+    operationFor("smithable.ux.yml", ["pages", "orders", "table", "text"], value);
+  expect(set("none")).toEqual(["setCardText", { page: "orders", field: "none" }]);
+  expect(set(false)).toEqual(["setCardText", { page: "orders", noText: true }]);
+  expect(set(undefined)).toEqual(["setCardText", { page: "orders" }]);
 });
 
 test("the Data keys go through their operations, a group's key written with the rest of it", () => {
@@ -291,6 +344,25 @@ test("the Data keys go through their operations, a group's key written with the 
   expect(operationFor("smithable.yml", at, undefined, spec)).toEqual([
     "setCapacity",
     { model: "Booking", per: "none" },
+  ]);
+  // closesChanges goes with the deadline it needs.
+  const until = { ...spec.models.Booking.capacity, cancelUntil: "session.startsAt" };
+  const timed = { models: { Booking: { ...spec.models.Booking, capacity: until } } };
+  expect(operationFor("smithable.yml", [...at, "closesChanges"], true, timed)?.[1]).toMatchObject({
+    cancelUntil: "session.startsAt",
+    closesChanges: true,
+  });
+  expect(
+    operationFor("smithable.yml", [...at, "closesChanges"], true, spec)?.[1],
+  ).not.toHaveProperty("closesChanges");
+  // The deadline taken out of the whole group, as its form saves it, takes closesChanges along.
+  const { cancelUntil: _out, ...open } = { ...until, closesChanges: true };
+  const closing = {
+    models: { Booking: { capacity: { ...open, cancelUntil: "session.startsAt" } } },
+  };
+  expect(operationFor("smithable.yml", at, open, closing)).toEqual([
+    "setCapacity",
+    { model: "Booking", per: "session", max: "session.capacity", where: { status: "booked" } },
   ]);
   // A capacity without its limit yet stays with editSpec until it is whole.
   expect(operationFor("smithable.yml", [...at, "max"], undefined, spec)).toBeUndefined();
@@ -384,6 +456,17 @@ test("a schedule, what a booking occupies and fields unique together, each throu
     operationFor("smithable.yml", [...occupies, "cancelUntil"], undefined, spec),
   ).toBeUndefined();
   expect(operationFor("smithable.yml", [...occupies, "starts"], undefined, spec)).toBeUndefined();
+  expect(operationFor("smithable.yml", [...occupies, "closesChanges"], true, spec)).toEqual([
+    "setOccupies",
+    {
+      model: "Visit",
+      resource: "barber",
+      starts: "startsAt",
+      duration: "minutes",
+      cancelUntil: "12h",
+      closesChanges: true,
+    },
+  ]);
   const unique = ["models", "Visit", "unique"];
   expect(
     operationFor(
@@ -613,6 +696,8 @@ test("the whole app's look goes through its operations", () => {
   expect(operationFor(u, ["aiBadge"], false)).toEqual(["setAiBadge", { value: "off" }]);
   expect(operationFor(u, ["aiBadge"], true)).toEqual(["setAiBadge", { value: "on" }]);
   expect(operationFor(u, ["aiBadge"], undefined)).toEqual(["setAiBadge", { value: "default" }]);
+  expect(operationFor(u, ["builtWith"], true)).toEqual(["setBuiltWith", { value: "on" }]);
+  expect(operationFor(u, ["builtWith"], undefined)).toEqual(["setBuiltWith", { value: "off" }]);
   expect(operationFor(u, ["chrome"], undefined)).toEqual(["setChrome", { chrome: "inherit" }]);
   expect(operationFor(u, ["navigation"], "topbar")).toEqual([
     "setMenuLayout",
@@ -625,6 +710,14 @@ test("the whole app's look goes through its operations", () => {
   expect(operationFor(u, ["assistant", "voice"], "formal")).toEqual([
     "setAssistantVoice",
     { voice: "formal" },
+  ]);
+  expect(operationFor(u, ["assistant", "dictation"], true)).toEqual([
+    "setAssistantDictation",
+    { value: "on" },
+  ]);
+  expect(operationFor(u, ["assistant", "dictation"], false)).toEqual([
+    "setAssistantDictation",
+    { value: "off" },
   ]);
   expect(operationFor(u, ["theme", "preset"], "minimal")).toEqual([
     "setTheme",
@@ -910,4 +1003,209 @@ test("a page's kind key reads in Studio's words, not the spec's (T1669)", () => 
   // A key below the kind, or a kind's name elsewhere, keeps its own label.
   expect(kindLabel(["pages", "visits", "calendar", "model"])).toBeUndefined();
   expect(kindLabel(["models", "Order", "crud"])).toBeUndefined();
+});
+
+test("a chart's choices go through setChart, so Studio and the command line write the same files (T2910)", () => {
+  const spec = `smithable: 0.1
+app: { name: Kiln }
+models:
+  Firing:
+    fields:
+      firedOn: date
+      glaze: matte | gloss | raw
+      kiln: gas | wood
+      hours: decimal
+pages:
+  firings: { crud: Firing }
+  overview:
+    dashboard:
+      glazes: { sum: Firing.hours, by: glaze }
+      total: { count: Firing }
+  log:
+    route: /log
+    sections:
+      intro: { text: }
+      weekly: { chart: { count: Firing, by: firedOn, period: week } }
+      outro: { text: }
+`;
+  const content = `smithableContent: 0.1
+languages: [sv]
+pages:
+  log:
+    title: Log
+    weekly: { title: Firings a week }
+  overview:
+    glazes: { label: Hours by glaze }
+`;
+  const translations = {
+    sv: `smithableContent: 0.1\npages:\n  log:\n    title: Logg\n    weekly: { title: Bränningar i veckan }\n  overview:\n    glazes: { label: Timmar per glasyr }\n`,
+  };
+  const files = { spec, content, translations };
+  const whole = parse(spec);
+  const steps: [(string | number)[], unknown, Record<string, unknown>][] = [
+    [["pages", "log", "sections", "weekly", "chart", "view"], "line", { view: "line" }],
+    [["pages", "log", "sections", "weekly", "chart", "period"], undefined, { period: "none" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], "donut", { view: "donut" }],
+    [["pages", "overview", "dashboard", "glazes", "view"], undefined, { view: "bar" }],
+  ];
+  for (const [path, value, args] of steps) {
+    const chart = path[3] as string;
+    const page = path[1] as string;
+    const form = operationFor("smithable.yml", path, value, whole);
+    expect(form).toEqual(["setChart", { page, chart, ...args }]);
+    const studio = applyOperation(files, "setChart", form?.[1] ?? {});
+    const line = applyOperation(files, "setChart", { page, chart, ...args });
+    if (!studio.ok || !line.ok)
+      throw new Error(JSON.stringify(studio.ok ? line : studio).slice(0, 600));
+    expect(studio.files).toEqual(line.files);
+    // The measure, the order of the sections and of the keys, and every language's texts kept.
+    expect(line.files.content).toBe(content);
+    expect(line.files.translations).toEqual(translations);
+    const changed = line.files.spec;
+    expect(changed.indexOf("intro:")).toBeLessThan(changed.indexOf("weekly:"));
+    expect(changed.indexOf("weekly:")).toBeLessThan(changed.indexOf("outro:"));
+    expect(changed.indexOf("glazes:")).toBeLessThan(changed.indexOf("total:"));
+  }
+  expect(
+    applyOperation(
+      files,
+      "setChart",
+      steps[0]?.[2] && { page: "log", chart: "weekly", view: "line" },
+    ),
+  ).toMatchObject({
+    ok: true,
+    files: {
+      spec: expect.stringContaining(
+        "weekly: { chart: { count: Firing, by: firedOn, period: week, view: line } }",
+      ),
+    },
+  });
+  // Entering or leaving a split view changes the view and the series in one edit.
+  const split = parse(
+    spec.replace(
+      "glazes: { sum: Firing.hours, by: glaze }",
+      "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+    ),
+  );
+  const tile = ["pages", "overview", "dashboard", "glazes"];
+  expect(operationFor("smithable.yml", [...tile, "series"], "kiln", whole)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "kiln", view: "groupedBar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "series"], undefined, split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", series: "none", view: "bar" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "donut", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "donut", series: "none" },
+  ]);
+  expect(operationFor("smithable.yml", [...tile, "view"], "groupedBar", split)).toEqual([
+    "setChart",
+    { page: "overview", chart: "glazes", view: "groupedBar" },
+  ]);
+  for (const [path, value, document] of [
+    [[...tile, "series"], "kiln", whole],
+    [[...tile, "series"], undefined, split],
+    [[...tile, "view"], "donut", split],
+  ] as const) {
+    const text =
+      document === whole
+        ? spec
+        : spec.replace(
+            "glazes: { sum: Firing.hours, by: glaze }",
+            "glazes: { sum: Firing.hours, by: glaze, view: stackedBar, series: kiln }",
+          );
+    const args = operationFor("smithable.yml", [...path], value, document)?.[1] ?? {};
+    expect(
+      applyOperation({ spec: text, content, translations }, "setChart", args).ok,
+      JSON.stringify(args),
+    ).toBe(true);
+  }
+  // Not a chart yet, or a by taken away: the file's own edit, as before.
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "overview", "dashboard", "total", "view"],
+      "line",
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+  expect(
+    operationFor(
+      "smithable.yml",
+      ["pages", "log", "sections", "weekly", "chart", "by"],
+      undefined,
+      whole,
+    )?.[0],
+  ).not.toBe("setChart");
+});
+
+test("a chart's view offers split views only with a series, and only them while it has one; each accepted", () => {
+  const spec = `smithable: 0.1
+app: { name: Quarry }
+models:
+  Load:
+    fields: { cutOn: date!, stone: slate | granite, truck: small | large, tons: decimal, site: Site }
+  Site:
+    fields: { name: string!, region: east | west, openedOn: date }
+pages:
+  loads: { crud: Load }
+  yard:
+    dashboard:
+      total: { count: Load }
+      plain: { count: Load, by: cutOn }
+      split: { count: Load, by: cutOn, view: stackedBar, series: truck }
+      stones: { count: Load, by: stone }
+      regions: { count: Load, by: site.region }
+      mean: { average: Load.tons, by: stone }
+      meanSplit: { average: Load.tons, by: stone, view: groupedBar, series: truck }
+`;
+  const views = ["bar", "line", "pie", "donut", "groupedBar", "stackedBar"];
+  const whole = parse(spec);
+  const offered = (tile: string) =>
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", tile, "view"], views, whole);
+  expect(offered("total")).toEqual([]);
+  expect(offered("plain")).toEqual(["bar", "line"]);
+  expect(offered("split")).toEqual(["groupedBar", "stackedBar"]);
+  expect(offered("stones")).toEqual(["bar", "pie", "donut"]);
+  expect(offered("regions")).toEqual(["bar", "pie", "donut"]);
+  // A path that names no choice (the file's own error) offers bars alone.
+  const broken = parse(spec.replace("by: site.region", "by: site.missing"));
+  expect(
+    valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, broken),
+  ).toEqual(["bar"]);
+  // A date one reference away, or a path further than one: no line, no pie.
+  // A trailing dot (site., stone.) names no field: bars alone, never the choice it starts with.
+  for (const by of ["site.openedOn", "site.region.extra", "stone.", "site."]) {
+    const far = parse(spec.replace("by: site.region", `by: ${by}`));
+    expect(
+      valuesFor("smithable.yml", ["pages", "yard", "dashboard", "regions", "view"], views, far),
+      by,
+    ).toEqual(["bar"]);
+  }
+  expect(offered("mean")).toEqual(["bar"]);
+  expect(offered("meanSplit")).toEqual(["groupedBar"]);
+  // Every view offered, sent as the form sends it, is one core takes.
+  for (const tile of ["plain", "split", "stones", "regions", "mean", "meanSplit"])
+    for (const view of offered(tile)) {
+      const args =
+        operationFor(
+          "smithable.yml",
+          ["pages", "yard", "dashboard", tile, "view"],
+          view,
+          whole,
+        )?.[1] ?? {};
+      expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+    }
+  expect(valuesFor("smithable.yml", ["pages", "yard", "period"], views, whole)).toEqual(views);
+  // What the form sends for each view a line chart can be drawn as, and a split one, core takes.
+  for (const [tile, view] of [
+    ["plain", "line"],
+    ["split", "groupedBar"],
+  ] as const) {
+    const path = ["pages", "yard", "dashboard", tile, "view"];
+    const args = operationFor("smithable.yml", path, view, whole)?.[1] ?? {};
+    expect(applyOperation({ spec }, "setChart", args).ok, `${tile} ${view}`).toBe(true);
+  }
 });

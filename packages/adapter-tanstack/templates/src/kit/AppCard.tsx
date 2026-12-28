@@ -15,7 +15,7 @@ export interface CardCell {
 interface CardSent {
   name: string;
   to: string;
-  fields: string[] | "none" | "all" | "list";
+  fields: string[] | "none" | "action" | "list";
   text: string;
 }
 
@@ -51,6 +51,7 @@ export interface CardFacts {
       unique: { fields: string[]; scope: "owner" | "app" }[];
       ownedBy?: string;
       trash?: true;
+      window?: true;
       rules?: string[];
     }[];
     pages: { id: string; title: string; kind: string; route: string; model?: string }[];
@@ -151,8 +152,8 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ? ""
       : fields === "none"
         ? ` ${c.sentNone}`
-        : fields === "all"
-          ? ` ${c.sentAll}`
+        : fields === "action"
+          ? ` ${c.sentAction}`
           : ` ${c.sentFields(list(fields))}`;
   const cell = (cells: [string, CardCell][]) => {
     const said = cells.flatMap(([verb, x]) => {
@@ -186,6 +187,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ...m.unique.map((u) => `${c.uniqueTogether(list(u.fields), u.scope)}.`),
       m.ownedBy ? c.belongs(lower(m.ownedBy)) : "",
       m.trash ? c.trash : "",
+      m.window ? c.window : "",
       rules(m.rules).trim(),
     ]
       .filter(Boolean)
@@ -322,7 +324,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
 
   const Part = ({ title, items }: { title: string; items: string[] }) => (
     <section className="space-y-2">
-      <h2 className="border-b pb-1 text-xl font-semibold">{title}</h2>
+      <h2 className="border-b pb-1 text-xl">{title}</h2>
       <ul className="list-disc space-y-1 pl-5">
         {items.map((item, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two lines may say the same
@@ -334,7 +336,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
   return (
     <article data-kit="app-card" className="mx-auto max-w-4xl space-y-8 px-5 py-12">
       <header className="space-y-2">
-        <h1 className="text-3xl font-bold">{app.name}</h1>
+        <h1 className="text-3xl">{app.name}</h1>
         {app.description && <p>{c.makersWords(c.quoted(app.description))}</p>}
         <p>{c.inLanguages(list(app.languages.map((l) => names.of(l) ?? l)))}</p>
         {app.rules && <p>{c.appRules(app.rules.map(c.quoted).join(" "))}</p>}
@@ -342,7 +344,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
         <p className="text-muted-foreground">{c.written}</p>
       </header>
       <section className="space-y-2">
-        <h2 className="border-b pb-1 text-xl font-semibold">{c.doesTitle}</h2>
+        <h2 className="border-b pb-1 text-xl">{c.doesTitle}</h2>
         {models.length > 0 && (
           <ul className="list-disc space-y-1 pl-5">
             {models.map((m, i) => (
@@ -381,7 +383,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       </section>
       <Part title={c.peopleTitle} items={aboutPeople} />
       <section className="space-y-2">
-        <h2 className="border-b pb-1 text-xl font-semibold">{c.accessTitle}</h2>
+        <h2 className="border-b pb-1 text-xl">{c.accessTitle}</h2>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -430,7 +432,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       <Part title={c.builtTitle} items={parts} />
       <Part title={c.dutiesTitle} items={duties} />
       <section className="space-y-2">
-        <h2 className="border-b pb-1 text-xl font-semibold">{c.notTitle}</h2>
+        <h2 className="border-b pb-1 text-xl">{c.notTitle}</h2>
         <p>{c.not}</p>
       </section>
     </article>

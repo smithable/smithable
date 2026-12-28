@@ -164,7 +164,7 @@ export function OverlayPositionControl({
         aria-label={`Move ${label}`}
         aria-expanded={open}
         title="Drag or choose a corner"
-        className="grid size-8 cursor-grab touch-none place-items-center rounded text-sm text-muted hover:bg-subtle active:cursor-grabbing"
+        className="grid size-8 cursor-grab touch-none place-items-center rounded text-sm text-current hover:bg-current/15 active:cursor-grabbing"
         {...movement.gestures}
         onClick={(event) => {
           if (event.detail !== 0 && movement.consumeDrag()) return;
@@ -179,7 +179,7 @@ export function OverlayPositionControl({
         <fieldset
           aria-label={`${label} position`}
           className={cx(
-            "absolute right-0 z-10 w-max rounded-md border border-line bg-panel p-1 text-sm shadow-xl",
+            "absolute right-0 z-10 w-max rounded-md border border-line bg-panel p-1 text-sm text-fg shadow-xl",
             above ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >
@@ -229,7 +229,8 @@ export function StudioOverlay({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const movement = useOverlayPosition(name, dialog, !narrow);
+  // Before its position: that is measured in the same step, and a dialog not yet shown has no size,
+  // which would draw a window that was moved in the corner first.
   useLayoutEffect(() => {
     const previous = document.activeElement;
     if (modal) dialog.current?.showModal();
@@ -242,6 +243,7 @@ export function StudioOverlay({
         });
     };
   }, [modal]);
+  const movement = useOverlayPosition(name, dialog, !narrow);
   return (
     <dialog
       ref={dialog}

@@ -7,6 +7,7 @@ export type Kind =
   | "booking"
   | "crm"
   | "invoicing"
+  | "product"
   | "marketplace"
   | "status"
   | "records"
@@ -34,6 +35,8 @@ export interface Reading {
   audience?: "me" | "team" | "members";
   /** What anyone on the internet may do without signing in. */
   visitors?: "nothing" | "read";
+  /** Something was answered: what visitors see is then only what was chosen (T4951). */
+  answered?: boolean;
   /** For programs or an AI assistant rather than people at a screen. */
   api?: boolean;
   /** The kinds of record the description names, as it names them. */
@@ -94,6 +97,7 @@ cue("invoicing", 2, "payment paid unpaid pay");
 cue("invoicing", 1, "client fee");
 cue("marketplace", 3, "marketplace sell selling sale swap lend lending borrow claim");
 cue("marketplace", 2, "post offer listing ad advert market buy job");
+cue("product", 3, "release-planning");
 cue("status", 3, "status status-page uptime outage incident downtime maintenance");
 cue("status", 1, "down service");
 cue("records", 3, "collection catalogue catalog log register archive inventory");
@@ -180,7 +184,7 @@ function lookingAtOwn(description: string): Set<number> {
 // What anyone may see.
 const OPEN = set("public site website online");
 const CLOSED = set("internal private");
-const NOT = set("nothing not no never without");
+const NOT = set("nothing not no never without nobody");
 // Words for the people of a team are who uses it, never a thing it keeps.
 const NOT_THINGS = set("team colleague staff member");
 // Shapes that face outward: who signs in and what is seen are never taken from "my" or "our".
@@ -250,7 +254,127 @@ const PHRASES: [RegExp, string][] = [
 const SCHEDULE =
   /\bevery-(minute|hour|day|morning|evening|night|week|month)\b|\b(hourly|daily|nightly|weekly)\b/i;
 
+const AUDIENCE = {
+  question: "Who will sign in to it?",
+  options: { "Only me": "me", "People I invite": "team", "Anyone who signs up": "members" },
+} as const;
+const THEY_SEND = "Yes, and they can send a form";
+const VISITORS: Question = {
+  about: "visitors",
+  question: "Should people see anything without signing in?",
+  options: ["No, nothing", "Yes, they can look", THEY_SEND],
+};
+
+/** A description as `describedWith` folds it: the person's own words, and each answer with its question. */
+function answersIn(given: string): {
+  own: string;
+  answers: { question: string; answer: string }[];
+} {
+  const [own = "", ...rest] = given.split("\n\nAnswers:\n");
+  const answers = rest
+    .join("\n")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => {
+      const [, question, answer] = /^- (\(\d+\)|[^?]*\?) (.*)$/.exec(line) ?? [];
+      return { question: question ?? "", answer: answer ?? line.replace(/^- /, "") };
+    });
+  return { own, answers };
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
+const NO = /^(no|nope|not|nobody|nothing|none|never|nej|ingen|inget|ei)(?!\p{L})/iu;
+const YES = /^(yes|yeah|yep|sure|ja|kyllä)(?!\p{L})/iu;
+
+/** Our own yes choices and nothing else: one, or both together as Studio joins them. */
+function yesChosen(answer: string): boolean {
+  const yes = VISITORS.options.filter((option) => YES.test(option));
+  return [...yes, yes.join(", "), [...yes].reverse().join(", ")].some((all) => same(answer, all));
+}
+
+/**
+ * What the answers settle, and the words left to read for the rest: a question's words count only
+ * with a yes. What visitors see is never read from the words of a question or an answer (T4951): it
+ * is `open` by one thing alone, our own question answered with one of its own yes choices; what
+ * they may `send`, by the one that says so.
+ */
+function heard(given: string): {
+  own: string;
+  said: string;
+  audience?: Reading["audience"];
+  answered: boolean;
+  open: boolean;
+  send: boolean;
+} {
+  const { own, answers } = answersIn(given);
+  const said = [own];
+  let audience: Reading["audience"];
+  // Answered more than once, every answer has to be a yes: any other closes, in either order.
+  const ours = answers.filter(({ question }) => same(question, VISITORS.question));
+  const open = ours.length > 0 && ours.every(({ answer }) => yesChosen(answer));
+  const send =
+    open && ours.every(({ answer }) => answer.toLowerCase().includes(THEY_SEND.toLowerCase()));
+  for (const { question, answer } of answers) {
+    if (same(question, VISITORS.question)) continue;
+    const numbered = /^\(\d+\)$/.test(question);
+    const signsIn = Object.entries(AUDIENCE.options).find(([option]) => same(answer, option));
+    if (signsIn && (numbered || same(question, AUDIENCE.question))) audience = signsIn[1];
+    else if (YES.test(answer) && !numbered) said.push(`${question} ${answer}`);
+    else said.push(answer.replace(NO, ""));
+  }
+  const answered = answers.length > 0;
+  return { own, said: said.join("\n"), ...(audience ? { audience } : {}), answered, open, send };
+}
+
+/** The person's own words: the description and what they answered, without what they were asked. */
+export function ownWords(given: string): string {
+  return heard(given).said;
+}
+
+/** The one question whose yes lets visitors see records (`visitorsMayLook`). */
+export const visitorsQuestion = (): Question => ({ ...VISITORS, options: [...VISITORS.options] });
+
+/**
+ * Whether records may be shown without signing in (T4951): only where our own question, by its
+ * exact text, was answered with its yes choices. No words of a description decide it, neither for
+ * nor against (T4980): the person's own answer wins over any reading of them. Every decision on
+ * access goes by this, never by `visitors`, which is a reading.
+ */
+export const visitorsMayLook = (given: string): boolean => heard(given).open;
+
+/**
+ * Whether visitors may send a form without signing in (T5410): only where that same question was
+ * answered with the choice that says so. A description that asks for a form is no permission.
+ */
+export const visitorsMaySend = (given: string): boolean => heard(given).send;
+
+/** How the description itself sounds on what visitors see, its answers apart: a reading, to say. */
+export const visitorsReading = (given: string): Reading["visitors"] =>
+  readWords(heard(given).own).visitors;
+
+/** The description alone where our question is all that was answered; else undefined. */
+export function besidesVisitors(given: string): string | undefined {
+  const { own, answers } = answersIn(given);
+  return answers.length && answers.every((a) => same(a.question, VISITORS.question))
+    ? own
+    : undefined;
+}
+
+/**
+ * Reads a description, with the answers folded into it (`describedWith`) read as answers. Once
+ * something was answered, `visitors` is what `visitorsMayLook` says; before, how the words sound.
+ */
 export function readDescription(given: string): Reading {
+  const { said, audience, answered } = heard(given);
+  if (!answered) return readWords(given);
+  const settled = {
+    ...(audience ? { audience } : {}),
+    visitors: visitorsMayLook(given) ? "read" : "nothing",
+  } as const;
+  return { ...readWords(said, settled), visitors: settled.visitors, answered };
+}
+
+function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"> = {}): Reading {
   const description = PHRASES.reduce((text, [phrase, as]) => text.replace(phrase, as), given);
   const words = description.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? [];
   const ownLooks = lookingAtOwn(description);
@@ -262,6 +386,7 @@ export function readDescription(given: string): Reading {
     leftover: [],
     questions: [],
     trace: [],
+    ...settled,
   };
   // English by the description as written, before its phrases were joined.
   const written = given.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? [];
@@ -328,7 +453,21 @@ export function readDescription(given: string): Reading {
     if (does) {
       // not a look
     } else if (LOOK.has(w) && ownLooks.has(i)) as.push("own");
-    else if (LOOK.has(w)) {
+    else if (
+      LOOK.has(w) &&
+      words
+        .slice(Math.max(0, i - 4), i)
+        .some(
+          (x, j, near) =>
+            (NOT.has(x.toLowerCase()) || x.toLowerCase() === "cannot" || /n[’']t$/i.test(x)) &&
+            near[j + 1]?.toLowerCase() !== "only",
+        )
+    ) {
+      // "Must not see", "can't view", "cannot be able to see": a look said not to happen is a word
+      // for closed (T2452); "not only see … but" is no denial.
+      closed++;
+      as.push("closed");
+    } else if (LOOK.has(w)) {
       who.look++;
       as.push("looks");
     }
@@ -444,8 +583,13 @@ export function readDescription(given: string): Reading {
 
   // What anyone may see. A word for closed wins; a word for open, or people from outside who
   // look at it, make it open.
-  if (closed) reading.visitors = "nothing";
-  else if (open || (who.people > 0 && who.look > 0)) reading.visitors = "read";
+  // Both said ("a public calendar … rehearsal notes stay private"): about different things,
+  // perhaps, so asked rather than one word winning (T2505, row 30 of T2510).
+  const both = closed > 0 && open > 0;
+  // A yes opens nothing where the description itself says something stays private.
+  if (settled.visitors) reading.visitors = closed ? "nothing" : settled.visitors;
+  else if (!both && closed) reading.visitors = "nothing";
+  else if (!both && (open || (who.people > 0 && who.look > 0))) reading.visitors = "read";
 
   // Who signs in. People from outside who do something themselves sign up; a group that works
   // together is invited; a status page is written by its team. "My" and "our" count only for a
@@ -454,7 +598,8 @@ export function readDescription(given: string): Reading {
     reading.kind === undefined ||
     OUTWARD.has(reading.kind) ||
     (reading.kind === "kiosk" && cateringTruck);
-  if (outsiders) reading.audience = "members";
+  if (settled.audience) reading.audience = settled.audience;
+  else if (outsiders) reading.audience = "members";
   else if (who.team) reading.audience = "team";
   else if (reading.kind === "status") reading.audience = "team";
   else if (!outward && who.ours) reading.audience = "team";
@@ -464,7 +609,12 @@ export function readDescription(given: string): Reading {
 
   // Nothing said about being seen: closed, when it looks inward or a group that works together
   // uses it. A status page may be either, and a place to book or to post is for others: asked.
-  if (reading.visitors === undefined && reading.kind !== undefined && reading.kind !== "status") {
+  if (
+    reading.visitors === undefined &&
+    !both &&
+    reading.kind !== undefined &&
+    reading.kind !== "status"
+  ) {
     if (reading.api || (!outward && reading.audience) || (who.team > 0 && !outsiders))
       reading.visitors = "nothing";
   }
@@ -472,15 +622,11 @@ export function readDescription(given: string): Reading {
   if (!reading.audience && reading.kind !== undefined)
     reading.questions.push({
       about: "audience",
-      question: "Who will sign in to it?",
-      options: ["Only me", "People I invite", "Anyone who signs up"],
+      question: AUDIENCE.question,
+      options: Object.keys(AUDIENCE.options),
     });
-  if (reading.visitors === undefined && reading.kind !== undefined)
-    reading.questions.push({
-      about: "visitors",
-      question: "Should people see anything without signing in?",
-      options: ["No, nothing", "Yes, they can look", "Yes, and they can send a form"],
-    });
+  if (reading.visitors === undefined && (reading.kind !== undefined || both))
+    reading.questions.push(visitorsQuestion());
   // A language named, but not two together ("for our Swedish customers", "in Swedish"): which
   // the app is in is asked (languages.md §6 step 6). Two named together the draft settles, and
   // an answer naming two ("Swedish and English") is read the same way.
@@ -527,4 +673,67 @@ export function nameFrom(description: string): string | undefined {
   // team (for Android, for HR) as a name.
   const after = forWhom ? tidy(forWhom[1]) : undefined;
   return after && after.split(/\s+/).length >= 2 ? after : undefined;
+}
+
+/**
+ * Whether the people who sign in share the described records or each keeps their own (T2505),
+ * read without a model and never from a field's or a role's name. The rule: own when the
+ * description says a record is its writer's alone ("their own", "only the writer", "visible only
+ * to its author", "for me alone", "personal", "confidential", "never share", "not visible to
+ * other …"); shared when it says, and nothing says that, that several people read or work on the
+ * same records ("shares", "the same entry", "used by every", or "one", "single", "whole" beside
+ * "both", "every", "all", "among", "two", "shifts"); undefined, which is asked and never guessed,
+ * when it says neither, or says "share" beside a writer's own (two kinds of record, perhaps).
+ * Only to tell when the question is worth asking: "shared" from words never makes records shared;
+ * only a person's answer does (packages/cli/src/new.ts, keptOwn).
+ */
+export function readSharing(given: string): "shared" | "own" | undefined {
+  const { own, sharedOutright, sharedByCount } = sharingWords(given);
+  if (own) return sharedOutright ? undefined : "own";
+  return sharedOutright || sharedByCount ? "shared" : undefined;
+}
+
+/**
+ * Whether the description says both (T3269): some records a writer's own and some read by all
+ * ("customers only see their own requests; staff see all requests"), which is a rule per role,
+ * not one of the two answers. Read from the same words as readSharing, never from a role's name.
+ */
+export function readsBothSharings(given: string): boolean {
+  const { own, sharedOutright } = sharingWords(given);
+  return own && sharedOutright;
+}
+
+function sharingWords(given: string) {
+  const text = given.toLowerCase();
+  const own = [
+    /\bown\b/,
+    /\bonly (?:i|me|the writer|its writer|the author|its author|the person who)\b/,
+    /\bonly (?:to|by) (?:its|the|their|his|her) (?:writer|author|owner|maker|creator)\b/,
+    /\bbelongs? to (?:its|the|their|his|her) (?:writer|author|owner|maker|creator)\b/,
+    /\b(?:just |only )?for me\b/,
+    /\bme alone\b/,
+    /\bone-person\b/,
+    /\bprivate to\b/,
+    /\b(?:personal|individual|confidential)\b/,
+    /\b(?:never|not|n't|no one may|nobody may) share\b/,
+    /\bnot (?:be )?(?:visible|shown|readable) to (?:the )?other\b/,
+    /\bno other \w+ (?:can|may|sees?)\b/,
+    /\beach \w+ (?:keeps|has|writes|gets)\b/,
+  ].some((r) => r.test(text));
+  // Said outright: several people on the same records.
+  const sharedOutright = [
+    /(?<!never |not |n't )\bshares?\b/,
+    /\bshared (?:among|by|between|with)\b/,
+    /\bused by (?:every|all|both)\b/,
+    /\bevery \w+ uses\b/,
+    /\bsees? (?:all|every)\b/,
+  ].some((r) => r.test(text));
+  // Said by a count beside several people: one log, both clerks.
+  const several = /\b(?:both|every|everyone|all|among|two|shifts?|turns|together)\b/.test(text);
+  const sharedByCount =
+    /\bthe same (?:entry|entries|record|records|ticket|tickets|list|log|chart|register)\b/.test(
+      text,
+    ) ||
+    (several && /\b(?:one|single|whole|same)\b(?!-)/.test(text));
+  return { own, sharedOutright, sharedByCount };
 }

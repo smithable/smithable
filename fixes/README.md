@@ -17,9 +17,11 @@ owner_action: Rotate the app's API keys.  # optional: what the owner must do the
 introduced: unknown            # the engine commit that brought it, or unknown
 affects:                       # any one holding makes an app affected
   kit: [src/kit/Upload.tsx]    # kit files, as the app's paths
-  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider>, section:<name>, theme:<preset>
+  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider> or auth:none, section:<name>, action:touches, list:locked, theme:<preset>
   stack: [better-auth]         # pinned packages
 migration: none                # none, additive (new tables, or columns nullable or with a default), destructive
 ```
+
+`theme:<preset>` holds when the app's theme is that preset, or when a page's own theme is (`pages.<name>.theme` in the ux file). A page theme that names no preset keeps the app's.
 
 `smithable affected <id> --json` says whether a project is affected (yes, no or unknown, with a reason), from its spec files and package.json alone. `smithable fixes --json` lists the fixes this engine carries. The `CHANGELOG.md` entry names the fix's id.

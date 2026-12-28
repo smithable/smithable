@@ -14,6 +14,8 @@ export interface ContextSlice {
   request: string;
   /** The shortlisted concepts, most relevant first. */
   concepts: string[];
+  /** What the shortlisted concepts belong to or work with (T4660): a plan may change these too. */
+  near?: string[];
   text: string;
   tokens: { semantic: number; implementation: number; total: number };
 }
@@ -49,6 +51,18 @@ export function buildContext(
     ).map(conceptText),
     "",
     `Menus: ${index.menus.map((m) => `${m.name}: [${m.pages.join(", ")}]`).join("; ")}`,
+    // Every reference between records, whatever the request names (T3269): a record reached
+    // through another is often not in the words.
+    ...(index.references?.length
+      ? [
+          `References between records: ${index.references
+            .map(
+              (r) =>
+                `${r.model}.${r.field} → ${r.to}${r.many ? " (many: those that refer back)" : ""}`,
+            )
+            .join("; ")}`,
+        ]
+      : []),
     "",
     "Operations (change the app only through these):",
     ...(options.operations ?? OPERATIONS).map(
@@ -71,6 +85,7 @@ export function buildContext(
   return {
     request,
     concepts: concepts.map((c) => c.concept),
+    near: [...new Set(concepts.flatMap((c) => c.related))],
     text: semantic + implementation,
     tokens: { ...tokens, total: tokens.semantic + tokens.implementation },
   };

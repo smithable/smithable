@@ -1,0 +1,3 @@
+smithableContext: 0.1
+plugins: [ledger]
+payments: { provider: stripe }

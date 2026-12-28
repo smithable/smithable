@@ -4,9 +4,14 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { checkChatPanel } from "./chat-panel-checks.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
+import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
+import { checkSmithWalk } from "./smith-walk-checks.mjs";
+import { checkStudioChatLog, checkStudioSmithKeyboard } from "./studio-chat-checks.mjs";
+import { studioEnv } from "./studio-fixture.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
 import { checkStudioSelection } from "./studio-selection-checks.mjs";
@@ -20,20 +25,27 @@ const smoke = process.argv.includes("--smoke");
 const selection = process.argv.includes("--selection");
 // test-studio's speech checks alone, for a pull request that changes speech (speech-paths.mjs).
 const speech = process.argv.includes("--speech");
+// Smith's walk through the preview alone (smith-walk-checks.mjs).
+const smithWalk = process.argv.includes("--smith-walk");
 const root = mkdtempSync(
-  join(tmpdir(), smoke ? "smithable-studio-smoke-" : "smithable-first-look-"),
+  // CI keeps smithable-studio-*/failure.png: the selection check's picture goes there.
+  join(
+    tmpdir(),
+    smoke
+      ? "smithable-studio-smoke-"
+      : selection
+        ? "smithable-studio-selection-"
+        : "smithable-first-look-",
+  ),
 );
 const dir = join(root, "crm");
 const cli = join(repo, "packages/cli/dist/bin.js");
 const port = Number(process.env.TEST_STUDIO_PORT ?? 5820);
 checkPorts(smoke ? "Studio smoke test" : "First look browser test", [port, port + 1]);
 const base = `http://localhost:${port}`;
-const env = { ...process.env, XDG_CONFIG_HOME: join(root, "config") };
-for (const key of Object.keys(env))
-  if (/^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key))
-    delete env[key];
-// Smith is on only with a model: a stand-in, as test-studio has.
-const model = speech ? await startFakeModel() : undefined;
+const env = studioEnv(root);
+// The smoke and speech checks use the same stand-in Smith as test-studio.
+const model = speech || smoke ? await startFakeModel() : undefined;
 if (model)
   Object.assign(env, { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url });
 // The selection run's Studio reads stored files from a stand-in service (T1567), under a HOME of
@@ -60,7 +72,7 @@ try {
       "--admin",
       "studio-test@example.invalid",
     ],
-    { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+    { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
   );
   server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
     cwd: repo,
@@ -72,7 +84,7 @@ try {
     stream.on("data", (data) => {
       log = (log + data).slice(-30000);
     });
-  const until = Date.now() + 120000;
+  const until = Date.now() + 120000 * P;
   let ready = false;
   while (Date.now() < until) {
     try {
@@ -95,7 +107,7 @@ try {
   };
   if (smoke) await checkStudioSmoke(browser, base, root, asMade);
   else if (selection) {
-    await checkStudioSelection(browser, base);
+    await checkStudioSelection(browser, base, join(root, "failure.png"));
     await checkStoredMediaRoute(base, dir);
   } else if (speech) {
     // As test-studio gives them: the first-look picker counted as seen, except for the guide's
@@ -122,7 +134,15 @@ try {
     await checkStudioSpeech(returning, base);
     await checkStudioGuideSpeech(browser, base);
     await checkStudioQuestions(returning, base);
-  } else await checkFirstLook(browser, base);
+    await checkStudioChatLog(returning, base);
+    await checkChatPanel(browser);
+    await checkStudioSmithKeyboard(returning, base);
+  } else if (smithWalk)
+    await checkSmithWalk(browser, base, {
+      P,
+      failed: (shown) => shown.screenshot({ path: join(root, "failure.png") }),
+    });
+  else await checkFirstLook(browser, base);
 } catch (error) {
   if (smoke) {
     writeFileSync(join(root, "server.log"), log);

@@ -1,6 +1,7 @@
 // How an app writes dates, weeks and numbers (docs/design/formats.md): a few explicit choices
 // under `app`, each with a default that says why.
 import type { AppIR } from "./ir.js";
+import { LANGUAGE_DATA, type Language } from "./languages.js";
 
 /** The values of each choice, the default first. */
 export const FORMATS = {
@@ -11,9 +12,6 @@ export const FORMATS = {
 
 export const FORMAT_KEYS = Object.keys(FORMATS) as (keyof typeof FORMATS)[];
 
-/** The number convention of each of the kit's languages (formats.md §3). */
-const NUMBERS_BY_LANGUAGE: Record<string, "point" | "comma"> = { en: "point", sv: "comma" };
-
 /** A format the app writes by, and why: as said, or the default and its reason. */
 export interface Chosen<T> {
   value: T;
@@ -21,17 +19,17 @@ export interface Chosen<T> {
   reason: string;
 }
 
-/** How the app writes numbers: as said, else its language's convention. */
-export function numbersOf(app: AppIR, language = "en"): Chosen<"point" | "comma"> {
+/** How the app writes numbers: as said, else its language's convention (formats.md §3). */
+export function numbersOf(app: AppIR, language: Language = "en"): Chosen<"point" | "comma"> {
   if (app.numbers) return { value: app.numbers, reason: "" };
   return {
-    value: NUMBERS_BY_LANGUAGE[language] ?? "point",
+    value: LANGUAGE_DATA[language].numbers,
     reason: `from language ${language}`,
   };
 }
 
 /** Every format the app writes by, each with its reason (the clock included), for --explain and Studio. */
-export function formatsOf(app: AppIR, language = "en") {
+export function formatsOf(app: AppIR, language: Language = "en") {
   return {
     clock: app.clock
       ? { value: app.clock, reason: "" }

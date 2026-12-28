@@ -1,24 +1,31 @@
 // The operations of one person's time (docs/design/appointments.md §2): setSchedule on the
 // model whose time is booked, setOccupies on the model whose records take it.
+
 import { conditionArgs } from "../condition.js";
 import type { YamlValue } from "../edit.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
+import { noSuch } from "../plain.js";
 
-/** Hours given as text, "mon-fri 09:00-17:00, sat 10:00-14:00 17:00-20:00", as the spec writes them. */
+/**
+ * Hours given as text, "mon-fri 09:00-17:00, sat 10:00-14:00 17:00-20:00", as the spec writes them.
+ * A day given again ("sat 10:00-14:00, sat 17:00-20:00") has the spans of both.
+ */
 export function hoursArg(
   hours: string | Record<string, string | string[]>,
 ): Record<string, YamlValue> {
   if (typeof hours !== "string") return hours;
-  const result: Record<string, YamlValue> = {};
+  const days = new Map<string, string[]>();
   for (const part of hours.split(",")) {
     const [day, ...spans] = part.trim().split(/\s+/);
     if (!day || !spans.length)
       throw new OperationError(
         `"${part.trim()}" is not a day and its hours: write "mon-fri 09:00-17:00, sat 10:00-14:00".`,
       );
-    result[day] = spans.length === 1 ? (spans[0] as string) : spans;
+    days.set(day, [...(days.get(day) ?? []), ...spans]);
   }
-  return result;
+  return Object.fromEntries(
+    [...days].map(([day, spans]) => [day, spans.length === 1 ? (spans[0] as string) : spans]),
+  );
 }
 
 /** Spans given as text, "12:00-12:30" or "10:30-10:45, 12:00-12:30". */
@@ -60,7 +67,7 @@ const setSchedule: Operation<{
       hours: {
         type: ["string", "object"],
         description:
-          'The weekly hours, e.g. "mon-fri 09:00-17:00, sat 10:00-14:00" or { "mon-fri": "09:00-17:00" }; "none" removes the schedule.',
+          'The weekly hours, e.g. "mon-fri 09:00-17:00, sat 10:00-14:00" or { "mon-fri": "09:00-17:00" }; a day with a gap has two spans, "fri 11:00-14:00 17:00-22:00"; "none" removes the schedule.',
       },
       breaks: {
         type: ["string", "array"],
@@ -82,8 +89,7 @@ const setSchedule: Operation<{
     hours === "none" ? `Remove the schedule of ${model}` : `Book ${model} by their time`,
   destructive: () => false,
   apply({ spec }, { model, hours, breaks, gap, away }, ir) {
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     const path = ["models", model, "schedule"];
     if (hours === "none") {
       const taken = ir.models.find((m) => {
@@ -106,8 +112,7 @@ const setSchedule: Operation<{
       value.gap = minutes;
     }
     if (away) value.away = away;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "schedule", value);
+    spec.put(path, value);
     return [];
   },
 };
@@ -119,6 +124,7 @@ const setOccupies: Operation<{
   duration?: string;
   while?: Record<string, string | boolean | string[]>;
   cancelUntil?: string;
+  closesChanges?: boolean;
   cancelTo?: string;
 }> = {
   name: "setOccupies",
@@ -129,6 +135,7 @@ const setOccupies: Operation<{
     "smithable.yml:models.*.occupies.duration",
     "smithable.yml:models.*.occupies.while",
     "smithable.yml:models.*.occupies.cancelUntil",
+    "smithable.yml:models.*.occupies.closesChanges",
     "smithable.yml:models.*.occupies.cancelTo",
   ],
   summary:
@@ -161,6 +168,11 @@ const setOccupies: Operation<{
         type: "string",
         description: 'How long before the start its owner may cancel it: "30m", "12h" or "2d".',
       },
+      closesChanges: {
+        type: "boolean",
+        description:
+          "From cancelUntil on, its owner may not move or delete it either. Unsaid: on for a new booking with cancelUntil, as it is for one already there.",
+      },
       cancelTo: {
         type: "string",
         description: "The value the owner's Cancel sets, when several are outside while.",
@@ -173,8 +185,7 @@ const setOccupies: Operation<{
   destructive: () => false,
   apply({ spec }, args, ir) {
     const { model, resource, starts, duration, cancelUntil, cancelTo } = args;
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     const path = ["models", model, "occupies"];
     if (resource === "none") {
       if (spec.has(path)) spec.removeAndPrune(path, 0);
@@ -188,9 +199,16 @@ const setOccupies: Operation<{
     const conditions = conditionArgs(args.while ?? {});
     if (Object.keys(conditions).length) value.while = conditions;
     if (cancelUntil) value.cancelUntil = cancelUntil;
+    // Written out on a new booking; one already there keeps what it says (appointments.md §10).
+    const closes =
+      args.closesChanges ?? (spec.has(path) ? spec.get([...path, "closesChanges"]) : true);
+    if (args.closesChanges && !cancelUntil)
+      throw new OperationError(
+        '"closesChanges" needs "cancelUntil": say how long before the start.',
+      );
+    if (cancelUntil && typeof closes === "boolean") value.closesChanges = closes;
     if (cancelTo) value.cancelTo = cancelTo;
-    if (spec.has(path)) spec.set(path, value);
-    else spec.add(["models", model], "occupies", value);
+    spec.put(path, value);
     return [];
   },
 };

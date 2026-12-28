@@ -48,7 +48,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { closestStarter } from "../packages/ai/dist/index.js";
-import { STARTERS } from "../packages/cli/dist/starters.gen.js";
+import { OFFERED_STARTERS as STARTERS } from "../packages/cli/dist/starters.gen.js";
 import {
   fitSamples,
   titleField,

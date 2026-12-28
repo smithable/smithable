@@ -36,6 +36,10 @@ export const STARTER_TEXTS: Record<string, StarterText> = {
     text: "A marketplace for a neighborhood: a public catalog of second-hand things with photos and a price, where anyone signs up to sell their own.",
     pages: {},
   },
+  product: {
+    text: "Our public release-planning website, with a plan anyone can read.",
+    pages: { plan: "sample" },
+  },
   records: {
     text: "My collection of things with pictures and a description, on a public site for visitors to browse.",
     pages: {},
@@ -65,7 +69,7 @@ export const STARTER_TEXTS: Record<string, StarterText> = {
     pages: { dish: "dishes", menu: "menu" },
   },
   builder: {
-    text: "A builder's site where people browse our services and projects, with free estimates on enquiry, answered by staff we invite.",
+    text: "A builder's website where people browse our services and projects to see the work of our carpenters. Our invited staff answer enquiries for free estimates.",
     pages: { project: "projects", enquiry: "enquiries", service: "services" },
   },
   painter: {
@@ -103,8 +107,16 @@ const pageOf = (thing: string) => {
 };
 const minus = (a: string[], b: string[]) => a.filter((x) => !b.includes(x));
 
-/** What an edited description of a starter means, given the starter's files. */
-export function readEdit(starter: string, edited: string, files: ProjectFiles): Edit {
+/**
+ * What an edited description of a starter means, given the starter's files. `mayLook`: our own
+ * question was answered with its yes, which wins over an edit that reads as closed (T4980).
+ */
+export function readEdit(
+  starter: string,
+  edited: string,
+  files: ProjectFiles,
+  mayLook = false,
+): Edit {
   const known = STARTER_TEXTS[starter];
   if (!known) return { kind: "rewrite", why: "There is no such starter." };
   if (plain(edited) === plain(known.text)) return { kind: "same" };
@@ -152,14 +164,16 @@ export function readEdit(starter: string, edited: string, files: ProjectFiles): 
     // Closing is safe; what to open is a choice.
     if (after.visitors !== "nothing")
       return { kind: "rewrite", why: "It opens something to visitors." };
-    steps.push({ op: "setPublic", args: { pages: [], read: [], create: [] } });
+    if (!mayLook) steps.push({ op: "setPublic", args: { pages: [], read: [], create: [] } });
   }
   if (before.audience !== after.audience) {
     if (before.audience === "members" && after.audience === "team")
       steps.push({ op: "setSignUp", args: { who: "invited" } });
     else return { kind: "rewrite", why: "It changes who signs in." };
   }
-  if (!steps.length) return { kind: "rewrite", why: "The reader sees no difference it can make." };
+  const kept = mayLook && before.visitors !== after.visitors;
+  if (!steps.length && !kept)
+    return { kind: "rewrite", why: "The reader sees no difference it can make." };
 
   let next = files;
   for (const step of steps) {

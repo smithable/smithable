@@ -1,0 +1,104 @@
+# Every word an action may be called: none is the name of something else in the code (T5710).
+# scripts/typecheck-app.sh checks the app's types, and packages/cli/src/action-names.test.ts its names.
+smithable: 0.1
+app: { name: Parcel Desk }
+models:
+  Customer:
+    fields: { name: string! }
+  Parcel:
+    trash: true
+    fields: { name: string!, state: packed | sent, weight: int, sentOn: date, customer: Customer, notes: text, marks: "Mark[]" }
+  Mark:
+    trash: true
+    fields: { parcel: Parcel!, word: string! }
+  Trip:
+    fields: { name: string!, startsAt: datetime!, places: int! = 12, seats: "Seat[]" }
+  # Its owner may not give it up late, so its page asks whose right an action is.
+  Seat:
+    fields: { trip: Trip!, state: held | released, note: string }
+    capacity: { per: trip, max: trip.places, where: { state: held }, cancelUntil: 24 hours before trip.startsAt, closesChanges: true }
+actions:
+  closed: { on: Seat, when: { state: held }, set: { state: released } }
+  sort: { on: Parcel, set: { state: sent, sentOn: }, confirm: true }
+  sortMany: { on: Parcel, set: { state: packed } }
+  once: { on: Parcel, copy: { state: packed }, with: [marks] }
+  onceRecord: { on: Parcel, set: { state: sent }, add: { Mark: { word: } } }
+  merge: { merge: Parcel, fields: { weight: add } }
+  into: { merge: Parcel, into: new, fields: { weight: add } }
+  split: { split: Parcel, move: marks }
+  chosen: { custom: true, input: { parcels: "Parcel[]", word: string! }, intent: Mark the chosen parcels. }
+  timer: { custom: true, intent: Count the parcels. }
+  text: { on: Parcel, set: { state: sent } }
+  contains: { on: Parcel, set: { state: sent } }
+  inRange: { on: Parcel, set: { state: sent } }
+  orderOf: { on: Parcel, set: { state: sent } }
+  did: { on: Parcel, set: { state: sent } }
+  fieldTexts: { on: Parcel, set: { state: sent } }
+  detailTexts: { on: Parcel, set: { state: sent } }
+  inArray: { on: Parcel, set: { state: sent } }
+  trashed: { on: Parcel, set: { state: sent } }
+  q: { on: Parcel, set: { state: sent } }
+  desc: { on: Parcel, set: { state: sent } }
+  asc: { on: Parcel, set: { state: sent } }
+  check: { on: Parcel, set: { state: sent } }
+  choices: { on: Parcel, set: { state: sent } }
+  ids: { on: Parcel, set: { state: sent } }
+  or: { on: Parcel, set: { state: sent } }
+  found: { on: Parcel, set: { state: sent } }
+  where: { on: Parcel, set: { state: sent } }
+  options: { on: Parcel, set: { state: sent } }
+  order: { on: Parcel, set: { state: sent } }
+  people: { on: Parcel, set: { state: sent } }
+  beside: { on: Parcel, set: { state: sent } }
+  canAdd: { on: Parcel, set: { state: sent } }
+  other: { on: Parcel, set: { state: sent } }
+  threads: { on: Parcel, set: { state: sent } }
+  data: { on: Parcel, set: { state: sent } }
+  run: { on: Parcel, set: { state: sent } }
+  formatValue: { on: Parcel, set: { state: sent } }
+  isNull: { on: Parcel, set: { state: sent } }
+  search: { on: Parcel, set: { state: sent } }
+  undo: { on: Parcel, set: { state: sent } }
+  z: { on: Parcel, set: { state: sent } }
+  w: { on: Parcel, set: { state: sent } }
+  writer: { on: Parcel, set: { state: sent } }
+  page: { on: Parcel, set: { state: sent } }
+  createServerFn: { on: Parcel, set: { state: sent } }
+  currentViewer: { on: Parcel, set: { state: sent } }
+  row: { on: Parcel, set: { state: sent } }
+  rows: { on: Parcel, set: { state: sent } }
+  count: { on: Parcel, set: { state: sent } }
+  download: { on: Parcel, set: { state: sent } }
+  router: { on: Parcel, set: { state: sent } }
+  user: { on: Parcel, set: { state: sent } }
+  values: { on: Parcel, set: { state: sent } }
+  viewer: { on: Parcel, set: { state: sent } }
+  app: { on: Parcel, set: { state: sent } }
+  selected: { on: Parcel, set: { state: sent } }
+  setSelected: { on: Parcel, set: { state: sent } }
+  deleteParcel: { on: Parcel, set: { state: sent } }
+  listParcels: { on: Parcel, set: { state: sent } }
+  parcelData: { on: Parcel, set: { state: sent } }
+  parcelUi: { on: Parcel, set: { state: sent } }
+  allows: { on: Parcel, set: { state: sent } }
+  navigate: { on: Parcel, set: { state: sent } }
+  db: { on: Parcel, set: { state: sent } }
+  eq: { on: Parcel, set: { state: sent } }
+  schema: { on: Parcel, set: { state: sent } }
+  many: { on: Parcel, set: { state: sent } }
+  action: { on: Parcel, set: { state: sent } }
+pages:
+  parcels:
+    crud: Parcel
+    search: [name, notes]
+    filters: [state, customer, sentOn]
+    sortable: [name, sentOn]
+    actions: [sort, sortMany, once, onceRecord, merge, into, split, chosen, timer, text, contains, inRange, orderOf, did, fieldTexts, detailTexts, inArray, trashed, q, desc, asc, check, choices, ids, or, found, where, options, order, people, beside, canAdd, other, threads, data, run, formatValue, isNull, search, undo, z, w, writer, page, createServerFn, currentViewer, row, rows, count, download, router, user, values, viewer, app, selected, setSelected, deleteParcel, listParcels, parcelData, parcelUi, allows, navigate, db, eq, schema, many, action]
+  customers: { crud: Customer }
+  trips: { crud: Trip }
+  seats: { crud: Seat, actions: [closed] }
+  # Its page is the app's own (src/custom/pages/marks.tsx), made when the names were others.
+  marks: { crud: Mark }
+timers:
+  nightly: { every: day, at: "03:00", run: timer }
+  late: { on: Parcel, at: 2 days after sentOn, run: many }

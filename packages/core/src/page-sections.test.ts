@@ -65,6 +65,27 @@ test("a page of sections has no kind; a kind's page lists its own section first 
   expect(first?.sections.map((s) => s.name)).toEqual(["crud", "notice", "faq"]);
 });
 
+test("a calendar section warns about its ignored limit while a table can keep one", () => {
+  const calendar = spec.replace(
+    "records: Session, view: calendar",
+    "limit: 3, records: Session, view: calendar",
+  );
+  const { ir, diagnostics } = read(calendar);
+  expect(ir).toBeDefined();
+  expect(diagnostics).toMatchObject([
+    {
+      severity: "warning",
+      code: "calendar-limit-ignored",
+      message: expect.stringContaining("a calendar shows the whole period"),
+      hint: 'Leave out "limit" on this calendar section.',
+      line: calendar.split("\n").findIndex((line) => line.includes("limit: 3")) + 1,
+    },
+  ]);
+  expect(
+    read(calendar.replace("view: calendar, starts: startsAt", "view: table")).diagnostics,
+  ).toEqual([]);
+});
+
 test("sections are refused when they are flows, take wrong options or miss a date", () => {
   expect(
     codes(spec.replace("      faq:\n      visit", "      crud: Instructor\n      visit")),

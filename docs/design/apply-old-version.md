@@ -1,6 +1,6 @@
 # Applying an old version
 
-Design, 2026-11-20. Not built. The core contract for the eighth build of the preview-first Studio (studio-preview-first.md, "History you can try before applying"): a person looks at an earlier version of the app and makes it the current one. Looking is designed in old-version-preview.md; this note is only about **Apply this version**.
+Design, 2026-11-20. Implemented by the `restoreVersion` operation in `packages/cli/src/restore.ts` and `ApplyVersionDialog` in Studio. The core contract for the eighth build of the preview-first Studio (studio-preview-first.md, "History you can try before applying"): a person looks at an earlier version of the app and makes it the current one. Looking is designed in old-version-preview.md; this note is only about **Apply this version**.
 
 ## 1. What a version is
 
@@ -33,13 +33,14 @@ The **managed files** are one list, used by the plan, by its validation and by a
 | `samples/` (sample records and sample users) | Yes | They are checked against the models and roles; today's samples beside an older definition can name a field or a role that is not there. |
 | `smithable.auth.yml`: roles and rules | Yes, shown apart | What each role may do is part of what the app did then. |
 | `smithable.auth.yml`: `admins`, `signIn` (providers, allowed domains, self sign-up), `api` | **No: today's are kept** | These say who gets in. An address removed from the admins, a domain taken off the list, or an API that was closed must not come back by a restore. The plan's auth file is the version's roles and rules with today's values for these keys. |
+| `smithable.kept.yml`: the rules the owner keeps checked | **No: today's are kept** | They say what the owner expects of the app, whatever version it is, and an old version may be the one that breaks one ([keep-checking.md](keep-checking.md)). A model or field that goes back to its old name is followed; a rule that loses its role, model or date asks to be confirmed again. |
 | Records, uploaded files | **No** | They are today's. The copy in the old-version view may show the data from then; applying never takes it. |
 | `src/custom/**` | **No** | The owner's code, outside what operations write. |
 | Who may open the project (the service's members and invitations), secrets, the environment's settings, the published app | **No** | None of it is in the managed files. |
 
 A managed file the version did not have and the project has now is removed by the change, so the result is the version's definition with nothing left over.
 
-**Access can still widen through roles and rules**, and the people it concerns are today's: an old rule that let everyone read a model, or a role that came back and that a signed-up person still holds. So the confirmation has an access block of its own, first, listing every difference in plain words ("Anyone can read Orders again", "The role Trainer comes back; 3 people have it"), computed from the version's rules against today's role assignments. When no rule or role differs, the block is absent.
+**Access can still widen through roles and rules**, and the people it concerns are today's: an old rule that let everyone read a model, or a role that came back and that a signed-up person still holds. So the confirmation has an access block of its own, first, listing every difference in plain words ("Anyone can read Orders again", "The role Trainer comes back; 3 people have it"), computed from the version's rules against today's role assignments. A rule on the same kind of record that lets visitors read more of them is a line there too ("Visitors now read Order records where status is open or closed, no longer where status is open"). When no rule or role differs, the block is absent. Everything the change itself would ask is in the plan, a required field that comes back without a default as well, so the plan's yes covers all of it and an agent's yes without the plan covers none.
 
 ## 4. The checks, in order
 
@@ -77,7 +78,7 @@ What the build changes in the host:
 
 ## 6. Undo and Redo
 
-- **Undo of the Apply while it is the newest change** is the ordinary undo: the commit reverted, the development database back at its snapshot from before the Apply. Records made in the development database after the Apply go with it; that is today's rule for every change, and the confirmation of that Undo says it when there are any. When the snapshot is gone, the bare revert would leave the files and the database apart, so the undo takes the other path instead: a new change with the earlier files, migrated forward. That path brings a dropped column back empty, so when the Apply lost values (it was confirmed with `--yes`) and its snapshot is gone, the Undo says so before it runs: the values do not come back.
+- **Undo of the Apply while it is the newest change** is the ordinary undo: the files reverted, the development database back at its snapshot from before the Apply, and the Apply's migration kept, with one after it that takes it back (2026-12-24). Records made in the development database after the Apply go with it; that is today's rule for every change, and the confirmation of that Undo says it when there are any. When the snapshot is gone, the bare revert would leave the files and the database apart, so the undo takes the other path instead: a new change with the earlier files, migrated forward. That path brings a dropped column back empty, so when the Apply lost values (it was confirmed with `--yes`) and its snapshot is gone, the Undo says so before it runs: the values do not come back.
 - **Undo of the Apply later** is the three-way path of any earlier change, over the managed files.
 - **Redo** is offered by the existing rule: only while no other change came after the undo. It does not replay through the operation registry: the host rebuilds the plan from the recorded commit and runs every check of §4 again, with today's records and today's access. It asks again on a loss; it never runs with the answer already given.
 - After `apply B → undo → C`, Redo of the Apply is gone, and B is still in the list to apply again.

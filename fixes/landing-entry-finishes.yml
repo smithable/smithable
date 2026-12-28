@@ -1,0 +1,8 @@
+id: landing-entry-finishes
+title: Landing text and dividers using lively motion could stay partly tilted or drawn at the bottom of the page.
+severity: fix
+exposure: none
+introduced: deef656c9fe989869b85c9221ea2eeca71cd6b8e
+affects:
+  features: [any]
+migration: none

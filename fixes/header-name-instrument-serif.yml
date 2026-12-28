@@ -1,0 +1,8 @@
+id: header-name-instrument-serif
+title: In Instrument Serif the app's name in the public header still looked small beside the same name in a heavy face; it is now set one step larger.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

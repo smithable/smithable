@@ -1,8 +1,10 @@
 // What an entry of Behavior can do beyond its settings (docs/design/studio-v3.md §5): a kind of
 // record's records from a file, a page's code made the person's own.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api";
+import { useCodeModeOn } from "../code-jump";
 import { CUSTOM_CODE_DOCS } from "../docs";
+import { plainRefusal } from "../refusal";
 import { Button } from "../ui";
 import type { Run } from "./ChangeForms";
 import { usePendingEdit } from "./pending-edit";
@@ -14,8 +16,10 @@ import { usePendingEdit } from "./pending-edit";
  */
 export function ImportRecords({ model, run }: { model: string; run: Run }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string>();
-  const [preview, setPreview] = useState<{ ok: boolean; output: string }>();
+  // The file as it was checked, with what the check said: Import takes no other.
+  const [checked, setChecked] = useState<{ text: string; ok: boolean; output: string }>();
+  // The file chosen last: a slower check of one before it is not shown.
+  const chosen = useRef(0);
   usePendingEdit(open);
   if (!open)
     return (
@@ -40,33 +44,34 @@ export function ImportRecords({ model, run }: { model: string; run: Run }) {
             const input = e.currentTarget;
             const file = input.files?.[0];
             if (!file) return;
-            const csv = await file.text();
+            const turn = ++chosen.current;
+            setChecked(undefined);
+            const text = await file.text();
             // Read: the same file can be picked again (after fixing it).
             input.value = "";
-            setText(csv);
             const result = await api
-              .operation("importRecords", { model, text: csv, dryRun: true })
+              .operation("importRecords", { model, text, dryRun: true })
               .catch((error: Error) => ({ ok: false, output: error.message }));
-            setPreview({ ok: result.ok, output: result.output.trim() });
+            if (turn === chosen.current)
+              setChecked({ text, ok: result.ok, output: result.output.trim() });
           }}
         />
       </label>
-      {preview && (
+      {checked && (
         <pre
           role="status"
           aria-label="Import preview"
-          className={`max-h-64 overflow-auto rounded border p-2 text-xs whitespace-pre-wrap ${preview.ok ? "border-line bg-panel" : "border-red-200 bg-red-50 text-red-800"}`}
+          className={`max-h-64 overflow-auto rounded border p-2 text-xs whitespace-pre-wrap ${checked.ok ? "border-line bg-panel" : "border-red-200 bg-red-50 text-red-800"}`}
         >
-          {preview.output}
+          {checked.output}
         </pre>
       )}
       <div className="flex gap-2">
         <Button
-          disabled={!text || !preview?.ok}
+          disabled={!checked?.ok}
           onClick={async () => {
-            if (text && (await run("importRecords", { model, text }))) {
-              setText(undefined);
-              setPreview(undefined);
+            if (checked && (await run("importRecords", { model, text: checked.text }))) {
+              setChecked(undefined);
               setOpen(false);
             }
           }}
@@ -98,6 +103,7 @@ export function OwnCode({
   dir?: string;
 }) {
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
+  const codeMode = useCodeModeOn();
   // What the customize said stays in view once the page is the person's own: the files' refresh
   // may say so before the call has answered.
   const status = said && (
@@ -105,6 +111,14 @@ export function OwnCode({
       {said.text}
     </p>
   );
+  // Taking over a page's code is for developers (T2072): without Code mode a page already taken
+  // over says so in words, and there is no button.
+  if (!codeMode)
+    return own ? (
+      <p className="text-xs text-muted">
+        This page is made for this app: Smithable keeps it as it is.
+      </p>
+    ) : null;
   if (own)
     return (
       <div className="space-y-1">
@@ -117,13 +131,16 @@ export function OwnCode({
       <button
         type="button"
         className="h-6 rounded-md border border-line px-2 text-xs"
-        title="Its component is copied to src/custom/pages, which Smithable never overwrites: from then on the page's code is yours to keep working."
+        title="The page's code becomes a file of yours, in src/custom/pages, which Smithable never overwrites: from then on it is yours to keep working."
         onClick={async () => {
           const result = await api
             .customize(page)
             .catch((e: Error) => ({ ok: false, output: e.message }));
           const lines = result.output.split("\n").filter((l) => l.trim());
-          setSaid({ ok: result.ok, text: result.ok ? (lines.at(-1) ?? "") : result.output });
+          setSaid({
+            ok: result.ok,
+            text: result.ok ? (lines.at(-1) ?? "") : plainRefusal(result),
+          });
         }}
       >
         Make this page's code your own
@@ -159,6 +176,12 @@ export const editorLink = (dir: string, path: string) => {
  */
 export function CodeFiles({ files, dir }: { files: string[]; dir?: string }) {
   const [copied, setCopied] = useState<string>();
+  if (!useCodeModeOn())
+    return (
+      <p data-part="code-files" className="text-xs text-muted">
+        This part is made for this app: Smithable keeps it as it is.
+      </p>
+    );
   return (
     <div data-part="code-files" className="space-y-1 rounded-md border border-line p-2">
       <p className="text-xs text-muted">

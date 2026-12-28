@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { playback } from "./playback";
+import { playback, voiceRate } from "./playback";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -95,4 +95,36 @@ test("one failed sentence does not discard subsequent replies", () => {
   expect(utterances.at(-1)?.text).toBe("Second.");
   utterances[1]?.onend?.({} as SpeechSynthesisEvent);
   expect(player.busy).toBe(false);
+});
+
+test("a browser that refuses to play holds every later line until the voice is turned on (T2368)", () => {
+  const { player, synth, utterances, voice } = fixture();
+  player.speak("Hello. Again.", voice, 1);
+  utterances[0]?.onerror?.({ error: "not-allowed" } as SpeechSynthesisErrorEvent);
+  player.speak("Done: Show the hero section of home with layout photo", voice, 1);
+  expect(synth.speak).toHaveBeenCalledOnce();
+  player.resume();
+  player.speak("Now heard.", voice, 1);
+  expect(utterances.at(-1)?.text).toBe("Now heard.");
+});
+
+// Smith's voice is a little faster at the speed shown as 1.0x (T2349), and never past 2.
+test("the voice is handed the chosen speed times Smith's pace, at most twice the browser's", () => {
+  const { player, utterances, voice } = fixture();
+  player.speak("One.", voice, 1);
+  expect(utterances[0]?.rate).toBeCloseTo(1.15);
+  expect(voiceRate(1.5)).toBeCloseTo(1.725);
+  expect(voiceRate(2)).toBe(2);
+});
+
+test("the gentle sample keeps its volume if a paused utterance has to be replaced", () => {
+  const { player, synth, utterances, voice } = fixture();
+  player.speak("A quiet sample.", voice, 1, 0.65);
+  player.pause();
+  synth.speaking = false;
+  player.resume();
+  expect(utterances.map((utterance) => utterance.volume)).toEqual([0.65, 0.65]);
+  player.stop();
+  player.speak("A normal reply.", voice, 1);
+  expect(utterances.at(-1)?.volume).toBe(1);
 });

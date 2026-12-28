@@ -10,15 +10,17 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isMap, isScalar, isSeq, type Node, parseDocument } from "yaml";
 import type { Project } from "../api";
 import type { Run } from "../builder/ChangeForms";
+import { ProjectRead } from "../builder/pending-edit";
 import { Wizard, type WizardKind } from "../builder/Wizard";
 import type { CodeJump } from "../code-jump";
 import { FILE_DOCS } from "../docs";
 import { checkFile, type Spec } from "../engine";
 import { HelpMark } from "../help";
+import { useLatest } from "../open-latest";
 import { isPreviewMessage, type Place } from "../preview";
 import { Button, Select } from "../ui";
 
@@ -37,8 +39,11 @@ export function Code({
   onLook,
   jumpTo,
   onJumped,
+  refresh,
 }: {
   project: Project;
+  /** Loads the project from the daemon: the editor opens on the latest files (T2185). */
+  refresh?: () => Promise<void>;
   spec: Spec;
   run: Run;
   /** Opens the top-bar Look for themes and app-wide settings. */
@@ -79,6 +84,7 @@ export function Code({
         file={place.file ?? "smithable.yml"}
         onFile={(file) => onPlace({ file })}
         onLook={onLook}
+        refresh={refresh}
       />
     </section>
   );
@@ -98,6 +104,7 @@ function SpecEditor({
   file,
   onFile: setFile,
   onLook,
+  refresh,
 }: {
   project: Project;
   spec: Spec;
@@ -108,6 +115,7 @@ function SpecEditor({
   file: EditableFile;
   onFile: (file: EditableFile) => void;
   onLook: () => void;
+  refresh?: () => Promise<void>;
 }) {
   const offered = (Object.keys(EDITABLE_FILES) as EditableFile[]).filter(
     (f) => project.files[EDITABLE_FILES[f]] !== undefined || emptyFile(f) !== undefined,
@@ -120,40 +128,64 @@ function SpecEditor({
   // replaces the text only when it has not been edited, and is otherwise offered, so typing is
   // never lost. Kept for the browser tab's session, so a mode switch or a reload keeps them
   // (studio-v2.md §2).
-  const [drafts, setDrafts] = useState(() => keptDrafts(project.name, "text"));
-  const [bases, setBases] = useState(() => keptDrafts(project.name, "base"));
+  const [drafts, setDrafts] = useState(() => keptDrafts(project.name));
   useEffect(() => {
     for (const f of Object.keys(EDITABLE_FILES) as EditableFile[]) {
       const key = draftKey(project.name, f);
-      const text = drafts[f];
-      const base = bases[f];
+      const draft = drafts[f];
       try {
-        if (text === undefined || base === undefined) sessionStorage.removeItem(key);
-        else sessionStorage.setItem(key, JSON.stringify({ text, base }));
+        if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
+        else sessionStorage.removeItem(key);
       } catch {}
     }
-  }, [drafts, bases, project.name]);
-  const text = drafts[file] ?? saved;
-  const base = bases[file] ?? saved;
-  const edited = text !== base;
-  const setText = (next: string) => {
-    setDrafts((d) => ({ ...d, [file]: next }));
-    if (bases[file] === undefined) setBases((b) => ({ ...b, [file]: saved }));
-  };
-  const dropEdits = () => {
-    setDrafts(({ [file]: _, ...rest }) => rest);
-    setBases(({ [file]: _, ...rest }) => rest);
-  };
+  }, [drafts, project.name]);
+  // The editor waits for the latest files when it opens: a first edit on an older copy would meet
+  // "changed on disk". Unsaved text is never replaced and its notice stays as it is.
+  const fresh = useLatest(refresh);
   const draft = drafts[file];
-  const began = bases[file];
+  const { text, base } = draftOver(draft, saved);
+  const edited = text !== base;
+  const isCurrent =
+    !!project.revision &&
+    draft?.revision === project.revision &&
+    draft?.lookProject === project.lookProject &&
+    base === saved;
+  const setText = (next: string) => {
+    setDrafts((drafts) => ({
+      ...drafts,
+      [file]: {
+        ...(drafts[file] ?? {
+          base: saved,
+          revision: project.revision,
+          lookProject: project.lookProject,
+        }),
+        text: next,
+      },
+    }));
+  };
+  const dropEdits = () => setDrafts(({ [file]: _, ...rest }) => rest);
+  // The save on its way, until the project read after it is here: the editor stays open to typing.
+  const [sent, setSent] = useState<SentText>();
+  const saving = sent !== undefined;
+  const projectRead = useContext(ProjectRead) ?? 0;
   useEffect(() => {
-    // A save of this text lands here too.
-    if (edited && saved !== text) return;
-    if (draft !== undefined || began !== undefined) {
-      setDrafts(({ [file]: _, ...rest }) => rest);
-      setBases(({ [file]: _, ...rest }) => rest);
-    }
-  }, [saved, edited, text, file, draft, began]);
+    if (sent?.after === undefined || projectRead < sent.after) return;
+    const now = {
+      saved: formatted(project.files[EDITABLE_FILES[sent.file]] ?? emptyFile(sent.file) ?? ""),
+      revision: project.revision,
+      lookProject: project.lookProject,
+    };
+    setDrafts(({ [sent.file]: draft, ...rest }) => {
+      const kept = afterSave(draft, sent, now);
+      return kept ? { ...rest, [sent.file]: kept } : rest;
+    });
+    setSent(undefined);
+  }, [sent, projectRead, project]);
+  useEffect(() => {
+    // While it saves, the old text typed back is an edit too: what the save leaves decides.
+    if (sent?.file === file) return;
+    if (draft && (!edited || saved === text)) setDrafts(({ [file]: _, ...rest }) => rest);
+  }, [saved, edited, text, file, draft, sent]);
   // Unsaved edits: the browser asks before a link, Back or closing the tab loses them.
   const unsaved = Object.values(drafts).length > 0;
   useEffect(() => {
@@ -173,7 +205,7 @@ function SpecEditor({
     if (!jump) return undefined;
     // Found in the text as the editor shows it: the file formatted, or the draft.
     const text =
-      drafts[jump.file] ??
+      drafts[jump.file]?.text ??
       formatted(project.files[EDITABLE_FILES[jump.file]] ?? emptyFile(jump.file) ?? "");
     const range = jump.concept.startsWith("text:")
       ? contentRange(text, jump.concept.slice(5))
@@ -183,8 +215,12 @@ function SpecEditor({
     return range && jump ? { from: range[0], to: range[1], at: jump.at } : undefined;
   }, [jump]);
   const { diagnostics, roles } = useMemo(
-    () => checkFile(project.files, file, text, plugins, project.ownThemes),
-    [project.files, file, text, plugins, project.ownThemes],
+    () =>
+      plugins
+        ? checkFile(project.files, file, text, plugins, project.ownThemes)
+        : // Not in yet, or one did not load: that is said, not that its section is unknown.
+          { diagnostics: spec.diagnostics ?? [], roles: undefined },
+    [project.files, file, text, plugins, project.ownThemes, spec.diagnostics],
   );
   const errors = diagnostics.filter((d) => d.severity === "error");
   // The problems shown: a new one once typing pauses, so a line half written is not called
@@ -222,9 +258,9 @@ function SpecEditor({
     const now = fields(text);
     return savedFields.some((f) => !now.includes(f));
   }, [file, text, saved, savedFields]);
-  const [saving, setSaving] = useState(false);
   const typed = useRef(false);
   const save = async () => {
+    if (!isCurrent) return;
     // Formatted before it is compared and saved: an edit that only formats is no change.
     let out = text;
     try {
@@ -234,11 +270,16 @@ function SpecEditor({
       dropEdits();
       return;
     }
-    setSaving(true);
-    const ok = await run("editSpec", { text: out, ...(file === "smithable.yml" ? {} : { file }) });
-    setSaving(false);
-    // Saved formatted: the editor shows the file as it now is, the typed form gone with it.
-    if (ok) dropEdits();
+    setSent({ file, text, out });
+    const ok = await run(
+      "editSpec",
+      { text: out, ...(file === "smithable.yml" ? {} : { file }) },
+      false,
+      undefined,
+      { expectedRevision: draft?.revision, lookProject: draft?.lookProject },
+      { onRead: (after) => setSent((sent) => sent && { ...sent, after }) },
+    );
+    if (!ok) setSent(undefined);
   };
   const leave = () => {
     if (!typed.current || text === saved || errors.length > 0 || removes || saving) return;
@@ -249,17 +290,19 @@ function SpecEditor({
   // The window closed is leaving too (another file is, where the file is chosen).
   useEffect(() => () => leaveRef.current(), []);
   const state =
-    text === saved
+    text === saved && sent?.file !== file
       ? "Saved"
       : saving
         ? "Saving…"
         : errors.length
           ? "Not saved: fix the problems first"
-          : removes
-            ? "Not saved: it removes a field, so Save asks first"
-            : typed.current
-              ? "Edited: it saves when you leave the editor"
-              : "Edited earlier: Save to keep it, or keep typing";
+          : !isCurrent
+            ? "Review the draft before saving"
+            : removes
+              ? "Not saved: it removes a field, so Save asks first"
+              : typed.current
+                ? "Edited: it saves when you leave the editor"
+                : "Edited earlier: Save to keep it, or keep typing";
   // "What goes here?": the editor's list of what can be written at the cursor, for a phone,
   // which has no Ctrl-Space.
   const [ask, setAsk] = useState(0);
@@ -301,7 +344,7 @@ function SpecEditor({
           options={offered.map((f) => [
             f,
             drafts[f] !== undefined &&
-            drafts[f] !== formatted(project.files[EDITABLE_FILES[f]] ?? emptyFile(f) ?? "")
+            drafts[f]?.text !== formatted(project.files[EDITABLE_FILES[f]] ?? emptyFile(f) ?? "")
               ? `${f} (edited)`
               : f,
           ])}
@@ -348,7 +391,7 @@ function SpecEditor({
       {file === "smithable.ux.yml" && (
         <p className="flex flex-wrap items-center gap-x-2 border-b border-line bg-subtle px-2 py-1 text-xs text-muted">
           <span>
-            Themes and colours have controls in Look. Columns, forms and page sections are in No
+            Themes and colors have controls in Look. Columns, forms and page sections are in No
             code's Layout tab. Edit here for other settings, or to change a lot at once. Ctrl-Space
             lists what fits.
           </span>
@@ -364,42 +407,72 @@ function SpecEditor({
           words={(op, args) =>
             spec.ir ? describeChange(op, args, spec.ir, spec.content) : undefined
           }
+          models={spec.ir?.models ?? []}
           onClose={() => setWizard(undefined)}
         />
       )}
-      <Suspense fallback={<p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>}>
-        <SpecText
-          key={file}
-          label={file}
-          value={text}
-          onChange={(next) => {
-            typed.current = true;
-            setText(next);
-          }}
-          onLeave={leave}
-          onWizard={setWizard}
-          problems={shown.filter((d) => d.file === file)}
-          select={jump?.file === file ? select : undefined}
-          kept={`smithable:editor:${project.name}:${file}`}
-          assist
-          ask={ask}
-          onNothing={() => setNothing(true)}
-          known={{
-            ...(roles ? { roles } : {}),
-            spec: drafts["smithable.yml"] ?? project.files.spec ?? "",
-            themes: project.ownThemes.map((t) => t.name),
-          }}
-        />
-      </Suspense>
-      {edited && saved !== base && saved !== text && (
+      {!fresh ? (
+        <p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>
+      ) : (
+        <Suspense fallback={<p className="flex-1 p-3 text-xs text-quiet">Opening the editor…</p>}>
+          <SpecText
+            key={file}
+            label={file}
+            value={text}
+            onChange={(next) => {
+              typed.current = true;
+              setText(next);
+            }}
+            onLeave={leave}
+            onWizard={setWizard}
+            problems={shown.filter((d) => d.file === file)}
+            select={jump?.file === file ? select : undefined}
+            kept={`smithable:editor:${project.name}:${file}`}
+            assist
+            ask={ask}
+            onNothing={() => setNothing(true)}
+            known={{
+              ...(roles ? { roles } : {}),
+              spec: drafts["smithable.yml"]?.text ?? project.files.spec ?? "",
+              themes: project.ownThemes.map((t) => t.name),
+            }}
+          />
+        </Suspense>
+      )}
+      {edited && !isCurrent && saved !== text && sent?.file !== file && (
         <p
           role="status"
           className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 p-2 text-xs"
         >
-          {file} changed on disk while you were editing.
-          <Button variant="ghost" onClick={dropEdits}>
-            Use the file on disk
-          </Button>
+          {saved !== base ? (
+            <>
+              {file} changed on disk while you were editing.
+              <Button variant="ghost" onClick={dropEdits}>
+                Use the file on disk
+              </Button>
+            </>
+          ) : (
+            <>
+              Review this draft against the current project before saving.
+              {project.revision && draft && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setDrafts((drafts) => ({
+                      ...drafts,
+                      [file]: {
+                        ...draft,
+                        revision: project.revision,
+                        lookProject: project.lookProject,
+                      },
+                    }))
+                  }
+                >
+                  Use current revision
+                </Button>
+              )}
+            </>
+          )}
         </p>
       )}
       {/* The problems under the editor, a few lines high and scrolling, so they never push the
@@ -475,7 +548,7 @@ function SpecEditor({
             {state}
           </span>
           <Button
-            disabled={errors.length > 0 || text === saved || saving}
+            disabled={errors.length > 0 || text === saved || saving || !isCurrent}
             onClick={() => void save()}
           >
             Save
@@ -502,16 +575,59 @@ const problemKey = (d: { file: string; line: number; column: number; message: st
 /** Where a file's unsaved edit is kept for the session: its text and the file as it was. */
 const draftKey = (app: string, file: EditableFile) => `smithable:draft:${app}:${file}`;
 
-/** The kept edits' texts, or the files as they were when editing began, by file. */
-function keptDrafts(app: string, part: "text" | "base"): Partial<Record<EditableFile, string>> {
-  const kept: Partial<Record<EditableFile, string>> = {};
+interface SpecDraft {
+  text: string;
+  base: string;
+  revision?: string;
+  lookProject?: string;
+}
+
+/** A file's text on its way to be saved. */
+interface SentText {
+  file: EditableFile;
+  /** The text as typed, and as sent: formatted. */
+  text: string;
+  out: string;
+  /** Once accepted: the first project read that has it. */
+  after?: number;
+}
+
+/**
+ * What is left of a file's draft once its save is in the project. The text sent is dropped, and the
+ * editor shows the file as saved. Text typed on meanwhile is kept, begun on the saved file now, so
+ * it can be saved in turn; but not over a file that holds something else than was sent, which stays
+ * a change on disk to be looked at.
+ */
+export function afterSave(
+  draft: SpecDraft | undefined,
+  sent: Pick<SentText, "text" | "out">,
+  now: { saved: string; revision?: string; lookProject?: string },
+): SpecDraft | undefined {
+  if (!draft || draft.text === sent.text || draft.text === now.saved) return undefined;
+  if (now.saved !== formatted(sent.out)) return draft;
+  return {
+    text: draft.text,
+    base: now.saved,
+    revision: now.revision,
+    lookProject: now.lookProject,
+  };
+}
+
+/** What the editor shows over the saved file: an unsaved edit stays, with the file it began on. */
+export const draftOver = (
+  draft: Pick<SpecDraft, "text" | "base"> | undefined,
+  saved: string,
+): { text: string; base: string } => ({ text: draft?.text ?? saved, base: draft?.base ?? saved });
+
+/** Older drafts with text and a base are kept and need an explicit revision before saving. */
+function keptDrafts(app: string): Partial<Record<EditableFile, SpecDraft>> {
+  const kept: Partial<Record<EditableFile, SpecDraft>> = {};
   for (const f of Object.keys(EDITABLE_FILES) as EditableFile[]) {
     try {
-      const value = JSON.parse(sessionStorage.getItem(draftKey(app, f)) ?? "null") as {
-        text: string;
-        base: string;
-      } | null;
-      if (value) kept[f] = value[part];
+      const value = JSON.parse(
+        sessionStorage.getItem(draftKey(app, f)) ?? "null",
+      ) as SpecDraft | null;
+      if (typeof value?.text === "string" && typeof value.base === "string") kept[f] = value;
     } catch {}
   }
   return kept;

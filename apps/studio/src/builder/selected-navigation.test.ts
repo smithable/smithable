@@ -55,3 +55,42 @@ test("the menu's form starts again when the page's frame changes after the click
   expect(selectedNavigationKey("navigation:workspace", { ...part })).toBe(key);
   expect(selectedNavigationKey("navigation:landing.home", part)).not.toBe(key);
 });
+
+test("the public top bar's panel starts from what the file hides, and from the app's sign-in (T3868)", () => {
+  const bar = { concept: "navigation:landing.home", part: null } as unknown as Selection;
+  expect(selectedNavigation(bar, spec)).toMatchObject({
+    kind: "landing",
+    header: {},
+    signIn: false,
+  });
+  const hiding = {
+    ...spec,
+    auth: { signIn: { providers: ["email"] } },
+    ux: { ...spec.ux, header: { menu: false } },
+  } as unknown as Spec;
+  expect(selectedNavigation(bar, hiding)).toMatchObject({ header: { menu: false }, signIn: true });
+});
+
+test("the selected menu carries what the file says of the menu's placement and background, the app's and the page's (T4299)", () => {
+  const said = {
+    ...spec,
+    ux: {
+      ...spec.ux,
+      menu: { placement: "top", tone: "soft" },
+      header: { menu: false },
+      pages: { customers: { menu: { placement: "auto" } } },
+    },
+  } as unknown as Spec;
+  expect(selectedNavigation(menu("/customers"), said)).toMatchObject({
+    kind: "workspace",
+    menu: { placement: "top", tone: "soft" },
+    pageMenu: { placement: "auto", tone: "" },
+    headerMenuHidden: true,
+  });
+  // Unsaid is empty, inherited: not Automatic.
+  expect(selectedNavigation(menu("/customers"), spec)).toMatchObject({
+    menu: { placement: "", tone: "" },
+    pageMenu: { placement: "", tone: "" },
+    headerMenuHidden: false,
+  });
+});

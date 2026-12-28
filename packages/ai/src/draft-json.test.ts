@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
-import { completeDraftJson, repairDraftJson } from "./draft-json.js";
+import { completeDraftJson, operationsInText, repairDraftJson } from "./draft-json.js";
 import {
   type CompletionRequest,
   CutOffAnswerError,
   cached,
+  FailedAnswerError,
   type Provider,
   type Usage,
 } from "./provider.js";
@@ -140,4 +141,104 @@ test("output allowances use separate cache entries", async () => {
   await wrapped.complete({ ...request, maxOutputTokens: 32000 });
   await wrapped.complete(request);
   expect(calls).toHaveLength(2);
+});
+
+const failed = (malformed: boolean) =>
+  new FailedAnswerError(
+    "Claude Code ended without an answer.",
+    malformed ? "error_max_structured_output_retries" : "error_during_execution",
+    { text: "", model: "m", inputTokens: 10, outputTokens: 5 },
+    malformed,
+  );
+
+const asked: CompletionRequest = { system: "s", user: "u", schema: { type: "object" } };
+
+function scripted(answers: (string | Error)[]): Provider & { users: string[] } {
+  const users: string[] = [];
+  return {
+    name: "p",
+    tier: "frontier",
+    location: "elsewhere",
+    price: { input: 0, output: 0 },
+    users,
+    async complete(r) {
+      users.push(r.user);
+      const next = answers.shift();
+      if (next instanceof Error) throw next;
+      return { text: next ?? "", model: "m", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+}
+
+test("a malformed structured answer is asked once more, and its usage is kept (T2457)", async () => {
+  const provider = scripted([failed(true), '{"ok":true}']);
+  const usage: Usage[] = [];
+  expect(await completeDraftJson(provider, asked, usage)).toEqual({ ok: true });
+  expect(provider.users).toHaveLength(2);
+  expect(provider.users[1]).toMatch(/could not be read/);
+  expect(usage.map((u) => u.inputTokens)).toEqual([10, 1]);
+});
+
+test("a second malformed answer throws: nothing is returned to apply (T2457)", async () => {
+  const provider = scripted([failed(true), failed(true), '{"never":1}']);
+  const usage: Usage[] = [];
+  await expect(completeDraftJson(provider, asked, usage)).rejects.toMatchObject({
+    reason: "error_max_structured_output_retries",
+  });
+  expect(provider.users).toHaveLength(2);
+  expect(usage).toHaveLength(2);
+});
+
+test("another failed run is not asked again, and its usage is kept (T2457)", async () => {
+  const provider = scripted([failed(false), '{"never":1}']);
+  const usage: Usage[] = [];
+  await expect(completeDraftJson(provider, asked, usage)).rejects.toBeInstanceOf(FailedAnswerError);
+  expect(provider.users).toHaveLength(1);
+  expect(usage).toHaveLength(1);
+});
+
+const ANSWER = {
+  operations: [{ op: "setText", args: { path: ["pages", "home"], text: 'A "}" and a \\' } }],
+};
+const JSON_ANSWER = JSON.stringify(ANSWER);
+
+test.each([
+  ["a sentence before it", `The form goes on the home page.\n\n${JSON_ANSWER}`],
+  ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER, null, 2)}\n\`\`\``],
+  ["a fence that only ends", `${JSON_ANSWER}\n\`\`\``],
+  ["a stray tag on both sides", `<invoke name="addSection">\n</invoke>\n${JSON_ANSWER}\n</invoke>`],
+  ["other braces first", `First { "form": "Enquiry" }, then {this} and [that].\n${JSON_ANSWER}`],
+  ["a lone quote first", `A 6" pipe.\n${JSON_ANSWER}`],
+  ["a function call's wrapper", `Here:\n${JSON.stringify({ arguments: ANSWER })}`],
+])("an answer with %s is read without a second request (T4808)", async (_, text) => {
+  const { provider, calls } = fake([text]);
+  expect(await completeDraftJson(provider, request, [])).toEqual(ANSWER);
+  expect(calls).toHaveLength(1);
+});
+
+test.each([
+  ["no operations", 'Nothing to add. { "form": "Enquiry" }'],
+  ["two answers", `${JSON_ANSWER}\nOr rather:\n${JSON_ANSWER}`],
+  ["a second one in a wrapper", `${JSON_ANSWER}\n${JSON.stringify({ arguments: JSON_ANSWER })}`],
+  ["a second one spelled with an escape", `${JSON_ANSWER} or {"operati\\u006fns":[]}`],
+  [
+    "two spelled with an escape",
+    '{"operati\\u006fns":[]} or {"operati\\u006fns":[{"op":"setApp"}]}',
+  ],
+  ["a broken one beside it", `{"operations": [{"op": }]}\nI mean:\n${JSON_ANSWER}`],
+  ["one that stops short", `Here it is:\n${JSON_ANSWER.slice(0, -2)}`],
+  ["one in a list that stops short", `Here:\n[${JSON_ANSWER}`],
+  ["one in a list", `Here:\n[${JSON_ANSWER}]`],
+  ["one inside another object", `Here:\n{"plan": ${JSON_ANSWER}}`],
+])("an answer with %s is asked for again (T4808)", async (_, text) => {
+  expect(operationsInText(text)).toBeUndefined();
+  const { provider, calls } = fake([text, '{"operations":[]}']);
+  expect(await completeDraftJson(provider, request, [])).toEqual({ operations: [] });
+  expect(calls).toHaveLength(2);
+});
+
+test("a long answer full of quotes is read in one pass (T4808)", () => {
+  const started = performance.now();
+  expect(operationsInText(`"${'\\"'.repeat(200_000)}`)).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(2000);
 });

@@ -6,7 +6,7 @@ This package is the `smithable` command: it makes apps, changes them, runs Studi
 
 ## Try it
 
-Node 24, then:
+Node 26 and pnpm (`npm install -g pnpm`), then:
 
 ```sh
 npx smithable@latest new my-crm        # a CRM from the starter, with sample data

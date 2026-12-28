@@ -9,6 +9,10 @@ import { FRAME_RUNTIME } from "../packages/cli/dist/frame-runtime.js";
 import { exportThemeFonts } from "../packages/cli/dist/theme-fonts.js";
 import { emptyUx } from "../packages/core/dist/index.js";
 import { checkLoadedFont } from "./theme-lab-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const app = resolve(process.argv[2] ?? "");
 if (!process.argv[2] || !existsSync(join(app, "smithable.yml")))

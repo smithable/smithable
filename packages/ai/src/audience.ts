@@ -220,6 +220,7 @@ const onlyFor = (page: string, op: { op: string; args: Record<string, unknown> }
   op.args.page === page ||
   op.op === "grant" ||
   op.op === "setNavigation" ||
+  op.op === "setSiteNavigation" ||
   (op.op === "setText" && Array.isArray(op.args.path) && op.args.path[1] === page);
 
 /** The rule's reading of a plan's new pages against the request and the app before it. */

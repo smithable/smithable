@@ -16,7 +16,9 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { instantText } from "./format";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface RoleOption {
@@ -32,6 +34,8 @@ export interface UserRow {
   role: string;
   /** One of the sample users the development door acts as (development and demo builds). */
   sample?: boolean;
+  /** An address the sign-in provider never confirmed: anyone may have typed it. */
+  unproven?: boolean;
 }
 
 export interface InvitationRow {
@@ -102,9 +106,24 @@ export function Users({
   const [notice, setNotice] = useState<string>();
   const [removing, setRemoving] = useState<UserRow>();
   // What names the person being removed, and whom it goes to ("" is nobody).
-  const [uses, setUses] = useState<UserUse[]>();
+  const [uses, setUses] = useState<UserUse[] | "failed">();
   const [heir, setHeir] = useState("");
-  const needsHeir = uses?.some((u) => u.required) ?? false;
+  // Each opening of the dialog checks anew: a late answer from an earlier opening is dropped.
+  const checking = useRef(0);
+  const needsHeir = Array.isArray(uses) && uses.some((u) => u.required);
+  // Only an administrator gives what names a person to someone else (the server holds to it too).
+  const choosesHeir = may("admin");
+  // Why Remove waits, if it does: the check runs or failed, or an heir is needed first.
+  const removeWaits =
+    uses === undefined
+      ? w.checkingTheirRecords
+      : uses === "failed"
+        ? w.checkFailedTryAgain
+        : needsHeir && !heir
+          ? choosesHeir
+            ? w.chooseHeirFirst
+            : w.adminGivesThemOver
+          : undefined;
   const confirmRemove = useRef<HTMLDialogElement>(null);
   const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
   const chosen = roles.find((r) => r.value === role);
@@ -117,7 +136,7 @@ export function Users({
       await action();
       if (done) setNotice(typeof done === "function" ? done() : done);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.tryAgain);
+      setFailure(refusalText(error, w.tryAgain));
     } finally {
       setBusy(false);
     }
@@ -173,12 +192,17 @@ export function Users({
         variant="outline"
         size="sm"
         className="border-destructive text-destructive"
+        aria-description={[u.name, u.email].filter(Boolean).join(", ")}
         disabled={busy}
         onClick={() => {
           setRemoving(u);
           setHeir("");
           setUses(usesOf ? undefined : []);
-          usesOf?.(u.id).then(setUses, () => setUses([]));
+          const check = ++checking.current;
+          usesOf?.(u.id).then(
+            (found) => checking.current === check && setUses(found),
+            () => checking.current === check && setUses("failed"),
+          );
           confirmRemove.current?.showModal();
         }}
       >
@@ -199,6 +223,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy || expired(i)}
           onClick={() => copy(i.link)}
         >
@@ -208,6 +233,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => {
             let kept = false;
@@ -225,6 +251,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => run(() => onWithdraw(i.id))}
         >
@@ -234,7 +261,13 @@ export function Users({
     );
   // A sample user is a person of the sample data the development door acts as, not someone who signs in.
   const status = (u: UserRow) =>
-    u.sample ? <Badge>{w.sampleUser}</Badge> : <Badge variant="success">{w.active}</Badge>;
+    u.sample ? (
+      <Badge>{w.sampleUser}</Badge>
+    ) : u.unproven ? (
+      <Badge variant="warning">{w.addressUnconfirmed}</Badge>
+    ) : (
+      <Badge variant="success">{w.active}</Badge>
+    );
   const you = (u: UserRow) =>
     u.id === viewerId && <span className="text-muted-foreground"> {w.you}</span>;
 
@@ -247,7 +280,11 @@ export function Users({
         </a>
       </p>
       <Card className="p-card">
-        <form onSubmit={invite} className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <form
+          method="post"
+          onSubmit={invite}
+          className="flex flex-col gap-4 sm:flex-row sm:items-end"
+        >
           <div className="flex-1 space-y-1.5">
             <Label htmlFor="invite-email">
               {w.emailAddress}
@@ -375,17 +412,18 @@ export function Users({
           </Table>
         </Card>
       )}
-      {/* Opening it focuses Cancel, the first button; Escape closes it. */}
-      <dialog
-        ref={confirmRemove}
-        aria-labelledby="remove-title"
-        className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+      <ConfirmDialog
+        dialog={confirmRemove}
+        title={w.removeWho(removing?.name ?? w.thisUser)}
+        action={w.removeUser}
+        waits={removeWaits}
+        onConfirm={() => {
+          confirmRemove.current?.close();
+          if (removing) run(() => onRemove(removing.id, heir || undefined));
+        }}
       >
-        <h2 id="remove-title" className="text-lg font-semibold">
-          {w.removeWho(removing?.name ?? w.thisUser)}
-        </h2>
         <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
-        {removing && uses && uses.length > 0 && (
+        {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {uses.map((u) => {
@@ -400,38 +438,28 @@ export function Users({
                 );
               })}
             </ul>
-            <div className="space-y-1.5">
-              <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
-              <NativeSelect id="remove-heir" value={heir} onChange={(e) => setHeir(e.target.value)}>
-                <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
-                {users
-                  .filter((other) => other.id !== removing.id)
-                  .map((other) => (
-                    <option key={other.id} value={other.id}>
-                      {other.name || other.email}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </div>
+            {choosesHeir && (
+              <div className="space-y-1.5">
+                <Label htmlFor="remove-heir">{w.giveThemTo}</Label>
+                <NativeSelect
+                  id="remove-heir"
+                  value={heir}
+                  onChange={(e) => setHeir(e.target.value)}
+                >
+                  <option value="">{needsHeir ? w.chooseSomeone : w.nobodyLeaveEmpty}</option>
+                  {users
+                    .filter((other) => other.id !== removing.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        {other.name || other.email}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </div>
+            )}
           </div>
         )}
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => confirmRemove.current?.close()}>
-            {w.cancel}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={uses === undefined || (needsHeir && !heir)}
-            onClick={() => {
-              confirmRemove.current?.close();
-              if (removing) run(() => onRemove(removing.id, heir || undefined));
-            }}
-          >
-            {w.removeUser}
-          </Button>
-        </div>
-      </dialog>
+      </ConfirmDialog>
     </div>
   );
 }

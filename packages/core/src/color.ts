@@ -94,3 +94,13 @@ export function hexOf(value: string): string {
 }
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/**
+ * A colour at an opacity painted over another, as the browser composites a translucent paint:
+ * channel by channel in sRGB (both hex).
+ */
+export function over(top: string, under: string, alpha: number): string {
+  const a = hexToRgb(top);
+  const b = hexToRgb(under);
+  return rgbToHex([0, 1, 2].map((i) => (a[i] ?? 0) * alpha + (b[i] ?? 0) * (1 - alpha)) as Rgb);
+}

@@ -17,7 +17,7 @@ outgoing:
 - **`fields`** (optional, for `<Model> changed`): only a change of one of these fields counts. `fields: [startsAt]` tells people when a class moves, not when its description is edited.
 - **`recipient`** can be:
   - `owner`;
-  - a role (every user who has it);
+  - a role (every user who has it; while nobody has it, as before the first sign-in, the mail is not sent, now or later, and Activity has a line that says so);
   - an `email` field of the record, or one a reference away (`customer.email`);
   - a field that refers to a user;
   - a list field of the record, followed by the owner or an email field of each record in it: `bookings.owner` mails everyone who booked the class, each person once.
@@ -97,7 +97,7 @@ outgoing:
 - **Whom it reaches.** A `phone` field of the record, or one a reference away (`customer.phone`), or people who sign in and gave their own number: under their name in the menu, **Texts to your phone** takes the number, confirms it with a texted code (three codes a day, one a minute), then has a toggle for each text that reaches them. A number must be in international form (`+46…`); another is not sent, and Activity says why. `to: [mail, sms]` needs a recipient both can reach: a person, not an email or a phone field. To mail `customer.email` and text `customer.phone`, write two entries.
 - **What it says.** The title line, the entry's subject in `smithable.content.yml`, as for push: a person gets it with a link; a number on a record, whose owner has no account, gets the title line alone.
 - **Your provider, your cost.** Texts go through your SMS provider: `SMS_PROVIDER` (`46elks` for now), `SMS_KEY`, `SMS_SECRET` and `SMS_FROM`. Each one is paid to them, so none of the starters sends a text. `SMS_MAX_PER_DAY` caps a day's texts (50 unless set), and ten a day hold per number. Without the settings nothing leaves the machine: each text is written to `data/sms/outbox`, which is how you see them while building.
-- **Never a stranger's number from a stranger.** A number on the record is texted only from a signed-in person's change, never a visitor's or a timer's: the order is ready, and the customer gets a text. `smithable validate` warns about a phone recipient on a model visitors may create.
+- **Never a stranger's number from a stranger.** A number on the record is texted only from a signed-in person's change, never a visitor's, a timer's or a payment's: the order is ready, and the customer gets a text. `smithable validate` warns about a phone recipient on a model visitors may create, and about one in an entry that waits for a timer or a payment.
 - **Never twice by accident.** A text the provider may have taken (no answer in time) is not sent again by itself: Activity marks it unknown, and **Send again** is your choice.
 
 ## 2. Call another system
@@ -114,10 +114,13 @@ The app posts JSON to the address set for `statusFeed`:
 
 ```json
 { "event": "incidentResolved", "model": "Incident", "happened": "changed",
-  "at": "2026-10-13T08:00:00.000Z", "record": { "id": 12, "title": "…", "status": "resolved" } }
+  "at": "2026-10-13T08:00:00.000Z", "record": { "id": 12, "title": "…", "status": "resolved" },
+  "mark": "3f0c…" }
 ```
 
-The record is as the API shows it. Each call carries three headers:
+A call that is tried again can arrive after a later one about the same record, so a receiver orders calls by the body's `at`, not by when they arrive.
+
+The record is as the API shows it. The mark stands for the entry as it is now ([below](#limit-what-a-target-may-be-sent)); a receiver may leave it. Each call carries three headers:
 
 - **`X-Event`**: the entry's name.
 - **`X-Signature-256`**: `sha256=` and the HMAC-SHA256 of the body with the target's secret, so the receiver can check the call came from the app.
@@ -136,6 +139,22 @@ const ok = expected.length === signature.length && timingSafeEqual(Buffer.from(e
 - On your own server, they are environment variables.
 - On smithable.ai, you set them on the project's Connections page.
 - Until they are set, the calls wait in the outbox, and `smithable deploy` warns about the target.
+
+### Limit what a target may be sent
+
+An entry can change after you have agreed what the other system gets: *created* becomes *changed*, a condition goes, a field is added. Two settings, both optional, hold a target to what you said yes to:
+
+| Setting | What it does |
+|---|---|
+| `OUTGOING_STATUSFEED_ONLY` | The marks of the entries that may be sent there, with spaces or commas between them. Nothing else is. |
+| `OUTGOING_STATUSFEED_SINCE` | A date and time with its zone, such as `2026-10-13T08:00:00Z`. Nothing that happened before it is sent. |
+
+`smithable validate --explain` lists each entry's mark. It is made of the entry's name and target, what fires it (for a timer, the timer's rule too), its condition, the fields it sends with their types (for a choice, its values too) and whether it sends what they were before. Change any of these and the mark is another, so nothing more goes until you put the new one in the setting. An entry without `show` sends every field, so a new field on the model changes its mark.
+
+- The limits are asked at each try, so a call that has waited is held to the limits of that moment.
+- What they stop is not tried again. Activity says why, and **Send again** asks the limits once more.
+- With either setting, calls from the app's own code (`tell`) are not sent to that target. With `ONLY`, a custom action's are not either: what they carry is up to the code.
+- A setting that is there but empty, or that cannot be read, lets nothing through.
 
 **Which addresses the app will call.** Only http or https. Never the app itself, and in a published app never a private or local network. The check is made on the address the app actually connects to, so a name that later points somewhere else cannot get round it. On smithable.ai, the app reaches the internet only through the service's outgoing gateway, and only for the Connections you added.
 

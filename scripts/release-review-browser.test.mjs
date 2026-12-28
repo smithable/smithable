@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { stop } from "./studio-fixture.mjs";
 
 test("Review and Publish use current evidence and preserve the release destination", {
   timeout: 240000,
@@ -206,7 +207,7 @@ test("Review and Publish use current evidence and preserve the release destinati
     await dialog.locator('[data-review-part="maintenance"] > summary').waitFor();
     assert.match(
       await dialog.innerText(),
-      /Deployed apps keep their generated code until updated and released/,
+      /A published app keeps running the version it was built with until you publish again/,
     );
     for (const name of ["Editor undo", "Code rollback", "Data restore"])
       await dialog.getByText(name, { exact: true }).waitFor();
@@ -229,10 +230,10 @@ test("Review and Publish use current evidence and preserve the release destinati
       run(process.execPath, [
         "--input-type=module",
         "-e",
-        `import {beginDeployment,recordDeployment,recordChecks,projectRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
+        `import {beginDeployment,recordDeployment,recordChecks,releaseRevision,writerLock} from ${JSON.stringify(module)};const dir=${JSON.stringify(dir)};${code}`,
       ]);
     metadata(
-      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],projectRevision(dir));',
+      'recordDeployment(dir);recordChecks(dir,"release",[{what:"Synthetic fixture check",by:"fixture",ok:true,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     for (const [id, state] of [
@@ -305,7 +306,7 @@ test("Review and Publish use current evidence and preserve the release destinati
     }
     await dialog.getByText("Customer read: public access added", { exact: true }).waitFor();
     await dialog
-      .getByText("Removed stored field Customer.releaseMemo; its values may be lost.", {
+      .getByText(/^Publishing deletes the release memo values on customers in the published app/i, {
         exact: true,
       })
       .waitFor();
@@ -319,7 +320,7 @@ test("Review and Publish use current evidence and preserve the release destinati
       });
     await close(dialog);
     metadata(
-      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],projectRevision(dir));',
+      'recordChecks(dir,"release",[{what:"Incomplete fixture check",by:"fixture",ok:true,checked:false,findings:[]}],releaseRevision(dir));',
     );
     dialog = await open();
     await dialog.getByText("Incomplete fixture check: not checked", { exact: true }).waitFor();
@@ -378,11 +379,90 @@ test("Review and Publish use current evidence and preserve the release destinati
     const publish = page.getByRole("button", { name: "Publish", exact: true });
     await publish.click();
     dialog = page.getByRole("dialog", { name: "Review", exact: true });
-    await dialog.getByText("Look at the open items before publishing.", { exact: true }).waitFor();
+    // Hosted: the open items are shown and none holds publishing; Review itself leads on.
+    const lookThrough = "Look through the open items, then continue below them.";
+    const onward = dialog.getByRole("button", { name: /^Next: confirm/ });
+    const past = /^Continue to publishing, \d+ items? open$/;
+    const next = /^Next: confirm, \d+ items? open$/;
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
     assert.equal(
       await dialog.getByRole("link", { name: "Publish on your own server", exact: true }).count(),
       0,
     );
+    const asked = page.getByRole("dialog", { name: /^Publish / });
+    await page.route(url, (route) => route.fulfill({ body: "Existing release destination" }));
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await onward.scrollIntoViewIfNeeded();
+      if (screenshots)
+        await page.screenshot({ path: join(screenshots, `05-review-open-${width}.png`) });
+      assert.match(await onward.innerText(), next);
+      await onward.click();
+      await asked.getByText(/^\d+ open items? in Review$/).waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText("Privacy page:", { exact: true })
+        .waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText(
+          /^Publishing deletes the release memo values on customers in the published app/i,
+          {
+            exact: true,
+          },
+        )
+        .waitFor();
+      if (screenshots)
+        await page.screenshot({ path: join(screenshots, `06-confirm-open-${width}.png`) });
+      await asked.getByRole("button", { name: past }).click();
+      await page.waitForURL(url);
+      await page.goto(`${base}/?guide=off`);
+      await publish.click();
+      await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    }
+    await page.unroute(url);
+    // An item that opens after the confirmation was shown is not passed: back to Review.
+    await onward.click();
+    await asked.waitFor();
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({
+        json: { ...read, warnings: [...(read.warnings ?? []), "Synthetic later warning."] },
+      });
+    });
+    await asked.getByRole("button", { name: past }).click();
+    await dialog
+      .getByText("The open items changed. Look through them, then continue.", { exact: true })
+      .waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await page.unroute("**/api/release-review");
+    // Items read at another version pass neither the confirmation nor Review's own button.
+    const changed = dialog.getByText(
+      "The app changed during review. Check the current version before publishing.",
+      { exact: true },
+    );
+    await close(dialog);
+    await publish.click();
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    await onward.click();
+    await asked.waitFor();
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...read, revision: "read-at-an-earlier-version" } });
+    });
+    await asked.getByRole("button", { name: past }).click();
+    await changed.waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await close(dialog);
+    await publish.click();
+    await changed.waitFor();
+    await onward.click();
+    await page.waitForTimeout(1000);
+    assert.equal(await asked.count(), 0);
+    await page.unroute("**/api/release-review");
     await close(dialog);
     await page.route("**/api/release-review", (route) =>
       route.fulfill({ status: 500, body: "fixture unavailable" }),
@@ -390,11 +470,14 @@ test("Review and Publish use current evidence and preserve the release destinati
     await publish.click();
     await dialog.getByRole("button", { name: "Retry review", exact: true }).waitFor();
     assert.equal(await page.getByRole("dialog", { name: /^Publish / }).count(), 0);
+    assert.equal(await onward.count(), 0, "an unreadable review leads nowhere");
     await page.unroute("**/api/release-review");
-    await page.route("**/api/release-review", (route) =>
+    // Read at the version the app says it has, real or the one faked above.
+    await page.route("**/api/release-review", async (route) =>
       route.fulfill({
         json: {
           ...evidence,
+          revision: revision ?? (await (await fetch(`${base}/api/project`)).json()).revision,
           baselineState: "none",
           comparison: "available",
           accessUnchanged: true,
@@ -464,18 +547,11 @@ test("Review and Publish use current evidence and preserve the release destinati
       "PASS current review, stale and unreadable refusal, self-host guide and hosted destination",
     );
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      rmSync(root, { recursive: true, force: true });
     }
-    rmSync(root, { recursive: true, force: true });
   }
 });

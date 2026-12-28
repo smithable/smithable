@@ -14,6 +14,7 @@ models:
     fields:
       name: string!
       summary: text
+      picture: picture
       kind: general | favorite | archived      # the first value is the default
       link: url
       addedOn: date! = TODAY()
@@ -29,5 +30,8 @@ pages:
     crud: Item
     search: [name, summary]
     filters: [kind]
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation: [items]

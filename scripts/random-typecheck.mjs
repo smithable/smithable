@@ -87,6 +87,9 @@ for (let i = 0; i < runs; i++) {
   const next = random(seed * 1000 + i);
   const starter = starters[Math.floor(next() * starters.length)];
   const root = mkdtempSync(join(tmpdir(), "smithable-random-typecheck-"));
+  // As the properties say it (weekly-progress.mjs): a cut run names where it was.
+  const what = `random type check > run ${i} (${starter})`;
+  console.log(`property start ${new Date().toISOString()} ${what}`);
   try {
     const made = run(
       [
@@ -131,6 +134,7 @@ for (let i = 0; i < runs; i++) {
     console.log(`✗ run ${i} (${starter}): ${error.message.split("\n")[0]}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
+    console.log(`property done ${new Date().toISOString()} ${what}`);
   }
 }
 if (failures.length) {

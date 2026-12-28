@@ -1,0 +1,8 @@
+id: nodemailer-recipient-domain
+title: The mail library could read a recipient address with a different domain than the one written, in two published ways.
+severity: security
+exposure: A mail the app sends to an address someone typed (a sign-in code, an invitation) could have gone to a different domain than the one the app read. No case is known.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none

@@ -94,13 +94,15 @@ assignToMe:
   set: { assignee: ME() }
 ```
 
+An API key is no person, so a person must run an action with `ME()` in it: other programs are not offered it ([the API](api.md#2-make-a-key)).
+
 As a field's default (`default: ME()` on a reference to a user) it fills in whoever makes the record. A list's filter on the signed-in person is written `me` instead (`?assignee=me`, or `defaultFilter`), not `ME()`.
 
 ## On several records at once
 
 Ticking rows on a list brings up a selection bar. It offers **Delete** (or **Move to trash**), **Export CSV** for just those rows, and every standard action the list's page offers that fits at least one of them, with how many it fits: **Postpone (3)**. Nothing in the spec says which actions go there: an action on the page's `actions:` is on the bar too, except copy actions (a copy is one record at a time). A field the action asks for is asked once for all the rows.
 
-The action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. Custom actions are not on the bar.
+A standard action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. A custom action is on the bar only when its input holds a list of the page's records, and runs once for all the rows ([on the rows picked](code.md#on-the-rows-picked)).
 
 ## What ends up in the spec
 
@@ -153,7 +155,7 @@ $ smithable op removeAction reopen
 Remove the action reopen. Undo with: smithable undo
 ```
 
-A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name. For anything else (another model, what it adds or copies), remove the action and add it again.
+A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name; code written for a custom action goes with it, once you confirm with `--yes`. `smithable op renameAction reopen openAgain` gives an action another name, and the pages and texts that name it follow. For anything else (another model, what it adds or copies), remove the action and add it again.
 
 ## Who may press them
 

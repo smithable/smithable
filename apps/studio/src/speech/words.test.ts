@@ -34,8 +34,31 @@ test("the voices a policy allows, and where the voice goes", () => {
   expect(usableVoices(voices, true).map((v) => v.name)).toEqual(["Samantha"]);
   const chrome =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
-  expect(browserOf(chrome)).toBe("chrome");
+  const googleBrands = ["Not.A/Brand", "Chromium", "Google Chrome"];
+  expect(browserOf(chrome, { brands: googleBrands })).toBe("chrome");
+  // Chrome's own user agent without the Google Chrome brand is not known to be Chrome.
+  expect(browserOf(chrome)).toBe("other");
+  expect(browserOf(chrome, { brands: ["Chromium", "Brave"] })).toBe("other");
+  expect(browserOf(chrome, { brands: [...googleBrands, "Microsoft Edge"] })).toBe("other");
+  expect(browserOf(chrome, { brands: [...googleBrands, "Some Other Browser"] })).toBe("other");
+  expect(browserOf(chrome, { brands: googleBrands, brave: true })).toBe("other");
+  expect(browserOf(`${chrome} OPR/120.0`, { brands: ["Chromium", "Opera"] })).toBe("other");
+  expect(browserOf(`${chrome} SamsungBrowser/27.0`)).toBe("other");
+  expect(browserOf(`${chrome} Vivaldi/7.0`, { brands: googleBrands })).toBe("other");
+  expect(browserOf(`${chrome} Edg/140.0`, { brands: ["Chromium", "Microsoft Edge"] })).toBe("edge");
   expect(browserOf(`${chrome} Edg/140.0`)).toBe("edge");
+  const safari =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  expect(browserOf(safari)).toBe("safari");
+  expect(browserOf(`${safari.replace("Safari/605.1.15", "")}CriOS/140.0 Safari/604.1`)).toBe(
+    "other",
+  );
+  expect(browserOf("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe(
+    "firefox",
+  );
+  expect(whereLine("browser", "other", false)).toBe(
+    "Your voice is sent to your browser's maker to be written out, and kept under its terms.",
+  );
   expect(whereLine("browser", "chrome", false)).toBe(
     "Your voice is sent to Google to be written out, and kept under Google's terms.",
   );

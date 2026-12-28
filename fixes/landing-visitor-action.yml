@@ -1,0 +1,9 @@
+id: landing-visitor-action
+title: A public landing page's main button led visitors to a page only members open, and the thanks after its form landed out of view on a phone.
+severity: fix
+exposure: Visitors pressing the hero's or the call to action's button were sent to sign in instead of the page's own form; on a phone, the thanks that replaced a sent form could be off screen and were not read by a screen reader.
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+  features: [section:hero, section:callToAction, section:contact]
+migration: none

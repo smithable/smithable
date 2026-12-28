@@ -4,9 +4,10 @@
 // place are made as changes.
 import { formatFormula, humanize, kebab, type ModelIR } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
+import { OnLatest, useLatest } from "../open-latest";
 import {
   advancePreviewContext,
   isPreviewMessage,
@@ -16,7 +17,6 @@ import {
 } from "../preview";
 import { keptPage } from "../shared";
 import { Button, Panel, Tabs } from "../ui";
-import { ActionPicture } from "./ActionPicture";
 import { AddEntryForm } from "./AddEntryForm";
 import type { Run } from "./ChangeForms";
 import { CodeFiles, ImportRecords, OwnCode } from "./EntryTools";
@@ -24,6 +24,7 @@ import { ExamplesTable } from "./ExamplesTable";
 import { Languages } from "./Languages";
 import { ChoiceTones, ContentIdentity, PageLayout } from "./Look";
 import { mailTemplates, OutgoingTemplate } from "./OutgoingTemplate";
+import { ProposalPart } from "./Proposal";
 import { PendingEdits, usePendingEdits } from "./pending-edit";
 import { PreviewNavigation, pageForPreviewPath } from "./preview-follow";
 import { ReferenceCreationProvider } from "./ReferenceCreationProvider";
@@ -33,6 +34,21 @@ import { TimerForm } from "./TimerForm";
 import { UxSource } from "./UxSource";
 import { WhoCan } from "./WhoCan";
 import { Wizard, type WizardKind } from "./Wizard";
+
+// The picture's drawing libraries stay out of Studio's first file.
+const ActionPicture = lazy(() =>
+  import("./ActionPicture").then((m) => ({ default: m.ActionPicture })),
+);
+
+// As tall as the picture, its caption and its box, so nothing under it moves when it is drawn.
+const pictureWaiting = (
+  <div className="space-y-1">
+    <p className="invisible text-xs">
+      What it has said it takes, reads, writes and may send. A name opens it.
+    </p>
+    <div className="h-64 rounded border border-line p-3 text-sm text-quiet">Reading…</div>
+  </div>
+);
 
 export type SubView = "behavior" | "layout" | "who" | "content";
 const SUB_VIEWS: SubView[] = ["behavior", "layout", "who", "content"];
@@ -85,17 +101,33 @@ function AddByWizard({
 }: {
   kind: WizardKind;
   run: Run;
-  words: (op: string, args: Record<string, unknown>) => string | undefined;
+  words: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
   models: ModelIR[];
 }) {
   const [open, setOpen] = useState(false);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      launcher.current?.focus();
+    }
+  }, [open]);
   const label = { model: "Add a kind of record…", page: "Add a page…", action: "Add an action…" }[
     kind
   ];
   return open ? (
     <Wizard kind={kind} run={run} words={words} models={models} onClose={() => setOpen(false)} />
   ) : (
-    <button type="button" className="text-xs text-accent underline" onClick={() => setOpen(true)}>
+    <button
+      ref={launcher}
+      type="button"
+      className="text-xs text-accent underline"
+      onClick={() => {
+        returnFocus.current = true;
+        setOpen(true);
+      }}
+    >
       {label}
     </button>
   );
@@ -103,10 +135,11 @@ function AddByWizard({
 
 export function NoCode({
   project,
+  refresh,
   spec,
   run,
   place,
-  onPlace,
+  onPlace: savePlace,
   target,
   onTargetOpened,
   onLook,
@@ -114,6 +147,8 @@ export function NoCode({
   following = true,
 }: {
   project: Project;
+  /** Loads the project: the forms open on the latest files. */
+  refresh: () => Promise<void>;
   spec: Spec;
   run: Run;
   /** Where the person was, and a way to say where they are now (App.tsx). */
@@ -121,7 +156,7 @@ export function NoCode({
   onPlace: (place: Place["nocode"]) => void;
   target?: OpenPart;
   onTargetOpened?: () => void;
-  onLook: (page?: string) => void;
+  onLook: () => void;
   followingBlocked?: boolean;
   /** Whether the editors open the preview's page as it changes: the link button beside the
    * preview's address (shared.tsx), kept by App.tsx. */
@@ -129,15 +164,23 @@ export function NoCode({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const edits = usePendingEdits();
+  const ready = useLatest(refresh);
   const [editingMail, setEditingMail] = useState<string>();
   const mail = mailTemplates(spec.ir);
   const [contextPage, setContextPage] = useState(place.page ?? "");
   const pending = useRef<{ page: string; context: number }>(undefined);
-  const navigation = useRef(new PreviewNavigation());
   const previewPage = useRef<string>(undefined);
   const frame = useRef<number>(undefined);
   const flush = useRef(() => {});
   const initialFollow = useRef(!target && !place.selection && !place.page);
+  // The preview's page as it was when this place was taken, or a part asked for now: loaded anew
+  // (Studio reloaded) or told of Select, the preview reports that page again, which is no move.
+  const [navigation] = useState(() => {
+    const here = keptPage();
+    const kept = target || (!initialFollow.current && place.path === here);
+    return new PreviewNavigation(kept ? here : undefined);
+  });
+  const onPlace = (next: Place["nocode"]) => savePlace({ ...next, path: keptPage() });
   const schedule = useCallback(() => {
     if (frame.current !== undefined) return;
     frame.current = requestAnimationFrame(() => {
@@ -148,6 +191,7 @@ export function NoCode({
   const cancelFollow = () => {
     pending.current = undefined;
     previewPage.current = undefined;
+    navigation.stay(keptPage());
     advancePreviewContext();
   };
   const [sub, setSubState] = useState<SubView>(() =>
@@ -169,8 +213,8 @@ export function NoCode({
   );
   // A record's value picked in the preview: its field says where the value comes from.
   const [picked, setPicked] = useState(place.selection);
-  const words = (op: string, args: Record<string, unknown>) =>
-    spec.ir ? describeChange(op, args, spec.ir, spec.content) : undefined;
+  const words = (op: string, args: Record<string, unknown>, proposed?: boolean) =>
+    spec.ir ? describeChange(op, args, spec.ir, spec.content, proposed) : undefined;
   flush.current = () => {
     const next = pending.current;
     if (!next || !following || followingBlocked || edits.pending()) return;
@@ -239,11 +283,23 @@ export function NoCode({
   useEffect(() => {
     if (pending.current) schedule();
   });
+  // A place the user opens in the panel wins over a page the preview reported before it: the
+  // follow waiting for focus to leave would otherwise close what they are working in (T2051).
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    const chose = (event: MouseEvent) => {
+      if (event.isTrusted && (event.target as Element | null)?.closest?.("summary"))
+        pending.current = undefined;
+    };
+    node.addEventListener("click", chose, true);
+    return () => node.removeEventListener("click", chose, true);
+  }, []);
   useEffect(() => {
     const changed = () => schedule();
     const receive = (event: MessageEvent) => {
       if (!isPreviewMessage(event)) return;
-      const path = navigation.current.receive(event.data, previewFollowContext());
+      const path = navigation.receive(event.data, previewFollowContext());
       if (path !== undefined) enqueue.current(path);
     };
     // A popup can close after its blur event (for example the preview address suggestions).
@@ -270,7 +326,7 @@ export function NoCode({
         window.removeEventListener(type, changed);
       if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     };
-  }, [schedule]);
+  }, [schedule, navigation]);
   // A sentence of the summary opens its entry and brings it into view.
   const jumpTo = (at: { sub: SubView; path: (string | number)[] }) => {
     cancelFollow();
@@ -284,7 +340,7 @@ export function NoCode({
   // Reopening the same target keeps the form's drafts. For a refused addition, its enclosing
   // section is the nearest thing that exists; open it and its ancestors after the render.
   useEffect(() => {
-    if (!opened?.length) return;
+    if (!ready || !opened?.length) return;
     const nodes = [...document.querySelectorAll<HTMLElement>("[data-path]")];
     for (let length = opened.length; length > 0; length--) {
       const path = JSON.stringify(opened.slice(0, length));
@@ -296,7 +352,7 @@ export function NoCode({
       target.scrollIntoView({ block: "start", behavior: "smooth" });
       break;
     }
-  }, [opened]);
+  }, [opened, ready]);
   // The preview reports what was clicked in Select; App runs the columns and texts changed there.
   const pick = useRef<(s: Selection) => void>(() => {});
   pick.current = (s) => {
@@ -314,11 +370,15 @@ export function NoCode({
       if (part.path[0] === "tones" && typeof part.path[1] === "string") {
         const [model, field] = part.path[1].split(".");
         if (model && field) jumpTo({ sub: "behavior", path: ["models", model, "fields", field] });
-      } else if (part.path[0] === "pages" && part.path[2] !== "theme") {
-        jumpTo({ sub: "layout", path: part.path });
+      } else if (part.path[0] === "pages") {
+        // A landing page's own theme is set in its Layout, beside the rest of its look.
+        jumpTo({
+          sub: "layout",
+          path: part.path[2] === "theme" ? part.path.slice(0, 2) : part.path,
+        });
       } else {
         cancelFollow();
-        onLook(part.path[0] === "pages" ? String(part.path[1]) : undefined);
+        onLook();
       }
       return;
     }
@@ -355,7 +415,12 @@ export function NoCode({
         ir={spec.ir}
         run={run}
         words={words}
-        modelNotice={{ ai: project.ai, aiEu: project.aiEu, aiPrivacy: project.aiPrivacy }}
+        modelNotice={{
+          ai: project.ai,
+          aiUnread: project.aiUnread,
+          aiEu: project.aiEu,
+          aiPrivacy: project.aiPrivacy,
+        }}
         onStart={cancelFollow}
       >
         <div ref={root} className="h-full min-h-0" data-no-code>
@@ -376,7 +441,11 @@ export function NoCode({
               </div>
             }
           >
-            {sub === "behavior" ? (
+            {!ready ? (
+              <p role="status" className="p-4 text-sm text-quiet">
+                Opening the settings…
+              </p>
+            ) : sub === "behavior" ? (
               <>
                 <SpecForm
                   // A new pick opens the form afresh down to it.
@@ -384,7 +453,10 @@ export function NoCode({
                   files={project.files}
                   run={run}
                   ir={spec.ir}
+                  samples={project.samples ?? {}}
+                  hosted={project.hosted}
                   open={opened}
+                  scope={`${project.name}/1`}
                   adder={(path) => {
                     if (path.length === 1 && path[0] === "timers" && spec.ir)
                       return <TimerForm ir={spec.ir} run={run} />;
@@ -466,14 +538,16 @@ export function NoCode({
                     if (area === "actions" && spec.ir && custom?.custom)
                       return (
                         <div className="space-y-3">
-                          <ActionPicture
-                            ir={spec.ir}
-                            action={name}
-                            onOpen={(concept) => {
-                              const at = entryOf(concept);
-                              if (at) jumpTo(at);
-                            }}
-                          />
+                          <Suspense fallback={pictureWaiting}>
+                            <ActionPicture
+                              ir={spec.ir}
+                              action={name}
+                              onOpen={(concept) => {
+                                const at = entryOf(concept);
+                                if (at) jumpTo(at);
+                              }}
+                            />
+                          </Suspense>
                           <ExamplesTable examples={custom.examples ?? []} />
                           <CodeFiles
                             files={codeOf(`action:${name}`, "actions")}
@@ -512,6 +586,7 @@ export function NoCode({
                 <PageLayout
                   spec={spec}
                   run={run}
+                  themes={project.themes}
                   page={contextPage}
                   onBehavior={(page) => jumpTo({ sub: "behavior", path: ["pages", page] })}
                   onContent={(page) => jumpTo({ sub: "content", path: ["pages", page] })}
@@ -523,7 +598,7 @@ export function NoCode({
                 />
               </UxSource>
             ) : sub === "who" ? (
-              <WhoCan spec={spec} run={run} authText={project.files.auth} />
+              <WhoCan spec={spec} run={run} authText={project.files.auth} scope={project.name} />
             ) : (
               <div className="divide-y divide-line">
                 <ContentIdentity spec={spec} run={run} />
@@ -544,17 +619,19 @@ export function NoCode({
                   </section>
                 )}
                 {editingMail && spec.ir && mail.some((entry) => entry.name === editingMail) && (
-                  <OutgoingTemplate
-                    key={editingMail}
-                    entry={editingMail}
-                    ir={spec.ir}
-                    auth={spec.auth}
-                    contentText={project.files.content}
-                    samples={project.samples ?? {}}
-                    run={run}
-                    onClose={() => setEditingMail(undefined)}
-                  />
+                  <OnLatest key={editingMail} load={refresh}>
+                    <OutgoingTemplate
+                      entry={editingMail}
+                      ir={spec.ir}
+                      auth={spec.auth}
+                      contentText={project.files.content}
+                      samples={project.samples ?? {}}
+                      run={run}
+                      onClose={() => setEditingMail(undefined)}
+                    />
+                  </OnLatest>
                 )}
+                <ProposalPart version={project.revision} />
                 <SpecForm
                   key={JSON.stringify(opened ?? null)}
                   files={project.files}
@@ -563,6 +640,7 @@ export function NoCode({
                   parts={["content"]}
                   omit={["logo", "language", "languages"]}
                   open={opened}
+                  scope={`${project.name}/2`}
                   omitEntry={(path) =>
                     path.length === 2 &&
                     path[0] === "outgoing" &&

@@ -1,0 +1,8 @@
+id: cta-entry-heading-overlap
+title: A call-to-action heading could pass over its button during a lively entrance.
+severity: fix
+exposure: none
+introduced: 512180964a530757835eab1e4f9fc1daf98b68a0
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

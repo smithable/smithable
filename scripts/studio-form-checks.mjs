@@ -1,8 +1,10 @@
-export async function openFormEntry(page, scope, name) {
-  const summary = `summary:text-is("${name}")`;
-  const entry = scope.locator("details", { has: page.locator(summary) }).first();
+/** An entry of the No code form by its name in the files; its heading says the name in words. */
+export const formEntry = (scope, name) => scope.locator(`details[data-path$='"${name}"]']`);
+
+export async function openFormEntry(scope, name) {
+  const entry = formEntry(scope, name).first();
   if (!(await entry.evaluate((details) => details.open)))
-    await entry.locator(summary).first().click();
+    await entry.locator(":scope > summary").click();
   return entry;
 }
 
@@ -11,6 +13,16 @@ export async function openPreviewAddress(page) {
   await pageName.waitFor();
   if ((await pageName.getAttribute("aria-expanded")) !== "true") await pageName.click();
   return page.getByRole("combobox", { name: "Preview address", exact: true });
+}
+
+/**
+ * Leaves the field being typed in, by moving to the toolbar's Look. Look is off while an earlier
+ * change is still being saved, and a button that is off takes no focus: the field would never be
+ * left, and what was typed never written (T5297).
+ */
+export async function leaveField(page) {
+  const look = page.getByRole("button", { name: "Look", exact: true });
+  await look.and(page.locator(":enabled")).focus();
 }
 
 export async function toolbarAction(page, name) {
@@ -29,6 +41,13 @@ export async function openSettings(page) {
   if ((await settings.getAttribute("aria-pressed")) !== "true") await settings.click();
 }
 
+/** All settings open with Code mode on: the switch, off at first, is kept per person (T2072). */
+export async function codeModeOn(page) {
+  await openSettings(page);
+  const toggle = page.locator("[data-part=code-mode]");
+  if (!(await toggle.isChecked())) await toggle.check();
+}
+
 export async function openStudioGuide(page) {
   await (await toolbarAction(page, "Help")).click();
   await page.getByRole("button", { name: "Tour Studio", exact: true }).click();
@@ -44,9 +63,10 @@ export async function checkAppOwnsPhoneSwipe(page) {
     return box && Math.abs(box.left) < 2;
   }, frame);
   await page.evaluate((selector) => {
-    const previewWindow = document.querySelector(selector)?.contentWindow;
     delete document.documentElement.dataset.previewSwipeFixture;
+    // The frame's window at the message, not now: the preview may reload in between (T1994).
     const receive = (event) => {
+      const previewWindow = document.querySelector(selector)?.contentWindow;
       if (event.source !== previewWindow || event.data?.type !== "swipe") return;
       document.documentElement.dataset.previewSwipeFixture = "seen";
       window.removeEventListener("message", receive);
@@ -55,12 +75,19 @@ export async function checkAppOwnsPhoneSwipe(page) {
   }, frame);
   // Deliver the app's legacy swipe message from the frame without relying on its editor state.
   const studioOrigin = new URL(page.url()).origin;
-  await page
-    .frameLocator(frame)
-    .locator("body")
-    .evaluate((_, origin) => {
+  // In the settled preview: a reload under the step detaches the frame it evaluated in (T1994),
+  // so a detached frame is taken again once, after the new page has hydrated.
+  const post = async () => {
+    const body = page.frameLocator(frame).locator("body[data-hydrated=true]");
+    await body.waitFor({ timeout: 60000 });
+    await body.evaluate((_, origin) => {
       parent.postMessage({ source: "smithable-preview", type: "swipe", direction: 1 }, origin);
     }, studioOrigin);
+  };
+  await post().catch((error) => {
+    if (!/detached/i.test(String(error))) throw error;
+    return post();
+  });
   await page.locator('html[data-preview-swipe-fixture="seen"]').waitFor({ state: "attached" });
   await page.locator("main").evaluate(async (row) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

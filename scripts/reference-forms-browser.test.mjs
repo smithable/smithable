@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { reveal } from "./open-details.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
+import { leaveField, openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
 
@@ -21,13 +23,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.REFERENCE_TEST_PORT ?? 5840),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
+  const env = studioEnv(root);
   const fake = createServer(async (request, response) => {
     let text = "";
     for await (const chunk of request) text += chunk;
@@ -72,10 +68,9 @@ test("typed reference forms write complete operations and protect unfinished dra
   await new Promise((resolve) => fake.listen(0, "127.0.0.1", resolve));
   env.SMITHABLE_LOCAL_MODEL = "fixture-model";
   env.SMITHABLE_LOCAL_URL = `http://127.0.0.1:${fake.address().port}/v1`;
-  let server,
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -83,79 +78,44 @@ test("typed reference forms write complete operations and protect unfinished dra
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const prepare = async (name, args) => {
-      const response = await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({ name, args }),
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    };
+    studio = await startStudio({ dir, port, env });
     for (let index = 0; index < 12; index++)
-      await prepare("addField", {
+      await op(base, "addField", {
         model: "Customer",
         field: `referenceLabel${index}`,
         type: "string",
       });
-    await prepare("addField", { model: "Customer", field: "referenceLimit", type: "int" });
-    await prepare("setCapacity", { model: "Order", per: "customer", max: "3" });
-    await prepare("addQuery", { query: "referenceRecords", returns: "Customer" });
-    await prepare("addPayment", {
+    await op(base, "addField", { model: "Customer", field: "referenceLimit", type: "int = 20" });
+    await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
+    await op(base, "addQuery", { query: "referenceRecords", returns: "Customer" });
+    await op(base, "addPayment", {
       name: "referencePayment",
       on: "Order",
       amount: "total",
       when: "created",
     });
-    await prepare("addOutgoing", {
+    await op(base, "addOutgoing", {
       outgoing: "referenceNotice",
       when: "Order created",
       to: "mail",
       recipient: "owner",
     });
-    await prepare("addIncoming", {
+    await op(base, "addIncoming", {
       name: "referenceCall",
       create: "Customer",
       set: ["name={name}"],
     });
-    await prepare("addLandingPage", {
+    await op(base, "addLandingPage", {
       page: "referenceLanding",
       route: "/reference-landing",
       public: false,
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["pages", "referenceLanding", "landing", "hero"],
       value: { button: "customers" },
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["navigation"],
       value: ["start", "customers"],
@@ -164,9 +124,8 @@ test("typed reference forms write complete operations and protect unfinished dra
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -181,7 +140,7 @@ test("typed reference forms write complete operations and protect unfinished dra
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -219,7 +178,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -228,15 +187,6 @@ test("typed reference forms write complete operations and protect unfinished dra
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -271,7 +221,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const customer = await entry("models", "Customer");
     const naming = customer.locator('[data-key="namedBy"]');
     await reveal(naming);
-    const search = naming.getByRole("searchbox", { name: "Find namedBy", exact: true });
+    const search = naming.getByRole("searchbox", { name: "Find Named by", exact: true });
     await search.fill("not a real field");
     assert.equal(operations.length, 0, "search wrote an operation");
     assert.equal(
@@ -295,7 +245,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       (response) => new URL(response.url()).pathname === "/api/op",
     );
     await naming
-      .getByRole("combobox", { name: "Add to namedBy", exact: true })
+      .getByRole("combobox", { name: "Add to Named by", exact: true })
       .selectOption("name");
     assert.ok((await (await firstName).json()).ok);
     await page.waitForFunction(() => !document.querySelector('fieldset[aria-busy="true"]'));
@@ -304,7 +254,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await waitStored(["models", "Customer", "namedBy"], ["name", "referenceLabel11"]);
     await naming.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
     await naming
-      .getByRole("button", { name: "Move referenceLabel11 earlier", exact: true })
+      .getByRole("button", { name: "Move Reference label11 earlier", exact: true })
       .click();
     await waitStored(["models", "Customer", "namedBy"], ["referenceLabel11", "name"]);
     await naming.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
@@ -316,7 +266,7 @@ test("typed reference forms write complete operations and protect unfinished dra
         JSON.stringify(request.args.parts) === JSON.stringify(["name"])
       );
     });
-    await naming.getByRole("button", { name: "Remove referenceLabel11", exact: true }).click();
+    await naming.getByRole("button", { name: "Remove Reference label11", exact: true }).click();
     assert.ok((await (await removedName).json()).ok);
     const named = await stored(["models", "Customer", "namedBy"]);
     assert.deepEqual([named].flat(), ["name"]);
@@ -324,22 +274,26 @@ test("typed reference forms write complete operations and protect unfinished dra
 
     const orderModel = await entry("models", "Order");
     const capacity = orderModel.getByRole("group", {
-      name: "Edit capacity references",
+      name: "Edit Capacity links",
       exact: true,
     });
     await reveal(capacity);
-    const maxFormat = capacity.getByRole("combobox", { name: "max format", exact: true });
+    const maxFormat = capacity.getByRole("combobox", {
+      name: "Largest allowed format",
+      exact: true,
+    });
     assert.equal(await maxFormat.inputValue(), "literal");
     await maxFormat.selectOption("reference");
     await capacity
       .getByRole("combobox", { name: "Maximum field", exact: true })
       .selectOption("customer.referenceLimit");
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(["models", "Order", "capacity", "max"], "customer.referenceLimit");
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["models", "Order", "capacity", "max"], 3);
     await page.waitForFunction(
-      () => document.querySelector('select[aria-label="max format"]')?.value === "literal",
+      () =>
+        document.querySelector('select[aria-label="Largest allowed format"]')?.value === "literal",
     );
     assert.equal(
       await capacity.getByRole("spinbutton", { name: "Maximum records", exact: true }).inputValue(),
@@ -358,11 +312,11 @@ test("typed reference forms write complete operations and protect unfinished dra
 
     const payment = await entry("payments", "referencePayment");
     const beforeParent = operations.length;
-    await payment.getByRole("combobox", { name: "on", exact: true }).selectOption("Customer");
+    await payment.getByRole("combobox", { name: "On", exact: true }).selectOption("Customer");
     assert.equal(operations.length, beforeParent, "parent model wrote before atomic Save");
     assert.ok(
       await payment
-        .getByRole("button", { name: "Save referencePayment", exact: true })
+        .getByRole("button", { name: "Save Reference payment", exact: true })
         .isDisabled(),
       "parent draft could save an unavailable old amount",
     );
@@ -370,16 +324,16 @@ test("typed reference forms write complete operations and protect unfinished dra
     assert.ok(
       (
         await payment
-          .getByRole("combobox", { name: "amount", exact: true })
+          .getByRole("combobox", { name: "Amount", exact: true })
           .locator('option[value="total"]')
           .innerText()
       ).includes("not available"),
     );
     await payment
-      .getByRole("combobox", { name: "amount", exact: true })
+      .getByRole("combobox", { name: "Amount", exact: true })
       .selectOption("creditLimit");
     assert.equal(operations.length, beforeParent);
-    await save(payment, "Save referencePayment");
+    await save(payment, "Save Reference payment");
     await waitStored(["payments", "referencePayment", "on"], "Customer");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
     assert.equal(
@@ -395,28 +349,28 @@ test("typed reference forms write complete operations and protect unfinished dra
     console.log("PASS payment parent/dependent draft writes once and real Undo restores both");
 
     const query = await entry("queries", "referenceRecords");
-    await query.getByRole("combobox", { name: "returns", exact: true }).selectOption("Order[]");
+    await query.getByRole("combobox", { name: "Returns", exact: true }).selectOption("Order[]");
     await waitStored(["queries", "referenceRecords", "returns"], "Order[]");
     const outgoing = await entry("outgoing", "referenceNotice");
     const beforeOutgoing = operations.length;
     await outgoing
-      .getByRole("combobox", { name: "recipient", exact: true })
+      .getByRole("combobox", { name: "Recipient", exact: true })
       .selectOption("customer.email");
     assert.equal(operations.length, beforeOutgoing);
-    await save(outgoing, "Save referenceNotice");
+    await save(outgoing, "Save Reference notice");
     await waitStored(["outgoing", "referenceNotice", "recipient"], "customer.email");
     const incoming = await entry("incoming", "referenceCall");
     const mapping = incoming
-      .getByRole("group", { name: "Edit referenceCall references", exact: true })
+      .getByRole("group", { name: "Edit Reference call links", exact: true })
       .locator(':scope > div > [data-key="set"]');
     await reveal(mapping);
     await mapping
-      .getByRole("combobox", { name: "Field in set", exact: true })
+      .getByRole("combobox", { name: "Field in Set", exact: true })
       .selectOption("email");
-    await mapping.getByRole("textbox", { name: "Value in set", exact: true }).fill("{email}");
-    await mapping.getByRole("button", { name: "Add set", exact: true }).click();
+    await mapping.getByRole("textbox", { name: "Value in Set", exact: true }).fill("{email}");
+    await mapping.getByRole("button", { name: "Add Set", exact: true }).click();
     assert.equal(await stored(["incoming", "referenceCall", "set", "email"]), undefined);
-    await save(incoming, "Save referenceCall");
+    await save(incoming, "Save Reference call");
     await waitStored(["incoming", "referenceCall", "set", "email"], "{email}");
     console.log(
       "PASS query Model[] serialization, channel-aware recipient and closed incoming field keys",
@@ -426,18 +380,18 @@ test("typed reference forms write complete operations and protect unfinished dra
     const searchFields = orders.locator('[data-key="search"]');
     await reveal(searchFields);
     await searchFields
-      .getByRole("combobox", { name: "Add to search", exact: true })
+      .getByRole("combobox", { name: "Add to Search", exact: true })
       .selectOption("status");
     assert.equal((await stored(["pages", "orders", "search"])).includes("status"), false);
-    await save(orders, "Save orders");
+    await save(orders, "Save Orders");
     assert.equal((await stored(["pages", "orders", "search"])).includes("status"), true);
     const navigation = await area("navigation");
     await navigation
-      .getByRole("combobox", { name: "Add to navigation", exact: true })
+      .getByRole("combobox", { name: "Add to Navigation", exact: true })
       .selectOption("orders");
     await waitStored(["navigation"], ["start", "customers", "orders"]);
     await navigation.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
-    await navigation.getByRole("button", { name: "Move orders earlier", exact: true }).click();
+    await navigation.getByRole("button", { name: "Move Orders earlier", exact: true }).click();
     await waitStored(["navigation"], ["start", "orders", "customers"]);
     await navigation.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
     console.log("PASS page references and ordered navigation through real manifest writers");
@@ -451,20 +405,18 @@ test("typed reference forms write complete operations and protect unfinished dra
     const destination = hero.locator('[data-key="button"]');
     const secondary = hero.locator('[data-key="secondButton"]');
     await reveal(secondary);
-    await secondary
-      .getByRole("combobox", { name: "secondButton", exact: true })
-      .selectOption("orders");
+    await secondary.getByRole("combobox", { name: /^second button$/i }).selectOption("orders");
     const beforeNew = operations.length;
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
     await destination.getByRole("button", { name: "New page…", exact: true }).click();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
     assert.equal(
-      await secondary.getByRole("combobox", { name: "secondButton", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
     );
     assert.equal(
-      await destination.getByRole("combobox", { name: "button", exact: true }).inputValue(),
+      await destination.getByRole("combobox", { name: "Button", exact: true }).inputValue(),
       "customers",
     );
     assert.equal(operations.length, beforeNew, "cancelling creator wrote a reference");
@@ -478,7 +430,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await dialog.waitFor({ state: "detached" });
     const untilSelected = Date.now() + 15000;
     while (
-      (await destination.getByRole("combobox", { name: "button", exact: true }).inputValue()) !==
+      (await destination.getByRole("combobox", { name: "Button", exact: true }).inputValue()) !==
       "referenceNewPage"
     ) {
       if (Date.now() > untilSelected)
@@ -486,7 +438,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(
-      await secondary.getByRole("combobox", { name: "secondButton", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
       "creator discarded another local reference",
     );
@@ -500,7 +452,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       "Customer",
       "creator did not make a complete page",
     );
-    await save(landing, "Save referenceLanding");
+    await save(landing, "Save Reference landing");
     await waitStored(
       ["pages", "referenceLanding", "landing", "hero", "button"],
       "referenceNewPage",
@@ -533,7 +485,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     assert.equal(
       await navigation
         .getByRole("button", {
-          name: "Remove referenceNavPage",
+          name: "Remove Reference nav page",
           exact: true,
         })
         .count(),
@@ -562,22 +514,15 @@ test("typed reference forms write complete operations and protect unfinished dra
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    await new Promise((resolve) => fake.close(resolve));
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await new Promise((resolve) => fake.close(resolve));
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
     }
-    if (passed) rmSync(root, { recursive: true, force: true });
   }
 });

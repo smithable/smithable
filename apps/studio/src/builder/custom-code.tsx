@@ -1,6 +1,7 @@
 // The line that says a change needs custom code (Johan, 2026-10-11): the file a model writes,
 // that Smithable never overwrites it, and so that it is the person's to keep working.
 import { kebab } from "@smithable/core";
+import { useCodeModeOn } from "../code-jump";
 import { CUSTOM_CODE_DOCS } from "../docs";
 
 /**
@@ -17,6 +18,12 @@ export function customFile(op: string, args: Record<string, unknown>): string[] 
 
 /** The one line that says a change needs code, and its one disadvantage, with the docs' answer. */
 export function CustomCode({ files }: { files: string[] }) {
+  if (!useCodeModeOn())
+    return (
+      <p className="text-xs text-muted">
+        This needs a step made for this app: a model writes it, and Smithable keeps it as it is.
+      </p>
+    );
   return (
     <p className="text-xs text-muted">
       This needs custom code: a model writes {files.join(" and ")}, which Smithable never

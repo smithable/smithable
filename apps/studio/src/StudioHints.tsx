@@ -4,7 +4,7 @@ const words = {
   "smith-hidden": "Tap or click Smith to bring him back.",
   selection: "All settings shows more for what you selected.",
   "change-applied": "Undo in the top bar puts the app back.",
-  "settings-opened": "No code changes the app. Code shows its files.",
+  "settings-opened": "Here you change the app, part by part.",
   "look-kept": "Look opens this again when you want another theme.",
   "publish-opened": "Check what has changed before you publish.",
 };
@@ -46,15 +46,18 @@ export function useStudioHint() {
     },
     [showNext],
   );
+  const clear = useCallback(() => {
+    queue.current = [];
+    setActive(undefined);
+  }, []);
   const reset = () => {
     seen.current.clear();
     try {
       for (const hint of Object.keys(words) as Hint[]) localStorage.removeItem(key(hint));
     } catch {}
-    queue.current = [];
-    showNext();
+    clear();
   };
-  return { active, reveal, dismiss, reset };
+  return { active, reveal, dismiss, clear, reset };
 }
 
 export function StudioHint({
@@ -65,7 +68,7 @@ export function StudioHint({
 }: {
   at: Hint | readonly Hint[];
   active?: Hint;
-  dismiss: () => void;
+  dismiss: (target?: Hint) => void;
   returnFocus?: () => void;
 }) {
   const shown = active && (typeof at === "string" ? active === at : at.includes(active));
@@ -75,19 +78,27 @@ export function StudioHint({
         {shown && words[active]}
       </span>
       {shown && (
-        <HintButton key={active} text={words[active]} dismiss={dismiss} returnFocus={returnFocus} />
+        <HintButton
+          key={active}
+          target={active}
+          text={words[active]}
+          dismiss={dismiss}
+          returnFocus={returnFocus}
+        />
       )}
     </>
   );
 }
 
 function HintButton({
+  target,
   text,
   dismiss,
   returnFocus,
 }: {
+  target: Hint;
   text: string;
-  dismiss: () => void;
+  dismiss: (target?: Hint) => void;
   returnFocus?: () => void;
 }) {
   const remaining = useRef(Math.max(6000, Math.ceil(text.length / 15) * 1000));
@@ -96,12 +107,12 @@ function HintButton({
   useEffect(() => {
     if (hovered || focused) return;
     const started = performance.now();
-    const timer = setTimeout(dismiss, remaining.current);
+    const timer = setTimeout(() => dismiss(target), remaining.current);
     return () => {
       clearTimeout(timer);
       remaining.current = Math.max(0, remaining.current - (performance.now() - started));
     };
-  }, [dismiss, focused, hovered]);
+  }, [dismiss, focused, hovered, target]);
 
   return (
     <button
@@ -113,14 +124,14 @@ function HintButton({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onClick={(event) => {
-        const target = event.currentTarget
+        const focusTarget = event.currentTarget
           .closest("[data-studio-hint-anchor]")
           ?.querySelector<HTMLElement>(
             '[data-studio-hint-target], [role="tab"][aria-selected="true"]',
           );
-        dismiss();
+        dismiss(target);
         if (returnFocus) returnFocus();
-        else target?.focus();
+        else focusTarget?.focus();
       }}
     >
       {text}

@@ -1,0 +1,1 @@
+- Smith keeps a year a number when a formula calculates with it or it is held within bounds ("built 1900 or later"). It is then shown with a comma (2,026), as any whole number is; a year on its own is still text.

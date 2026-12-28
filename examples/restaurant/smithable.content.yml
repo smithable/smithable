@@ -22,6 +22,13 @@ models:
       phone: { help: 'An optional public number that guests can call.' }
 
 pages:
+  privacy:
+    operator:
+      name: Alder Quay
+      address: Strandgatan 5, 22100 Mariehamn
+      email: owner@alderquay.example
+      country: Åland, Finland
+      hosting: in the EU
   home:
     hero:
       title: Alder Quay
@@ -31,9 +38,9 @@ pages:
       title: From the kitchen
       items:
         - image:
-            src: images/gallery/from-the-kitchen.webp
-            alt: A bowl of soup served at the table
-            generated: true
+            src: images/gallery/food-soup-p6.webp
+            alt: Potato soup with carrots and herbs beside raw potatoes
+            kind: photograph
           caption: Soup with the season’s vegetables
     footer:
       text: Alder Quay · Mariehamn, Åland

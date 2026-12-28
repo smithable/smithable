@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { passOn } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
 
 const timerMessage =
-  "The timer markOverdue needs one way to choose when it runs: a time of day, a schedule, or a date from its records.";
+  "The timer “Mark overdue” needs one way to choose when it runs: a time of day, a schedule, or a date from its records.";
 
 export async function checkStudioValidation(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -16,6 +17,7 @@ export async function checkStudioValidation(browser, base) {
     const initialTimers = parse(project.files.spec).timers ?? {};
     assert.ok(!Object.hasOwn(initialTimers, "markOverdue"), "fixture timer name is already in use");
     await page.addInitScript(() => {
+      localStorage.setItem("smithable:code-mode", "1");
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -31,18 +33,17 @@ export async function checkStudioValidation(browser, base) {
       // The new timer form cannot submit an unfinished timer. Exercise an older client's
       // refused edit against the real daemon; the engine still supplies all finding metadata.
       // Replace the whole section so this also works when the fixture has no timers map.
-      const response = await route.fetch(
+      const response = await passOn(
+        route.request(),
         request.name === "addTimer" && request.args.name === "markOverdue"
-          ? {
-              postData: JSON.stringify({
-                name: "editSpec",
-                args: {
-                  file: "smithable.yml",
-                  path: ["timers"],
-                  value: { ...initialTimers, markOverdue: {} },
-                },
-              }),
-            }
+          ? JSON.stringify({
+              name: "editSpec",
+              args: {
+                file: "smithable.yml",
+                path: ["timers"],
+                value: { ...initialTimers, markOverdue: {} },
+              },
+            })
           : undefined,
       );
       const body = await response.json();
@@ -51,7 +52,7 @@ export async function checkStudioValidation(browser, base) {
         // Keep the real engine metadata; only the older-engine case removes the optional field.
         if (!plain) body.diagnostics = body.diagnostics.map((d) => ({ ...d, plain: undefined }));
       }
-      await route.fulfill({ response, json: body });
+      await route.fulfill({ status: response.status, json: body });
     });
     await page.goto(base);
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });
@@ -134,13 +135,14 @@ export async function checkStudioValidation(browser, base) {
       await form.locator(":scope > div > details").last().locator(":scope > summary").click();
     if (!(await timers.evaluate((el) => el.open))) await timers.locator(":scope > summary").click();
     await refuse();
-    const fallback = page
-      .getByRole("alert")
-      .filter({ hasText: "A setting in this app needs attention" });
+    const fallback = page.getByRole("alert").filter({ hasText: "so nothing was changed" });
     await fallback.waitFor();
-    assert.equal(await timerError.getByText(/one of the three/).isVisible(), false);
-    await timerError.getByText("Code details", { exact: true }).click();
-    await timerError.getByText(/one of the three/).waitFor();
+    // With no plain wording the validator's own is the reason, and the app is not said to be broken.
+    await timerError
+      .getByText(/one of the three/)
+      .first()
+      .waitFor();
+    assert.equal(await fallback.getByText(/needs attention/).count(), 0);
     await fallback.getByRole("button", { name: "Dismiss", exact: true }).click();
     console.log(
       "  ✓ Validation: real refusal diagnostics, plain banner, timer target, Code grammar, older-engine fallback",

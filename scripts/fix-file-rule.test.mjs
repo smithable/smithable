@@ -39,6 +39,50 @@ test("--local: a kit change fails without its declaration, passes with it, and i
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   assert.equal(run().status, 0, "nothing changed");
 
+  const original = "export const a = 1;\n";
+  const updated = "export const a = 2;\n";
+  const edited = join(kit, "a.ts");
+  writeFileSync(edited, updated);
+  const localFailure = run();
+  assert.equal(localFailure.status, 1, "an unstaged kit change needs a fix file");
+  assert.match(localFailure.stderr, /Add fixes\/<id>\.yml/);
+  mkdirSync(join(repo, "fixes"));
+  const fix = join(repo, "fixes/local-change.yml");
+  const metadata = `id: local-change
+title: The app needs the new value.
+severity: fix
+exposure: none
+introduced: unknown
+affects: {kit: [src/kit/a.ts]}
+migration: none
+`;
+  writeFileSync(fix, metadata);
+  assert.equal(run().status, 0, "the same unstaged change passes with a fix file");
+  rmSync(fix);
+
+  git("add", edited);
+  writeFileSync(edited, original);
+  assert.equal(run().status, 1, "an unstaged reversion does not hide the index's change");
+  writeFileSync(fix, metadata);
+  assert.equal(run().status, 0, "an untracked fix covers a staged kit change");
+  assert.equal(
+    git("diff", "--cached", "--name-only").toString().trim(),
+    "packages/adapter-tanstack/templates/src/kit/a.ts",
+  );
+  git("restore", "--staged", edited);
+  rmSync(fix);
+  assert.equal(run().status, 0, "restoring the clean checkout needs no fix");
+
+  const added = join(kit, "added.ts");
+  writeFileSync(added, updated);
+  const untrackedFailure = run();
+  assert.equal(untrackedFailure.status, 1, "an untracked kit file needs a fix file");
+  assert.match(untrackedFailure.stderr, /kit\/added\.ts/);
+  writeFileSync(fix, metadata);
+  assert.equal(run().status, 0, "an untracked fix covers the new file");
+  rmSync(added);
+  rmSync(fix);
+
   writeFileSync(join(kit, "a.ts"), "// A comment only.\nexport const a = 1;\n");
   git("commit", "-qam", "a comment");
   assert.equal(run().status, 0, "only a comment changed");
@@ -104,6 +148,7 @@ test("in CI, main's commits after the event's base are not the pull request's", 
     });
 
   const quietHead = checkOut("notes.txt");
+  writeFileSync(join(repo, kit, "untracked.ts"), "export const untracked = 1;\n");
   const passed = run(quietHead);
   assert.equal(passed.status, 0, passed.stderr);
 

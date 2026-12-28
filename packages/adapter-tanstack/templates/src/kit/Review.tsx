@@ -1,9 +1,11 @@
 // Smithable app kit: the review page (docs/design/file-review.md). The pictures and files people
 // sent to reviewed fields, newest first, each with its record, who sent it and when, Approve, and
 // Reject with a reason the sender sees; then what was decided in the last thirty days.
-import { useState } from "react";
+
+import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
+import { focusAfter } from "./focus";
 import { formatValue } from "./format";
 import type { AppUi, FieldUi } from "./model";
 import { w } from "./words";
@@ -38,23 +40,39 @@ export function Review({
   fileUrl: (id: number) => string;
   onDecide: (id: number, approve: boolean, reason?: string) => Promise<unknown>;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   return (
-    <div data-kit="review" className="space-y-8">
+    <div ref={root} data-kit="review" className="space-y-8">
       {waiting.length === 0 ? (
-        <p className="text-muted-foreground">{w.reviewEmpty}</p>
+        <p data-part="review-title" className="text-muted-foreground">
+          {w.reviewEmpty}
+        </p>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {waiting.map((item) => (
+          {waiting.map((item, index) => (
             <li key={item.id}>
-              <Waiting app={app} item={item} fileUrl={fileUrl} onDecide={onDecide} />
+              <Waiting
+                app={app}
+                item={item}
+                fileUrl={fileUrl}
+                onDecide={async (...args) => {
+                  await onDecide(...args);
+                  focusAfter(() => {
+                    const targets = root.current?.querySelectorAll<HTMLElement>(
+                      "[data-part=review-title]",
+                    );
+                    return targets?.[Math.min(index, targets.length - 1)];
+                  });
+                }}
+              />
             </li>
           ))}
         </ul>
       )}
       {decided.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold">{w.reviewDecided}</h2>
-          <ul className="divide-y rounded-md border text-sm">
+          <h2 className="text-lg">{w.reviewDecided}</h2>
+          <ul className="divide-y divide-divider rounded-md border text-sm">
             {decided.map((item) => (
               <li key={item.id} data-part="decided" className="flex flex-wrap gap-x-3 px-4 py-2">
                 <span className="font-medium">
@@ -110,7 +128,7 @@ function Waiting({
         </a>
       )}
       <div className="text-sm">
-        <p className="font-medium">
+        <p data-part="review-title" className="font-medium">
           {item.label}:{" "}
           {item.href ? (
             <a href={item.href} className="underline">
@@ -134,7 +152,7 @@ function Waiting({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={500}
-              className="mt-1 block w-full rounded-md border bg-background p-2"
+              className="mt-1 block w-full rounded-md border border-input bg-background p-2"
             />
           </label>
           <div className="flex gap-2">

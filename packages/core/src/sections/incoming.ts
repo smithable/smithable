@@ -3,13 +3,18 @@ import { isMap, isScalar } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
-import { checkFormula, FormulaError, parseFormula, valueTypeOf } from "../formula.js";
-import type { FieldIR, IncomingIR, IncomingValueIR, ModelIR } from "../ir.js";
-import { humanize } from "../naming.js";
+import {
+  type FieldIR,
+  type IncomingIR,
+  type IncomingValueIR,
+  isUpload,
+  type ModelIR,
+} from "../ir.js";
+import { article, humanize } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
-import { parseDefault } from "./field-type.js";
+import { parseDefault, readSetValue } from "./field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 
 /**
@@ -24,11 +29,7 @@ function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation")
     return field.type.many ? "it is a list" : "a call cannot pick a record to refer to yet";
-  if (
-    field.type.kind === "scalar" &&
-    ["picture", "pictures", "file", "files"].includes(field.type.name)
-  )
-    return "it holds a file";
+  if (isUpload(field)) return "it holds a file";
   return undefined;
 }
 
@@ -53,7 +54,9 @@ function readValues(
         keyNode,
         "unknown-field",
         `${where}: ${model.name} has no field named "${key}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "field",
           key,
           model.fields.filter((f) => !unsettable(f)).map((f) => f.name),
         ),
@@ -87,26 +90,8 @@ function readValues(
       values.push({ field: key, template: raw });
       continue;
     }
-    if (typeof raw === "string" && raw.includes("(")) {
-      try {
-        const formula = parseFormula(raw);
-        const actual = checkFormula(formula, model, models);
-        const expected = valueTypeOf(field);
-        if (!(actual === expected || (actual === "date" && expected === "datetime")))
-          throw new FormulaError(`The formula gives a ${actual}, but ${key} is a ${expected}.`, 0);
-        values.push({ field: key, formula, text: raw });
-      } catch (error) {
-        if (!(error instanceof FormulaError)) throw error;
-        ctx.error(value, "invalid-formula", `${where}, ${key}: ${error.message}`, error.hint);
-      }
-      continue;
-    }
-    const converted = parseDefault(field.type, raw);
-    if (!converted.ok) {
-      ctx.error(value, converted.code, `${where}, ${key}: ${converted.message}`, converted.hint);
-      continue;
-    }
-    values.push({ field: key, value: converted.value });
+    const set = readSetValue(ctx, value, where, field, raw, model, models);
+    if (set) values.push(set);
   }
   return values;
 }
@@ -236,7 +221,8 @@ function readIncoming(
         byKey.get("create")?.value ?? keyNode,
         "unknown-model",
         `There is no model named "${create}".`,
-        didYouMean(
+        ...missingName(
+          "model",
           create,
           models.map((m) => m.name),
         ),
@@ -379,7 +365,8 @@ function readReply(
       createEntry?.value ?? node,
       "unknown-model",
       `There is no model named "${name}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         name,
         models.map((m) => m.name),
       ),
@@ -449,7 +436,12 @@ function readMailFields(
     const name = isScalar(value) && typeof value.value === "string" ? value.value : undefined;
     const field = model.fields.find((f) => f.name === name);
     if (!field) {
-      ctx.error(value, "unknown-field", `${where}: ${model.name} has no field named "${name}".`);
+      ctx.error(
+        value,
+        "unknown-field",
+        `${where}: ${model.name} has no field named "${name}".`,
+        ...missingIn(model.name, "field", name ?? "", []),
+      );
       continue;
     }
     const kind = field.type.kind === "scalar" ? field.type.name : field.type.kind;
@@ -645,8 +637,8 @@ const addIncoming: Operation<{
     custom
       ? `Add incoming call ${name} (handled by code)`
       : mail
-        ? `Add incoming mail ${name} (each mail becomes ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()})`
-        : `Add incoming call ${name} (adds ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()} per call)`,
+        ? `Add incoming mail ${name} (each mail becomes ${article(humanize(create ?? "").toLowerCase())})`
+        : `Add incoming call ${name} (adds ${article(humanize(create ?? "").toLowerCase())} per call)`,
   destructive: () => false,
   apply(
     { spec },
@@ -680,11 +672,10 @@ const addIncoming: Operation<{
     )
       throw new OperationError('--id is one {path} in the call\'s JSON, like "{event.id}".');
     if (ir.incoming.some((i) => i.name === name))
-      throw new OperationError(`There is an incoming call named "${name}" already.`);
+      throw taken("incoming", name, `There is an incoming call named "${name}" already.`);
     if (Boolean(custom) === Boolean(create))
       throw new OperationError("Say --create <Model> or --custom, one of them.");
-    if (create && !ir.models.some((m) => m.name === create))
-      throw new OperationError(`There is no model named "${create}".`);
+    if (create && !ir.models.some((m) => m.name === create)) throw noSuch("model", create, ir);
     if (mail && !create)
       throw new OperationError("A mail needs --create <Model>: the record each mail becomes.");
     if (reply && !mail)
@@ -779,11 +770,11 @@ const setIncomingReply: Operation<{
   describe: ({ name, create, none }) =>
     none
       ? `Make every mail to ${name} a new record`
-      : `Add a reply to ${name}'s records as ${/^[aeiou]/i.test(create ?? "") ? "an" : "a"} ${humanize(create ?? "").toLowerCase()}`,
+      : `Add a reply to ${name}'s records as ${article(humanize(create ?? "").toLowerCase())}`,
   destructive: () => false,
   apply({ spec }, { name, create, fields, set, then, none }, ir) {
     const entry = ir.incoming.find((i) => i.name === name);
-    if (!entry) throw new OperationError(`There is no incoming call named "${name}".`);
+    if (!entry) throw noSuch("incoming", name, ir, `There is no incoming call named "${name}".`);
     if (!entry.mail) throw new OperationError(`${name} is no mail: only a mail has replies.`);
     if (none) {
       if (!entry.reply) throw new OperationError(`${name} has no reply to remove.`);
@@ -791,8 +782,7 @@ const setIncomingReply: Operation<{
       return [];
     }
     if (!create) throw new OperationError("Say --create <Model> (and --fields), or --none.");
-    if (!ir.models.some((m) => m.name === create))
-      throw new OperationError(`There is no model named "${create}".`);
+    if (!ir.models.some((m) => m.name === create)) throw noSuch("model", create, ir);
     const value = replyValue(create, fields, set, then);
     if (entry.reply) spec.set(["incoming", name, "reply"], value);
     else spec.add(["incoming", name], "reply", value);
@@ -815,7 +805,7 @@ const removeIncoming: Operation<{ name: string }> = {
   destructive: () => false,
   apply({ spec }, { name }, ir) {
     if (!ir.incoming.some((i) => i.name === name))
-      throw new OperationError(`There is no incoming call named "${name}".`);
+      throw noSuch("incoming", name, ir, `There is no incoming call named "${name}".`);
     spec.removeAndPrune(["incoming", name], 0);
     return [];
   },
@@ -830,8 +820,8 @@ export function incomingText(incoming: IncomingIR, one: (model: string) => strin
   const what = incoming.custom
     ? "its code decides what happens"
     : incoming.mail
-      ? `a mail becomes ${/^[aeiou]/i.test(thing) ? "an" : "a"} ${thing}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${/^[aeiou]/i.test(one(incoming.reply.create)) ? "an" : "a"} ${one(incoming.reply.create)}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
-      : `adds ${/^[aeiou]/i.test(thing) ? "an" : "a"} ${thing}`;
+      ? `a mail becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
+      : `adds ${article(thing)}`;
   return `When ${humanize(incoming.name).toLowerCase()} is called: ${what}, as ${incoming.as}${incoming.signed ? `; the call is signed${incoming.signed.timestamp ? " with its time" : ""}` : ""}.`;
 }
 

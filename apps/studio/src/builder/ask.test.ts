@@ -1,5 +1,33 @@
+import type { Part } from "@smithable/index";
 import { expect, test } from "vitest";
-import { feedbackRequest, followUp, peopleCommand } from "./Ask";
+import type { TraceEntry } from "../api";
+import {
+  answerFirst,
+  answerOf,
+  feedbackRequest,
+  followUp,
+  lookLine,
+  lookRequest,
+  peopleCommand,
+  threadLines,
+} from "./Ask";
+import { accessWords } from "./Ready";
+
+test("while Smith's question waits only an answer is taken; anything else asks it again (T2467)", () => {
+  const a = {
+    part: "app" as const,
+    question: "Who can use this app?",
+    chosen: "Invited people",
+    options: ["Invited people", "Anyone with the link"],
+  };
+  expect(answerOf(a, "Keep it.")).toBe("Invited people");
+  expect(answerOf(a, "anyone with the link")).toBe("Anyone with the link");
+  expect(answerOf(a, "Invited people!")).toBe("Invited people");
+  expect(answerOf(a, "Add a date to orders")).toBeUndefined();
+  expect(answerFirst("Who can use this app? Invited people. Anyone with the link")).toBe(
+    "Please answer my question first. Who can use this app? Invited people. Anyone with the link",
+  );
+});
 
 test("words that lean on the last request go with it; anything else stands alone", () => {
   const asked = { text: "Add a date to orders", at: Date.now(), question: false };
@@ -45,4 +73,95 @@ test("Smith opens Leave feedback by rule, with the words after feedback:", () =>
   expect(feedbackRequest("Feedback: the list is slow")).toBe("the list is slow");
   expect(feedbackRequest("Add a feedback model")).toBeUndefined();
   expect(feedbackRequest("feedback")).toBeUndefined();
+});
+
+test("the thread answers only what was asked of Smith; a change made with Studio's controls stays in the history (T2367)", () => {
+  const entry = (n: number, description: string, more: Partial<TraceEntry> = {}): TraceEntry =>
+    ({
+      id: `c${n}`,
+      description,
+      at: `2026-12-05T20:0${n}:00.000Z`,
+      engine: "generator",
+      tokens: 0,
+      undone: false,
+      isUndo: false,
+      files: [],
+      rewritten: [],
+      snapshot: false,
+      number: n,
+      ...more,
+    }) as TraceEntry;
+  const trace = [
+    entry(5, "Undid: Set what reminder carries", { isUndo: true, undoes: 4 }),
+    entry(4, "Set what reminder carries"),
+    entry(3, "Undid: Add field phone", { isUndo: true, undoes: 2 }),
+    entry(2, "Add field phone", { request: "add a phone to customers", undone: true }),
+    entry(1, "Set the hero's layout"),
+  ];
+  expect(threadLines(trace, []).map((l) => l.reply)).toEqual([
+    "Add field phone (undone)",
+    "Undid: Add field phone",
+  ]);
+});
+
+test("a change of the look that names nothing opens the look's controls, by rule; one that names a value is proposed (Johan, 2026-12-05)", () => {
+  // The chips Smith offered, joined to the last request as Studio sends them on.
+  expect(
+    lookRequest("I want to make a change (Change the app's look or theme) (Change the font)"),
+  ).toBe("font");
+  expect(lookRequest("Change the font")).toBe("font");
+  expect(lookRequest("I want a different theme")).toBe("theme");
+  expect(lookRequest("can you change the pictures?")).toBe("pictures");
+  expect(lookRequest("change the colours")).toBe("colours");
+  expect(lookRequest("change the look")).toBe("look");
+  // A value named: a proposal, not the controls.
+  expect(lookRequest("change the font to Inter")).toBeUndefined();
+  expect(lookRequest("use the dusk theme")).toBeUndefined();
+  expect(lookRequest("change the colours to blue")).toBeUndefined();
+  expect(lookRequest("change the font size to 18px")).toBeUndefined();
+  expect(lookRequest("make the font bigger")).toBeUndefined();
+  expect(lookRequest("Change the font to semibold")).toBeUndefined();
+  expect(lookRequest("change the font to extra small")).toBeUndefined();
+  expect(lookRequest("change the theme to my brand's")).toBeUndefined();
+  expect(lookRequest("change the font to something else")).toBe("font");
+  expect(lookRequest("change the illustrations to woodcuts")).toBeUndefined();
+  expect(lookRequest("change the illustrations to a new woodcut")).toBeUndefined();
+  expect(lookRequest("change the illustrations to something else")).toBe("pictures");
+  expect(lookRequest("change the illustrations to a new one")).toBe("pictures");
+  expect(lookRequest("change the font to another one")).toBe("font");
+  expect(lookRequest("change the typography to something else")).toBe("font");
+  expect(lookRequest("I'd like to change the font")).toBe("font");
+  expect(lookRequest("I’d like a different theme")).toBe("theme");
+  expect(lookRequest("make the header #2563eb")).toBeUndefined();
+  // A word of the look that is not the request's object: another request (Fable's read).
+  expect(lookRequest("add a new page with photos of the team")).toBeUndefined();
+  expect(lookRequest("add another picture field to products")).toBeUndefined();
+  expect(lookRequest("change the title of the photos page")).toBeUndefined();
+  expect(lookRequest("update the style field on products")).toBeUndefined();
+  expect(lookRequest("set the design page as home")).toBeUndefined();
+  expect(lookRequest("change the look of the app")).toBe("look");
+  // Not about the look, or not a change.
+  expect(lookRequest("add a phone field to customers")).toBeUndefined();
+  expect(lookRequest("which font does the app use?")).toBeUndefined();
+  expect(lookLine("font")).toMatch(/Font/);
+});
+
+test("who can do what is said by rule from the parts the short presentation leaves out", () => {
+  const part = (p: Part["part"], text: string): Part => ({
+    part: p,
+    text,
+    concepts: [],
+    expression: "happy",
+  });
+  expect(
+    accessWords([
+      part("app", "This is X."),
+      part("roles", "Roles."),
+      part("visitors", "Visitors."),
+      part("signedIn", "Signed in."),
+    ]),
+  ).toBe("Roles. Visitors. Signed in.");
+  expect(accessWords([part("app", "This is X.")])).toBe(
+    "Nothing in the app says yet who can do what.",
+  );
 });

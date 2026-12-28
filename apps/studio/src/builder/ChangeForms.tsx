@@ -1,19 +1,15 @@
 // What the Builder's forms share: how an operation is run, and a field's shape as controls
 // (the field form in Behavior). Adding a kind of record, a page or an action is the creation
 // wizard's (Wizard.tsx, docs/design/studio-v3.md §4).
-import {
-  defaultColumns,
-  type FieldIR,
-  humanize,
-  identifier,
-  pageModel,
-  typeKey,
-} from "@smithable/core";
+import { type FieldIR, formatFormula, humanize, identifier, typeKey } from "@smithable/core";
 import { useState } from "react";
-import type { Spec } from "../engine";
+import type { OperationEnvelope } from "../api";
+import { useCodeModeOn } from "../code-jump";
 import { Button, Check, Input, Label, Select } from "../ui";
+import { KINDS } from "./field-kinds";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
+import { distinctWords } from "./spec-form";
 import { UNIQUE, type UniqueChoice, uniqueOf, uniqueRule } from "./unique";
 
 /**
@@ -25,34 +21,31 @@ export type Run = (
   args: Record<string, unknown>,
   confirm?: boolean,
   file?: { path: string; data: string },
+  envelope?: OperationEnvelope,
+  options?: { fromGuide?: boolean; onRead?: (read: number) => void },
 ) => Promise<boolean>;
 
-const KINDS: [string, string][] = [
-  ["string", "Text"],
-  ["text", "Long text"],
-  ["markdown", "Formatted text"],
-  ["picture", "Picture"],
-  ["pictures", "Pictures"],
-  ["file", "File"],
-  ["files", "Files"],
-  ["int", "Whole number"],
-  ["decimal", "Number"],
-  ["money", "Amount"],
-  ["bool", "Yes or no"],
-  ["date", "Date"],
-  ["datetime", "Date and time"],
-  ["email", "Email address"],
-  ["phone", "Phone number"],
-  ["url", "Web address"],
-  ["choice", "One of a list…"],
-  ["relation", "A link to…"],
-];
+/** How a sample record's value is written, for the kinds a person could write in several ways. */
+const SAMPLE_HINTS: Record<string, string> = {
+  bool: "yes or no",
+  date: "a date, like 2026-10-05",
+  datetime: "a date and time, like 2026-10-05 08:00",
+  relation: "the title of a sample record it links to",
+};
 
 /** A field as written in the spec's shorthand, e.g. "email! unique" or "a | b". */
 export function shorthandOf(field: FieldIR): string {
   const type = field.type.kind === "choice" ? field.type.values.join(" | ") : typeKey(field.type);
   const required = field.required && field.type.kind !== "choice" ? "!" : "";
-  return `${type}${required}${field.unique ? " unique" : ""}${field.default !== undefined && field.type.kind !== "choice" ? ` = ${field.default}` : ""}`;
+  const fallback = defaultOf(field);
+  return `${type}${required}${field.unique ? " unique" : ""}${fallback && field.type.kind !== "choice" ? ` = ${fallback}` : ""}`;
+}
+
+/** A field's default as the spec writes it: a value, ME() or a formula such as TODAY(); "" for none. */
+function defaultOf(field: FieldIR): string {
+  if (field.defaultMe) return "ME()";
+  if (field.defaultFormula) return formatFormula(field.defaultFormula);
+  return field.default === undefined ? "" : String(field.default);
 }
 
 /** What a field form edits: the kind of value and its modifiers. */
@@ -66,11 +59,15 @@ interface FieldShape {
   rest?: string;
 }
 
+/** A field's choices in words, as a person types them. */
+const choiceWords = (values: string[]): string[] =>
+  distinctWords(values).map((w, i) => (w === values[i] ? w : w.toLowerCase()));
+
 function shapeOf(field: FieldIR): FieldShape {
   const t = field.type;
   return {
     kind: t.kind === "scalar" ? t.name : t.kind,
-    values: t.kind === "choice" ? t.values.join(", ") : "",
+    values: t.kind === "choice" ? choiceWords(t.values).join(", ") : "",
     target: t.kind === "relation" ? t.model : "",
     required: field.required,
     unique: uniqueOf(field.unique),
@@ -103,16 +100,22 @@ function parseShape(type: string, models: string[]): FieldShape {
 }
 
 /**
- * A shape's choice values as the spec writes them: a value the field has, or one already written
- * as one word, as it is; anything else as fields' names are made ("in progress" → inProgress).
+ * A shape's choice values as the spec writes them: a value the field has, by its name or its
+ * words, or one already written as one word, as it is; anything else as fields' names are made ("in progress" → inProgress).
  */
-function choiceValues(shape: FieldShape, field?: FieldIR): string[] {
+export function choiceValues(shape: Pick<FieldShape, "values">, field?: FieldIR): string[] {
   const kept = field?.type.kind === "choice" ? field.type.values : [];
+  const said = choiceWords(kept);
   return shape.values
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean)
-    .map((v) => (kept.includes(v) || /^[A-Za-z][A-Za-z0-9]*$/.test(v) ? v : identifier(v)));
+    .map(
+      (v) =>
+        kept.find((k) => k === v) ??
+        kept[said.indexOf(v.toLowerCase())] ??
+        (/^[A-Za-z][A-Za-z0-9]*$/.test(v) ? v : identifier(v)),
+    );
 }
 
 /** The spec's shorthand for a shape, e.g. "email! unique" or "draft | sent". */
@@ -147,7 +150,7 @@ function FieldShapeControls({
             set({
               kind: e.target.value,
               target: shape.target || (models[0] ?? ""),
-              ...(["picture", "pictures", "file", "files"].includes(e.target.value)
+              ...(["picture", "pictures", "file", "files", "sound"].includes(e.target.value)
                 ? { unique: "no" as const, rest: "" }
                 : {}),
             })
@@ -187,7 +190,7 @@ function FieldShapeControls({
           />
         </div>
       )}
-      {!["choice", "picture", "pictures", "file", "files"].includes(shape.kind) && (
+      {!["choice", "picture", "pictures", "file", "files", "sound"].includes(shape.kind) && (
         <Label
           text="Unique"
           hint="No two records with the same value here: among one owner's records, in the whole app, or as who may read them says"
@@ -206,17 +209,13 @@ function FieldShapeControls({
 
 /** A note under a form: the change it will make, or (in Studio) what it writes in the spec. */
 function SpecNote({ label, text }: { label: string; text: string }) {
-  return text ? (
+  const codeMode = useCodeModeOn();
+  return text && codeMode ? (
     <p className="text-xs text-quiet">
       {label} <code className="rounded bg-subtle px-1">{text}</code>
     </p>
   ) : null;
 }
-
-/** Operations whose form can hold everything a proposal gives them (the change box → the Change tab). */
-export const PREFILLED = ["addField", "changeField", "renameField", "removeField", "addPage"];
-
-export type Prefill = { op: string; args: Record<string, unknown> };
 
 function Submit({ label, disabled }: { label: string; disabled?: boolean }) {
   return (
@@ -252,26 +251,12 @@ function Form({
   );
 }
 
-/**
- * A kind of record's list page and the columns it shows now: those its look names, or the ones
- * the app picks (core's defaultColumns).
- */
-export function listOf(
-  spec: Spec,
-  modelName: string,
-): { page: string; columns: string[]; chosen: boolean } | undefined {
-  const page = spec.ir?.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === modelName);
-  const model = spec.ir?.models.find((m) => m.name === modelName);
-  if (!page || !model) return undefined;
-  const chosen = spec.ux?.pages[page.id]?.columns;
-  return { page: page.id, columns: chosen ?? defaultColumns(model), chosen: Boolean(chosen) };
-}
-
 export function FieldShapeForm({
   field,
   models,
   type: proposed,
   describe,
+  samples = [],
   run,
   rule,
 }: {
@@ -281,8 +266,13 @@ export function FieldShapeForm({
   type?: string;
   /** The change in plain words (Builder); without it, the spec's shorthand (Studio). */
   describe?: (type: string) => string;
-  /** The new type, and for a choice field what records holding a value that goes get ("old=new"). */
-  run: (type: string, renames: string[]) => Promise<boolean>;
+  /** The model's sample records (samples/<Model>.yml), which a required field needs a value in too. */
+  samples?: Record<string, unknown>[];
+  /**
+   * The new type, for a choice field what records holding a value that goes get ("old=new"), and
+   * what the sample records without a value get.
+   */
+  run: (type: string, renames: string[], samples?: string) => Promise<boolean>;
   /** setFieldRules --unique, for where a value is unique (owner or app): the field's own key. */
   rule: (unique: string) => Promise<boolean>;
 }) {
@@ -290,6 +280,7 @@ export function FieldShapeForm({
     proposed ? parseShape(proposed, models) : shapeOf(field),
   );
   const [becomes, setBecomes] = useState<Record<string, string>>({});
+  const [forSamples, setForSamples] = useState("");
   // What the person changed here and has not written yet.
   const [touched, setTouched] = useState<(keyof FieldShape)[]>([]);
   const edit = (next: FieldShape) => {
@@ -318,6 +309,15 @@ export function FieldShapeForm({
   const type = shorthand(shape, field);
   // A choice value that goes: the records and samples holding it get one of the new ones.
   const values = shape.kind === "choice" ? choiceValues(shape, field) : [];
+  // Each as the form writes it, so what is offered reads as what was typed (T3272).
+  const typed = shape.values
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const choiceLabel = (v: string) => {
+    const had = field.type.kind === "choice" ? field.type.values : [];
+    return choiceWords(had)[had.indexOf(v)] ?? v;
+  };
   const gone =
     shape.kind === "choice" && field.type.kind === "choice"
       ? field.type.values.filter((v) => !values.includes(v))
@@ -325,6 +325,16 @@ export function FieldShapeForm({
   const renames = gone.map(
     (v) => `${v}=${becomes[v] ?? (field.required ? (values[0] ?? "") : "")}`,
   );
+  // Made required without a default: the sample records without a value need one. One value cannot
+  // stand in several records of a unique field, nor a picture or a person in any: refused, with why.
+  const without = samples.filter((row) => (row[field.name] ?? null) === null).length;
+  const asksSamples =
+    shape.required &&
+    !field.required &&
+    !type.includes(" = ") &&
+    !["choice", "picture", "pictures", "file", "files", "sound"].includes(shape.kind) &&
+    !(shape.kind === "relation" && shape.target === "User") &&
+    (shape.unique === "no" ? without > 0 : without === 1);
   return (
     <Form
       onSubmit={async () => {
@@ -334,25 +344,39 @@ export function FieldShapeForm({
           shorthand({ ...shape, unique: "no" }, field) ===
           shorthand({ ...shapeOf(field), unique: "no" }, field);
         if (unique && same && !renames.length) return rule(unique);
-        const changed = await run(type, renames);
+        const changed = await run(type, renames, asksSamples ? forSamples.trim() : undefined);
         return changed && unique ? rule(unique) : changed;
       }}
     >
       <FieldShapeControls shape={shape} onChange={edit} models={models} />
       {gone.map((v) => (
-        <Label key={v} text={`Records with “${v}” get`}>
+        <Label key={v} text={`Records with “${choiceLabel(v)}” get`}>
           <Select
-            aria-label={`Records with ${v} get`}
+            aria-label={`Records with ${choiceLabel(v)} get`}
             value={becomes[v] ?? (field.required ? (values[0] ?? "") : "")}
             onChange={(e) => setBecomes({ ...becomes, [v]: e.target.value })}
-            options={[...(field.required ? [] : [["", "nothing"] as [string, string]]), ...values]}
+            options={[
+              ...(field.required ? [] : [["", "nothing"] as [string, string]]),
+              ...values.map((to, i): [string, string] => [to, typed[i] ?? to]),
+            ]}
           />
         </Label>
       ))}
-      {describe ? (
+      {asksSamples && (
+        <Label
+          text="Sample records without a value get"
+          hint={`${without} of the ${samples.length} sample records ${without === 1 ? "has" : "have"} none, and a required field needs one${SAMPLE_HINTS[shape.kind] ? `: ${SAMPLE_HINTS[shape.kind]}` : ""}.`}
+        >
+          <Input
+            aria-label="Sample records without a value get"
+            required
+            value={forSamples}
+            onChange={(e) => setForSamples(e.target.value)}
+          />
+        </Label>
+      )}
+      {describe && (
         <SpecNote label="Will read:" text={type === shorthandOf(field) ? "" : describe(type)} />
-      ) : (
-        <SpecNote label="In the spec:" text={`${field.name}: ${type}`} />
       )}
       {/* Where it is unique is no part of the shorthand: a change of it alone is a change too. */}
       <Submit

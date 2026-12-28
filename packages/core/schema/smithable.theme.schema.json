@@ -105,6 +105,58 @@
             "Bungee",
             "Chivo"
           ]
+        },
+        "brand": {
+          "enum": [
+            "Inter",
+            "Nunito Sans",
+            "Source Sans 3",
+            "Source Serif 4",
+            "Fraunces",
+            "Archivo Narrow",
+            "DM Sans",
+            "Outfit",
+            "Hanken Grotesk",
+            "Instrument Sans",
+            "Mona Sans",
+            "Bricolage Grotesque",
+            "Oswald",
+            "Big Shoulders Display",
+            "Instrument Serif",
+            "Young Serif",
+            "Newsreader",
+            "Bodoni Moda",
+            "Zilla Slab",
+            "JetBrains Mono",
+            "Bungee",
+            "Chivo"
+          ]
+        },
+        "cards": {
+          "enum": [
+            "Inter",
+            "Nunito Sans",
+            "Source Sans 3",
+            "Source Serif 4",
+            "Fraunces",
+            "Archivo Narrow",
+            "DM Sans",
+            "Outfit",
+            "Hanken Grotesk",
+            "Instrument Sans",
+            "Mona Sans",
+            "Bricolage Grotesque",
+            "Oswald",
+            "Big Shoulders Display",
+            "Instrument Serif",
+            "Young Serif",
+            "Newsreader",
+            "Bodoni Moda",
+            "Zilla Slab",
+            "JetBrains Mono",
+            "Bungee",
+            "Chivo"
+          ]
         }
       }
     },
@@ -137,6 +189,12 @@
           "enum": [
             "start",
             "center"
+          ]
+        },
+        "leading": {
+          "enum": [
+            "regular",
+            "tight"
           ]
         },
         "weight": {
@@ -589,6 +647,28 @@
                 "subtle",
                 "underline"
               ]
+            },
+            "menu": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "placement": {
+                  "enum": [
+                    "auto",
+                    "top",
+                    "side",
+                    "none"
+                  ]
+                },
+                "tone": {
+                  "enum": [
+                    "match",
+                    "plain",
+                    "soft",
+                    "contrast"
+                  ]
+                }
+              }
             }
           }
         },
@@ -621,6 +701,18 @@
                       "enum": [
                         "none",
                         "hero"
+                      ]
+                    },
+                    "look": {
+                      "enum": [
+                        "none",
+                        "translucent",
+                        "own-design",
+                        "seamless-line",
+                        "translucent-own",
+                        "flat-tint",
+                        "flat-contrast",
+                        "floating-glass"
                       ]
                     }
                   }
@@ -796,6 +888,18 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold",
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
+                  ]
                 }
               }
             },
@@ -843,10 +947,20 @@
                     "right"
                   ]
                 },
+                "phoneFocal": {
+                  "enum": [
+                    "center",
+                    "top",
+                    "bottom",
+                    "left",
+                    "right"
+                  ]
+                },
                 "overlay": {
                   "enum": [
                     "brand",
-                    "dark"
+                    "dark",
+                    "paper"
                   ]
                 },
                 "eyebrow": {
@@ -859,6 +973,25 @@
                   "enum": [
                     "auto",
                     "full"
+                  ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold",
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }
@@ -890,6 +1023,13 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
+                  ]
                 }
               }
             },
@@ -910,7 +1050,8 @@
                     "list",
                     "grid",
                     "ledger",
-                    "week"
+                    "week",
+                    "dates"
                   ]
                 },
                 "columns": {
@@ -928,6 +1069,19 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }
@@ -957,6 +1111,13 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
+                  ]
                 }
               }
             },
@@ -977,6 +1138,13 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }
@@ -1002,6 +1170,12 @@
                   "enum": [
                     1,
                     2
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
                   ]
                 },
                 "band": {
@@ -1084,6 +1258,18 @@
                     "inverse",
                     "primary"
                   ]
+                },
+                "field": {
+                  "enum": [
+                    "none",
+                    "aurora",
+                    "rays-soft",
+                    "rays-bold",
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
+                  ]
                 }
               }
             },
@@ -1104,6 +1290,13 @@
                     "muted",
                     "inverse",
                     "primary"
+                  ]
+                },
+                "cards": {
+                  "enum": [
+                    "none",
+                    "glass-frosted",
+                    "glass-clear"
                   ]
                 }
               }

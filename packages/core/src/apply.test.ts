@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { parse } from "yaml";
 import {
   applyOperation,
   applyOperations,
@@ -9,14 +10,19 @@ import {
 } from "./apply.js";
 import { validateSpec } from "./spec.js";
 
+// The CRM without its saved query, timer and mail: these tests add their own.
 const files = {
-  spec: Object.values(
-    import.meta.glob("../../../examples/crm/smithable.yml", {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    }),
-  )[0] as string,
+  spec: (
+    Object.values(
+      import.meta.glob("../../../examples/crm/smithable.yml", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      }),
+    )[0] as string
+  )
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, ""),
   content: Object.values(
     import.meta.glob("../../../examples/crm/smithable.content.yml", {
       query: "?raw",
@@ -454,6 +460,20 @@ test("setFavorites and setContact add, change and remove a page's favorites and 
     added: [],
     removed: ["    contact: accountManager"],
   });
+  // Kept only: the app's outgoing entry tells of it.
+  const kept = applyOperation(
+    {
+      ...files,
+      spec: files.spec.replace(
+        "\nmodels:\n",
+        "\nmodels:\n  Request:\n    fields: { name: string!, email: email!, message: text! }\n",
+      ),
+    },
+    "setContact",
+    { page: "customers", keep: "Request" },
+  );
+  if (!kept.ok) throw new Error(kept.message);
+  expect(kept.files.spec).toMatch(/contact: \{ keep: Request \}|contact:\n {6}keep: Request/);
   // Not a user field; no such page.
   expect(apply("setContact", ["customers", "name"])).toMatchObject({ ok: false });
   expect(apply("setFavorites", ["nowhere"])).toMatchObject({ ok: false });
@@ -662,8 +682,20 @@ test("setText changes, adds and restores visible texts; the content file decides
   const added = set(["models", "Customer", "fields", "email", "label"], "E-mail");
   expect(added.ok && added.files.content).toMatch(/email:\n\s+label: E-mail/);
   const restored = set(["pages", "orders", "subtitle"], "");
+  expect(restored).toMatchObject({ ok: true });
   expect(restored.ok && restored.files.content).not.toContain("Every order and where it stands.");
   expect(set(["pages", "nowhere", "title"], "Hi").ok).toBe(false);
+  // Only the text may be empty: one left out, or an empty argument elsewhere, is still missing.
+  expect(applyOperation(files, "setText", { path: ["pages", "orders", "subtitle"] })).toMatchObject(
+    {
+      ok: false,
+      message: 'setText: "text" is missing.',
+    },
+  );
+  expect(applyOperation(files, "setIcon", { page: "customers", icon: "" })).toMatchObject({
+    ok: false,
+    message: 'setIcon: "icon" is missing.',
+  });
   // Without a content file, one is made only when a text is set.
   const bare = { spec: files.spec, auth: files.auth };
   const first = set(["pages", "customers", "title"], "Clients", bare);
@@ -681,7 +713,12 @@ test("setText changes a landing section's list texts in place, by their position
   const [spec, auth, content] = ["", ".auth", ".content"].map(
     (s) => raw[`../../../examples/invoicing/smithable${s}.yml`] as string,
   );
-  const invoicing = { spec: spec as string, auth: auth as string, content };
+  // Exercise a generated library picture even when the starter ships a photograph.
+  const invoicing = {
+    spec: spec as string,
+    auth: auth as string,
+    content: content?.replace("kind: photograph", "generated: true"),
+  };
   const set = (path: string, text: string) =>
     applyOperation(invoicing, "setText", { path: path.split("."), text });
   const question = set("pages.home.faq.items.1.question", "Who sees my invoices?");
@@ -940,8 +977,14 @@ const specs = import.meta.glob("../../../examples/*/smithable.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
+// Without what a test here adds or removes itself: the CRM's query, the invoice's duplicate.
 const example = (name: string) => ({
-  spec: specs[`../../../examples/${name}/smithable.yml`] as string,
+  spec: (specs[`../../../examples/${name}/smithable.yml`] as string)
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, "")
+    .replace(/^ {2}duplicate:\n(?: {4}.*\n)+/m, "")
+    .replace(", duplicate]", "]")
+    .replace(/^ {6}daysOverdue: .*\n/m, ""),
 });
 
 test("a rename follows into formulas, their examples, dashboard tiles and onboarding steps", () => {
@@ -1151,7 +1194,7 @@ describe("standard actions", () => {
       action: "cancelOrder",
       on: "Order",
       when: { status: "placed | shipped" },
-      set: { status: "canceled", total: "0" },
+      set: { status: "cancelled", total: "0" },
     });
 
   test("addAction with on and set adds a standard action and puts it on the model's crud page", () => {
@@ -1159,7 +1202,7 @@ describe("standard actions", () => {
     if (!result.ok) throw new Error(result.message);
     expect(result.description).toBe("Add the standard action cancelOrder");
     expect(result.files.spec).toContain(
-      "  cancelOrder:\n    on: Order\n    when:\n      status: [placed, shipped]\n    set:\n      status: canceled\n      total: 0\n",
+      "  cancelOrder:\n    on: Order\n    when:\n      status: [placed, shipped]\n    set:\n      status: cancelled\n      total: 0\n",
     );
     expect(result.files.spec).toMatch(
       / {2}orders:\n {4}crud: Order\n {4}search: \[number, customer\]\n {4}filters: \[status\]\n {4}sortable: \[placedAt, total, number\]\n {4}actions: \[cancelOrder\]/,
@@ -1170,8 +1213,8 @@ describe("standard actions", () => {
     const op = findOperation("addAction");
     if (!op) throw new Error("addAction");
     expect(
-      parseOperationArgs(op, ["archive", "--on", "Order", "--set", "status=canceled"]),
-    ).toMatchObject({ action: "archive", on: "Order", set: { status: "canceled" } });
+      parseOperationArgs(op, ["archive", "--on", "Order", "--set", "status=cancelled"]),
+    ).toMatchObject({ action: "archive", on: "Order", set: { status: "cancelled" } });
     // Repeated pairs add up, and a formula's commas stay in the formula.
     expect(
       parseOperationArgs(op, [
@@ -1191,12 +1234,12 @@ describe("standard actions", () => {
       applyOperation(files, "addAction", {
         action: "x",
         on: "Order",
-        set: { status: "canceled" },
+        set: { status: "cancelled" },
         input: { why: "text" },
       }),
     ).toMatchObject({ ok: false, message: expect.stringContaining("no input") });
     expect(
-      applyOperation(files, "addAction", { action: "x", on: "Ordr", set: { status: "canceled" } }),
+      applyOperation(files, "addAction", { action: "x", on: "Ordr", set: { status: "cancelled" } }),
     ).toMatchObject({ ok: false, message: 'There is no model named "Ordr".' });
     expect(
       applyOperation(files, "addAction", { action: "x", on: "Order", set: { status: "lost" } }),
@@ -1218,7 +1261,7 @@ describe("standard actions", () => {
       to: "amount",
     });
     if (!renamed.ok) throw new Error(renamed.message);
-    expect(renamed.files.spec).toContain("    set:\n      status: canceled\n      amount: 0\n");
+    expect(renamed.files.spec).toContain("    set:\n      status: cancelled\n      amount: 0\n");
     expect(renamed.files.spec).toContain("      amount: (amount * 0.5)\n");
   });
 
@@ -1233,7 +1276,7 @@ describe("standard actions", () => {
       applyOperation(project, "changeField", {
         model: "Order",
         field: "status",
-        type: "draft | placed | canceled",
+        type: "draft | placed | cancelled",
       }),
     ).toMatchObject({ ok: false, message: expect.stringContaining('The action "cancelOrder"') });
   });
@@ -1525,6 +1568,22 @@ test("removePage takes the page off a landing hero too, and says so", () => {
   expect(removed.files.spec).toContain("hero: { button: schedule, shortcuts: [schedule] }");
 });
 
+test("removePage takes a home page whose own hero leads to a section of it (T5994)", () => {
+  const home = (landing: string) => ({
+    spec: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n${landing}  items:\n    crud: Item\n    search: [name]\n`,
+  });
+  for (const landing of [
+    "      hero: { secondButton: { section: faq } }\n      faq:\n",
+    "      hero: { button: items }\n      faq:\n      footer: # who is behind it\n",
+  ]) {
+    const removed = applyOperation(home(landing), "removePage", { page: "home" });
+    if (!removed.ok) throw new Error(removed.message);
+    expect(removed.files.spec).toMatch(
+      /pages:\n {2}items:\n {4}crud: Item\n {4}search: \[name\]\n$/,
+    );
+  }
+});
+
 test("removePage takes the page off a hero's button, in either style, and keeps the hero", () => {
   const files = (landing: string) => ({
     spec: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n${landing}  items: { crud: Item }\n  catalog: { crud: Item, route: /catalog }\n  sale:\n    route: /sale\n    landing:\n      callToAction: { button: catalog }\n`,
@@ -1570,7 +1629,7 @@ test("changeField says what records holding a choice value that goes get instead
   const result = applyOperation(files, "changeField", {
     model: "Order",
     field: "status",
-    type: "draft | placed | onItsWay | canceled",
+    type: "draft | placed | onItsWay | cancelled",
     renames: ["shipped=onItsWay"],
   });
   if (!result.ok) throw new Error(result.message);
@@ -1582,7 +1641,7 @@ test("changeField says what records holding a choice value that goes get instead
     applyOperation(files, "changeField", {
       model: "Order",
       field: "status",
-      type: "draft | placed | canceled",
+      type: "draft | placed | cancelled",
       renames: ["lost=placed"],
     }),
   ).toMatchObject({ ok: false, message: expect.stringContaining('has no value "lost"') });
@@ -1590,7 +1649,7 @@ test("changeField says what records holding a choice value that goes get instead
     applyOperation(files, "changeField", {
       model: "Order",
       field: "status",
-      type: "draft | placed | canceled",
+      type: "draft | placed | cancelled",
       renames: ["shipped=gone"],
     }),
   ).toMatchObject({
@@ -1599,21 +1658,45 @@ test("changeField says what records holding a choice value that goes get instead
   });
 });
 
+test("changeField mapping three values onto one: the look and the texts have that value once, the first's (T3262)", () => {
+  const ux =
+    "smithableUx: 0.1\ntones:\n  Order.status:\n    draft: neutral\n    placed: warning\n    shipped: success\n    cancelled: danger\n";
+  const content =
+    "smithableContent: 0.1\nmodels:\n  Order:\n    fields:\n      status:\n        values:\n          draft: Draft\n          placed: Placed\n          shipped: Shipped\n          cancelled: Canceled\n";
+  const result = applyOperation({ ...files, ux, content }, "changeField", {
+    model: "Order",
+    field: "status",
+    type: "open | cancelled",
+    // Listed in the other order: the file's order decides, not the renames'.
+    renames: ["shipped=open", "placed=open", "draft=open"],
+  });
+  if (!result.ok) throw new Error(result.message);
+  // Each parses (duplicate keys throw) with the new value once, keeping the first mapped value's.
+  expect(parse(result.files.ux ?? "").tones["Order.status"]).toEqual({
+    open: "neutral",
+    cancelled: "danger",
+  });
+  expect(parse(result.files.content ?? "").models.Order.fields.status.values).toEqual({
+    open: "Draft",
+    cancelled: "Canceled",
+  });
+});
+
 test("changeField refuses renames that cannot be done as written", () => {
   const change = (type: string, renames: string[]) =>
     applyOperation(files, "changeField", { model: "Order", field: "status", type, renames });
   // A field that must have a value: its records cannot be left empty.
-  expect(change("draft | placed | canceled", ["shipped="])).toMatchObject({
+  expect(change("draft | placed | cancelled", ["shipped="])).toMatchObject({
     ok: false,
     message: expect.stringContaining("must have a value"),
   });
   // No "=": not read as leaving them empty.
-  expect(change("draft | placed | canceled", ["shipped"])).toMatchObject({
+  expect(change("draft | placed | cancelled", ["shipped"])).toMatchObject({
     ok: false,
     message: expect.stringContaining("write it as old=new"),
   });
   // A value that stays keeps its records.
-  expect(change("draft | placed | shipped | canceled", ["draft=placed"])).toMatchObject({
+  expect(change("draft | placed | shipped | cancelled", ["draft=placed"])).toMatchObject({
     ok: false,
     message: expect.stringContaining("stays one of"),
   });
@@ -1862,6 +1945,16 @@ test("setHeroButtons sets the pages a hero's buttons open, a second one beside t
     secondButton: "none",
   });
   expect(none.ok && none.files.spec).toContain("hero: { button: overview }");
+  const hidden = applyOperation(set.files, "setHeroButtons", { page: "home", button: "none" });
+  if (!hidden.ok) throw new Error(hidden.message);
+  expect(hidden.files.spec).toContain("hero: { button: false, secondButton: clients }");
+  const restored = applyOperation(hidden.files, "setHeroButtons", {
+    page: "home",
+    button: "overview",
+  });
+  expect(restored.ok && restored.files.spec).toContain(
+    "hero: { button: overview, secondButton: clients }",
+  );
   // A renamed page is followed; a removed one takes the button with it.
   const renamed = applyOperation({ ...invoicing, ...set.files }, "renamePage", {
     from: "clients",
@@ -1926,15 +2019,15 @@ test("setSectionPicture replaces, keeps the alt of, and removes a section's own 
   const invoicing = { spec: spec as string, auth: auth as string, content };
   const picture = (args: Record<string, string>) =>
     applyOperation(invoicing, "setSectionPicture", { page: "home", section: "hero", ...args });
-  // Another file keeps what the picture was said to show, and loses the library's mark.
+  // Another file keeps what the picture was said to show, and loses the library's picture kind.
   const mine = picture({ src: "images/hero-mine.webp" });
   expect(mine.ok && mine.files.content).toContain(
-    "src: images/hero-mine.webp\n        alt: A calculator, receipts and a laptop on a wooden desk\n",
+    "src: images/hero-mine.webp\n        alt: A calculator and pen on printed figures with highlighted entries\n",
   );
-  expect(mine.ok && mine.files.content).not.toMatch(/hero-mine\.webp\n.*\n\s*generated/);
-  // The same file with new words keeps its mark.
+  expect(mine.ok && mine.files.content).not.toMatch(/hero-mine\.webp\n.*\n\s*(generated|kind)/);
+  // The same file with new words keeps its kind.
   const said = picture({ src: "images/hero.webp", alt: "A desk" });
-  expect(said.ok && said.files.content).toMatch(/hero\.webp\n\s*alt: A desk\n\s*generated: true/);
+  expect(said.ok && said.files.content).toMatch(/hero\.webp\n\s*alt: A desk\n\s*kind: photograph/);
   // No src removes it; the hero is then shown without a picture.
   const gone = picture({});
   expect(gone.ok && gone.files.content).not.toContain("hero.webp");

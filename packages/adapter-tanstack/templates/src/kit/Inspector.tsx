@@ -6,10 +6,12 @@
 import { useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
 import { Input } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
 import type { Answer, Step } from "./assistant.server";
 import { dayText, instantText } from "./format";
+import { refusalText } from "./refusal";
 import { SoundControls } from "./SoundControls";
 import { w } from "./words";
 
@@ -42,17 +44,14 @@ export function Inspector({
       setAsked((list) => [{ question: q, role, answer }, ...list]);
       setQuestion("");
     } catch (error) {
-      setAsked((list) => [
-        { question: q, role, failed: error instanceof Error ? error.message : String(error) },
-        ...list,
-      ]);
+      setAsked((list) => [{ question: q, role, failed: refusalText(error, w.tryAgain) }, ...list]);
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-6">
-      <form onSubmit={submit} className="space-y-2">
+      <form method="post" onSubmit={submit} className="space-y-2">
         <div className="flex flex-col gap-2 sm:flex-row">
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{w.as}</span>
@@ -84,23 +83,21 @@ export function Inspector({
       </form>
       <ol className="space-y-4">
         {asked.map((a, i) => (
-          <li
-            key={`${asked.length - i}`}
-            data-answer
-            className="space-y-3 rounded-lg border border-border bg-card p-4"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-medium">{a.question}</p>
-              <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                {w.asRole(roles.find((r) => r.value === a.role)?.label ?? a.role)}
-                {a.answer?.source === "records" && (
-                  <Badge variant="success">{w.fromYourRecords}</Badge>
-                )}
-                {a.answer?.source === "ai" && <Badge>{w.ai}</Badge>}
-              </span>
-            </div>
-            {a.failed && <p className="text-sm text-destructive">{a.failed}</p>}
-            {a.answer && <Shown answer={a.answer} />}
+          <li key={`${asked.length - i}`} data-answer>
+            <Card className="space-y-3 p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="font-medium">{a.question}</p>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {w.asRole(roles.find((r) => r.value === a.role)?.label ?? a.role)}
+                  {a.answer?.source === "records" && (
+                    <Badge variant="success">{w.fromYourRecords}</Badge>
+                  )}
+                  {a.answer?.source === "ai" && <Badge>{w.ai}</Badge>}
+                </span>
+              </div>
+              {a.failed && <p className="text-sm text-destructive">{a.failed}</p>}
+              {a.answer && <Shown answer={a.answer} />}
+            </Card>
           </li>
         ))}
       </ol>
@@ -253,7 +250,7 @@ function Proposal({
                 await confirm(step.proposal as string);
                 setState("done");
               } catch (error) {
-                setFailed(error instanceof Error ? error.message : String(error));
+                setFailed(refusalText(error, w.tryAgain));
                 setState("declined");
               }
             }}

@@ -141,7 +141,9 @@ test("the last line in place, what undoing it puts back, and a line by its words
     entry(1, "Renamed the app to Shop"),
   ];
   expect(lastLine(entries)?.map((e) => e.number)).toEqual([2]);
-  expect(restores(entries[2] as TraceEntry, entries)).toContain("the records as they were");
+  expect(restores(entries[2] as TraceEntry, entries)).toContain(
+    "the preview's records as they were",
+  );
   expect(restores(entries[3] as TraceEntry, entries)).toContain("the records stay");
   expect(lineByWords(entries, "the orders page")).toMatchObject({ group: [{ number: 2 }] });
   expect(lineByWords(entries, "the oders page")).toMatchObject({ group: [{ number: 2 }] });

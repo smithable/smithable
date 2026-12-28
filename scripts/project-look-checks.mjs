@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { git, ownRepository } from "../packages/cli/dist/git.js";
 import { projectRevision } from "../packages/cli/dist/project-revision.js";
 import { parseTheme, sameLookTheme, TOKEN_NAMES } from "../packages/core/dist/index.js";
+import { lookOutcome, watchLookStatuses } from "./look-outcome-checks.mjs";
 import { P } from "./patience.mjs";
+import { receipt } from "./receipt.mjs";
 
 export async function checkProjectLookApply(page, dir) {
   await page.getByRole("button", { name: "Discard draft and open this page’s saved look" }).click();
@@ -41,18 +43,19 @@ export async function checkProjectLookApply(page, dir) {
   const drafted = await page.locator("textarea").inputValue();
   assert.equal(ownRepository(dir) ? git(dir, ["rev-parse", "HEAD"]).out : undefined, before);
   assert.equal(projectRevision(dir), revision, "draft editing wrote project source");
-  const answer = page.waitForResponse(
-    (r) => r.url().endsWith("/api/apply") && r.request().method() === "POST",
+  await watchLookStatuses(page);
+  const { status, body: result } = await receipt(page, "/api/apply", () =>
+    page.getByRole("button", { name: "Apply look", exact: true }).click(),
   );
-  await page.getByRole("button", { name: "Apply look", exact: true }).click();
-  const response = await answer;
-  const result = await response.json();
-  assert.equal(response.status(), 200, JSON.stringify(result));
+  assert.equal(status, 200, JSON.stringify(result));
   assert(result.ok, result.output);
-  await page
-    .getByRole("status")
-    .filter({ hasText: /^Applied:/ })
-    .waitFor();
+  // "Applied:" comes only once the app the change made has been regenerated and committed, which
+  // a slower machine reaches later (T2650).
+  const outcome = await lookOutcome(page);
+  assert(
+    outcome.startsWith("Applied:"),
+    `Apply look ended with ${JSON.stringify(outcome)}; receipt ${JSON.stringify(result)}`,
+  );
   assert.equal(
     git(dir, ["rev-list", "--count", before ? `${before}..HEAD` : "HEAD"]).out,
     before ? "1" : "2",

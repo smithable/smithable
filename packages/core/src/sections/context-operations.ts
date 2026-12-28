@@ -43,8 +43,7 @@ const setPackage: Operation<{ name: string; version: string }> = {
     // Exact, so a build is the same every time (the lockfile then pins its dependencies).
     if (!EXACT_VERSION.test(version))
       throw new OperationError(`Use an exact version like 4.4.1, not "${version}".`);
-    if (context.has(["packages", name])) context.set(["packages", name], version);
-    else context.add(["packages"], name, version);
+    context.put(["packages", name], version);
     return [];
   },
 };

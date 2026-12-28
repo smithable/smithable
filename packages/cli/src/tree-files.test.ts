@@ -16,55 +16,62 @@ const WRITES_ITSELF: Record<string, string> = {
   "bedrock.ts": "its own scratch folder (wx) and the usage log",
   "card.ts": "the --out file",
   "claude-code.ts": "removes its own scratch folder",
-  "code.ts":
-    "the command line's coder and teach (refused where no project code loads): dist and .git's hooks and config of a project of the person's own",
-  "customize.ts": "the command line's customize, on a project of the person's own",
+  "code.ts": "removes its own draft parent after the working copy is removed through changeTree",
+  "content-draft.ts":
+    "sets the command line's draft aside beside the project or in the system's temporary folder, never inside it",
   "database.ts": "inside asProject",
   "deploy.ts": "the command line's deploy, on a project of the person's own",
   "detach.ts": "the command line's detach, on a project of the person's own",
   "generation-job.ts": "beside the project, not in it",
   "import.ts": "inside asProject",
   "ink-wash-worker.ts": "the prepared offer in Studio's private scratch folder",
+  "kept-run.ts":
+    "removes its own scratch parent outside the project after the copy is removed through removeTree",
+  "look-sheet.ts":
+    "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
+  "making-mark.ts": "Studio's own file beside the project (wx, renamed); else changeTree",
   "media-cache.ts": "inside asProject, under public/media only",
+  "new-preview.ts": "a private local preview cache outside the project",
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
   "old-version.ts":
     "the old version's worktree in the CLI's cache; its record goes through changeTree",
+  "op-recovery.ts":
+    "the marker of a change in progress, inside .git (never in the tree); the tree is put back through git",
   "picture-style.ts": "inside asProject",
   "pictures.ts": "the picture cache, and a new app's pictures (from new.ts)",
   "pitr.ts": "its own scratch folders (wx); --yes writes the app's database, command line only",
-  "preview-editor.ts":
-    "the theme lab's and the frame's own files; the preview's config goes through changeTree",
-  "project-mutation.ts": "its lock folder, private under the temp folder",
+  "project-mutation.ts":
+    "its lock files, inside .git or data/.smithable/lock (never in the tree); with a project user, private under the temp folder",
+  "project-writes.ts":
+    "removes its commit's own index, inside .git (never in the tree); the tree goes through changeTree",
   "release-review.ts":
     "the command line's deploy and Studio's release review: data/.smithable/release-review, wx and checked links (left for a later step)",
   "replace.ts":
     "the folder beside the project, and syncHere inside asProject; touches src/db/index.ts's time",
   "report.ts": "the reports list in the home folder; the last failure goes through changeTree",
-  "rules.ts": "the rule baseline goes through changeTree; nothing else",
+  "runtime-preflight.ts":
+    "removes its own scratch parent outside the project after the candidate is removed as the project user",
   "sample-scenario.ts": "a path its caller gives (wx)",
   "secrets.ts": "its own scratch folders",
   "security.ts":
     "the command line's security and deploy, in data/.smithable/reports of a project of the person's own",
+  "stale-work.ts":
+    "owned stale scratch folders and pre-move build recovery, without following links",
   "static.ts": "--out, or data/static of a project of the person's own (command line only)",
   "studio-ink-wash.ts": "cleans up its private scratch folder outside the project",
-  "studio.ts": "the notice goes through changeTree; removes nothing else in the tree",
-  "teach.ts": "refused where no project code loads",
   "test-dir.ts": "the tests' folders",
   "theme-fonts.ts": "a folder its caller gives",
   "theme-lab.ts": "its own scratch app, or --app's preview config (a local command)",
   "tool-steps.ts": "the app's tools: in the project worker where no project code loads here",
   "tree-files.ts": "the child's side of changeTree",
   "undo.ts": "its own scratch folder (wx)",
-  "upgrade.ts": "the command line's upgrade, on a project of the person's own",
   "validate.ts": "the command line's validate --write",
   "verify.ts": "--out; the kept result goes through changeTree; test runs are the command line's",
   "website-assets.ts":
     "a new app's assets (from new.ts) and review-assets --approve, wx and checked links",
   "website-generation.ts": "a new app's site (from new.ts)",
   "website-input.ts": "the inputs folder beside the project, owner, mode and links checked",
-  "context.ts": "the token log goes through changeTree",
-  "fix-open.ts": "the kept record goes through changeTree",
 };
 
 const WRITE =

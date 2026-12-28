@@ -39,6 +39,10 @@ pages:
       title: Built to last by the sea
       subtitle: A small joinery for renovations, extensions, decks and saunas. Look through our projects and ask for an estimate on one like yours.
       button: See our projects
+      image:
+        src: images/hero/carpenter-marking-p.webp
+        alt: A carpenter marking a board with a pencil and square at a workbench
+        kind: photograph
     services:
       eyebrow: What we do
       title: Our services

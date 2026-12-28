@@ -60,6 +60,11 @@ export function compareVersions(a: string, b: string): number | undefined {
  * or a list of single releases ("1.169.5, 1.169.8"). Undefined when it cannot be read.
  */
 export function inRange(version: string, range: string): boolean | undefined {
+  // "<7.33.4 || >=8.0.0 <8.6.8": inside any of them; one that cannot be read is never taken for a no.
+  if (range.includes("||")) {
+    const each = range.split("||").map((part) => inRange(version, part));
+    return each.includes(true) ? true : each.includes(undefined) ? undefined : false;
+  }
   const clauses = [...range.matchAll(/(>=|<=|>|<|=)?\s*(v?\d[\w.+-]*)/g)];
   const rest = clauses.reduce((text, c) => text.replace(c[0], ""), range);
   if (!clauses.length || /[^\s,]/.test(rest)) return undefined;
@@ -164,10 +169,43 @@ export function affected(versions: Map<string, string[]>, advisories: Advisory[]
   return lines;
 }
 
-const githubOf = (url: unknown) =>
-  typeof url === "string"
-    ? /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?(?:[/#].*)?$/.exec(url)?.[1]
-    : undefined;
+const OWNER = /^(?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*$/i;
+const REPO = /^[\w.-]{1,100}$/;
+
+/**
+ * "owner/repo" of a package's GitHub repository, from what its registry entry says: npm's
+ * shorthand ("owner/repo", "github:owner/repo") and the URL forms ("https", "git+https", "git",
+ * "ssh", "git@github.com:owner/repo"), a ".git" ending, a path or a fragment after the repository.
+ * Read as written, not through a URL parser. Anything else is not read: another host (also one that only has github.com in its path or name),
+ * a port, a password, a user other than "git", another shorthand host, or an owner or repository
+ * the host would not have. Returns undefined for those, so no request is made for them.
+ */
+function githubOf(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const text = url.trim();
+  // Read as written, never through a URL parser, which would also tidy away what should refuse
+  // (tabs, a doubled slash, encoded dots, a default port). A climbing or encoded path, a backslash
+  // or a control character is not in a repository's address: the string as given is checked, so
+  // a tab or newline at either end is refused too, not trimmed away.
+  const control = [...url].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+  if (control || /[\\%]|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, "")))
+    return undefined;
+  const pick = (m: RegExpExecArray | null) =>
+    m && (m[1] === undefined || m[1] === "git") ? m : null;
+  const found =
+    /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#.*)?$/.exec(text)?.slice(1) ??
+    pick(
+      /^(?:git\+)?(?:https?|git|ssh):\/\/(?:([^/@:\s]+)@)?(?:www\.)?github\.com\/([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(
+        text,
+      ),
+    )?.slice(2) ??
+    pick(/^([^/@:\s]+)@github\.com:([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(text))?.slice(2);
+  let [owner, repo] = found ?? [];
+  repo = repo?.replace(/\.git$/, "");
+  if (!owner || !repo || !OWNER.test(owner) || !REPO.test(repo) || /^\.+$/.test(repo))
+    return undefined;
+  return `${owner}/${repo}`;
+}
 
 /**
  * The published advisories of the repositories these packages come from (name to version). One
@@ -222,7 +260,8 @@ export async function readAdvisories(
     } catch {}
   };
   const unread: string[] = [];
-  const repositories = new Set<string>();
+  // GitHub's names do not care about case: one read of a repository however it is written.
+  const repositories = new Map<string, string>();
   await Promise.all(
     Object.entries(packages).map(async ([name, version]) => {
       const doc = (await get(`https://registry.npmjs.org/${name}/${version}`)) as
@@ -233,12 +272,13 @@ export async function readAdvisories(
         typeof doc.repository === "string" ? doc.repository : doc.repository?.url,
       );
       // A package kept elsewhere has no list to read here; the databases still cover it.
-      if (repository) repositories.add(repository);
+      if (repository && !repositories.has(repository.toLowerCase()))
+        repositories.set(repository.toLowerCase(), repository);
     }),
   );
   const advisories: Advisory[] = [];
   await Promise.all(
-    [...repositories].map(async (repository) => {
+    [...repositories.values()].map(async (repository) => {
       const fetched =
         cached(repository) ??
         (await get(
@@ -290,6 +330,86 @@ export const advisoriesCacheDir = (): string =>
   join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "smithable", "advisories");
 
 const DAY = 86_400_000;
+
+/**
+ * How old a release must be before an app's install takes it: pnpm 12's own minimumReleaseAge
+ * default, one day. A pin younger than that fails every workspace's install (T2110: a patch bump
+ * merged 18 h after its release stopped every workspace on beta).
+ */
+export const RELEASE_AGE_MS = DAY;
+
+/**
+ * A release time as milliseconds, only in the registry's own form (2026-12-01T22:35:30.123Z) and
+ * only for a date that exists: Date.parse rolls 2026-02-30 over to March 2, so the parsed instant
+ * must read back as the same date and time. Anything else is NaN: unread, no eligible time (T4044).
+ */
+export function releaseTime(time: unknown): number {
+  if (typeof time !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time))
+    return Number.NaN;
+  const at = Date.parse(time);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 19) === time.slice(0, 19)
+    ? at
+    : Number.NaN;
+}
+
+/** A time left as whole minutes rounded up, in hours and minutes: 1 ms short is "1 min". */
+export function minutesLeft(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/**
+ * The exact pins released less than RELEASE_AGE_MS before `now`, and those whose release time is
+ * not known (fail closed). `released` maps "name@version" to its registry time; a range is skipped.
+ * A "name@version" in `exempt` (a reviewed security fix, stack.ts RELEASE_AGE_EXCEPTIONS) may be
+ * young, but its release time must still be read.
+ */
+export function youngPins(
+  pins: Record<string, string>,
+  released: Record<string, unknown>,
+  now: number,
+  exempt: ReadonlySet<string> = new Set(),
+): string[] {
+  return Object.entries(pins).flatMap(([name, version]) => {
+    if (!parts(version)) return [];
+    const time = released[`${name}@${version}`];
+    const at = releaseTime(time);
+    if (Number.isNaN(at) || at > now)
+      return [`${name}@${version}: its release time could not be read`];
+    if (exempt.has(`${name}@${version}`)) return [];
+    // The release's own instant plus the age: the earliest an install takes it, to the millisecond;
+    // the time left is rounded up to a whole minute, so that "24.0 h" never hides a minute short.
+    const eligible = at + RELEASE_AGE_MS;
+    return now < eligible
+      ? [
+          `${name}@${version}: released ${new Date(at).toISOString()}, eligible from ${new Date(eligible).toISOString()} (in ${minutesLeft(eligible - now)}), under the ${RELEASE_AGE_MS / 3_600_000} h an install accepts`,
+        ]
+      : [];
+  });
+}
+
+/**
+ * Why a list of release-age exceptions (stack.ts RELEASE_AGE_EXCEPTIONS) may not be used, empty when
+ * it may: each entry is one exact release (no range, tag or bare name) of a package `pins` holds at
+ * exactly that version, naming the published advisories it fixes.
+ */
+export function exceptionProblems(
+  exceptions: readonly { name: string; version: string; advisories: readonly string[] }[],
+  pins: Record<string, string>,
+): string[] {
+  return exceptions.flatMap(({ name, version, advisories }) => {
+    const id = `${name}@${version}`;
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return [`${id}: not one exact release`];
+    if (pins[name] !== version)
+      return [
+        `${id}: the stack profile pins ${name} at ${pins[name] ?? "no version"}, not this release`,
+      ];
+    if (!advisories.length || !advisories.every((a) => /^GHSA(-[2-9cfghjmpqrvwx]{4}){3}$/.test(a)))
+      return [`${id}: names no published advisory (GHSA-xxxx-xxxx-xxxx) it fixes`];
+    return [];
+  });
+}
 
 /** The newest release with the same first two numbers (a patch), when it is newer; pre-releases never. */
 export function newerPatch(version: string, released: string[]): string | undefined {

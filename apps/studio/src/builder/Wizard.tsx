@@ -6,14 +6,17 @@ import { usePendingEdit } from "./pending-edit";
 // words. Esc closes it; Dismiss goes back to the words; Ask Smith for help hands them to Smith.
 
 import type { ModelIR } from "@smithable/core";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { api, type Proposal } from "../api";
+import { ReportThis } from "../Feedback";
 import { HelpMark } from "../help";
 import { plainRefusal } from "../refusal";
-import { Button } from "../ui";
+import { Button, WindowCloseButton } from "../ui";
 import type { Words } from "./Ask";
 import { ProposedActionRows } from "./action-rows";
 import type { Run } from "./ChangeForms";
+import { type DraftClose, useDraftClose } from "./draft-close";
+import { PlanView } from "./ProposalView";
 import { createdReferenceNames } from "./reference-creation";
 
 export type WizardKind = "model" | "page" | "action";
@@ -56,8 +59,9 @@ export function Wizard({
   kind,
   run,
   words,
-  models = [],
+  models,
   onClose,
+  closeFromDialog,
   onCreated,
   onBusyChange,
   onAskForHelp,
@@ -66,8 +70,9 @@ export function Wizard({
   run: Run;
   words?: Words;
   /** The app's kinds of record: a proposed action on one shows its condition and values as rows. */
-  models?: ModelIR[];
+  models: ModelIR[];
   onClose: () => void;
+  closeFromDialog?: RefObject<DraftClose | undefined>;
   /** A reference creator returns a successful, explicitly chosen creation instead of closing. */
   onCreated?: (name: string) => void;
   /** A write is committing; preparation may still be cancelled. */
@@ -102,15 +107,32 @@ export function Wizard({
   const asking = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    const opener = box.current?.ownerDocument.activeElement;
     box.current?.focus();
     return () => {
       asking.current++;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
-  const close = () => {
-    if (committing.current) return;
+  const leave = () => {
     asking.current++;
     onClose();
+  };
+  const localClose = useRef<DraftClose>(undefined);
+  const { requestClose, confirmation } = useDraftClose(
+    closeFromDialog ?? localClose,
+    leave,
+    text.length > 0 || proposal?.kind === "change",
+    committing,
+    "Discard creation draft?",
+  );
+  const edited =
+    proposal?.kind === "change" &&
+    JSON.stringify(operations) !== JSON.stringify(proposal.operations);
+  const dismiss = () => {
+    setChosen("");
+    setProblems({});
+    setProposal(undefined);
   };
   const propose = async () => {
     if (!text.trim() || busy) return;
@@ -130,6 +152,20 @@ export function Wizard({
     setOperations(next.kind === "change" ? next.operations : []);
     setBusy(false);
   };
+  const takePart = async (id: string) => {
+    const n = asking.current;
+    setBusy(true);
+    let next: Proposal;
+    try {
+      next = await api.partOfPlan(id);
+    } catch (error) {
+      next = { kind: "failed", message: (error as Error).message, usage: "", id: "" };
+    }
+    if (n !== asking.current) return;
+    setProposal(next);
+    setOperations(next.kind === "change" ? next.operations : []);
+    setBusy(false);
+  };
   const create = async () => {
     if (proposal?.kind !== "change" || problem || busy || (onCreated && !returned)) return;
     committing.current = true;
@@ -137,7 +173,6 @@ export function Wizard({
     setBusy(true);
     onBusyChange?.(true);
     setRefused(undefined);
-    const edited = JSON.stringify(operations) !== JSON.stringify(proposal.operations);
     // As proposed, or as edited in the form, one change (a refusal of the edited one is said in
     // the notice at the top).
     let ok = true;
@@ -145,7 +180,7 @@ export function Wizard({
       if (!edited) {
         const result = await api.applyProposal(proposal.id);
         ok = result.ok;
-        if (!ok) setRefused(plainRefusal(result.output));
+        if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).
       else {
@@ -159,7 +194,7 @@ export function Wizard({
       }
     } catch (error) {
       ok = false;
-      setRefused(plainRefusal(error instanceof Error ? error.message : String(error)));
+      setRefused(plainRefusal({ output: error instanceof Error ? error.message : String(error) }));
     } finally {
       committing.current = false;
       setCreating(false);
@@ -178,13 +213,21 @@ export function Wizard({
       aria-label={title}
       className="space-y-2 border-b border-line bg-subtle p-3 text-sm"
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          close();
-        }
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        requestClose();
       }}
     >
-      <h3 className="text-xs font-semibold tracking-wide text-quiet uppercase">{title}</h3>
+      <header className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-quiet uppercase">{title}</h3>
+        <WindowCloseButton
+          label="Close creation wizard"
+          disabled={creating}
+          onClose={() => requestClose()}
+        />
+      </header>
+      {creating && <p role="status">Creating…</p>}
       {proposal?.kind !== "change" ? (
         <>
           <textarea
@@ -203,7 +246,15 @@ export function Wizard({
             }}
             className="block w-full rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm"
           />
-          {proposal && (
+          {proposal?.kind === "plan" && (
+            <PlanView
+              plan={proposal}
+              busy={busy}
+              onPart={() => void takePart(proposal.id)}
+              onCancel={() => setProposal(undefined)}
+            />
+          )}
+          {proposal && proposal.kind !== "plan" && (
             <p role="status" className="text-sm text-muted">
               {proposal.kind === "question"
                 ? proposal.question
@@ -216,11 +267,14 @@ export function Wizard({
                       : ""}
             </p>
           )}
+          {proposal?.kind === "failed" && proposal.report && (
+            <ReportThis of={{ id: proposal.id, kind: "failed" }} />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy || !text.trim()} onClick={() => void propose()}>
               {busy ? "Working…" : "Next"}
             </Button>
-            <Button variant="ghost" disabled={creating} onClick={close}>
+            <Button variant="ghost" disabled={creating} onClick={() => requestClose()}>
               Cancel
             </Button>
           </div>
@@ -282,7 +336,7 @@ export function Wizard({
                   onChange={(event) => setChosen(event.target.value)}
                   className="block rounded border border-line px-2 py-1"
                 >
-                  <option value="">Choose the item for this reference</option>
+                  <option value="">Choose what this links to</option>
                   {creations.map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -303,9 +357,8 @@ export function Wizard({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                setChosen("");
-                setProblems({});
-                setProposal(undefined);
+                if (edited) requestClose(dismiss);
+                else dismiss();
               }}
             >
               Dismiss
@@ -324,6 +377,7 @@ export function Wizard({
           </div>
         </div>
       )}
+      {confirmation}
     </section>
   );
 }

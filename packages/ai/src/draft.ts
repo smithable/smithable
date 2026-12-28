@@ -6,15 +6,30 @@ import {
   type Diagnostic,
   formatDiagnostic,
   type Language,
+  sectionImages,
+  THEME_AREAS,
+  themeCharacters,
   validateAuth,
   validateContent,
   validateSpec,
   validateUx,
   words,
+  YamlEditor,
 } from "@smithable/core";
 import { completeDraftJson } from "./draft-json.js";
 import { languageNote } from "./language.js";
 import { type Provider, REPAIRS, type Usage } from "./provider.js";
+
+/** Same cached guidance for both draft formats. Imports keep the source site's look. */
+export function themeGuidance() {
+  const lines = themeCharacters().map(
+    ({ preset, character, avoid }) =>
+      `${preset}: ${character}.${avoid.length ? ` Avoid ${avoid.join(", ")}.` : ""}`,
+  );
+  return `Keep the starter's theme unless the description calls for another. Choose by the requested look. Built-in presets:
+${lines.join("\n")}
+When the description says what kind of app it is, set it with setTheme area (${THEME_AREAS.join(", ")}); it changes no look, it orders the looks the owner is offered. Leave it unset when unsure.`;
+}
 
 export type SpecFiles = Record<string, string>;
 
@@ -29,6 +44,11 @@ export interface Assumption {
   chosen: string;
   /** The other answers, each one a change the person can pick instead. */
   options: string[];
+  /**
+   * Shown from the first part on and never folded away, answered or not (T3269): who reads
+   * everyone's records under a per-role answer.
+   */
+  pinned?: true;
 }
 
 export type Draft =
@@ -175,6 +195,27 @@ export function choiceWithoutBang(yaml: string): string {
   return yaml.replace(/^(\s*[\w-]+:[ \t]+[^#\n]*\|[^#\n]*?)!([ \t]*(#.*)?)$/gm, "$1$2");
 }
 
+/**
+ * A new app's bookings say that their deadline closes the owner's other changes too
+ * (appointments.md §10, booking.md §7): written out in the file, unless the draft says otherwise.
+ */
+export function closesBookings(yaml: string): string {
+  const spec = new YamlEditor(yaml);
+  for (const model of validateSpec({ path: "smithable.yml", text: yaml }).ir?.models ?? []) {
+    const { capacity } = model;
+    // Places on a reference that is locked move nowhere (booking.md §7).
+    const movable = model.fields.find((f) => f.name === capacity?.per)?.locked !== true;
+    for (const [key, deadline] of [
+      ["occupies", model.occupies?.cancelUntil],
+      ["capacity", movable && capacity?.cancelUntil],
+    ] as const) {
+      const path = ["models", model.name, key, "closesChanges"];
+      if (deadline && !spec.has(path)) spec.put(path, true);
+    }
+  }
+  return spec.text;
+}
+
 /** Files a draft can do without: the app falls back to its default presentation and texts. */
 const OPTIONAL = ["smithable.ux.yml", "smithable.content.yml"];
 
@@ -193,12 +234,20 @@ export function checkSpecFiles(files: SpecFiles): Diagnostic[] {
   if (spec.ir) {
     const content = files["smithable.content.yml"];
     const ux = files["smithable.ux.yml"];
-    if (content)
-      problems.push(
-        ...validateContent({ path: "smithable.content.yml", text: content }, spec.ir).diagnostics,
-      );
+    const read = content
+      ? validateContent({ path: "smithable.content.yml", text: content }, spec.ir)
+      : undefined;
+    if (read) problems.push(...read.diagnostics);
     if (ux)
-      problems.push(...validateUx({ path: "smithable.ux.yml", text: ux }, spec.ir).diagnostics);
+      problems.push(
+        ...validateUx(
+          { path: "smithable.ux.yml", text: ux },
+          spec.ir,
+          [],
+          auth.auth,
+          sectionImages(read?.content),
+        ).diagnostics,
+      );
   }
   return problems.filter((d) => d.severity === "error");
 }
@@ -212,12 +261,14 @@ export async function draftProject(options: {
   language?: Language;
   preserveSourceCopy?: boolean;
   starter: SpecFiles;
+  fromWebsite?: boolean;
   /** Allowed by the AI policy, cheapest first (see `route`); the strongest is tried first. */
   providers: Provider[];
 }): Promise<Draft> {
   const usage: Usage[] = [];
   if (options.providers.length === 0)
     return { kind: "failed", message: "No model is available under the AI policy.", usage };
+  const system = options.fromWebsite ? SYSTEM : `${SYSTEM}\n\n${themeGuidance()}`;
   const example = FILES.filter((f) => options.starter[f])
     .map((f) => `${f}:\n${fenced(options.starter[f] as string)}`)
     .join("\n\n");
@@ -231,7 +282,7 @@ export async function draftProject(options: {
       try {
         files = (await completeDraftJson(
           provider,
-          { system: SYSTEM, user: prompt, schema: answerSchema() },
+          { system, user: prompt, schema: answerSchema() },
           usage,
         )) as SpecFiles;
       } catch (error) {
@@ -261,7 +312,10 @@ export async function draftProject(options: {
         for (const file of new Set(errors.map((e) => e.file ?? ""))) delete kept[file];
         errors = checkSpecFiles(kept);
       }
-      if (errors.length === 0) return { kind: "draft", files: kept, usage };
+      if (errors.length === 0) {
+        kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
+        return { kind: "draft", files: kept, usage };
+      }
       problem = errors.map(formatDiagnostic).join("\n");
       // The model fixes its own draft rather than starting over.
       const previous = Object.entries(kept)

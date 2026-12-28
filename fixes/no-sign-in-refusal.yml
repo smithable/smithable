@@ -1,0 +1,8 @@
+id: no-sign-in-refusal
+title: In an app without sign-in, a page or a New form that is not open to visitors sent them to a sign-in page that does not exist.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [auth:none]
+migration: none

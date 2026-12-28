@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { op } from "./studio-fixture.mjs";
 
 // Read the persisted YAML; the daemon validates it with the project's plugins. A plain
 // validateSpec call here would reject sections supplied by the shared fixture's plugin.
@@ -14,7 +15,7 @@ export async function checkStudioTimers(browser, base, pictures) {
     const project = await (await page.request.get(`${base}/api/project`, { maxRetries: 1 })).json();
     const original = parse(project.files.spec);
     await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
+      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked", "firmAsked"])
         localStorage.setItem(`${key}:${name}`, "1");
       const NativeEvents = window.EventSource;
       window.EventSource = class extends NativeEvents {
@@ -226,14 +227,8 @@ export async function checkStudioTimers(browser, base, pictures) {
     }
     // Later Code checks require the original available keys and a warning-free fixture.
     // Restore these sections through the daemon, after proving every creation succeeded.
-    for (const key of ["outgoing", "payments", "incoming", "queries", "timers"]) {
-      const response = await page.request.post(`${base}/api/op`, {
-        headers: { "x-smithable": "1" },
-        data: { name: "editSpec", args: { path: [key], value: original[key] ?? null } },
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    }
+    for (const key of ["outgoing", "payments", "incoming", "queries", "timers"])
+      await op(base, "editSpec", { path: [key], value: original[key] ?? null });
     const restored = parse(
       (await (await page.request.get(`${base}/api/project`, { maxRetries: 1 })).json()).files.spec,
     );

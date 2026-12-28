@@ -35,7 +35,15 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #f59984;
   --chart-4: #c1b85c;
   --chart-5: #4acdbd;
+  --ask-main: #b02c64;
+  --ask-upper: #b34a04;
+  --ask-lower: #6d4ac3;
+  --ask-rim: #8fb4ff;
+  --ask-rim-end: #5a6172;
+  --ask-play: ask-colours;
   --primary-text: #8fb4ff;
+  --wash-strength: 0.7;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -47,23 +55,34 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
+  --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08), inset 0 1px 0 color-mix(in oklab, white 22%, transparent);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent), 0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent), inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
   --card-border: 1px;
-  --card-border-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
   --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
-  --card-blur: blur(14px) saturate(1.2);
+  --card-blur: blur(14px);
   --band-step: 12%;
   --texture: none;
   --section-background: transparent;
@@ -78,8 +97,19 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #eef0f5;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
-  --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
+}
+
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
+  --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
 }
 
 /* Touch screens get 44 px targets whatever the density. */
@@ -96,7 +126,14 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -129,11 +166,23 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #f59984;
   --chart-4: #c1b85c;
   --chart-5: #4acdbd;
+  --ask-main: #ff92bd;
+  --ask-upper: #ffb570;
+  --ask-lower: #c8a9ff;
+  --ask-rim: #8fb4ff;
+  --ask-rim-end: #5a6172;
+  --ask-play: ask-colours;
   --primary-text: #8fb4ff;
+  --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eef0f5;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The theme has one mode (modes: dark): no appearance to choose. */
@@ -183,7 +232,15 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #993405;
   --chart-4: #5e5e05;
   --chart-5: #016864;
+  --ask-main: #a5205b;
+  --ask-upper: #b34a04;
+  --ask-lower: #6744bc;
+  --ask-rim: #3346c8;
+  --ask-rim-end: #858996;
+  --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -195,17 +252,28 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
+  --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
@@ -226,8 +294,19 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
+}
+
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
 }
 
 /* Touch screens get 44 px targets whatever the density. */
@@ -244,7 +323,14 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -277,11 +363,23 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #18d1e9;
   --chart-4: #adb4fd;
   --chart-5: #fe96b8;
+  --ask-main: #ff92bd;
+  --ask-upper: #ffb570;
+  --ask-lower: #c8a9ff;
+  --ask-rim: #e8b04a;
+  --ask-rim-end: #69645e;
+  --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -329,7 +427,15 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #993405;
   --chart-4: #5e5e05;
   --chart-5: #016864;
+  --ask-main: #a5205b;
+  --ask-upper: #b34a04;
+  --ask-lower: #6744bc;
+  --ask-rim: #3346c8;
+  --ask-rim-end: #858996;
+  --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -341,17 +447,29 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
+  --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Oswald Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --label-font-synthesis: none;
   --label-case: uppercase;
   --label-tracking: 0.05em;
   --heading-weight: 700;
   --heading-tracking: -0.01em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1.45;
   --heading-case: uppercase;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
@@ -372,8 +490,19 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
+}
+
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
 }
 
 /* Touch screens get 44 px targets whatever the density. */
@@ -390,7 +519,14 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -423,11 +559,23 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #18d1e9;
   --chart-4: #adb4fd;
   --chart-5: #fe96b8;
+  --ask-main: #ff92bd;
+  --ask-upper: #ffb570;
+  --ask-lower: #c8a9ff;
+  --ask-rim: #e8b04a;
+  --ask-rim-end: #69645e;
+  --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -472,7 +620,15 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #993405;
   --chart-4: #5e5e05;
   --chart-5: #016864;
+  --ask-main: #a5205b;
+  --ask-upper: #b34a04;
+  --ask-lower: #6744bc;
+  --ask-rim: #3346c8;
+  --ask-rim-end: #858996;
+  --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(194deg) saturate(1.6) contrast(1.05);
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -484,17 +640,28 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
+  --hero-leave: none;
+  --hero-recede: none;
+  --field-travel: none;
+  --landing-draw: none;
+  --field-motion: kit-drift;
+  --field-sway: kit-sway;
   --font-heading: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-labels: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --label-case: none;
   --label-tracking: normal;
   --heading-weight: 700;
   --heading-tracking: -0.02em;
+  --wordmark-tracking: -0.02em;
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
@@ -515,8 +682,19 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: #1b1d22;
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
+}
+
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
 }
 
 /* Touch screens get 44 px targets whatever the density. */
@@ -533,7 +711,14 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
+    --hero-leave: none;
+    --hero-recede: none;
+    --field-travel: none;
+    --landing-draw: none;
+    --field-motion: none;
+    --field-sway: none;
   }
 }
 
@@ -566,11 +751,23 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --chart-3: #18d1e9;
   --chart-4: #adb4fd;
   --chart-5: #fe96b8;
+  --ask-main: #ff92bd;
+  --ask-upper: #ffb570;
+  --ask-lower: #c8a9ff;
+  --ask-rim: #e8b04a;
+  --ask-rim-end: #69645e;
+  --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(1deg) saturate(1.6) contrast(1.05);
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: #eceef2;
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */

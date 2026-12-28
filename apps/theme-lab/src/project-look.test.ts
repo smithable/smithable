@@ -1,5 +1,5 @@
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
   type ProjectLook,
   parseTheme,
   sameLookTheme,
@@ -29,7 +29,7 @@ const project = (uxText: string): ProjectLook => ({
   themeFiles: [],
   page: "home",
 });
-const corporate = BUILT_IN_THEMES.find((t) => t.name === "corporate") as ThemeIR;
+const corporate = builtInThemes().find((t) => t.name === "corporate") as ThemeIR;
 
 test("open selects the page's current source and retains project comments without mutation", () => {
   const text = `# authored theme\n${setField(themeText(corporate), ["name"], "my-theme")}`;

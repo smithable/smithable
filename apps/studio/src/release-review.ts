@@ -4,6 +4,10 @@ import type { ReleaseReview as Review } from "./api";
 export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "not-applicable";
 export type ReviewPart =
   | "noting"
+  | "own-code"
+  | "own-files"
+  | "left-names"
+  | "kept"
   | "pictures"
   | "access"
   | "privacy"
@@ -27,6 +31,33 @@ export function checksPassed(review: Review): boolean {
   );
 }
 
+/** A kept rule that does not hold, by its name, as it is told. */
+export interface BrokenRule {
+  rule: string;
+  line: string;
+}
+
+/** The rules that do not hold now: Publish asks once more and names them, and goes on with a yes. */
+export function brokenRules(review: Review | undefined): BrokenRule[] {
+  const kept = review?.kept;
+  if (kept?.state !== "failed") return [];
+  const broken = (kept.evidence?.rules ?? [])
+    .filter((rule) => rule.state === "failed")
+    .map((rule) => ({ rule: rule.rule, line: `“${rule.asked}” ${rule.says}` }));
+  return broken.length ? broken : [{ rule: "", line: kept.says }];
+}
+
+/** Whether a rule does not hold that the yes was not about: its run may have ended since. */
+export const newlyBroken = (review: Review, agreed: BrokenRule[]): boolean =>
+  brokenRules(review).some((b) => !agreed.some((a) => a.rule === b.rule && a.line === b.line));
+
+const KEPT_WORDS = {
+  failed: "one does not hold",
+  inconclusive: "it cannot be told",
+  "not-run": "not checked",
+  passed: "still as you confirmed",
+} as const;
+
 /** Quiet states describe the evidence we have; missing evidence never means a check passed. */
 export function reviewSections(
   review: Review,
@@ -48,12 +79,58 @@ export function reviewSections(
       review.maintenance.generatedKit === review.maintenance.currentKit,
   );
   const warnings = review.warnings ?? [];
+  const { kept } = review;
   const sections: ReviewSection[] = [
+    ...(review.ownCode?.length
+      ? [
+          {
+            id: "own-code" as const,
+            title: "Your own code",
+            state: "needs-look" as const,
+            summary: "uses what it may not; this stops publishing",
+          },
+        ]
+      : []),
+    ...(review.ownFiles?.length
+      ? [
+          {
+            id: "own-files" as const,
+            title: "Files of your own",
+            state: "suggestion" as const,
+            summary:
+              review.ownFiles.length === 1
+                ? "1 file is outside the check by your choice"
+                : `${review.ownFiles.length} files are outside the check by your choice`,
+          },
+        ]
+      : []),
+    // On the hosted service too, where the owner sees nothing else of an upgrade.
+    ...(review.leftNames?.length
+      ? [
+          {
+            id: "left-names" as const,
+            title: "Renamed earlier",
+            state: "suggestion" as const,
+            summary: "some history stayed under an old name",
+          },
+        ]
+      : []),
+    // Never an open item: a rule that does not hold asks at Publish and does not stop it.
+    ...(kept && kept.state !== "not-configured"
+      ? [
+          {
+            id: "kept" as const,
+            title: "Rules you keep",
+            state: kept.state === "passed" ? ("fine" as const) : ("suggestion" as const),
+            summary: KEPT_WORDS[kept.state],
+          },
+        ]
+      : []),
     ...(warnings.length
       ? [
           {
             id: "noting" as const,
-            title: "Worth noting",
+            title: "Broad access",
             state: "needs-look" as const,
             summary:
               warnings.length === 1 ? "one thing to check" : `${warnings.length} things to check`,
@@ -97,13 +174,13 @@ export function reviewSections(
     },
     {
       id: "migrations",
-      title: "Migration impact",
+      title: "Your saved records",
       state: !compared || review.migrations.length ? "needs-look" : "unchanged",
-      summary: !compared
-        ? "comparison unavailable; review model and field changes"
-        : review.migrations.length
-          ? "review model and field changes"
-          : "no model or field changes detected",
+      summary: review.migrations.length
+        ? "check what changes for records you already have"
+        : !compared
+          ? "comparison unavailable; check what you changed in your records"
+          : "no change to your kinds of record or their fields",
     },
     {
       id: "checks",
@@ -137,13 +214,36 @@ export function reviewSections(
     ? sections.filter(
         (s) =>
           !["checks", "maintenance", "recovery"].includes(s.id) &&
-          (s.id !== "migrations" || (compared && review.migrations.length > 0)),
+          (s.id !== "migrations" || review.migrations.length > 0),
       )
     : sections;
 }
 
 export const needsLook = (review: Review, options: { hosted?: boolean } = {}) =>
   reviewSections(review, options).filter((s) => s.state === "needs-look").length;
+
+/** An open item as the way to publishing says it, with its own lines where it has them. */
+export type OpenItem = { title: string; summary: string; lines: string[] };
+export const openItems = (review: Review, options: { hosted?: boolean } = {}): OpenItem[] => {
+  const lines: Partial<Record<ReviewSection["id"], string[]>> = {
+    "own-code": review.ownCode ?? [],
+    noting: review.warnings ?? [],
+    access: [...(review.noSignIn ? [review.noSignIn] : []), ...review.access],
+    privacy: (review.privacy ?? []).flatMap((p) => p.changed ?? []),
+    migrations: review.migrations,
+  };
+  return reviewSections(review, options)
+    .filter((s) => s.state === "needs-look")
+    .map(({ id, title, summary }) => ({ title, summary, lines: lines[id] ?? [] }));
+};
+
+/** Going on past open items is never silent: the button says how many there are. */
+const openSuffix = (open: number) =>
+  open ? `, ${open} ${open === 1 ? "item" : "items"} open` : "";
+/** The confirmation's button. */
+export const publishLabel = (open: number) => `Continue to publishing${openSuffix(open)}`;
+/** Review's own button: it leads to the confirmation, so it has other words (T4784). */
+export const reviewNextLabel = (open: number) => `Next: confirm${openSuffix(open)}`;
 
 /** The hosted release flow's saved progress, as the service writes it (T879 S2). */
 export type ReleaseProgress = NonNullable<NonNullable<import("./api").Project["beta"]>["release"]>;

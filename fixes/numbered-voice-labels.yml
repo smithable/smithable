@@ -1,0 +1,8 @@
+id: numbered-voice-labels
+title: Voice settings now show numbered choices and include the region when voices differ.
+severity: fix
+exposure: none
+introduced: a1fb64899
+affects:
+  kit: [src/kit/SoundControls.tsx]
+migration: none

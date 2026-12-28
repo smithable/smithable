@@ -11,6 +11,11 @@ export async function checkStudioSpeech(
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     try {
       await page.addInitScript((support) => {
+        // This fixture stands in for real Chrome, the one browser the notice names Google for.
+        Object.defineProperty(navigator, "userAgentData", {
+          value: { brands: [{ brand: "Chromium" }, { brand: "Google Chrome" }] },
+          configurable: true,
+        });
         window.speechFixture = {
           starts: 0,
           captures: 0,
@@ -208,29 +213,43 @@ export async function checkStudioSpeech(
       const overlay = page.getByRole("dialog", { name: /^Smith presents / });
       const app = overlay.locator('[data-part="app"]');
       await app.waitFor({ timeout: 30000 });
-      const count = await overlay.locator("[data-part]").count();
+      // The presentation's own parts, not its lines on the preview ("runs") or the way out.
+      const said = () =>
+        overlay
+          .locator(
+            ["app", "pages", "roles", "visitors", "signedIn"]
+              .map((p) => `[data-part="${p}"]`)
+              .join(", "),
+          )
+          .count();
+      const showMe = overlay.getByRole("button", { name: "Show me the app", exact: true });
+      const count = await said();
       await app.dblclick({ position: { x: 15, y: 15 } });
-      assert.equal(
-        await overlay.locator("[data-part]").count(),
-        count,
-        "reading inside advanced the presentation",
-      );
+      assert.equal(await said(), count, "reading inside advanced the presentation");
       assert.ok(await overlay.isVisible(), "reading inside closed the presentation");
       if (support === "browser") {
-        await overlay.locator('[data-assumption="app"]').waitFor();
-        await page.waitForFunction(
-          (before) =>
-            document
-              .querySelector('[role="dialog"][aria-label^="Smith presents "]')
-              ?.querySelectorAll("[data-part]").length > before,
-          count,
-          { timeout: 8000 },
-        );
+        // Smith's question is answered before the presentation goes on (Johan, 2026-12-06,
+        // T2467; it replaced the rule that left it optional). Meanwhile the box, Send and the mic
+        // are gone and the speaker stays; Keep it is an answer.
+        const question = overlay.locator('[data-assumption="app"]');
+        await question.waitFor();
+        await page.locator("[data-answer-first]").waitFor();
+        const box = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
+        assert.equal(await box.count(), 0, "the box stayed while Smith's question waits");
+        assert.equal(await page.getByRole("button", { name: "Send", exact: true }).count(), 0);
         assert.equal(
-          await overlay.locator('[data-assumption="app"][data-answered]').count(),
+          await page.getByRole("button", { name: /^Mic:/ }).count(),
           0,
-          "an optional assumption was answered instead of being left open",
+          "the mic stayed",
         );
+        await page.getByRole("button", { name: /^Turn Smith's voice (off|on)$/ }).waitFor();
+        await page.waitForTimeout(5000);
+        // The short presentation is one part (T2347): moving on would be Show me the app.
+        assert.equal(await said(), count, "the presentation moved on past an open question");
+        assert.equal(await showMe.count(), 0, "Show me the app came before the answer");
+        await question.getByRole("button", { name: "Keep it", exact: true }).click();
+        await overlay.locator('[data-assumption="app"][data-answered]').waitFor();
+        await page.locator("[data-answer-first]").waitFor({ state: "detached", timeout: 8000 });
       }
       await page
         .getByRole("button", { name: "Close presentation", exact: true })
@@ -249,9 +268,14 @@ export async function checkStudioSpeech(
       await voice.waitFor();
       if (support === "browser") {
         assert.equal(await voice.inputValue(), "Google UK English Male");
-        assert.equal(
-          await voice.locator("option").filter({ hasText: "Google UK English Female" }).count(),
-          0,
+        assert.deepEqual(
+          await voice
+            .locator("option")
+            .evaluateAll((choices) => choices.map((choice) => [choice.value, choice.textContent])),
+          [
+            ["Google UK English Male", "Voice 1 (British English)"],
+            ["Fixture voice", "Voice 2 (American English)"],
+          ],
         );
         const old = await page.evaluate(() => window.speechFixture.utterances.length);
         await voice.selectOption("Fixture voice");
@@ -267,7 +291,12 @@ export async function checkStudioSpeech(
       }
       await speed.selectOption("1.5");
       await speed.press("Escape");
-      assert.equal(await settings.evaluate((element) => element === document.activeElement), true);
+      await settings
+        .and(page.locator(":focus"))
+        .waitFor()
+        .catch((cause) => {
+          throw new Error("Pressing Escape should return focus to Voice settings.", { cause });
+        });
       await voice.waitFor({ state: "hidden" });
       await sound.click();
       const off = page.getByRole("button", { name: "Turn Smith's voice on", exact: true });
@@ -276,7 +305,13 @@ export async function checkStudioSpeech(
       await off.waitFor();
       await settings.click();
       assert.equal(await speed.inputValue(), "1.5");
-      if (support === "browser") assert.equal(await voice.inputValue(), "Fixture voice");
+      if (support === "browser") {
+        assert.equal(await voice.inputValue(), "Fixture voice");
+        assert.deepEqual(await voice.locator("option").allTextContents(), [
+          "Voice 1 (British English)",
+          "Voice 2 (American English)",
+        ]);
+      }
       await off.click();
       await sound.waitFor();
       await voice.waitFor({ state: "hidden" });
@@ -316,7 +351,11 @@ export async function checkStudioSpeech(
           await mic.focus();
           await page.keyboard.press("Space");
           await page.getByText(/Microphone access was refused/).waitFor();
-          assert.equal(await page.evaluate(() => window.speechFixture.local), true);
+          assert.equal(
+            await page.evaluate(() => window.speechFixture.local),
+            true,
+            "Recognition should run on the device when the project requires it.",
+          );
         } else {
           await page
             .getByText(/This browser cannot provide it, so the microphone is unavailable/)
@@ -353,12 +392,16 @@ export async function checkStudioSpeech(
         await page.evaluate(() => {
           window.speechFixture.hold = true;
         });
-        // A fresh spoken reply uses the saved speed; this request is answered locally by rule.
+        // A fresh spoken reply uses the saved speed, times Smith's pace (1.15, T2349); this
+        // request is answered locally by rule.
         await page
           .getByRole("textbox", { name: "Describe a change, or ask a question" })
           .fill("Hi");
+        const heard = await page.evaluate(() => window.speechFixture.rates.length);
         await page.getByRole("button", { name: "Send", exact: true }).click();
-        await page.waitForFunction(() => window.speechFixture.rates.includes(1.5));
+        await page.waitForFunction((from) => window.speechFixture.rates.length > from, heard);
+        const rate = await page.evaluate((from) => window.speechFixture.rates[from], heard);
+        assert.ok(Math.abs(rate - 1.725) < 0.001, `the reply was spoken at ${rate}, not 1.725`);
         const before = await page.evaluate(() => window.speechFixture.utterances.length);
         const pauses = await page.evaluate(() => window.speechFixture.pauses);
         await page.getByRole("button", { name: "Turn Smith's voice off", exact: true }).click();
@@ -609,7 +652,11 @@ async function checkSmithCall(page) {
   await endHidden.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
-  assert.equal(await face.evaluate((button) => document.activeElement === button), true);
+  assert.equal(
+    await face.evaluate((button) => document.activeElement === button),
+    true,
+    "Ending a hidden call should return focus to the Smith button.",
+  );
 
   // Permission can be denied after pressing Start call, and the same controls can retry.
   await face.click();
@@ -619,12 +666,17 @@ async function checkSmithCall(page) {
   });
   await start.click();
   await page.getByText(/Microphone access was refused.*You can type instead/).waitFor();
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after microphone access is refused.",
+  );
   assert.equal(
     await page
       .getByRole("textbox", { name: "Describe a change, or ask a question", exact: true })
       .isEnabled(),
     true,
+    "The message box should stay enabled after microphone access is refused.",
   );
 
   // The start can be cancelled while the permission prompt is outstanding, with Smith hidden too.
@@ -683,7 +735,11 @@ async function checkSmithCall(page) {
     .getByText(/The voice detector could not be downloaded.*You can type instead/)
     .waitFor();
   await page.waitForFunction(() => window.speechFixture.released === 1);
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after the voice detector download fails.",
+  );
   console.log(
     "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, failed detector, reduced motion",
   );
@@ -740,9 +796,11 @@ async function checkSmithQuestions(page) {
   }));
   assert.ok(geometry.height >= 48 && Math.abs(geometry.width - geometry.available) < 2);
   assert.equal(geometry.align, "left");
-  await page.waitForTimeout(1800);
-  assert.equal(asks.length, 1, "Smith went on without the required answer");
-  assert.equal(applied, 0);
+  // Smith says his question aloud and then waits for it. Had he gone on by himself, his request
+  // would stand before the answer's in the list below.
+  await page.waitForFunction(() =>
+    window.speechFixture.utterances.some((u) => u.text.includes("When should the reminder run?")),
+  );
   // Beyond the generic follow-up window: a required answer still belongs to its question.
   await page.evaluate(() => {
     const now = Date.now.bind(Date);
@@ -758,7 +816,11 @@ async function checkSmithQuestions(page) {
   );
   await send.click();
   await card.getByText("Proposed change", { exact: true }).waitFor();
-  assert.equal(asks[1], "Add a reminder (Weekdays only, after the morning meeting)");
+  assert.deepEqual(
+    asks,
+    ["Add a reminder", "Add a reminder (Weekdays only, after the morning meeting)"],
+    "Smith went on without the required answer",
+  );
   assert.equal(applied, 0, "answering applied a change without confirmation");
   await card.getByRole("button", { name: "Discard", exact: true }).click();
   for (const mode of ["typed", "button"]) {

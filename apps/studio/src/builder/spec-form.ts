@@ -1,6 +1,6 @@
 // "What it does" from the spec's schema (docs/design/what-it-does.md §2): each key's control by
 // the shape of its schema, and the walk that finds a key without one.
-import type { JsonSchema } from "@smithable/core";
+import { humanize, type JsonSchema } from "@smithable/core";
 
 /**
  * The controls a key can have: a fixed set of values, yes or no, a number, a text, one value
@@ -15,7 +15,7 @@ export type Control =
   | { kind: "fixed"; value: unknown }
   | { kind: "list"; items: JsonSchema }
   | { kind: "nothing" }
-  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[] }
+  | { kind: "group"; keys: [string, JsonSchema][]; kinds?: string[]; entry?: JsonSchema }
   | { kind: "entries"; entry: JsonSchema }
   | { kind: "alternatives"; options: JsonSchema[] };
 
@@ -55,8 +55,11 @@ export function controlOf(schema: JsonSchema): Control | undefined {
     const entry = schema.additionalProperties;
     if (!keys.length && entry && typeof entry === "object")
       return { kind: "entries", entry: entry as JsonSchema };
-    // A group may also take entries of its own beside its named keys (none of the spec's do).
-    return { kind: "group", keys };
+    // A group may also take entries of its own beside its named keys: a content page's sections
+    // beside its title and description (T2472).
+    return entry && typeof entry === "object"
+      ? { kind: "group", keys, entry: entry as JsonSchema }
+      : { kind: "group", keys };
   }
   if (t.includes("array"))
     return { kind: "list", items: (schema.items ?? { type: "string" }) as JsonSchema };
@@ -87,7 +90,10 @@ export function uncovered(schema: JsonSchema, path = ""): string[] {
   const at = (key: string) => (path ? `${path}.${key}` : key);
   switch (control.kind) {
     case "group":
-      return control.keys.flatMap(([key, s]) => uncovered(s, at(key)));
+      return [
+        ...control.keys.flatMap(([key, s]) => uncovered(s, at(key))),
+        ...(control.entry ? uncovered(control.entry, at("*")) : []),
+      ];
     case "entries":
       return uncovered(control.entry, at("*"));
     case "list":
@@ -115,6 +121,10 @@ const LABELS: Record<string, string> = {
   name: "Name",
   intent: "What it is for",
   route: "Address",
+  locked: "Locked",
+  capacity: "Capacity",
+  schedule: "Schedule",
+  occupies: "Takes the time of",
   formula: "Formula",
   // The content file's, whose descriptions are sentences for the tooltip (A 168).
   subject: "Subject",
@@ -155,11 +165,26 @@ export const CREATE_WORDS = { model: "kind of record", page: "page", action: "ac
 
 /**
  * A page's kind key in Studio's words (the add form's), not the spec's (crud, "A model to …"):
- * a page's own key names its kind; any other key keeps its label.
+ * a page's own key names its kind; any other key keeps its label. The privacy page's own text in
+ * the content file has a kind's key but is no kind, so it has words of its own.
  */
-export function kindLabel(path: readonly (string | number)[]): string | undefined {
+export function kindLabel(path: readonly (string | number)[], file?: string): string | undefined {
+  if (file === "smithable.content.yml" && path.join(".") === "pages.privacy.custom")
+    return "Your own text";
   return path[0] === "pages" && path.length === 3 ? PAGE_KINDS[String(path[2])] : undefined;
 }
+
+/** Names in words, for a list a person picks from; one whose words another has too stays as it is. */
+export function distinctWords(names: string[]): string[] {
+  const words = names.map(humanize);
+  return names.map((n, i) =>
+    words[i] && words.indexOf(words[i]) === words.lastIndexOf(words[i]) ? (words[i] as string) : n,
+  );
+}
+
+/** A label on a button or a group: the key in words where its label is a whole sentence. */
+export const shortLabel = (label: string, path: readonly (string | number)[]): string =>
+  label.length <= 30 ? label : pathLabel(path);
 
 /** A key's label: its word in LABELS, the first sentence of its description, or its name made readable. */
 export function labelOf(key: string, schema: JsonSchema): string {
@@ -176,9 +201,11 @@ export function labelOf(key: string, schema: JsonSchema): string {
   // The first sentence: up to a stop before a capital, so "e.g." and "i.e." stay inside it.
   const first = description
     .split(/(?<!\be\.g\.|\bi\.e\.)(?<=[.:;])\s+(?=[A-Z"])/)[0]
-    ?.replace(/[.:;]$/, "");
+    ?.replace(/[.:;]$/, "")
+    // An example cut off with its braces leaves no "e.g" behind.
+    .replace(/[,\s]*\b(e\.g|i\.e)$/, "");
   if (first && first.length <= 80) return first;
-  return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+  return humanize(key);
 }
 
 /**
@@ -307,16 +334,21 @@ export function semanticDraftReady(schema: JsonSchema, value: unknown, original:
 }
 
 /**
- * Alternatives that are one word or a list (a grant: all, or the names): the word and the list's
- * schema, so the form shows one check for the word and the list's chips otherwise.
+ * Alternatives that are a word or a list (a grant: all, or the names; a role's actions: none
+ * too): the words, each with what it says, and the list's schema, so the form shows a check for
+ * each word and the list's chips otherwise.
  */
-export function wordOrList(options: JsonSchema[]): { word: string; list: JsonSchema } | undefined {
+export function wordOrList(
+  options: JsonSchema[],
+): { words: { word: string; says?: string }[]; list: JsonSchema } | undefined {
   const rest = options.filter((o) => !(types(o).length === 1 && types(o)[0] === "null"));
   const list = rest.find((o) => types(o).includes("array"));
-  const word = (
-    rest.find((o) => Array.isArray(o.enum) && o.enum.length === 1)?.enum as unknown[]
-  )?.[0];
-  return rest.length === 2 && list && typeof word === "string" ? { word, list } : undefined;
+  const words = rest.flatMap((o) => {
+    const word: unknown = Array.isArray(o.enum) && o.enum.length === 1 ? o.enum[0] : undefined;
+    if (typeof word !== "string") return [];
+    return [{ word, ...(typeof o.description === "string" ? { says: o.description } : {}) }];
+  });
+  return list && words.length && rest.length === words.length + 1 ? { words, list } : undefined;
 }
 
 /** A new entry of a named map, as the form's Add writes it: an empty map. */
@@ -329,6 +361,7 @@ const UX_PAGE_KEYS: Record<string, [string, string, unknown, boolean?]> = {
   "table.totals": ["setTotals", "totals", undefined, true],
   "table.view": ["setView", "view", "table"],
   "table.sort": ["setSort", "field", "none"],
+  "table.text": ["setCardText", "field", undefined],
   "table.actions": ["setRowActions", "actions", "inherit"],
   "filters.shown": ["setFiltersShown", "fields", [], true],
   "filters.look": ["setFiltersLook", "look", "inherit"],
@@ -435,7 +468,7 @@ export function operationFor(
     if (typeof value === "string") return ["changeField", { model: name, field, type: value }];
     if (value === undefined) return ["removeField", { model: name, field }];
   }
-  // A page or an action taken away through its own operation, which follows its references.
+  // A page, an action or a query taken away through its own operation, which follows its references.
   if (
     file === "smithable.yml" &&
     path.length === 2 &&
@@ -444,11 +477,57 @@ export function operationFor(
   ) {
     if (first === "pages") return ["removePage", { page: key }];
     if (first === "actions") return ["removeAction", { action: key }];
+    if (first === "queries") return ["removeQuery", { query: key }];
+  }
+  // A page's address: what links to it in the texts follows.
+  if (
+    file === "smithable.yml" &&
+    path.length === 3 &&
+    first === "pages" &&
+    third === "route" &&
+    (typeof value === "string" || value === undefined)
+  )
+    return ["setRoute", { page: name, ...(value ? { route: value } : {}) }];
+  // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
+  // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a
+  // period or a series away, bar is the view unsaid; a by taken away is left to the file's edit.
+  if (file === "smithable.yml" && first === "pages" && typeof key === "string") {
+    const tile = path.length === 5 && path[2] === "dashboard";
+    const section =
+      path.length === 6 && (path[2] === "sections" || path[2] === "landing") && path[4] === "chart";
+    const leaf = path.at(-1);
+    const chart = path[3];
+    const away: Record<string, string> = { period: "none", view: "bar", series: "none" };
+    const own = at(whole, path.slice(0, -1)) as Record<string, unknown> | undefined;
+    if (
+      (section || (tile && own?.by !== undefined)) &&
+      typeof chart === "string" &&
+      typeof leaf === "string" &&
+      ["by", "period", "view", "series"].includes(leaf) &&
+      (typeof value === "string" || (value === undefined && away[leaf]))
+    ) {
+      const set = value ?? away[leaf];
+      // A series goes with a split view, and a split view with a series: entering or leaving one
+      // changes both in one edit, as one key at a time would be refused (T2910).
+      const split = (view: unknown) => view === "groupedBar" || view === "stackedBar";
+      const paired =
+        leaf === "series" && set !== "none" && !split(own?.view)
+          ? { view: "groupedBar" }
+          : leaf === "series" && set === "none" && split(own?.view)
+            ? { view: "bar" }
+            : leaf === "view" && !split(set) && own?.series !== undefined
+              ? { series: "none" }
+              : {};
+      return ["setChart", { page: key, chart, [leaf]: set, ...paired }];
+    }
   }
   // A page's look, one key to one operation: [operation, its argument, what takes the key away
   // (undefined: the argument left out)].
   if (file === "smithable.ux.yml" && first === "pages" && typeof key === "string") {
     const look = UX_PAGE_KEYS[path.slice(2).join(".")];
+    // A card without a text is said by its own argument, never by a word a field may be called.
+    if (look?.[0] === "setCardText" && value === false)
+      return ["setCardText", { page: key, noText: true }];
     if (look) {
       const [name, arg, away, list] = look;
       const fits =
@@ -473,6 +552,8 @@ export function operationFor(
     const text = typeof value === "string" ? value : undefined;
     if (where === "aiBadge" && typeof value !== "string")
       return ["setAiBadge", { value: value === undefined ? "default" : value ? "on" : "off" }];
+    if (where === "builtWith" && typeof value !== "string")
+      return ["setBuiltWith", { value: value ? "on" : "off" }];
     if (where === "menuActive" && value !== true && value !== false)
       return ["setMenuActive", { active: text ?? "inherit" }];
     if (where === "chrome" && value !== true && value !== false)
@@ -480,6 +561,8 @@ export function operationFor(
     if (where === "navigation" && value !== true && value !== false)
       return ["setMenuLayout", { navigation: text ?? "inherit" }];
     if (where === "assistant.voice" && text) return ["setAssistantVoice", { voice: text }];
+    if (where === "assistant.dictation" && typeof value === "boolean")
+      return ["setAssistantDictation", { value: value ? "on" : "off" }];
     // A theme key taken away is "none" where setTheme has it (motion's "none" is no motion at all).
     if ((where === "theme.preset" || where === "theme.motion") && text)
       return ["setTheme", { [where.slice(6)]: text }];
@@ -624,7 +707,10 @@ export function operationFor(
       path.length === 3 &&
       typeof third === "string" &&
       ["pages", "read", "create", "write", "delete", "actions", "review"].includes(third) &&
-      (Array.isArray(value) || value === "all" || value === undefined)
+      (Array.isArray(value) || value === "all" || value === undefined) &&
+      // No actions named is the key left out, which grant cannot say: its none is no action at all,
+      // the role's own records included, and is written only when it is what was chosen (T5767).
+      !(third === "actions" && !(value as unknown[] | undefined)?.length)
     )
       return [
         "grant",
@@ -634,6 +720,8 @@ export function operationFor(
           names: value === "all" ? ["all"] : value?.length ? value : ["none"],
         },
       ];
+    if (path.length === 3 && third === "actions" && value === "none")
+      return ["grant", { role: key, what: third, names: ["none"] }];
   }
   if (file === "smithable.yml") {
     const model = typeof key === "string" ? key : "";
@@ -723,11 +811,11 @@ export function operationFor(
         if (path.length === 3 && value === undefined) return op("setContact", {});
         const next = setIn(at(whole, path.slice(0, 3)), path.slice(3), value) as unknown;
         const contact = typeof next === "string" ? { to: next } : (next as Record<string, unknown>);
-        if (typeof contact?.to === "string")
-          return op("setContact", {
-            to: contact.to,
-            ...(typeof contact.keep === "string" ? { keep: contact.keep } : {}),
-          });
+        const said = {
+          ...(typeof contact?.to === "string" ? { to: contact.to } : {}),
+          ...(typeof contact?.keep === "string" ? { keep: contact.keep } : {}),
+        };
+        if (Object.keys(said).length) return op("setContact", said);
       }
       // A landing page's or a page of sections' parts: one taken away, and which records one shows.
       // (The hero's buttons and shortcuts stay with editSpec: their keys are every section's.)
@@ -779,8 +867,13 @@ export function operationFor(
         isCondition(value)
       ) {
         const before = at(whole, path);
-        if (isCondition(before) && Object.keys(before).some((key) => !(key in value)))
-          return undefined;
+        const gone = isCondition(before)
+          ? Object.keys(before).filter((key) => !(key in value))
+          : [];
+        // Not when the cancelling deadline goes: closesChanges needs it, and the group written
+        // whole by its own operation leaves both out.
+        const deadline = (own === "capacity" || own === "occupies") && gone.includes("cancelUntil");
+        if (gone.length && !deadline) return undefined;
       }
       if (path.length === 3 && (own === "description" || own === "intent"))
         return meaning(model, own);
@@ -790,6 +883,14 @@ export function operationFor(
         (typeof value === "boolean" || value === undefined)
       )
         return ["setTrash", { model, trash: value === true }];
+      // A show window (show-window.md): on or off through its own operation, which asks first when
+      // turning it off would put records outside their times back on show.
+      if (
+        path.length === 3 &&
+        own === "window" &&
+        (typeof value === "boolean" || value === undefined)
+      )
+        return ["setWindow", { model, window: value === true }];
       if (
         path.length === 3 &&
         own === "ownedBy" &&
@@ -890,6 +991,10 @@ export function operationFor(
               ...(isCondition(next.where) ? { where: next.where } : {}),
               ...(typeof next.closes === "string" ? { closes: next.closes } : {}),
               ...(typeof next.cancelUntil === "string" ? { cancelUntil: next.cancelUntil } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(typeof next.cancelUntil === "string" && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
             },
           ];
       }
@@ -926,6 +1031,10 @@ export function operationFor(
               duration: text("duration"),
               ...(isCondition(next.while) ? { while: next.while } : {}),
               ...(text("cancelUntil") ? { cancelUntil: text("cancelUntil") } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(text("cancelUntil") && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
               ...(text("cancelTo") ? { cancelTo: text("cancelTo") } : {}),
             },
           ];
@@ -973,6 +1082,63 @@ const GRANT_MODELS = ["read", "create", "write", "delete", "review"];
  * The names a list of names in the auth file offers (its roles' and visitors' grants): the pages,
  * the kinds of record or the custom actions of the app, read from smithable.yml.
  */
+/**
+ * The values a fixed choice offers at a path, narrowed where the file around it allows fewer: a
+ * chart's view offers its split views only once it has a series, and only them while it has one
+ * (T2910), so the form never sends a view core refuses for the missing or extra series. The value
+ * it has stays offered.
+ */
+export function valuesFor(
+  file: string,
+  path: (string | number)[],
+  values: string[],
+  spec: unknown,
+): string[] {
+  const chart =
+    file === "smithable.yml" &&
+    path[0] === "pages" &&
+    path.at(-1) === "view" &&
+    ((path.length === 5 && path[2] === "dashboard") ||
+      (path.length === 6 &&
+        (path[2] === "sections" || path[2] === "landing") &&
+        path[4] === "chart"));
+  if (!chart) return values;
+  const own = at(spec, path.slice(0, -1)) as Record<string, unknown> | undefined;
+  const split = (view: string) => view === "groupedBar" || view === "stackedBar";
+  const series = own?.series !== undefined;
+  // What the chart counts, and its by as the file writes it: a date's type, or a choice's
+  // values (one reference away, a choice too). A tile with no by is no chart: no view to offer;
+  // a by not read here offers bars alone.
+  const average = own?.average !== undefined;
+  const model = String(own?.count ?? String(own?.sum ?? own?.average ?? "").split(".")[0]);
+  const by = typeof own?.by === "string" ? own.by : "";
+  const typeOf = (on: string, name: string) => {
+    const field = at(spec, ["models", on, "fields", name]);
+    return String(
+      typeof field === "object" && field && !Array.isArray(field)
+        ? (field as Record<string, unknown>).type
+        : (field ?? ""),
+    );
+  };
+  // One reference away, and no further: a choice of the model the reference points to.
+  const [first = "", second, further] = by.split(".");
+  const type =
+    second !== undefined
+      ? typeOf(typeOf(model, first).replace(/[!?]$/, ""), second)
+      : typeOf(model, first);
+  const choice = further === undefined && type.includes("|");
+  const date = second === undefined && /^date(time)?!?$/.test(type);
+  const fits = (view: string) =>
+    by !== "" &&
+    (split(view)
+      ? series && !(average && view === "stackedBar")
+      : !series &&
+        (view === "bar" ||
+          (view === "line" && date) ||
+          ((view === "pie" || view === "donut") && choice && !average)));
+  return values.filter((view) => view === own?.view || fits(view));
+}
+
 export function choicesFor(file: string, path: (string | number)[], spec: unknown): string[] {
   if (file !== "smithable.auth.yml") return [];
   const what =
@@ -991,7 +1157,8 @@ export function choicesFor(file: string, path: (string | number)[], spec: unknow
 
 /**
  * The operation that renames an entry of a named map, when there is one: a field, a kind of
- * record or a page through its rename, which keeps its data and follows every reference.
+ * record, a page, an action or a query through its rename, which keeps its data (an action's or a
+ * query's code) and follows every reference.
  * Undefined offers no rename (a plain edit would lose it).
  */
 export function renameFor(
@@ -1012,16 +1179,18 @@ export function renameFor(
   if (file === "smithable.yml" && path.length === 2 && typeof model === "string") {
     if (first === "models") return ["renameModel", { from: model, to }];
     if (first === "pages") return ["renamePage", { from: model, to }];
+    if (first === "actions") return ["renameAction", { from: model, to }];
+    if (first === "queries") return ["renameQuery", { from: model, to }];
   }
   return undefined;
 }
 
-/** An entry's name as a heading: in words in the content file, whose names are other files' (A 168). */
-export const entryHeading = (name: string, inContent: boolean): string =>
-  inContent
-    ? name
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/[-_]/g, " ")
-        .toLowerCase()
-        .replace(/^./, (c) => c.toUpperCase())
-    : name;
+/**
+ * What a control is called for a screen reader when its key gives no label of its own: the last
+ * name on its path in words, and a list's item by its place.
+ */
+export function pathLabel(path: readonly (string | number)[]): string {
+  const last = path.at(-1);
+  if (typeof last === "number") return `${pathLabel(path.slice(0, -1))} ${last + 1}`;
+  return humanize(last ?? "") || "Value";
+}

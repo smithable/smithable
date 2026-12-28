@@ -1,8 +1,9 @@
 # Builds the app into a small image. Irreplaceable state lives in the /data volume.
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
-RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# The pnpm that package.json pins (Node 26 comes without Corepack).
+RUN npm install --global "$(node -p 'require("./package.json").packageManager.split("+")[0]')"
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build && pnpm prune --prod && mkdir -p /data
@@ -10,7 +11,7 @@ RUN pnpm build && pnpm prune --prod && mkdir -p /data
 # A minimal runtime (Node and little else, no shell), as a user without root rights: fewer
 # packages means fewer vulnerabilities to patch (smithable security --level release checks it).
 # Pinned by digest, so a build is reproducible; a Smithable update moves the pin.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:9eeb7f5887d0e239e78264b06f7f11d2e14be534050481803a9e4728fcdd278e
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 COPY --from=build /app/package.json ./

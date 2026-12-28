@@ -47,6 +47,9 @@ test("bounded commands and explicit current-viewer states have a finite protocol
   for (const change of [
     { css: "x".repeat(LOOK_CSS_LIMIT + 1) },
     { mode: "system" },
+    { mode: ["light"] },
+    { mode: { toString: () => "dark" } },
+    { mode: undefined },
     { page: "//external.test" },
     { type: "look-delete-data" },
   ])
@@ -56,6 +59,9 @@ test("bounded commands and explicit current-viewer states have a finite protocol
   ).toBeTruthy();
   expect(
     parseLookCommand({ ...current, version: 1, type: "look-reset", reason: "unrecognized" }),
+  ).toBeUndefined();
+  expect(
+    parseLookCommand({ ...current, version: 1, type: "look-reset", reason: ["discard"] }),
   ).toBeUndefined();
   for (const status of ["ready", "sign-in", "denied", "unavailable", "error"])
     expect(
@@ -77,6 +83,7 @@ test("the emitted iframe validator runs the same bounded command contract", asyn
   const command = { ...current, version: 1, type: "look-style", css: "", mode: "light" };
   expect(parse(command)).toEqual(parseLookCommand(command));
   expect(parse({ ...command, revision: -1 })).toBeUndefined();
+  expect(parse({ ...command, mode: ["light"] })).toBeUndefined();
 });
 
 test("readiness from a previous load or earlier SPA navigation cannot replace the current document", async () => {
@@ -119,4 +126,29 @@ test("rapid history input is ordered within its binding even while the next styl
   expect(
     parseLookReply({ ...reply, type: "look-history", direction: "undo", input: 0 }),
   ).toBeUndefined();
+});
+
+test("a ready message may say what its document saw, in a bounded shape only (T3026)", () => {
+  const ready = {
+    version: 1,
+    source: "smithable-preview",
+    type: "look-ready",
+    challenge: "challenge-one",
+    navigation: 1,
+    project: "project-one",
+    document: "document-one",
+    page: "/tasks",
+    generation: "unavailable",
+    status: "error",
+  };
+  const detail = { phase: "stale-css", hydrated: true, css: "boot:old", endpoint: "boot:new" };
+  expect(parseLookReply({ ...ready, detail })).toMatchObject({ detail });
+  expect(parseLookReply(ready)).toBeTruthy();
+  for (const wrong of [
+    { ...detail, phase: "Stale CSS!" },
+    { ...detail, css: "a ticket: secret" },
+    { ...detail, hydrated: "yes" },
+    { ...detail, extra: 1 },
+  ])
+    expect(parseLookReply({ ...ready, detail: wrong })).toBeUndefined();
 });

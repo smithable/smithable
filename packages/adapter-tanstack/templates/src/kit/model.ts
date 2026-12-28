@@ -46,6 +46,8 @@ export interface FieldUi {
   /** Bounds for numbers (a slider or stepper needs them). */
   min?: number;
   max?: number;
+  /** A date-time's earliest moment (an ISO time), where the browser's picker starts. */
+  earliest?: string;
   /** How the field is entered, when the ux file chose one (docs/design/look.md §1.1). */
   control?: "slider" | "stepper" | "radio" | "select" | "combobox" | "textarea" | "switch";
   /** Filled by the app (its default, an action, code): the form never shows it (record-rules.md §1). */
@@ -58,6 +60,8 @@ export interface FieldUi {
   input?: (props: FieldControlProps) => React.ReactNode;
   /** How someone who may only read sees its text, when plain text does not do (Markdown). */
   view?: (props: { text: string }) => React.ReactNode;
+  /** How a stored file is shown at its address, when a link does not do (a sound's player). */
+  stored?: (props: { value: object; href: string }) => React.ReactNode;
 }
 
 /** A condition on a record, as an action's `when` writes it: a choice's value or values, a yes/no. */
@@ -84,21 +88,30 @@ export interface FieldControlProps {
   values?: Record<string, string | boolean>;
   /** Sets another field of the form. */
   set?: (name: string, value: string) => void;
+  /** Work the value waits for (a file on its way): the form holds its save until it is over. */
+  working?: (on: boolean) => void;
   /** The app's time zone, for a control that shows times. */
   timeZone?: string;
+  /** What the form's last save was refused with, for a control that then asks the server again. */
+  refused?: unknown;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }
 
 export interface ModelUi {
-  /** The model's name in the spec, e.g. "Customer"; none for an action's form. */
+  /** The model's spec name and, for models with uploads, its generated /files prefix. */
   model?: string;
+  filesPath?: string;
   label: string;
   pluralLabel: string;
   /** The field that names a record, e.g. "name". */
   titleField: string;
   /** The long text a card shows under the record's name, e.g. its description. */
   descriptionField?: string;
+  /** The fields a record's name of parts is made of, and those in the lines under it: a card does
+   *  not say them again. */
+  inName?: string[];
+  inLines?: string[];
   /** Fields shown as table columns, in order. */
   columns: string[];
   fields: FieldUi[];
@@ -106,10 +119,19 @@ export interface ModelUi {
   sections?: { name: string; title: string; fields: string[] }[];
   /** Short fields two abreast on wide screens. */
   formColumns?: 1 | 2;
+  /** A show window: the form ends with From and Until (docs/design/show-window.md §5). */
+  window?: true;
+  /** The show window's group title, when the maker gave one (show-window.md §9); else the kit's. */
+  windowTitle?: string;
   /** Adds the computed fields to a record. */
   compute?: (row: Record<string, unknown>) => Record<string, unknown>;
   /** Values suggested for a new record, computed from the values entered so far. */
   defaults?: Record<string, (row: Record<string, unknown>) => unknown>;
+  /** What to ask before these values are saved (over the record as it was), or nothing to ask. */
+  asks?: (
+    values: Record<string, unknown>,
+    before?: Record<string, unknown>,
+  ) => Promise<string | undefined>;
 }
 
 /** A stored field: also how to read it from a record, typed where its model is generated. */
@@ -192,15 +214,13 @@ export function sortRows<R extends Record<string, unknown>>(
     if (v && typeof v === "object") return String((v as { name?: unknown }).name ?? "");
     return v;
   };
-  const compare = (a: unknown, b: unknown) => {
-    if (a == null || a === "") return b == null || b === "" ? 0 : 1;
-    if (b == null || b === "") return -1;
+  const compare = (left: unknown, right: unknown) => {
+    if (left == null || left === "") return right == null || right === "" ? 0 : 1;
+    if (right == null || right === "") return -1;
+    const [a, b] = descending ? [right, left] : [left, right];
     if (typeof a === "number" && typeof b === "number") return a - b;
     if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
     return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
   };
-  return [...rows].sort((a, b) => {
-    const order = compare(value(a), value(b));
-    return descending && order !== 0 && value(a) != null && value(b) != null ? -order : order;
-  });
+  return [...rows].sort((a, b) => compare(value(a), value(b)));
 }

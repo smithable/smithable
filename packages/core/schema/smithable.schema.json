@@ -337,7 +337,14 @@
                   "id",
                   "owner",
                   "createdAt",
-                  "updatedAt"
+                  "updatedAt",
+                  "constructor",
+                  "hasOwnProperty",
+                  "isPrototypeOf",
+                  "propertyIsEnumerable",
+                  "toLocaleString",
+                  "toString",
+                  "valueOf"
                 ]
               }
             },
@@ -345,7 +352,7 @@
               "oneOf": [
                 {
                   "type": "string",
-                  "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files)!?(?:\\s+unique)?(?:\\s*=\\s*\\S.*)?|[A-Z][A-Za-z0-9]*!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
+                  "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?(?:\\s+unique)?(?:\\s*=\\s*\\S.*)?|[A-Z][A-Za-z0-9]*!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
                   "description": "A type with optional \"!\" (required), \"unique\" and \"= default\", e.g. \"string!\" or \"int! = 60\". Or choices: \"draft | sent | paid\" (the first is the default)."
                 },
                 {
@@ -357,7 +364,7 @@
                   "properties": {
                     "type": {
                       "type": "string",
-                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files)!?|[A-Z][A-Za-z0-9]*!?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
+                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?|[A-Z][A-Za-z0-9]*!?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
                       "description": "What the field holds: a type (string, money, date, …), another model (Customer, or Order[] for all that refer here), or choices (\"draft | sent | paid\")."
                     },
                     "required": {
@@ -385,9 +392,10 @@
                     },
                     "by": {
                       "enum": [
-                        "app"
+                        "app",
+                        "person"
                       ],
-                      "description": "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it."
+                      "description": "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it. person: the one who adds the record picks it."
                     },
                     "sequence": {
                       "type": "boolean",
@@ -398,7 +406,7 @@
                         "boolean",
                         "object"
                       ],
-                      "description": "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it.",
+                      "description": "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it. On a list, a condition only: while the record fits it, no record is added to the list, changed, moved or deleted.",
                       "additionalProperties": {
                         "oneOf": [
                           {
@@ -549,6 +557,10 @@
             ],
             "description": "Pictures and files that wait for a reviewer before others see them: all (every picture and file field) or a list of them. A required one holds the whole record until it is approved; an optional one only the file."
           },
+          "window": {
+            "type": "boolean",
+            "description": "Each record may have a time to appear and a time to go; outside them only the people who may change it see it."
+          },
           "trash": {
             "type": "boolean",
             "description": "Deleted records stay in a trash for thirty days, where whoever may delete them can restore them; then they are removed for good."
@@ -675,6 +687,10 @@
                 "type": "string",
                 "description": "Until when a record's owner may delete it (\"24 hours before session.startsAt\"); roles that delete everyone's pass."
               },
+              "closesChanges": {
+                "type": "boolean",
+                "description": "true: from cancelUntil on, the owner may not move it to another record either, nor take it out of where (needs cancelUntil); its other fields stay open, and so do the roles with write. Written on every new capacity with cancelUntil whose reference is not locked; without it a move stays open."
+              },
               "where": {
                 "type": "object",
                 "description": "Only records with these choice or yes/no values count."
@@ -792,6 +808,10 @@
                 "type": "string",
                 "pattern": "^[1-9][0-9]*[mhd]$",
                 "description": "How long before the start the record's owner may cancel it: \"30m\", \"12h\" or \"2d\". Without it, until the start."
+              },
+              "closesChanges": {
+                "type": "boolean",
+                "description": "true: from cancelUntil on, the owner may not move or delete it either (needs cancelUntil); notes and contact details stay open, and so do the roles with write or delete. Written on every new booking; without it only the Cancel closes."
               },
               "cancelTo": {
                 "type": "string",
@@ -1434,6 +1454,11 @@
             "maximum": 365,
             "description": "How many days the {view} link to the sent copy opens, counted from the send (1 to 365; 60 unsaid)."
           },
+          "replyTo": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "description": "For a mail about a record: an email field of it, where a reply goes (the visitor who sent an enquiry). The mail is still from the app and goes to its recipient alone; empty or no single address, a reply goes to the app's own."
+          },
           "to": {
             "anyOf": [
               {
@@ -1858,7 +1883,7 @@
           "route": {
             "type": "string",
             "pattern": "^\\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$",
-            "description": "Defaults to / plus the page name."
+            "description": "Defaults to / plus the page name in kebab-case."
           },
           "crud": {
             "type": "string",
@@ -1866,7 +1891,7 @@
           },
           "landing": {
             "type": "object",
-            "description": "Sections of a landing page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText.",
+            "description": "Sections of a landing page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText, chart.",
             "additionalProperties": {
               "type": [
                 "object",
@@ -1896,6 +1921,79 @@
                     "null"
                   ],
                   "description": "A text section: a heading and paragraphs from smithable.content.yml."
+                },
+                "chart": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "string",
+                      "description": "Count a model's records, e.g. Invoice."
+                    },
+                    "sum": {
+                      "type": "string",
+                      "description": "Sum a number field, e.g. Invoice.total."
+                    },
+                    "average": {
+                      "type": "string",
+                      "description": "Average a number field."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "A date field (one bar per period), a choice field, or a reference's choice field like customer.segment (one bar per value)."
+                    },
+                    "period": {
+                      "type": "string",
+                      "enum": [
+                        "week",
+                        "month",
+                        "quarter",
+                        "year"
+                      ],
+                      "description": "For a date by: the span of each bar; month unless said."
+                    },
+                    "where": {
+                      "type": "object",
+                      "description": "Only records with these choice values or yes/no values."
+                    },
+                    "view": {
+                      "type": "string",
+                      "enum": [
+                        "bar",
+                        "line",
+                        "pie",
+                        "donut",
+                        "groupedBar",
+                        "stackedBar"
+                      ],
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                    },
+                    "series": {
+                      "type": "string",
+                      "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "sum"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "average"
+                      ]
+                    }
+                  ],
+                  "description": "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart."
                 },
                 "hero": {
                   "type": [
@@ -1983,8 +2081,32 @@
                   "description": "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }."
                 },
                 "button": {
-                  "type": "string",
-                  "description": "The page the section's button opens."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "The page the section's button opens, or a section of a page it leads to ({ section: contact } is one of this page, { page: about, section: team } of another); false hides a hero's first button."
                 },
                 "pictures": {
                   "enum": [
@@ -1993,8 +2115,29 @@
                   "description": "A gallery's or media-and-text section's pictures present the owner's own work (finished jobs, a project): the publish review lists generated ones."
                 },
                 "secondButton": {
-                  "type": "string",
-                  "description": "A hero's second button, an outline one beside the first: the page it opens. None when not given."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "A hero's second button, an outline one beside the first: the page it opens, or a section of a page as for button. None when not given."
                 },
                 "shortcuts": {
                   "type": "array",
@@ -2058,7 +2201,7 @@
           },
           "sections": {
             "type": "object",
-            "description": "Sections of a page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText.",
+            "description": "Sections of a page, in order: hero, features, records, pricing, testimonials, faq, callToAction, contact, gallery, footer, calculator, custom, text, mediaText, chart.",
             "additionalProperties": {
               "type": [
                 "object",
@@ -2088,6 +2231,79 @@
                     "null"
                   ],
                   "description": "A text section: a heading and paragraphs from smithable.content.yml."
+                },
+                "chart": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "string",
+                      "description": "Count a model's records, e.g. Invoice."
+                    },
+                    "sum": {
+                      "type": "string",
+                      "description": "Sum a number field, e.g. Invoice.total."
+                    },
+                    "average": {
+                      "type": "string",
+                      "description": "Average a number field."
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "A date field (one bar per period), a choice field, or a reference's choice field like customer.segment (one bar per value)."
+                    },
+                    "period": {
+                      "type": "string",
+                      "enum": [
+                        "week",
+                        "month",
+                        "quarter",
+                        "year"
+                      ],
+                      "description": "For a date by: the span of each bar; month unless said."
+                    },
+                    "where": {
+                      "type": "object",
+                      "description": "Only records with these choice values or yes/no values."
+                    },
+                    "view": {
+                      "type": "string",
+                      "enum": [
+                        "bar",
+                        "line",
+                        "pie",
+                        "donut",
+                        "groupedBar",
+                        "stackedBar"
+                      ],
+                      "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                    },
+                    "series": {
+                      "type": "string",
+                      "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "count"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "sum"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "average"
+                      ]
+                    }
+                  ],
+                  "description": "A chart section: a count, sum or average with by (and period, where, view), as a dashboard's chart."
                 },
                 "hero": {
                   "type": [
@@ -2175,8 +2391,32 @@
                   "description": "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }."
                 },
                 "button": {
-                  "type": "string",
-                  "description": "The page the section's button opens."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "The page the section's button opens, or a section of a page it leads to ({ section: contact } is one of this page, { page: about, section: team } of another); false hides a hero's first button."
                 },
                 "pictures": {
                   "enum": [
@@ -2185,8 +2425,29 @@
                   "description": "A gallery's or media-and-text section's pictures present the owner's own work (finished jobs, a project): the publish review lists generated ones."
                 },
                 "secondButton": {
-                  "type": "string",
-                  "description": "A hero's second button, an outline one beside the first: the page it opens. None when not given."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "A hero's second button, an outline one beside the first: the page it opens, or a section of a page as for button. None when not given."
                 },
                 "shortcuts": {
                   "type": "array",
@@ -2311,6 +2572,22 @@
                     "year"
                   ],
                   "description": "For a date by: the span of each bar; month unless said."
+                },
+                "view": {
+                  "type": "string",
+                  "enum": [
+                    "bar",
+                    "line",
+                    "pie",
+                    "donut",
+                    "groupedBar",
+                    "stackedBar"
+                  ],
+                  "description": "How a chart is drawn: bar unless said, line over a date, pie or donut over a choice (count or sum), groupedBar or stackedBar split by series."
+                },
+                "series": {
+                  "type": "string",
+                  "description": "groupedBar and stackedBar: a choice field of the model, of five values at most, that splits each bar."
                 },
                 "limit": {
                   "type": "integer",
@@ -2584,6 +2861,14 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Minutes from now to the earliest time a customer may want the order."
+              },
+              "wanted": {
+                "type": "string",
+                "description": "The date-and-time field in \"ask\" that is when the order is wanted, when there are several: it is held to \"lead\" and \"hours\"; none for no such field."
+              },
+              "group": {
+                "type": "string",
+                "description": "The choice field of \"from\" the page shows its records under, when it has several (else its first); none for one list."
               }
             }
           },
@@ -2663,7 +2948,7 @@
           },
           "export": {
             "const": false,
-            "description": "false: the list offers no Export CSV, for a page whose records are to stay in the app. Unsaid, it does."
+            "description": "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, a list shown as a table has one; one shown as cards never has."
           },
           "import": {
             "type": "boolean",
@@ -2676,14 +2961,12 @@
               },
               {
                 "type": "object",
-                "required": [
-                  "to"
-                ],
+                "minProperties": 1,
                 "additionalProperties": false,
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "owner, or a user field of the model."
+                    "description": "owner, or a user field of the model. Unsaid, with keep: the message is only kept, and an outgoing entry tells whom it says."
                   },
                   "keep": {
                     "type": "string",
@@ -2692,7 +2975,7 @@
                 }
               }
             ],
-            "description": "A contact block on the record page that mails the record's owner (or the user a field names): owner, a field, or { to, keep }."
+            "description": "A contact block on the record page that mails the record's owner (or the user a field names) or keeps the message: owner, a field, { to, keep } or { keep }."
           },
           "document": {
             "type": "object",
@@ -2827,7 +3110,32 @@
       }
     },
     "navigation": {
-      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing and onboarding pages, in order.",
+      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing, onboarding, legal and order pages, in order.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][A-Za-z0-9]*(?:-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        }
+      ]
+    },
+    "siteNavigation": {
+      "description": "The public site's menu: a list of pages, or named groups that each open a short list under their heading, with main for the links that stand alone. Without main, the site's pages no group names stand alone; defaults to every page of the site, side by side.",
       "oneOf": [
         {
           "type": "array",

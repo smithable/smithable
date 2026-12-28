@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Refuses a commit, a new branch, a merge, a rebase or a stash in a worktree while a gate or a
+# merge runs on it (T1947; scripts/worktree-busy.sh). On where .githooks is (scripts/git-hooks.mjs).
+# It cannot stop everything: a switch to a branch that exists moves no ref git asks about, plain
+# file edits are not git's, and `git reset --hard` or `git switch -c <new> <other commit>` have
+# changed the files by the time they are refused. A fetch of remote branches is never refused; one
+# into a local branch moves it, and is.
+updates=$(cat)
+[ "${1:-}" = prepared ] || exit 0
+printf '%s\n' "$updates" | grep -qE ' (HEAD|ORIG_HEAD|refs/stash|refs/heads/.*)$' || exit 0
+lib="$(dirname "$0")/../scripts/worktree-busy.sh"
+[ -r "$lib" ] || exit 0
+. "$lib"
+holder=$(busy_holder) || exit 0
+echo "refused: $holder is running on this worktree. Wait for it to end (or stop it), or work in another worktree." >&2
+exit 1

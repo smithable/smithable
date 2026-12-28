@@ -1,0 +1,8 @@
+id: new-form-asks-right
+title: The form for a new record opened by its address for someone who may not add one, and refused them only when they sent it.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:crud, page:data]
+migration: none

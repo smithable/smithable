@@ -1,6 +1,6 @@
 # Starters
 
-A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All thirteen are available with `smithable new`.
+A starter is a complete app to begin from, with its spec and generated code. Most come with sample records and pictures. Make one with `smithable new <folder> --starter <name>`, change it with [operations](change.md) or in your own words, or start it without the sample records with `--no-sample-data`. Seven starters have pages at [smithable.ai/starters](https://smithable.ai/starters). All fifteen are available with `smithable new`.
 
 ## CRM
 
@@ -98,7 +98,7 @@ See it live: coming soon.
 
 ![The kiosk starter, Kiosken: the public stop schedule under an evening photo of the truck](starters/kiosk-1.webp)
 ![The orders as the staff see them, with their status and Accept](starters/kiosk-2.webp)
-![The public catering enquiry form beside a garden-event photo](starters/kiosk-3.webp)
+![The public catering enquiry form beside a photo of burgers on a grill](starters/kiosk-3.webp)
 ![The ordering menu with pictured dishes, grouped by section](starters/kiosk-4.webp)
 
 For a food truck, a café's takeaway or a bakery's pre-orders. Visitors open the menu, grouped by section with a picture and price for each dish, add what they want, and send it with their name and phone; the order gets a number they can say at the hatch. The prices are read again on the server, a dish sold out in the meantime is refused, and outside the opening hours the menu says when it opens. Staff see today's orders, accept, mark them ready and collected, or decline with a reason; the customer is mailed when the order is accepted and when it is ready, if they gave an email. Marking a dish sold out and back is one button.
@@ -145,7 +145,7 @@ See it live: coming soon.
 
 *A painter's jobs by surface, indoors and out, and a quote asked for from any of them.*
 
-![Fairweather Painters landing page with a wide farmhouse photo and a grid of projects](starters/painter-3.webp)
+![Fairweather Painters landing page with its title and a grid of projects](starters/painter-3.webp)
 ![The public project list with photo covers and filters for surface and setting](starters/painter-1.webp)
 ![An example interior project with a large photo, thumbnails and a quote request](starters/painter-2.webp)
 
@@ -192,7 +192,7 @@ See it live: coming soon. Its page on smithable.ai: [smithable.ai/starters/api](
 *A menu, service hours and table reservations.*
 
 ![Alder Quay restaurant landing page](starters/restaurant-1.webp)
-![Restaurant service hours and text menu grouped by lunch and dinner](starters/restaurant-2.webp)
+![Restaurant text menu grouped by lunch and dinner, with prices and dietary labels](starters/restaurant-2.webp)
 
 Alder Quay gives guests a text menu grouped by lunch and dinner, with dietary labels, prices and optional smaller portions. The menu and home page show today's service hours and links for booking a table and getting directions.
 
@@ -203,3 +203,32 @@ smithable new my-restaurant --starter restaurant
 Create a seasonal menu in **Menus**, set its first and last serving days and add dishes to it. Change its status to **Published** when it's ready. The seasonal menu appears at the start of its first day in the restaurant's time zone. The regular menu returns at the end of its last day. If two seasonal menus overlap, the one with the later start date takes precedence.
 
 In **Service hours**, enter a serving window for each weekday and service you offer. In **Venue details**, replace the sample table booking and directions links. Add your own photos to the home page's dining room cover and kitchen gallery, or remove both pictures in Studio for a text-only site.
+
+## Business
+
+*A small business's own site: what it does, its pictures, its people and how to reach it.*
+
+![The landing page of the business starter, Northbay Accounting](starters/business-1.webp)
+![The people of the business, as a visitor sees them](starters/business-2.webp)
+![The messages visitors sent, with their status](starters/business-3.webp)
+
+For a shop or a firm that needs a site of its own more than a system. Northbay Accounting, an accounting firm, has a landing page with what the business does, a gallery, its people, and its address with a map link, phone, email and opening hours beside a contact form; each person has a page of their own. What visitors write arrives under **Messages**, where it is marked answered. It comes with a privacy page.
+
+```sh
+smithable new my-site --starter business
+```
+
+See it live: coming soon.
+
+## Product
+
+*A product's public pages: what it does, and one worked sample.*
+
+![The landing page of the product starter, Foldmark: the release-planning promise, three steps and the sample's sheets](starters/product-1.webp)
+![The sample plan a visitor opens: the scope, the handoff and the release note for offline guides](starters/product-2.webp)
+
+Foldmark explains a release-planning tool through one public sample. Open **Sample plan** to follow the scope, handoff and release note for offline guides. Both pages work without signing in.
+
+```sh
+smithable new my-product --starter product
+```

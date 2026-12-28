@@ -1,11 +1,13 @@
 // Project snapshots are read-only. Draft themes are substituted only in memory.
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
+  type LookImpact,
   type LookReset,
   lookAuthorship,
   lookImpact,
   type ProjectLook,
   parseTheme,
+  type ResolvedLook,
   resolveLook,
   sameLookTheme,
   stageThemeSelection,
@@ -20,6 +22,7 @@ function read(project: ProjectLook, themes = project.themes) {
     project.ir,
     themes,
     project.auth,
+    project.sectionImages,
   );
   if (!ux) throw new Error(diagnostics.map((d) => d.message).join("\n"));
   return ux;
@@ -27,7 +30,8 @@ function read(project: ProjectLook, themes = project.themes) {
 
 export function openProjectLook(project: ProjectLook, page: string | null = project.page ?? null) {
   const ux = read(project);
-  const look = resolveLook(ux, project.themes, page ?? undefined, lookAuthorship(project.uxText));
+  const authored = lookAuthorship(project.uxText);
+  const look: ResolvedLook = resolveLook(ux, project.themes, page ?? undefined, authored);
   const text =
     project.themeFiles.find((file) => file.name === look.theme.name)?.text ?? themeText(look.theme);
   return { look, text };
@@ -59,7 +63,7 @@ export function previewProjectLook(
   }
   // A built-in edit is previewed as an isolated in-memory fork until a project name is chosen.
   let name = draft.name;
-  if (BUILT_IN_THEMES.some((theme) => theme.name === name)) {
+  if (builtInThemes().some((theme) => theme.name === name)) {
     name = "draft-preview";
     while (project.themes.some((theme) => theme.name === name)) name += "-copy";
   }
@@ -73,8 +77,9 @@ export function previewProjectLook(
     },
   );
   const ux = staged.ux;
+  const impact: LookImpact = lookImpact(read(project), ux, project.themes, themes);
   return {
-    impact: lookImpact(read(project), ux, project.themes, themes),
+    impact,
     ux,
     themes,
     draftName: name,

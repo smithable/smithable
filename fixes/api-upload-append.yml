@@ -1,0 +1,8 @@
+id: api-upload-append
+title: Two files sent at once through the API to the same list of pictures or files could leave only one of them on the record.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:pictures, field:files]
+migration: none

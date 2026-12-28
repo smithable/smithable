@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import type { Assumption, Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
@@ -46,4 +47,106 @@ test("unattended create records clarification defaults without stdin and keeps a
   expect(assumptions[0]?.question).toBe("Who manages appointments?");
   expect(assumptions[0]?.chosen).toContain("unconfirmed");
   expect(output.join("")).toContain("model token limit");
+});
+
+test("a call cap ends generation after clarification without writing a partial app", async () => {
+  calls.complete.mockClear().mockResolvedValue({
+    text: JSON.stringify({ starter: "booking", questions: [] }),
+    model: "fixture",
+    inputTokens: 2,
+    outputTokens: 3,
+  });
+  const dir = tempDir("smithable-call-budget-");
+  const onBudget = vi.fn();
+  const onCall = vi.fn();
+  const errors: string[] = [];
+  const code = await create(dir, { out: () => {}, err: (text) => errors.push(text) }, "booking", {
+    describe: "An app based on observed material from a service business",
+    unattended: true,
+    maxCalls: 1,
+    onBudget,
+    onCall,
+  });
+  expect(code).toBe(1);
+  expect(calls.complete).toHaveBeenCalledTimes(1);
+  expect(onCall).toHaveBeenCalledTimes(1);
+  expect(onBudget).toHaveBeenCalledExactlyOnceWith("calls");
+  expect(errors.join("")).toContain("model call limit");
+  expect(readdirSync(dir)).toEqual([]);
+});
+
+test("a first build says that a mail the description asks for is not set up, and nothing where none is asked for", async () => {
+  // A model that drafts the enquiries and forgets the mail (T4773).
+  const draft = (extra: object[] = []) =>
+    JSON.stringify({
+      starter: "business",
+      questions: [],
+      operations: [
+        { op: "setApp", args: { name: "Roofing", description: "A roofing firm's site." } },
+        {
+          op: "addModel",
+          args: { model: "Enquiry", fields: { name: "string!", email: "email!" } },
+        },
+        { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+        ...extra,
+      ],
+    });
+  const build = async (describe: string, text = draft()) => {
+    calls.complete
+      .mockClear()
+      .mockResolvedValue({ text, model: "fixture", inputTokens: 2, outputTokens: 3 });
+    const said: string[] = [];
+    let assumed: Assumption[] | undefined;
+    await create(
+      tempDir("smithable-notice-"),
+      { out: (t) => said.push(t), err: (t) => said.push(t) },
+      "business",
+      {
+        describe,
+        unattended: true,
+        installed: true,
+        sampleData: false,
+        onDraft: (_files, assumptions) => {
+          assumed = assumptions ?? [];
+          // The rest of the build needs installed packages and is not this test's.
+          throw new Error("drafted");
+        },
+      },
+    ).catch((error: Error) => {
+      if (error.message !== "drafted") throw error;
+    });
+    if (!assumed) throw new Error(said.join(""));
+    return assumed.filter((a) => /asks for a (mail|notice)/.test(a.question));
+  };
+  const site =
+    "A website for a roofing firm. Visitors see our services and our contact details, and send an enquiry asking for a quote.";
+  const asked = `${site} We see the enquiries and get an e-mail for each.`;
+  expect(await build(asked)).toEqual([
+    {
+      part: "app",
+      question: "Your description asks for a mail. Is it set up?",
+      chosen:
+        "No, that mail is not set up yet. You can ask me for it after this: say who gets it and when.",
+      options: [],
+      pinned: true,
+    },
+  ]);
+  expect(await build(site)).toEqual([]);
+  // Set up by the draft: nothing to say. A step for it that cannot be applied is left out: said.
+  const mail = (recipient: string) => ({
+    op: "addOutgoing",
+    args: { outgoing: "enquiryMade", when: "Enquiry created", to: "mail", recipient },
+  });
+  expect(await build(asked, draft([mail("admin")]))).toEqual([]);
+  expect(await build(asked, draft([mail("nobody")]))).toHaveLength(1);
+  // In words the rule does not know, the refused step itself says that one was asked for (T4806).
+  const other = `${site} Each enquiry should also land in our inbox.`;
+  expect(await build(other)).toEqual([]);
+  expect(await build(other, draft([mail("nobody")]))).toEqual([
+    expect.objectContaining({
+      question: "Your description asks for a notice. Is it set up?",
+      chosen: expect.stringContaining("not set up yet"),
+    }),
+  ]);
+  expect(await build(other, draft([mail("admin")]))).toEqual([]);
 });

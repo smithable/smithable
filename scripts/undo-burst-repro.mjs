@@ -10,6 +10,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const repo = resolve(import.meta.dirname, "..");
 const rounds = Number(process.env.ROUNDS ?? 10);

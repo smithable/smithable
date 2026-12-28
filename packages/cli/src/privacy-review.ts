@@ -2,7 +2,7 @@
 // for one that changed since its review, the parts that changed, by comparing its description
 // now with the one the project's files gave at the change that recorded the review. No stored
 // copy: the facts as reviewed are computed again from that change's files.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { privacyReviews } from "@smithable/adapter-tanstack";
 import {
@@ -11,14 +11,15 @@ import {
   type ContentIR,
   paymentProviderOf,
   type SpecIR,
+  sectionImages,
   type UxIR,
   validateAuth,
   validateContent,
-  validateSpec,
   validateUx,
 } from "@smithable/core";
 import { git as run } from "./git.js";
 import { treeText } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import { loadSpec } from "./validate.js";
 
 /** Each of the page's parts, by the facts it says, in the page's own headings. */
@@ -31,7 +32,7 @@ export const PARTS = [
   ["What comes in", ["mailInto", "calls"]],
   ["Other services", ["services", "ownServices"]],
   ["Cookies", ["analytics"]],
-  ["Mail", ["mailAbout"]],
+  ["Mail", ["mailContact", "mailAbout", "mailDone"]],
   ["Payments", ["payAbout", "payProvider"]],
   ["Texts to your phone", ["smsAbout"]],
   ["Notifications in your browser", ["pushAbout"]],
@@ -55,7 +56,7 @@ type Files = { spec?: string; auth?: string; content?: string; ux?: string; cont
 /** The reviews' facts and states of the project's files, as given. */
 function reviewsOf(files: Files) {
   if (!files.spec || !files.auth) return [];
-  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as SpecIR | undefined;
+  const ir = specOf({ spec: files.spec, auth: files.auth });
   if (!ir) return [];
   const auth = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth as
     | AuthIR
@@ -67,7 +68,13 @@ function reviewsOf(files: Files) {
         | undefined)
     : undefined;
   const ux = files.ux
-    ? (validateUx({ path: "smithable.ux.yml", text: files.ux }, ir).ux as UxIR | undefined)
+    ? (validateUx(
+        { path: "smithable.ux.yml", text: files.ux },
+        ir,
+        [],
+        auth,
+        sectionImages(content),
+      ).ux as UxIR | undefined)
     : undefined;
   return reviewsFor(ir, auth, content, ux, files.context);
 }
@@ -80,7 +87,10 @@ function reviewsOf(files: Files) {
 export function contextFacts(context: string | undefined) {
   const analytics = context ? analyticsOf(context) : undefined;
   const paymentProvider = paymentProviderOf(context);
-  return { ...(analytics ? { analytics } : {}), ...(paymentProvider ? { paymentProvider } : {}) };
+  return {
+    ...(analytics ? { analytics } : {}),
+    ...(paymentProvider ? { paymentProvider } : {}),
+  };
 }
 
 /** Each privacy page's review state, from the project's parts and its context file's text. */

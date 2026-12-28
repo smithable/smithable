@@ -1,0 +1,8 @@
+id: hero-film-picture-box
+title: A hero film ran past its picture on a phone when the hero was only as high as its content.
+severity: fix
+exposure: none
+introduced: 948ba1394
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

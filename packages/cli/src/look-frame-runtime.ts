@@ -5,8 +5,10 @@ export const LOOK_FRAME_BODY = String.raw`
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
   const chosen = new URL(location.href).searchParams.get("__sm_parent");
   const targets = lookConfig.parentOrigins.includes(chosen) ? [chosen] : lookConfig.parentOrigins;
-  let challenge="",navigation=0;
+  // navigation counts this document's answers; told is the last one the editor was given.
+  let challenge="",navigation=0,told=0;
   let binding = null, ticket = null, generation = "unavailable", epoch = 0, work = 0;
+  let generationRead;
   let deadline = 0;
   let inputRevision=0;
   let highest = -1, lastCommand = "", applied = null, previous = null, variables = [];
@@ -27,29 +29,78 @@ export const LOOK_FRAME_BODY = String.raw`
   };
   const ready = async () => {
     const mine = ++epoch, turn=++navigation;
+    generationRead?.abort();
     binding = null; ticket = null; ++work;
     const until = Date.now()+20000;
     while (document.body?.dataset.hydrated !== "true" && !lookConfig.static && Date.now()<until)
       await new Promise(resolve=>setTimeout(resolve,50));
     if (mine !== epoch) return;
     let state = status();
-    if (!lookConfig.static && document.body?.dataset.hydrated !== "true") state="error";
+    // What this document saw, for Studio's failure line: no tickets, no keys.
+    const detail={phase:"hydration",hydrated:document.body?.dataset.hydrated === "true",css:"",endpoint:""};
+    if (!lookConfig.static && !detail.hydrated) state="error";
+    else detail.phase="generation";
     try {
       if (lookConfig.static) generation=lookConfig.generation || "static";
       else {
-        const answer=await fetch("/__smithable/look/generation",{cache:"no-store",credentials:"same-origin"});
-        if (!answer.ok) throw new Error("generation unavailable");
-        const value=await answer.json();
+        const remaining=until-Date.now();
+        if (remaining<=0) {
+          if (detail.hydrated) detail.phase="generation-timeout";
+          throw new Error("readiness budget exhausted");
+        }
+        const controller=new AbortController();
+        generationRead=controller;
+        const {signal}=controller;
+        const stopped=new Promise((_,reject)=> {
+          signal.onabort=()=>reject(signal.reason);
+        });
+        const timer=setTimeout(()=> {
+          detail.phase="generation-timeout";
+          controller.abort();
+        },remaining);
+        const read=async () => {
+          const answer=await fetch("/__smithable/look/generation",{cache:"no-store",credentials:"same-origin",signal});
+          signal.throwIfAborted();
+          if (!answer.ok) throw new Error("generation unavailable");
+          return answer.json();
+        };
+        let value;
+        try {
+          value=await Promise.race([read(),stopped]);
+        } finally {
+          clearTimeout(timer);
+          signal.onabort=null;
+          if (generationRead===controller) generationRead=undefined;
+        }
+        if (mine !== epoch) return;
         const rendered=getComputedStyle(document.documentElement).getPropertyValue("--sm-look-generation").trim().replace(/^"|"$/g, "");
+        detail.css=rendered;detail.endpoint=String(value.generation ?? "");
+        if (rendered !== value.generation) detail.phase="stale-css";
         if (value.project !== lookConfig.project || !value.generation.startsWith(lookConfig.boot+":") || rendered !== value.generation) throw new Error("The rendered CSS generation is stale.");
         generation=rendered;
       }
-    } catch {state="error";generation="unavailable";}
-    if (mine !== epoch) return;
+      if (state === "ready") detail.phase="ready";
+    } catch {
+      if (mine !== epoch) return;
+      state="error";generation="unavailable";
+    }
+    if (mine !== epoch || (detail.phase === "generation-timeout" && !challenge)) return;
+    told=turn;
     for (const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,
-      type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state},target);
+      type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state,detail},target);
   };
+  // The draft's mode holds while the draft shows: the app sets its own again whenever the device's
+  // changes or a window of the tab keeps something (any "storage" event, the preview's own too).
+  let forced = "";
+  const hold = new MutationObserver(() => {
+    const root=document.documentElement;
+    if (!previous || (root.dataset.appearance === forced && root.style.colorScheme === forced)) return;
+    root.dataset.appearance=forced;
+    root.style.colorScheme=forced;
+  });
   const forceMode = mode => {
+    forced=mode;
+    if (!previous) hold.observe(document.documentElement,{attributes:true,attributeFilter:["data-appearance","style"]});
     if (!previous) previous={appearance:document.documentElement.dataset.appearance,
       colorScheme:document.documentElement.style.colorScheme, rules:[]};
     const walk = rules => {
@@ -67,11 +118,14 @@ export const LOOK_FRAME_BODY = String.raw`
   };
   const restore = () => {
     if (!previous) return;
+    hold.disconnect();
     for (const [rule,text] of previous.rules) rule.media.mediaText=text;
     if (previous.appearance === undefined) delete document.documentElement.dataset.appearance;
     else document.documentElement.dataset.appearance=previous.appearance;
     document.documentElement.style.colorScheme=previous.colorScheme;
     previous=null;
+    // What the app would show now, where the device or the choice changed meanwhile.
+    window.dispatchEvent(new Event("sm-appearance"));
   };
   const values = () => {
     const style=getComputedStyle(document.querySelector("[data-page]") || document.body);
@@ -102,7 +156,10 @@ export const LOOK_FRAME_BODY = String.raw`
     if (m?.type === "look-bind") {
       if (m.version !== 1 || m.document !== nonce || m.project !== lookConfig.project || typeof m.ticket !== "string" || m.ticket.length>4096 || typeof m.session !== "string" || !Number.isSafeInteger(m.revision) || m.revision<0) return;
       if (binding?.session === m.session && ticket === m.ticket && deadline>performance.now()) {tell("look-bound",m.revision);return;}
+      // This ticket is for an answer that a newer one is about to replace: the editor binds again on that.
+      if (told !== navigation) return;
       const mine=++epoch, verificationStarted=performance.now();
+      generationRead?.abort();
       try {
         let checked;
         if (lookConfig.static) checked={version:1,session:m.session,project:lookConfig.project,document:nonce,parentOrigin:event.origin,generation,ttl:120000};
@@ -114,7 +171,7 @@ export const LOOK_FRAME_BODY = String.raw`
         if (mine !== epoch || checked.version !== 1 || checked.session !== m.session || checked.project !== lookConfig.project || checked.document !== nonce || checked.parentOrigin !== event.origin || typeof checked.ttl !== "number" || checked.ttl<=0 || checked.ttl>120000 || checked.generation !== generation) return;
         binding=checked;deadline=verificationStarted+checked.ttl;ticket=m.ticket;highest=-1;inputRevision=0;lastCommand="";applied=null;
         tell("look-bound",m.revision);
-      } catch {for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation:++navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error"},target);}
+      } catch {if (mine !== epoch) return;told=++navigation;for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
       return;
     }
     const command=parseLookCommand(m);

@@ -1,96 +1,52 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { P } from "./patience.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const repo = resolve(import.meta.dirname, "..");
 const { chromium } = createRequire(resolve(repo, "package.json"))("playwright");
 const root = mkdtempSync(join(tmpdir(), "smithable-look-recovery-"));
 const dir = join(root, "crm");
 const cli = join(repo, "packages/cli/dist/bin.js");
-const base = "http://localhost:5780";
-const env = { ...process.env, XDG_CONFIG_HOME: join(root, "config") };
-for (const key of Object.keys(env))
-  if (/^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key))
-    delete env[key];
-let server,
-  browser,
-  page,
-  log = "";
-async function stopServer() {
-  if (!server?.pid) return;
-  const gone = new Promise((resolve) => server.once("exit", resolve));
-  try {
-    process.kill(-server.pid, "SIGTERM");
-  } catch {}
-  if (server.exitCode === null)
-    await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 5000))]);
-  try {
-    process.kill(-server.pid, "SIGKILL");
-  } catch {}
-}
-async function startServer() {
-  server = spawn(process.execPath, [cli, "studio", dir, "--port", "5780"], {
-    cwd: repo,
-    env,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      log = (log + data).slice(-12000);
-    });
-  const until = Date.now() + 120000;
-  while (Date.now() < until) {
-    try {
-      const response = await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) });
-      const project = response.ok ? await response.json() : undefined;
-      if (response.ok && (await (await fetch(`${base}/api/preview/answers`)).json()).ok)
-        return project;
-    } catch {}
-    if (server.exitCode !== null) throw new Error(log);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(`Studio startup timeout: ${log}`);
-}
+const port = 5780;
+const base = `http://localhost:${port}`;
+const env = studioEnv(root);
+let studio, browser, page;
 try {
   execFileSync(
     process.execPath,
     [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
-    { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+    { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
   );
-  const original = await startServer();
-  for (const operation of [
-    { name: "addLandingPage", args: { page: "welcome", route: "/welcome" } },
-    { name: "setTheme", args: { page: "welcome", preset: "modern" } },
-  ]) {
-    const response = await fetch(`${base}/api/op`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-smithable": "1" },
-      body: JSON.stringify(operation),
-    });
-    const result = await response.json();
-    assert.ok(result.ok, result.output);
-  }
+  studio = await startStudio({ dir, port, env });
+  const original = studio.project;
+  await op(base, "addLandingPage", { page: "welcome", route: "/welcome" });
+  await op(base, "setTheme", { page: "welcome", preset: "modern" });
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (error) => console.error("Page error:", String(error)));
   page.on("console", (message) => {
     if (message.type() === "error") console.error("Browser error:", message.text());
   });
-  await page.addInitScript((name) => {
-    for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-      localStorage.setItem(`${key}:${name}`, "1");
-  }, original.name);
+  await seenPage(page, original.name);
   const operations = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
   });
   await page.goto(`${base}?guide=off`);
   await page.getByRole("button", { name: "Look", exact: true }).waitFor();
+  await openPreviewAddress(page);
+  await page.getByLabel("Preview address", { exact: true }).fill("/welcome");
+  await page.getByLabel("Preview address", { exact: true }).press("Enter");
   let release, arrived;
   const held = new Promise((resolve) => {
     release = resolve;
@@ -104,18 +60,19 @@ try {
     await route.continue();
   });
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await started;
-  await stopServer();
-  const restarted = await startServer();
+  await stop(studio);
+  // A failed restart must not leave finally signalling the old, perhaps reused, group.
+  studio = undefined;
+  studio = await startStudio({ dir, port, env });
+  const restarted = studio.project;
   assert.notEqual(
     restarted.lookProject,
     original.lookProject,
@@ -159,10 +116,6 @@ try {
   await dialog.getByRole("button", { name: "Reopen current project", exact: true }).click();
   await reopenStarted;
   assert.ok(
-    await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).isDisabled(),
-    "Reopen allowed switching to settings while its request was pending",
-  );
-  assert.ok(
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).isDisabled(),
     "Reopen allowed closing during its request",
   );
@@ -201,15 +154,13 @@ try {
     route.fulfill({ status: 503, json: { error: "The connection is temporarily unavailable." } }),
   );
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await dialog.getByRole("heading", { name: "Preview unavailable", exact: true }).waitFor();
   await dialog.getByLabel("Name", { exact: true }).fill("offline-retry");
   await dialog.getByLabel("Name", { exact: true }).press("Tab");
@@ -240,19 +191,18 @@ try {
   page.once("dialog", (prompt) => prompt.accept());
   await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await page.route("**/api/look?*", (route) =>
     route.fulfill({ status: 503, json: { error: "The connection is temporarily unavailable." } }),
   );
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await dialog.getByRole("heading", { name: "Preview unavailable", exact: true }).waitFor();
   await page.unroute("**/api/look?*");
   await dialog.getByRole("button", { name: "Retry opening project", exact: true }).click();
@@ -270,9 +220,12 @@ try {
     await page
       .screenshot({ path: join(root, "reproduction-failure.png"), fullPage: true })
       .catch(() => {});
-  console.error(root, log);
+  console.error(root, studio?.log ?? "");
   throw error;
 } finally {
-  await browser?.close();
-  await stopServer();
+  try {
+    await browser?.close();
+  } finally {
+    await stop(studio);
+  }
 }

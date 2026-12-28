@@ -15,6 +15,8 @@ import {
   checkStudioLookTimeout,
   checkStudioViewer,
 } from "./studio-look-checks.mjs";
+import { checkSmithHint } from "./studio-smith-hint-checks.mjs";
+import { checkReadyVoiceWelcome, checkVoiceWelcomeCall } from "./studio-voice-welcome-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
 
 const record = walkRecord("scripts/test-studio-look.mjs");
@@ -60,6 +62,8 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   browser = await chromium.launch();
+  await checkReadyVoiceWelcome(browser, base, process.env.STUDIO_WELCOME_EVIDENCE);
+  await checkVoiceWelcomeCall(browser, base);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1000 } });
   page = await context.newPage();
   page.on("response", async (response) => {
@@ -118,10 +122,11 @@ try {
     before,
     "opening a look editor spawned another preview process",
   );
+  if (process.env.STUDIO_LOOK_DEFAULTS !== "1") await checkSmithHint(browser, base, project.name);
   passed = true;
 } catch (error) {
   await page
-    ?.screenshot({ path: join(dirname(dir), "studio-look-failure.png"), fullPage: true })
+    ?.screenshot({ path: join(dirname(dir), "failure.png"), fullPage: true })
     .catch(() => {});
   if (process.env.DEBUG_LOOK)
     for (const frame of page?.frames() ?? [])

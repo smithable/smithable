@@ -12,13 +12,18 @@ if (prompt.includes('does not know the section "newsletter"')) {
   writeFileSync(
     `${process.env.SMITHABLE_CODER_AREA}/plugin.mjs`,
     `export default {
+  for: 2,
   key: "newsletter",
   description: "A newsletter visitors subscribe to, on one or more lists.",
   schema: {
     type: "object",
     required: ["from"],
     additionalProperties: false,
-    properties: { from: { type: "string" }, lists: { type: "array", items: { type: "string" } } },
+    properties: {
+      from: { type: "string" },
+      lists: { type: "array", items: { type: "string" } },
+      sends: { type: "string" },
+    },
   },
   expand(value) {
     const lists = value.lists ?? [];
@@ -32,6 +37,11 @@ if (prompt.includes('does not know the section "newsletter"')) {
       pages: { subscribers: { crud: "Subscriber" } },
     };
   },
+  // "sends" names a kind of record of the spec.
+  follow(value, effect) {
+    if (effect.kind === "rename-model" && effect.from === value.sends)
+      return { value: { ...value, sends: effect.to } };
+  },
   generate(value) {
     return [{ path: "src/generated/plugins/newsletter/sender.ts", content: "export const sender = " + JSON.stringify(value.from) + ";\\n" }];
   },
@@ -41,22 +51,27 @@ if (prompt.includes('does not know the section "newsletter"')) {
   process.exit(0);
 }
 if (!prompt.includes("query:churnRisk")) throw new Error("the prompt does not name the query");
+// Its first version takes what custom code may not, and the second is right once it is told so.
+if (!process.env.FAKE_CODER && !prompt.includes("churn-risk.ts:1 uses #/db.")) {
+  writeFileSync("src/custom/queries/churn-risk.ts", `import { db } from "#/db";\nvoid db;\n`);
+  process.exit(0);
+}
 writeFileSync(
   "src/custom/queries/churn-risk.ts",
-  `import { customerData } from "#/generated/customer.server";
-import { orderData } from "#/generated/order.server";
-import type { ChurnRiskRows } from "#/generated/queries/churn-risk";
-import type { Viewer } from "#/kit/access";
+  `import type { ChurnRiskRows } from "#/generated/queries/churn-risk";
+import type { Caller } from "#/generated/use/caller.server";
+import { customers } from "#/generated/use/customer.server";
+import { orders } from "#/generated/use/order.server";
 
 /** Customers most likely to stop buying: the longest since their last order first. */
-export async function churnRisk(viewer: Viewer | null): Promise<ChurnRiskRows> {
-  const [customers, orders] = await Promise.all([customerData.list(viewer), orderData.list(viewer)]);
+export async function churnRisk(viewer: Caller | null): Promise<ChurnRiskRows> {
+  const [everyone, all] = await Promise.all([customers.list(viewer), orders.list(viewer)]);
   const last = new Map<number, number>();
-  for (const order of orders) {
+  for (const order of all) {
     const at = order.placedAt ? new Date(order.placedAt).getTime() : 0;
     last.set(order.customerId, Math.max(last.get(order.customerId) ?? 0, at));
   }
-  return [...customers].sort((a, b) => (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0));
+  return [...everyone].sort((a, b) => (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0));
 }
 `,
 );

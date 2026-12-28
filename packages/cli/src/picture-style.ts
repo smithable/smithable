@@ -15,8 +15,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { PictureCredit, PictureEntry } from "@smithable/ai";
-import { badgedByDefault, mediaPlaces, type PictureKind, YamlEditor } from "@smithable/core";
+import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/ai";
+import {
+  badgedByDefault,
+  imageAt,
+  mediaPlaces,
+  type PictureKind,
+  YamlEditor,
+} from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { databasePath } from "./database.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
@@ -30,10 +36,11 @@ const TIMEOUT = 20_000;
 const INDEX_TIMEOUT = 8_000;
 const MAX_PICTURE = 2_000_000;
 /** A project's own picture is read up to what Studio serves and the ink-wash worker takes (T1123). */
-const OWN_PICTURE = 32 * 1024 * 1024;
+export const OWN_PICTURE = 32 * 1024 * 1024;
 
 /** A style in the library's index: its id, whether an image model makes it, its words. */
 export interface LibraryStyle {
+  kind?: PictureKind;
   id: string;
   generated: boolean;
   words: Record<string, { name: string; line: string }>;
@@ -73,6 +80,11 @@ export interface PictureRecord {
   source?: string;
   colours?: InkWashColours;
   rule?: "ink-wash-b90" | "none";
+  /** How many times Studio's content view reloaded this slot (T2344); none when it never did. */
+  seed?: number;
+  /** A reloaded picture's words and the tags it was picked for, for the content view. */
+  alt?: string;
+  why?: string[];
   fallback?: "theme" | "picture" | "codec";
 }
 
@@ -214,15 +226,30 @@ export const currentHashes = (dir: string): Record<string, string> =>
     placedFiles(dir).map((f) => [f, sha256(readFileSync(join(imagesDir(dir), f)))]),
   );
 
-const recordOf = (version: LibraryVersion, entry: VersionEntry, role: PictureRole) => ({
-  generated: entry.generated ?? true,
-  version: version.version,
-  entry: entry.id,
-  ...(entry.style ? { style: entry.style } : {}),
-  sha256: entry.sha256,
-  role,
-  ...(entry.credit ? { credit: entry.credit } : {}),
-});
+const recordOf = (
+  version: LibraryVersion,
+  entry: VersionEntry,
+  role: PictureRole,
+): PictureRecord => {
+  const style = version.styles.find((s) => s.id === entry.style);
+  // A photograph collection can include generated stand-ins.
+  const kind =
+    entry.generated === false
+      ? "photograph"
+      : style?.kind === "photograph"
+        ? "ai-realistic"
+        : style?.kind;
+  return {
+    ...(kind ? { kind } : {}),
+    generated: entry.generated ?? true,
+    version: version.version,
+    entry: entry.id,
+    ...(entry.style ? { style: entry.style } : {}),
+    sha256: entry.sha256,
+    role,
+    ...(entry.credit ? { credit: entry.credit } : {}),
+  };
+};
 
 /**
  * The record with every placed file the library knows, once, for apps made before it: a file
@@ -376,6 +403,8 @@ export function librarySlots(dir: string, version: LibraryVersion, content: stri
       continue;
     }
     const from = doc.get([...at, "library", "subject"]);
+    // A cut-out is a deliberate foreground, never a photo slot: a style leaves it as it is.
+    if (doc.get([...at, "library", "cutout"]) === true) continue;
     if (typeof from === "string" && from.trim() && doc.get([...at, "asset"]) === file) {
       const before = fileOfSubject(from.trim());
       const style = doc.get([...at, "library", "style"]);
@@ -472,6 +501,74 @@ export async function libraryVersion(fetchFn: Fetch): Promise<LibraryVersion | s
   } catch {
     return "the image library could not be reached";
   }
+}
+
+/** Prepare one section picture and its records for the operation's own write and undo. */
+export async function sectionLibraryPicture(dir: string, selector: string, fetchFn: Fetch) {
+  const linked = linkedRecordPath(dir);
+  if (linked) return `${linked} is a link or is not a plain file or folder.`;
+  const version = await libraryVersion(fetchFn);
+  if (typeof version === "string") return version;
+  const concept = selector.trim().toLowerCase();
+  const entries = version.entries.filter(
+    (entry) => entry.kind === "hero" || entry.kind === "sample",
+  );
+  const named =
+    entries.find((entry) => entry.id === selector) ??
+    entries.find((entry) => entry.subject?.toLowerCase() === concept);
+  const picked = named ? undefined : pickPictures(entries, { description: concept }).hero;
+  const match = named ?? entries.find((entry) => entry.id === picked?.id);
+  if (!match) return `The image library has no section picture for "${selector}".`;
+  const url = atLibrary(match.url);
+  const ext = /\.(webp|avif|jpe?g|png)$/i.exec(url)?.[1]?.toLowerCase();
+  if (!ext || !url.startsWith(`${libraryBase()}/`))
+    return `The library has no usable file for "${selector}".`;
+  const bytes = await fetchChecked(match, fetchFn);
+  if (typeof bytes === "string") return bytes;
+  const hash = sha256(bytes);
+  const file = `section-${hash}.${ext}`;
+  const path = `public/images/${file}`;
+  const local = join(dir, path);
+  const there = lstatSync(local, { throwIfNoEntry: false });
+  const old = there?.isFile() ? readTreeOrNone(local, MAX_PICTURE) : undefined;
+  if (there && (!old || sha256(old) !== hash))
+    return `The project already has a different file at ${path}.`;
+  const generated = match.generated ?? true;
+  const records = readRecords(dir);
+  records[file] = {
+    generated,
+    entry: match.id,
+    version: version.version,
+    sha256: hash,
+    ...(match.credit ? { credit: match.credit } : {}),
+  };
+  const files: { path: string; bytes: Uint8Array; fresh?: boolean }[] = [
+    { path: "public/images/pictures.json", bytes: Buffer.from(recordsText(records)) },
+  ];
+  if (!there) files.push({ path, bytes, fresh: true });
+  if (match.credit)
+    files.push({ path: "public/images/CREDITS.md", bytes: Buffer.from(creditsText(records)) });
+  // The same copies as a website's hero gets, so that a phone loads a small file (T3770).
+  const size = webpSize(bytes);
+  const widths: number[] = [];
+  if (size) {
+    const { narrowerCopies } = await import("./website-widths.js");
+    for (const copy of await narrowerCopies(bytes, size.width)) {
+      const path = `public/${imageAt(`images/${file}`, copy.width)}`;
+      // One that is there is offered only as this very copy; any other file is left alone.
+      if (!lstatSync(join(dir, path), { throwIfNoEntry: false }))
+        files.push({ path, bytes: copy.bytes, fresh: true });
+      else if (!readTreeOrNone(join(dir, path), MAX_PICTURE)?.equals(copy.bytes)) continue;
+      widths.push(copy.width);
+    }
+  }
+  return {
+    src: `images/${file}`,
+    alt: match.alt,
+    generated,
+    ...(size && widths.length ? { rendition: { width: size.width, widths } } : {}),
+    files,
+  };
 }
 
 /** What placing a style writes, every file fetched and checked; or why nothing is. */
@@ -586,7 +683,7 @@ export async function placeStyle(
     texts.push({ path: "public/images/CREDITS.md", text: creditsText(records) });
   }
   const hero = plan.writes.find((w) => w.file === "hero.webp");
-  const content = hero && heroWords(dir, hero.entry);
+  const content = hero && heroWords(dir, { alt: hero.entry.alt, ...hero.record });
   if (content) texts.push({ path: "smithable.content.yml", text: content });
   return {
     files,
@@ -602,7 +699,7 @@ export async function placeStyle(
 }
 
 /** The width and height of a WebP file, from its header (as the app kit's uploads.ts reads it). */
-function webpSize(bytes: Uint8Array): { width: number; height: number } | undefined {
+export function webpSize(bytes: Uint8Array): { width: number; height: number } | undefined {
   const text = (at: number, n: number) => String.fromCharCode(...bytes.subarray(at, at + n));
   if (bytes.length < 30 || text(0, 4) !== "RIFF" || text(8, 4) !== "WEBP") return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -706,6 +803,12 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
   return changed;
 }
 
+/** A photograph's line in CREDITS.md. */
+export function creditLine(file: string, credit: PictureCredit): string {
+  const { author, licence, licenceUrl, page, fetched } = credit;
+  return `- ${file}: ${author}, ${licenceUrl ? `[${licence}](${licenceUrl})` : licence}, from ${page} (fetched ${fetched})`;
+}
+
 /** CREDITS.md from the records: a line for each credited photograph; empty when none. */
 export function creditsText(records: PictureRecords): string {
   const credited = Object.entries(records).filter(([, r]) => r.credit);
@@ -715,10 +818,7 @@ export function creditsText(records: PictureRecords): string {
     "",
     "The photographs in this folder, from the Smithable image library. Written by Smithable from the library's index.",
     "",
-    ...credited.map(([file, { credit: c }]) => {
-      const licence = c?.licenceUrl ? `[${c.licence}](${c.licenceUrl})` : c?.licence;
-      return `- ${file}: ${c?.author}, ${licence}, from ${c?.page} (fetched ${c?.fetched})`;
-    }),
+    ...credited.map(([file, { credit }]) => creditLine(file, credit as PictureCredit)),
     "",
   ].join("\n");
 }
@@ -727,28 +827,49 @@ export function creditsText(records: PictureRecords): string {
  * The content file with the new hero's words and `generated` (and no `width` or `widths`) wherever an image
  * names images/hero.webp; undefined when nothing names it. Other images are the owner's.
  */
-function heroWords(dir: string, entry: VersionEntry): string | undefined {
-  const path = join(dir, "smithable.content.yml");
+export function heroWords(
+  dir: string,
+  entry: Pick<VersionEntry, "alt" | "generated"> & { kind?: PictureKind },
+): string | undefined {
+  return pictureWords(join(dir, "smithable.content.yml"), "src", "images/hero.webp", entry);
+}
+
+/**
+ * A YAML file's words for a placed picture that is now another one: every object whose `key`
+ * names it (the content's `src: images/logo.webp`, a sample record's `file: dish-1.webp`, in
+ * any YAML form) takes the new one's alt and provenance, and loses the old one's width and copies
+ * (picture-kinds.md §6: the release review asks again). None when nothing names it.
+ */
+export function pictureWords(
+  path: string,
+  key: "src" | "file",
+  name: string,
+  entry: Pick<VersionEntry, "alt" | "generated"> & { kind?: PictureKind },
+  replacement?: string,
+): string | undefined {
   if (!existsSync(path)) return undefined;
   const editor = new YamlEditor(treeText(path));
+  // A list's item is named by its index as text, as the editor's paths are.
   const found: string[][] = [];
   const walk = (value: unknown, at: string[]) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return;
-    for (const [key, v] of Object.entries(value)) {
-      if (key === "image" && (v as { src?: unknown })?.src === "images/hero.webp")
-        found.push([...at, key]);
-      else walk(v, [...at, key]);
-    }
+    if (!value || typeof value !== "object") return;
+    if (!Array.isArray(value) && (value as Record<string, unknown>)[key] === name) found.push(at);
+    for (const [k, v] of Object.entries(value)) walk(v, [...at, k]);
   };
   walk(editor.get([]), []);
   if (!found.length) return undefined;
   for (const at of found) {
-    editor.set([...at, "alt"], entry.alt);
-    editor.set([...at, "generated"], entry.generated ?? true);
-    // Its width and copies were the old picture's, and the owner kept the old picture, not this
-    // one (picture-kinds.md §6): the release review asks again.
-    for (const key of ["width", "widths", "kept"])
-      if (editor.has([...at, key])) editor.remove([...at, key]);
+    const put = (k: string, v: string | boolean) =>
+      editor.has([...at, k]) ? editor.set([...at, k], v) : editor.add(at, k, v);
+    if (replacement) put(key, replacement);
+    put("alt", entry.alt);
+    put("generated", entry.generated ?? true);
+    if (key === "src") {
+      if (entry.kind) put("kind", entry.kind);
+      else if (editor.has([...at, "kind"])) editor.remove([...at, "kind"]);
+    }
+    for (const k of ["width", "widths", "kept"])
+      if (editor.has([...at, k])) editor.remove([...at, k]);
   }
   return editor.text;
 }

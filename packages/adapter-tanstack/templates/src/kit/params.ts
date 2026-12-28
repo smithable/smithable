@@ -4,9 +4,20 @@
 
 export type Search = Record<string, unknown>;
 
-/** A text, at most `max` characters, else nothing. */
+/**
+ * One value of an address, as the router reads it: a text in quotation marks (as the router writes
+ * one that looks like something else) and an object are read, and anything else stays as it was
+ * typed. Read as a number, 1e3 would become 1000 and a long number would lose its last digits.
+ */
+export function asTyped(value: string): unknown {
+  const read: unknown = JSON.parse(value);
+  return typeof read === "string" || (typeof read === "object" && read) ? read : value;
+}
+
+/** A text, at most `max` characters, else nothing. The router gives 1984 and true as such. */
 export function text(value: unknown, max = 200): string | undefined {
-  return typeof value === "string" && value.length <= max ? value : undefined;
+  const given = typeof value === "number" || typeof value === "boolean" ? String(value) : value;
+  return typeof given === "string" && given.length <= max ? given : undefined;
 }
 
 /** A text of the given shape (`?week=2026-W41`), else nothing. */
@@ -40,9 +51,10 @@ export function listQuery(data: unknown) {
   const f =
     d.f && typeof d.f === "object"
       ? Object.fromEntries(
-          Object.entries(d.f as Search).flatMap(([k, v]) =>
-            text(v) === undefined ? [] : [[k, v as string]],
-          ),
+          Object.entries(d.f as Search).flatMap(([k, v]) => {
+            const value = text(v);
+            return value === undefined ? [] : [[k, value]];
+          }),
         )
       : undefined;
   return {
@@ -64,7 +76,23 @@ export function field(data: unknown, name: string, max: number): string {
   return trimmed;
 }
 
-/** An address's checked values, each one optional, as a link may leave any of them out. */
+/**
+ * The order a date filter gives a list until its viewer sorts it: what is upcoming from the
+ * soonest, what is past from the latest. The first of the filters that says so decides.
+ */
+export function periodSort(
+  filters: string[],
+  values: Record<string, string | undefined> = {},
+  defaults: Record<string, string> = {},
+): string | undefined {
+  for (const name of filters) {
+    const value = values[name] ?? defaults[name];
+    if (value === "upcoming") return name;
+    if (value === "past") return `-${name}`;
+  }
+  return undefined;
+}
+
 /**
  * A list's filters with the page's defaults: a filter the address says nothing about takes its
  * default, and "all" in the address clears one (so the default can be taken away).
@@ -82,6 +110,7 @@ export function withDefaults<T extends Record<string, string | undefined>>(
   return out;
 }
 
+/** An address's checked values, each one optional, as a link may leave any of them out. */
 export function optional<T extends object>(values: T): Partial<T> {
   return values;
 }

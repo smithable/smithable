@@ -10,6 +10,7 @@ import { SECTIONS, SPEC_VERSION } from "./spec.js";
  *   `description` is then the tooltip.
  * - `x-hidden`: not shown in a form (the spec format version).
  * - `x-suggest`: a text field that offers values as it is typed in: `time-zones`.
+ * - `x-lines`: a text of several lines, kept as typed (content's address and hours).
  * - `x-examples`: a choice's values as they read, by value ("Thu 5 Nov 2026"), shown beside each;
  *   `x-unset` what leaving it unset means (the default and why).
  * - `x-semantic`: a text a model reads (what something is for, the rules): the forms gather

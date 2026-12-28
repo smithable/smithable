@@ -1,0 +1,8 @@
+id: nodemailer-attachments-redirects
+title: The mail library had two published fixes the app did not have yet, about attachments and redirected downloads.
+severity: security
+exposure: The app sends no attachments and no data URLs, and gives the mail library no addresses to fetch, so none of its mail was affected; a custom mail of the owner's that did could have carried one message's inline image into a later one, or sent its download headers on to another site after a redirect. No case is known.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none

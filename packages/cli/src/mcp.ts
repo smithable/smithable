@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { surfaceText } from "@smithable/adapter-tanstack";
 import { plainSchema } from "@smithable/ai";
 import {
   DEPTHS,
@@ -15,26 +16,34 @@ import {
 } from "@smithable/core";
 import { buildContext, estimateTokens } from "@smithable/index";
 import { logTokens } from "./context.js";
+import { customNew, outsideLines, ownAgain } from "./custom-code.js";
 import { customize } from "./customize.js";
 import { describe, TEST_ARGS } from "./inspect.js";
 import { type Io, keepStdoutForProtocol } from "./io.js";
 import { runOperation } from "./op.js";
+import { agentAnswer } from "./op-flags.js";
 import { loadPlugins } from "./plugins.js";
 import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { childOptions } from "./secrets.js";
 import { undoLatest } from "./undo.js";
-import { loadSpec } from "./validate.js";
+import { loadSpec, validate } from "./validate.js";
 import { verify } from "./verify.js";
 import { VERSION } from "./version.js";
 
 const INSTRUCTIONS = `This is a Smithable app. What it does is described in smithable.yml, sign-in and access in smithable.auth.yml, and visible text in smithable.content.yml; the code is generated from them.
 
 - Change the app with the smithable_* operation tools, not by editing files. Each one checks the change, regenerates the code, migrates the database and makes a checkpoint that smithable_undo reverts.
-- An operation's result says what was verified. Its structured content is the change's verification: each check (spec, generate, migrate, data, typecheck, tests, browser, outside) is passed, failed, not-run, inconclusive or not-configured, with the reason. Only passed means it ran and found what it looked for: never treat a check that was not run as passed. A successful operation has validated the spec, regenerated the code, migrated the database and counted the stored values; those are deterministic checks, not a test of the app, and an operation is never an end-to-end test. The consequences say what the change does to records, access, custom code and anything outside the app. Do not read files or run commands to check what the result already says.
+- An operation's result says what was verified. Its structured content is the change's verification: each check (spec, generate, migrate, data, surface, dependencies, typecheck, tests, browser, outside) is passed, failed, not-run, inconclusive or not-configured, with the reason. Only passed means it ran and found what it looked for: never treat a check that was not run as passed. A successful operation has validated the spec, regenerated the code, migrated the database and counted the stored values; those are deterministic checks, not a test of the app, and an operation is never an end-to-end test. The consequences say what the change does to records, access, custom code and anything outside the app. Do not read files or run commands to check what the result already says.
+- A change or an undo that would lose something is refused first: the refusal says what goes, and names a plan. Show the user what it says. Only when they agree, call it again with confirm: true and that plan. Without the plan, or when the app has changed since, it asks again.
 - To go deeper, call smithable_verify with depth "tests" (the app's type check and the tests that name what changed, on the current revision). Browser checks come from a sampleusers report: when the user hands one over, record it with smithable_verify's record.
 - Find what to change with smithable_context (give it the request) or smithable_inspect; you rarely need to open source files.
-- When no operation fits how a page should look or behave, call smithable_customize_page and edit the file it creates in src/custom/pages/. Custom actions already in the spec are implemented in src/custom/actions/. Never edit src/generated/, src/kit/ or the generated routes: they are overwritten, and a hand edit blocks every later operation.`;
+- When no operation fits how a page should look or behave, call smithable_customize_page and edit the file it creates in src/custom/pages/. Custom actions already in the spec are implemented in src/custom/actions/. Never edit src/generated/, src/kit/ or the generated routes: they are overwritten, and a hand edit blocks every later operation.
+- Code in src/custom/ may import only what is listed here, and the other files in src/custom/. Records are read and changed through #/generated/use/, which keeps the access rules; never through #/db or drizzle-orm. A page you customized may also use what its file started with. smithable_verify with depth "tests" checks it (the check "surface"), and no operation is made while a file of yours uses anything else. A file that the check surface names as outside by the owner's choice is the owner's own: leave it as it is, and do not start to use it from another file.
+
+What custom code may use:
+
+${surfaceText()}`;
 
 const OPERATION_NOTE =
   "Changes smithable.yml, regenerates the app, migrates the database and makes a checkpoint (undo with smithable_undo).";
@@ -51,7 +60,41 @@ interface Tool {
   ): number | Promise<number>;
 }
 
+/** What binds an agent's yes to what the user was shown. */
+const AGREED_PLAN = {
+  type: "string",
+  description:
+    "The plan the user agreed to, as the first call named it: it counts only while the call still does what was shown.",
+};
+
 const noInput = { type: "object", properties: {}, additionalProperties: false };
+
+/**
+ * No change through MCP while the app's own code has a new use that is not on the approved surface
+ * (custom-code-surface.md §4). Undo is not held to it: it is a way back. The file stays as it is: the agent wrote it, and puts it right.
+ */
+function refusedForSurface(dir: string, io: Io): boolean {
+  const { ir, auth, content, ux } = loadSpec(dir, { out: () => {}, err: () => {} });
+  // A spec with errors is the operation's own to refuse.
+  const found = ir && auth ? customNew(dir, { ir, auth, content, ux }) : undefined;
+  if (!found?.length) return false;
+  io.err(
+    `Nothing was changed: code in src/custom/ uses what it may not. Put it right first, commit it, and call this again.\n${outsideLines(
+      found,
+    )
+      .map((l) => `  ${l}\n`)
+      .join("")}`,
+  );
+  return true;
+}
+
+/** No undo through MCP makes a file the owner's own again: only a person does (§5). */
+function refusedForOwn(dir: string, change: string): string | undefined {
+  const files = ownAgain(dir, change);
+  return files.length
+    ? `Nothing was undone: after the last change ${files.join(", ")} is no longer the owner's own, and only the owner undoes that, with smithable undo.\n`
+    : undefined;
+}
 
 /** "addField" → "smithable_add_field". */
 const toolName = (name: string) =>
@@ -75,22 +118,24 @@ function tools(dir: string): Tool[] {
           confirm: {
             type: "boolean",
             description:
-              "Only after the user agreed: confirms a change that loses data, when a first call said so.",
+              "Only after the user agreed, and with plan: confirms a change that loses data, when a first call said so.",
           },
+          plan: AGREED_PLAN,
         },
       },
-      run: async ({ confirm, ...args }, io, result) => {
+      run: async ({ confirm, plan, ...args }, io, result) => {
+        if (refusedForSurface(dir, io)) return 1;
         // Looked up before the change: after a rename, custom code still uses the old name.
         const users = customUsers(dir, op.name, args);
         const code = await runOperation(dir, io, op.name, args, {
-          yes: confirm === true,
-          mcp: true,
+          ...agentAnswer(confirm, plan),
           from: "model",
           onResult: (r) => {
             if (r.verification) result.verification = r.verification;
           },
         });
-        if (code === 0) {
+        // Said only when it was looked for: silence is not "none".
+        if (code === 0 && users) {
           io.out(
             users.length
               ? `Custom code that uses the changed field may need updating: ${users.join(", ")}. Run smithable_test.\n`
@@ -112,9 +157,24 @@ function tools(dir: string): Tool[] {
         additionalProperties: false,
         properties: {
           page: { type: "string", description: 'The page\'s name, e.g. "customers".' },
+          confirm: {
+            type: "boolean",
+            description: "Only after the user agreed to what a first call asked.",
+          },
+          plan: {
+            type: "string",
+            description: "The plan the user agreed to, as that call named it.",
+          },
         },
       },
-      run: ({ page }, io) => customize(dir, io, `page:${page}`, "mcp"),
+      run: ({ page, confirm, plan }, io) =>
+        refusedForSurface(dir, io)
+          ? 1
+          : customize(dir, io, `page:${page}`, "mcp", undefined, {
+              yes: confirm === true,
+              mcp: true,
+              ...(typeof plan === "string" ? { plan } : {}),
+            }),
     },
     {
       name: "smithable_context",
@@ -172,13 +232,10 @@ function tools(dir: string): Tool[] {
     },
     {
       name: "smithable_validate",
-      description: "Checks smithable.yml and its companion files, with the line of every problem.",
+      description:
+        "Checks what smithable validate checks: smithable.yml and its companion files, the code in src/custom/, the privacy page, and stored pictures and films, with the file and line of every problem. A valid app may still have warnings; while one says that code in src/custom/ uses what it may not, no operation is made.",
       inputSchema: noInput,
-      run: (_, io) => {
-        const { ir, path } = loadSpec(dir, io);
-        if (ir) io.out(`${path} is valid.`);
-        return ir ? 0 : 1;
-      },
+      run: (_, io) => validate(dir, io),
     },
     {
       name: "smithable_test",
@@ -209,13 +266,16 @@ function tools(dir: string): Tool[] {
         additionalProperties: false,
         properties: {
           depth: { type: "string", enum: [...DEPTHS], description: "change when unsaid." },
-          record: { type: "string", description: "The path of a sampleusers report to record." },
+          record: {
+            type: "string",
+            description: "The path of a sampleusers report to record, a file in the project.",
+          },
         },
       },
       run: ({ depth, record }, io, result) =>
         verify(dir, io, {
           ...(typeof depth === "string" ? { depth } : {}),
-          ...(typeof record === "string" ? { record } : {}),
+          ...(typeof record === "string" ? { record, inProject: true } : {}),
           onResult: (v) => {
             result.verification = v;
           },
@@ -223,9 +283,27 @@ function tools(dir: string): Tool[] {
     },
     {
       name: "smithable_undo",
-      description: "Undoes the last operation: the spec, the code and the development database.",
-      inputSchema: noInput,
-      run: (_, io) => undoLatest(dir, io),
+      description:
+        "Undoes the last operation: the spec, the code and the development database. An undo that would lose records or values is refused until confirmed.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          confirm: {
+            type: "boolean",
+            description:
+              "Only after the user agreed, and with plan: confirms an undo that loses records or values, when a first call said so.",
+          },
+          plan: AGREED_PLAN,
+        },
+      },
+      run: ({ confirm, plan }, io) =>
+        undoLatest(dir, io, {
+          yes: confirm === true,
+          mcp: true,
+          ...(typeof plan === "string" ? { confirmation: plan } : {}),
+          refuses: refusedForOwn,
+        }),
     },
     {
       name: "smithable_apply_version",
@@ -251,12 +329,14 @@ function tools(dir: string): Tool[] {
         additionalProperties: false,
       },
       run: ({ change, check, confirm, plan }, io) =>
-        restore(dir, io, String(change), {
-          check: check === true,
-          yes: confirm === true,
-          mcp: true,
-          ...(typeof plan === "string" ? { plan } : {}),
-        }),
+        check !== true && refusedForSurface(dir, io)
+          ? 1
+          : restore(dir, io, String(change), {
+              check: check === true,
+              yes: confirm === true,
+              mcp: true,
+              ...(typeof plan === "string" ? { plan } : {}),
+            }),
     },
   ];
 }
@@ -268,16 +348,14 @@ const BREAKING: Record<string, (args: OperationArgs) => string> = {
   changeField: (a) => `field:${a.model}.${a.field}`,
 };
 
-/** Custom files that use what a breaking operation changes; none for other operations. */
-function customUsers(dir: string, operation: string, args: OperationArgs): string[] {
+/** Custom files that use what a breaking operation changes; undefined when it was not looked for. */
+function customUsers(dir: string, operation: string, args: OperationArgs): string[] | undefined {
   const concept = BREAKING[operation]?.(args);
-  if (!concept) return [];
+  if (!concept) return undefined;
   const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
-  if (!ir || !auth) return [];
+  if (!ir || !auth) return undefined;
   const info = projectIndex(dir, ir, auth).concepts.find((c) => c.concept === concept);
-  return (info?.files ?? [])
-    .filter((f) => f.role === "uses" || f.role === "implements")
-    .map((f) => f.path);
+  return info?.files.filter((f) => f.role === "uses" || f.role === "implements").map((f) => f.path);
 }
 
 /** `smithable mcp`: an MCP server on stdin/stdout for the project in `dir` (ARCHITECTURE §9.6). */

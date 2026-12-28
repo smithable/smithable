@@ -4,7 +4,7 @@ An app made with Smithable is yours to take elsewhere: it is an ordinary TypeScr
 
 The sample is the booking starter, Stillwater Yoga, exported the way **Download everything** on smithable.ai exports an app ([Take it with you](start-hosted.md#take-it-with-you)): **[stillwater-export.zip](leave/stillwater-export.zip)** (0.7 MB). Its records are the starter's sample data, standing in for an app's real records. One page, the instructors list, has been made the owner's own, so the export also carries hand-written code. The script that makes the sample is in the repository (`scripts/sample-export.mjs`).
 
-You need Git, Docker, `unzip`, `openssl` and `curl` to run it, and Node 24 with pnpm to change it. Not Smithable.
+You need Git, Docker, `unzip`, `openssl` and `curl` to run it, and Node 26 with pnpm to change it. Not Smithable.
 
 ## What is in the download
 

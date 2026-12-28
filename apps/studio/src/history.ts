@@ -8,7 +8,12 @@ const versionDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", ti
 
 export const versionTime = (at: string) => versionDate.format(new Date(at));
 
-export type Words = (op: string, args: Record<string, unknown>) => string | undefined;
+/** A change in plain words; `proposed` says what it will do ("add") rather than what it did. */
+export type Words = (
+  op: string,
+  args: Record<string, unknown>,
+  proposed?: boolean,
+) => string | undefined;
 
 /** Consecutive changes made for one request to a model, which the list shows as one line. */
 export function grouped(entries: TraceEntry[]): TraceEntry[][] {
@@ -70,7 +75,7 @@ const newestInPlace = (entries: TraceEntry[]) => entries.find((e) => !e.isUndo &
 /** What undoing it puts back, in the Changes window's words (A 232). */
 export function restores(e: TraceEntry, entries: TraceEntry[]): string {
   return e.snapshot && e.id === newestInPlace(entries)?.id
-    ? "Undoing it puts back the app's files, and the records as they were before it."
+    ? "Undoing it puts back the app's files, and the preview's records as they were before it."
     : "Undoing it puts back the app's files; the records stay as they are now.";
 }
 

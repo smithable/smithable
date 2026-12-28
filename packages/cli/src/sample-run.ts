@@ -289,7 +289,7 @@ export function sampleRunner(options: {
       .map((l) => (l.outcome === "refused" ? `${l.text} (refused: ${l.message})` : l.text));
   const spend = (usage: Usage[]) => {
     for (const u of usage) {
-      state.cost += u.cost;
+      state.cost += u.cost ?? 0;
       state.currency = u.currency;
     }
   };
@@ -790,5 +790,3 @@ export function sampleRunner(options: {
     },
   };
 }
-
-export type SampleRunner = ReturnType<typeof sampleRunner>;

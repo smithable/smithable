@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { reveal, shows } from "./open-details.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
+import { leaveField, openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
 
@@ -20,17 +22,10 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.DATE_EXPRESSION_TEST_PORT ?? 5900),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
-  let server,
+  const env = studioEnv(root);
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -38,61 +33,26 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const prepare = async (name, args) => {
-      const response = await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({ name, args }),
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    };
+    studio = await startStudio({ dir, port, env });
     for (const [model, field, type] of [
       ["Customer", "dateStarts", "datetime"],
       ["Customer", "dateDay", "date"],
       ["Order", "ownDate", "date"],
     ])
-      await prepare("addField", { model, field, type });
-    await prepare("editSpec", {
+      await op(base, "addField", { model, field, type });
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["models", "Customer", "fields", "copiedStart"],
       value: { type: "datetime", formula: "dateStarts" },
     });
-    await prepare("setCapacity", { model: "Order", per: "customer", max: "3" });
-    await prepare("addTimer", {
+    await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
+    await op(base, "addTimer", {
       name: "dateReminder",
       on: "Order",
       at: "1 day before customer.dateStarts",
     });
-    await prepare("addTimer", { name: "dateDaily", every: "day", at: "09:00" });
-    await prepare("addOutgoing", {
+    await op(base, "addTimer", { name: "dateDaily", every: "day", at: "09:00" });
+    await op(base, "addOutgoing", {
       outgoing: "dateDigest",
       when: "dateDaily",
       to: "mail",
@@ -111,9 +71,8 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -128,7 +87,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -162,7 +121,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -171,15 +130,6 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -260,13 +210,13 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     );
 
     let order = await entry("models", "Order");
-    let capacity = order.getByRole("group", { name: "Edit capacity references", exact: true });
+    let capacity = order.getByRole("group", { name: "Edit Capacity links", exact: true });
     let closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     before = operations.length;
     await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).check();
     assert.ok(
-      await capacity.getByRole("button", { name: "Save capacity", exact: true }).isDisabled(),
+      await capacity.getByRole("button", { name: "Save Capacity", exact: true }).isDisabled(),
     );
     await go("/customers");
     await outside();
@@ -289,11 +239,11 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     );
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("0");
     assert.ok(
-      await capacity.getByRole("button", { name: "Save capacity", exact: true }).isDisabled(),
+      await capacity.getByRole("button", { name: "Save Capacity", exact: true }).isDisabled(),
     );
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("2");
     await closes.getByRole("combobox", { name: "Offset unit", exact: true }).selectOption("hour");
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(
       ["models", "Order", "capacity", "closes"],
       "2 hours before customer.dateStarts",
@@ -308,7 +258,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await go("/orders");
     await followed("orders");
     order = await entry("models", "Order");
-    capacity = order.getByRole("group", { name: "Edit capacity references", exact: true });
+    capacity = order.getByRole("group", { name: "Edit Capacity links", exact: true });
     closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("0");
@@ -318,17 +268,15 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       "2",
     );
     await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).click();
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(["models", "Order", "capacity", "closes"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(
       ["models", "Order", "capacity", "closes"],
       "2 hours before customer.dateStarts",
     );
-    await reveal(closes);
-    assert.ok(
-      await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).isChecked(),
-    );
+    const deadlineSet = closes.getByRole("checkbox", { name: "Set a deadline", exact: true });
+    await shows(closes, () => deadlineSet.isChecked(), true);
     assert.equal(
       await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).inputValue(),
       "2",
@@ -345,13 +293,13 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await window.selectOption("span");
     await list.getByRole("spinbutton", { name: "Window amount", exact: true }).fill("2");
     await list.getByRole("combobox", { name: "Window unit", exact: true }).selectOption("week");
-    await save(outgoing, "Save dateDigest");
+    await save(outgoing, "Save Date digest");
     await waitStored(["outgoing", "dateDigest", "list", "when"], "customer.dateDay");
     await waitStored(["outgoing", "dateDigest", "list", "within"], "2 weeks");
     before = operations.length;
     await list.getByRole("spinbutton", { name: "Window amount", exact: true }).fill("0");
     assert.ok(
-      await outgoing.getByRole("button", { name: "Save dateDigest", exact: true }).isDisabled(),
+      await outgoing.getByRole("button", { name: "Save Date digest", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, before);
     await outgoing.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -365,16 +313,15 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
 
     await listDate.selectOption("");
     assert.ok(
-      await outgoing.getByRole("button", { name: "Save dateDigest", exact: true }).isDisabled(),
+      await outgoing.getByRole("button", { name: "Save Date digest", exact: true }).isDisabled(),
     );
     await window.selectOption("");
-    await save(outgoing, "Save dateDigest");
+    await save(outgoing, "Save Date digest");
     await waitStored(["outgoing", "dateDigest", "list", "when"], undefined);
     await waitStored(["outgoing", "dateDigest", "list", "within"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["outgoing", "dateDigest", "list", "within"], "2 weeks");
-    await reveal(list.locator('[data-key="when"]'));
-    assert.equal(await listDate.inputValue(), "customer.dateDay");
+    await shows(list.locator('[data-key="when"]'), () => listDate.inputValue(), "customer.dateDay");
     assert.equal(
       await list.getByRole("spinbutton", { name: "Window amount", exact: true }).inputValue(),
       "2",
@@ -399,21 +346,14 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
     }
-    if (passed) rmSync(root, { recursive: true, force: true });
   }
 });

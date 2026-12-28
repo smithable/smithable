@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { runOperation } from "./op.js";
+import { type Outcome, runOperation } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
@@ -61,6 +61,8 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
     `Smithable-Apply: ${JSON.stringify({ requestId: "request_123", revision: envelope.expectedRevision })}`,
   );
   expect(body).toContain(`Smithable-Op: ${JSON.stringify({ op: "applyTheme", args: args(dir) })}`);
+  // A look never changes the data: its undo puts no database back (T2846).
+  expect(body).toContain("Smithable-Snapshot: none");
   expect(readFileSync(join(dir, ".smithable/oplog.jsonl"), "utf8")).not.toMatch(
     /requestId|expectedRevision/,
   );
@@ -101,7 +103,7 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
   ).toBe(0);
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: modern");
   const redoIo = captureIo();
@@ -150,18 +152,25 @@ test("generation failure restores source/theme selection and the database togeth
   db.close();
   vi.mocked(generate).mockImplementationOnce(async () => {
     const current = new DatabaseSync(path);
-    current.exec("INSERT INTO items VALUES ('during')");
+    // A migration is in: without one the database is as people left it, and stays (T5824).
+    current.exec("ALTER TABLE items ADD COLUMN note TEXT; INSERT INTO items VALUES ('during', '')");
     current.close();
     return 1;
   });
   const io = captureIo();
-  expect(await runOperation(dir, io, "applyTheme", args(dir), flags)).toBe(1);
-  expect(io.stderr).toContain("Nothing was changed");
+  const outcome: Outcome = {};
+  expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
+  expect(io.stderr).toContain("Regenerating the app failed. The project's files were restored.");
+  expect(io.stderr).toContain(
+    "Anything added or changed in the running app while the change ran is gone",
+  );
+  expect(io.stderr).not.toContain("Nothing was changed");
+  expect(outcome).toEqual({ rolledBack: true, failed: true });
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const restored = new DatabaseSync(path);
-  expect(restored.prepare("SELECT name FROM items").all()).toEqual([{ name: "before" }]);
+  expect(restored.prepare("SELECT * FROM items").all()).toEqual([{ name: "before" }]);
   restored.close();
 });
 
@@ -174,8 +183,10 @@ test("an external source edit during generation is preserved and incomplete roll
     return 1;
   });
   const io = captureIo();
-  expect(await runOperation(dir, io, "applyTheme", args(dir), flags)).toBe(1);
+  const outcome: Outcome = {};
+  expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
   expect(io.stderr).toContain("was not rolled back");
+  expect(outcome.rolledBack).toBeUndefined();
   expect(io.stderr).toContain("changed by something else: smithable.ux.yml.");
   expect(io.stderr).toContain("Operations are refused until");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toBe(external);
@@ -200,9 +211,9 @@ test("untracked and custom editor files created during generation are neither co
 test("an unchanged built-in selection is a source/commit no-op", async () => {
   const dir = fixture(false);
   const before = head(dir);
-  const { BUILT_IN_THEMES, hexOf, SHADOWS } = await import("@smithable/core");
+  const { builtInThemes, hexOf, SHADOWS } = await import("@smithable/core");
 
-  const modern = BUILT_IN_THEMES.find((theme) => theme.name === "modern");
+  const modern = builtInThemes().find((theme) => theme.name === "modern");
   if (!modern) throw new Error("missing fixture theme");
   const io = captureIo();
   expect(
@@ -251,7 +262,7 @@ test("a fresh generated project initializes history only for a real Apply", asyn
   expect(projectRevision(dir)).not.toBe(before);
   expect(git(dir, ["rev-list", "--count", "HEAD"]).out).toBe("2");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: paper");
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes/paper.yml"))).toBe(false);
 });
 
@@ -312,4 +323,68 @@ test("a queued editor Save refuses a replaced project identity before any file o
   expect(existsSync(join(dir, "themes/second.yml"))).toBe(false);
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
+});
+
+test("a failed Apply in a project inside another repository keeps that repository's staged edits", async () => {
+  const root = mkdtempSync(join(tmpdir(), "smithable-theme-parent-"));
+  roots.push(root);
+  const dir = join(root, "app");
+  mkdirSync(join(dir, ".smithable"), { recursive: true });
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n",
+  );
+  writeFileSync(join(dir, "smithable.ux.yml"), "smithableUx: 0.1\ntheme: { preset: modern }\n");
+  writeFileSync(join(dir, ".smithable/files.json"), '{"files":{}}\n');
+  writeFileSync(join(dir, "notes.txt"), "committed\n");
+  git(root, ["init", "-q"]);
+  git(root, ["-c", "user.email=t@example.invalid", "-c", "user.name=T", "add", "-A"]);
+  git(root, ["-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-qm", "base"]);
+  writeFileSync(join(dir, "notes.txt"), "staged by someone\n");
+  git(root, ["add", "app/notes.txt"]);
+  vi.mocked(generate).mockImplementationOnce(async () => 1);
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", args(dir), flags)).toBe(1);
+  // The Apply made the app a repository of its own before its first write (op.ts): its rollback
+  // runs there and never touches the outer repository's index.
+  expect(existsSync(join(dir, ".git"))).toBe(true);
+  expect(git(root, ["diff", "--cached", "--name-only"]).out).toBe("app/notes.txt");
+  expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("staged by someone\n");
+  expect(existsSync(join(root, ".git", "smithable-op-in-progress.json"))).toBe(false);
+});
+
+test("a failed apply records the arguments it ran with, without the request's envelope", async () => {
+  const dir = fixture();
+  const io = captureIo();
+  // Applied, then the app fails to build: the failure is recorded for a report.
+  vi.mocked(generate).mockResolvedValue(1);
+  const envelope = { expectedRevision: projectRevision(dir), requestId: "request_9" };
+  expect(await runOperation(dir, io, "applyTheme", { ...args(dir), ...envelope }, flags)).toBe(1);
+  const failure = JSON.parse(readFileSync(join(dir, "data/.smithable/last-failure.json"), "utf8"));
+  expect(JSON.stringify(failure)).not.toMatch(/requestId|expectedRevision|request_9/);
+  expect(failure.args).toEqual(args(dir));
+});
+
+test("a look's guarded undo goes through after a sign-in, and keeps the records added since (T2846)", async () => {
+  const dir = fixture();
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const path = join(dir, "data", "db", "app.db");
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE sessions (id TEXT); INSERT INTO sessions VALUES ('before')");
+  db.close();
+  expect(await runOperation(dir, captureIo(), "applyTheme", args(dir), flags)).toBe(0);
+  expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain("Smithable-Snapshot: none");
+  const signedIn = new DatabaseSync(path);
+  signedIn.exec("INSERT INTO sessions VALUES ('after')");
+  signedIn.close();
+  const io = captureIo();
+  const guard = { change: head(dir), revision: projectRevision(dir) };
+  expect(await undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
+  const kept = new DatabaseSync(path);
+  expect(kept.prepare("SELECT id FROM sessions").all()).toEqual([
+    { id: "before" },
+    { id: "after" },
+  ]);
+  kept.close();
 });

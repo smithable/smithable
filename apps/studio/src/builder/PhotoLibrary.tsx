@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createImports, type ImportEntry, type Imports } from "./bulk-import";
+import { type CutoutPlace, CutoutRow } from "./CutoutRow";
 import {
   emptyLibraryFilters,
   filterLibrary,
@@ -31,6 +32,7 @@ import {
   failedBecause,
   grantFile,
   type Library,
+  MEDIA_LIBRARY,
   readCatalog,
   readLibrary,
   readStates,
@@ -59,13 +61,21 @@ const STATE_WORDS: Record<ImportEntry["state"], string> = {
   failed: "Failed",
 };
 
-/** The play badge's mark, over a video's still (T1814). */
+/**
+ * The play badge over a video's still (T1814): a round badge with a play icon, no word, in neutral
+ * black and white, never Studio's accent or the app's theme (T2268).
+ */
 const play = (
   <span
     aria-hidden="true"
+    data-play-badge
     className="pointer-events-none absolute inset-0 flex items-center justify-center"
   >
-    <span className="rounded-full bg-black/60 px-1.5 text-xs text-white">▶</span>
+    <span className="flex size-7 items-center justify-center rounded-full bg-black/60 text-white">
+      <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-0.5 size-3" fill="currentColor">
+        <path d="M2 1.2v9.6L10.5 6z" />
+      </svg>
+    </span>
   </span>
 );
 
@@ -135,7 +145,7 @@ export function returnFocus(
 }
 
 export function PhotoLibrary({
-  title = "Media library",
+  title = MEDIA_LIBRARY,
   current,
   choose,
   close,
@@ -147,6 +157,7 @@ export function PhotoLibrary({
   slots,
   chooseSeveral,
   subject,
+  cutout,
   returnTo,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
@@ -174,6 +185,8 @@ export function PhotoLibrary({
   ) => Promise<string | undefined> | undefined;
   /** What the slot's picture shows, as recorded when it was placed: licensed suggestions of it. */
   subject?: string;
+  /** Given where a licensed cut-out of the subject may go: a split hero's own picture. */
+  cutout?: CutoutPlace | undefined;
   /** Where focus goes on close when the opener cannot take it: the slot's Choose media (T1842). */
   returnTo?: RefObject<HTMLElement | null>;
 }) {
@@ -447,7 +460,7 @@ export function PhotoLibrary({
                 setPublicView(false);
               }}
             >
-              {library?.hosted ? "Your library" : "Project files"}
+              Your files
             </button>
             <button
               type="button"
@@ -477,7 +490,12 @@ export function PhotoLibrary({
         {(source.length > 0 || partial) && (
           <div className="flex flex-wrap items-center gap-2">
             <p aria-live="polite" className="text-xs text-quiet">
-              {libraryResultText(count, source.length, partial)}
+              {libraryResultText(
+                count,
+                source.length,
+                partial,
+                publicView ? "" : library?.hosted ? " in the media library" : " in the project",
+              )}
             </p>
             {partial &&
               (library.next ? (
@@ -537,7 +555,7 @@ export function PhotoLibrary({
         )}
         {!publicView && library?.hosted && over && (
           <p className="rounded border border-dashed border-accent p-2 text-center text-sm">
-            Drop the files to add them to your library.
+            Drop the files to add them to the media library.
           </p>
         )}
         {!publicView && batchNow.length > 0 && <ImportList entries={batchNow} />}
@@ -548,6 +566,9 @@ export function PhotoLibrary({
         )}
         {choose && kind === "image" && subject && library?.hosted && (
           <SuggestedRow subject={subject} choose={choose} held={held} />
+        )}
+        {choose && kind === "image" && subject && library?.hosted && cutout && (
+          <CutoutRow subject={subject} place={cutout} held={held} searched={source.length > 0} />
         )}
         {!publicView &&
           library &&
@@ -658,7 +679,7 @@ export function PhotoLibrary({
                       disabled={held || !made}
                       aria-current={key === current || undefined}
                       aria-disabled={!usable || key === current || undefined}
-                      aria-label={`${usable && key !== current ? `Use ${word.toLowerCase()}` : word}: ${name}${key === current ? ". Here now" : ""}${why ? `. ${why}` : ""}`}
+                      aria-label={`${usable && key !== current ? `Use ${word.toLowerCase()}` : word}: ${name}${key === current ? ". In use" : ""}${why ? `. ${why}` : ""}`}
                       title={why}
                       className="block w-full rounded border border-line hover:ring-2 hover:ring-accent focus:ring-2 focus:ring-accent disabled:opacity-60 aria-disabled:opacity-60"
                       onClick={() => {
@@ -705,7 +726,7 @@ export function PhotoLibrary({
         {deleting && (
           <div role="alertdialog" aria-label="Delete this file" className="space-y-1 text-sm">
             <p>
-              Delete {deleting.name} from your library? This cannot be undone: every app and
+              Delete {deleting.name} from the media library? This cannot be undone: every app and
               published site that shows it shows an empty frame in its place.
             </p>
             <div className="flex gap-2">

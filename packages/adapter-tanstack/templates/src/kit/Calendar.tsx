@@ -43,8 +43,12 @@ export interface CalendarItem {
   /** The block's colour: a choice value's tone, or a hue of the chart's (look-gap §4). */
   tone?: "success" | "warning" | "danger";
   hue?: number;
+  /** The value the colour stands for, in words: a block's hidden text and its panel say it. */
+  said?: string;
   /** The places left of the places there are. */
   places?: { left: number; of: number };
+  /** Its one badge: not on show now, for a person who chose to see it (show-window.md §5). */
+  badge?: string;
 }
 
 /**
@@ -177,7 +181,7 @@ const heading = (shown: Parameters<typeof dateText>[1], text: string) =>
 export function calendarRange(
   search: CalendarSearch,
   appZone?: string,
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   own: "week" | "agenda" | "days" = "week",
 ) {
   const timeZone = shownZone(appZone);
@@ -281,6 +285,8 @@ interface Placed extends CalendarItem {
   to: number;
   column: number;
   columns: number;
+  /** The wall times a record over midnight starts and ends at: each day it touches has a piece. */
+  over?: [start: string, end: string];
 }
 
 /** A day's records with their columns: overlapping ones side by side (records sorted by start). */
@@ -315,6 +321,18 @@ const clock = (m: number) =>
 /** Minutes as the app writes a clock; `clock` stays the value's own form. */
 const written = (m: number) => wallClock(clock(m));
 const HOUR = 3; // rem per hour on the week grid
+
+/** A day's free hours are one tab stop: the arrows, Home and End move among them. */
+function moveAmongHours(event: React.KeyboardEvent<HTMLButtonElement>) {
+  const hours = Array.from(
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[data-hour]") ?? [],
+  );
+  const at = hours.indexOf(event.currentTarget);
+  const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: hours.length - 1 }[event.key];
+  if (to === undefined) return;
+  event.preventDefault();
+  hours[Math.max(0, Math.min(hours.length - 1, to))]?.focus();
+}
 
 export function Calendar({
   search,
@@ -354,7 +372,7 @@ export function Calendar({
   lanes?: { id: number; title: string }[];
   /** How a block's places left show (the ux file's calendar capacity look). */
   places?: "number" | "pips" | "bar";
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   view?: "week" | "agenda" | "days";
   /** Morning, afternoon and evening as chips over the records (the calendar's own filter). */
   timeOfDay?: boolean;
@@ -370,23 +388,25 @@ export function Calendar({
   const shortDay = (text: string) =>
     `${w.weekdaysShort[whenOf(text).weekday]} ${Number(text.slice(8, 10))}`;
 
-  // Each record on the day it starts, in the app's time zone.
-  const placed: Placed[] = items.map((item) => {
+  // Each record on the day it starts, in the app's time zone, and on every day shown that begins
+  // before it ends: a shift over midnight is a piece on both days.
+  const placed: Placed[] = items.flatMap((item) => {
     const start = wallTime(new Date(item.start), timeZone);
     const end = wallTime(new Date(item.end), timeZone);
-    const sameDay = end.slice(0, 10) === start.slice(0, 10);
-    return {
-      ...item,
-      day: start.slice(0, 10),
-      from: dateOnly ? 0 : minutes(start),
-      to: dateOnly ? 24 * 60 : sameDay ? Math.max(minutes(end), minutes(start) + 15) : 24 * 60,
-      column: 0,
-      columns: 1,
-    };
+    const first = start.slice(0, 10);
+    const goesOn = (d: string) => !dateOnly && d > first && `${d}T00:00` < end;
+    const over: Placed["over"] = goesOn(addDays(first, 1)) ? [start, end] : undefined;
+    return [first, ...range.days.filter(goesOn)].map((d) => {
+      const from = dateOnly || d !== first ? 0 : minutes(start);
+      const endsHere = !dateOnly && end.slice(0, 10) === d;
+      const to = endsHere ? Math.min(Math.max(minutes(end), from + 15), 24 * 60) : 24 * 60;
+      return { ...item, day: d, from, to, column: 0, columns: 1, over };
+    });
   });
   // The time of day chosen: the records that start in it.
   const time = timeOfDay && !dateOnly && search.time ? TIMES[search.time] : undefined;
-  const kept = time ? placed.filter((p) => p.from >= time[0] && p.from < time[1]) : placed;
+  const startOf = (p: Placed) => (p.over ? minutes(p.over[0]) : p.from);
+  const kept = time ? placed.filter((p) => startOf(p) >= time[0] && startOf(p) < time[1]) : placed;
   const byDay = new Map(range.days.map((d) => [d, place(kept.filter((p) => p.day === d))]));
   // The columns: the days, or in the day view each person's records that day.
   const shownDay = range.days[0] as string;
@@ -406,23 +426,26 @@ export function Calendar({
           short: shortDay(d),
           records: byDay.get(d) ?? [],
         }));
-  // Hours shown: the week's earliest to its latest record (07:00 to 21:00 for an empty one). The
-  // agenda and the days are lists, with no hours.
+  // Hours shown: the week's earliest to its latest record, four at least and none past midnight
+  // (07:00 to 21:00 for an empty one). The agenda and the days are lists, with no hours.
   const listed = range.view === "agenda" || range.view === "days";
   const timed = !dateOnly && range.view !== "month" && !listed;
   const empty = range.days.every((d) => !byDay.get(d)?.length);
   const inWeek = kept.filter((p) => byDay.has(p.day));
-  const firstHour = inWeek.length ? Math.min(...inWeek.map((p) => Math.floor(p.from / 60))) : 7;
+  const earliest = inWeek.length ? Math.min(...inWeek.map((p) => Math.floor(p.from / 60))) : 7;
   const lastHour = inWeek.length
-    ? Math.max(firstHour + 4, ...inWeek.map((p) => Math.ceil(p.to / 60)))
+    ? Math.min(24, Math.max(earliest + 4, ...inWeek.map((p) => Math.ceil(p.to / 60))))
     : 21;
+  const firstHour = Math.min(earliest, lastHour - 4);
   const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
   const span = (lastHour - firstHour) * 60;
 
   const when = (p: Placed) =>
     dateOnly
       ? longDay(p.day)
-      : `${longDay(p.day)}, ${written(p.from)}–${written(Math.min(p.to, 24 * 60 - 1))}`;
+      : p.over
+        ? p.over.map((t) => heading({ weekday: "long", month: "long", time: true }, t)).join(" – ")
+        : `${longDay(p.day)}, ${written(p.from)}–${written(Math.min(p.to, 24 * 60 - 1))}`;
   const open = (p: Placed) => {
     if (onOpen) return onOpen(p.id);
     pushed.current = true;
@@ -465,7 +488,7 @@ export function Calendar({
         <Button type="button" variant="outline" aria-label={w.next} onClick={() => go("next")}>
           <ChevronRight aria-hidden className="size-4" />
         </Button>
-        <h2 aria-live="polite" className="mx-2 text-lg font-semibold">
+        <h2 aria-live="polite" className="mx-2 text-lg">
           {range.label}
         </h2>
         {lanes && range.view === "week" && (
@@ -590,10 +613,12 @@ export function Calendar({
             <section
               key={key}
               aria-label={long}
-              className={`border-b py-3 ${range.view === "agenda" ? "" : "md:border md:border-border md:py-0"} ${empty ? (listed ? "hidden" : "max-md:hidden") : ""} ${range.view === "agenda" && records.length === 0 ? "hidden" : ""} ${range.view === "days" ? "snap-start" : ""} ${outside ? "md:opacity-50" : ""} ${range.view === "month" ? "md:min-h-28 md:p-1" : ""}`}
+              className={`border-b py-3 ${range.view === "agenda" ? "" : "md:border md:border-border md:py-0"} ${empty ? (listed ? "hidden" : "max-md:hidden") : ""} ${range.view === "agenda" && records.length === 0 ? "hidden" : ""} ${range.view === "days" ? "snap-start" : ""} ${range.view === "month" ? "md:min-h-28 md:p-1" : ""}`}
             >
               <h3
-                className={`text-sm font-medium md:flex md:h-10 md:items-center md:justify-center ${d === today && range.view !== "day" ? "text-primary-text" : ""}`}
+                aria-current={d === today ? "date" : undefined}
+                // Today is underlined, not told by colour alone; a day outside the month is quieter.
+                className={`text-sm font-medium md:flex md:h-10 md:items-center md:justify-center ${d === today && range.view !== "day" ? "text-primary-text underline decoration-2 underline-offset-4" : outside ? "md:text-muted-foreground" : ""}`}
               >
                 {range.view === "agenda" ? (
                   long
@@ -617,10 +642,13 @@ export function Calendar({
                   // Only hours no record overlaps: a block never hides part of a button.
                   hours
                     .filter((h) => !records.some((p) => p.from < (h + 1) * 60 && p.to > h * 60))
-                    .map((h) => (
+                    .map((h, i) => (
                       <button
                         key={h}
                         type="button"
+                        data-hour
+                        tabIndex={i === 0 ? 0 : -1}
+                        onKeyDown={moveAmongHours}
                         aria-label={w.newAt(newLabel, longDay(d), written(h * 60))}
                         className="absolute inset-x-0 hidden border-t border-border/50 hover:bg-muted md:block"
                         style={{
@@ -658,14 +686,25 @@ export function Calendar({
                             style={accent}
                           >
                             <span className="font-medium">{p.title}</span>
+                            {p.badge && (
+                              <span
+                                data-part="window-mark"
+                                className="ml-1 rounded bg-warning px-1 text-warning-foreground"
+                              >
+                                {p.badge}
+                              </span>
+                            )}
                             <span className="sr-only">, {when(p)}</span>
+                            {p.said && <span className="sr-only">, {p.said}</span>}
                             {!dateOnly && (
                               // On a coloured block the muted text would not read: the text's own colour.
                               <span
                                 aria-hidden
                                 className={`block ${accent ? "text-foreground" : "text-muted-foreground"}`}
                               >
-                                {written(p.from)}
+                                {p.over
+                                  ? p.over.map((t) => wallClock(t.slice(11))).join("–")
+                                  : written(p.from)}
                               </span>
                             )}
                             {p.places && <Places places={p.places} look={places} plain={!accent} />}
@@ -689,10 +728,16 @@ export function Calendar({
       >
         {shown ? (
           <>
-            <h2 id="calendar-record" className="text-lg font-semibold">
+            <h2 id="calendar-record" className="text-lg">
               {shown.title}
             </h2>
+            {shown.badge && (
+              <p data-part="window-mark" className="mt-1 text-sm">
+                {shown.badge}
+              </p>
+            )}
             <p className="mt-2 text-muted-foreground">{when(shown)}</p>
+            {shown.said && <p className="mt-1 text-sm">{shown.said}</p>}
             {details && <div className="mt-4">{details(shown.id)}</div>}
           </>
         ) : (

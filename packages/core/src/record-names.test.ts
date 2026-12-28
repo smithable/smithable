@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { applyOperation } from "./apply.js";
+import { applyOperation, findOperation, parseOperationArgs } from "./apply.js";
 import { validateSpec } from "./spec.js";
 import { validateUx } from "./ux.js";
 
@@ -68,7 +68,7 @@ test("a part must be a field a name can show, one reference deep, with no circle
   ]);
   expect(
     codes(spec.replace("namedBy: [classType, startsAt]", "namedBy: classType.colour")),
-  ).toEqual([expect.stringContaining('ClassType has no field "colour"')]);
+  ).toEqual([expect.stringContaining('ClassType has no field named "colour"')]);
   expect(
     codes(spec.replace("namedBy: [classType, startsAt]", "namedBy: [classType, classType]")),
   ).toEqual([expect.stringContaining("names classType twice")]);
@@ -215,4 +215,22 @@ test("the ux file's record lines take the same parts, by page; setRecordLines wr
   expect(
     applyOperation(set.files, "setRecordLines", { page: "sessions", detail: ["instructor.name"] }),
   ).toMatchObject({ ok: false, message: "The sessions page would show instructor.name twice." });
+});
+
+test("setNamedBy takes its parts as words, as its help shows, and by --parts or --field", () => {
+  const named = (...words: string[]) => {
+    const op = findOperation("setNamedBy");
+    if (!op) throw new Error("setNamedBy");
+    const result = applyOperation({ spec }, "setNamedBy", parseOperationArgs(op, words));
+    if (!result.ok) throw new Error(result.message);
+    return result.files.spec;
+  };
+  // The help's examples: "classType startsAt, or one: company, or session".
+  expect(named("Session", "classType", "startsAt")).toContain("namedBy: [classType, startsAt]");
+  expect(named("Customer", "company")).toContain("namedBy: company\n");
+  expect(named("Booking", "session")).toContain("namedBy: session\n");
+  expect(named("Session", "--parts", "instructor,startsAt")).toContain(
+    "namedBy: [instructor, startsAt]",
+  );
+  expect(named("Session", "--field", "instructor")).toContain("namedBy: instructor\n");
 });

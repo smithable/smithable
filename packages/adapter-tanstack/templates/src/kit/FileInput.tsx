@@ -2,12 +2,15 @@
 // travels as it is; the server reads its kind from its own first bytes and stores it
 // (src/kit/uploads.ts). The form keeps it as JSON text, as its other values are text, and the
 // record stores { file, name, type, size }.
+
 import { ChevronDown, ChevronUp, FilePlus, FileText, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { versioned } from "./file-address";
+import { stripFocus } from "./focus";
 import { fileSize } from "./format";
 import type { FieldControlProps } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface FileValue {
@@ -15,6 +18,8 @@ export interface FileValue {
   name: string;
   type: string;
   size: number;
+  /** A sound a person said an AI made (src/kit/SoundInput.tsx). */
+  generated?: true;
 }
 
 /** What the browser may offer: the kinds the server takes (it checks again). */
@@ -29,6 +34,10 @@ async function send(model: string, field: string, file: File): Promise<FileValue
       "X-File-Name": encodeURIComponent(file.name),
     },
     body: file,
+    // One that stalls is given up: the form's save waits for it.
+    signal: AbortSignal.timeout(300_000),
+  }).catch(() => {
+    throw new Error(w.fileNotAdded);
   });
   if (!response.ok) throw new Error((await response.text()) || w.fileNotAdded);
   return (await response.json()) as FileValue;
@@ -58,6 +67,9 @@ export function bindFile(model: string, field: string) {
 }
 
 export function FileInput({
+  accept = ACCEPT,
+  choose: chooseLabel = w.chooseFile,
+  player,
   id,
   name,
   value,
@@ -68,9 +80,19 @@ export function FileInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
-}: FieldControlProps & { model: string; field: string }) {
+}: FieldControlProps & {
+  model: string;
+  field: string;
+  /** Other kinds than a document's, and the button's own words for them. */
+  accept?: string;
+  choose?: string;
+  /** What plays the saved file, over its name (src/kit/SoundInput.tsx). */
+  player?: (value: FileValue, href: string) => React.ReactNode;
+}) {
   const current = parse(value);
   // The saved one is served from its record; one just chosen is not saved yet.
   const [saved] = useState(() => parse(value)?.file);
@@ -80,25 +102,36 @@ export function FileInput({
   async function choose(file: File | undefined) {
     if (!file) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
     try {
       onChange(JSON.stringify(await send(model, field, file)));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.fileNotAdded);
+      setFailure(refusalText(error, w.fileNotAdded));
     } finally {
       setBusy(false);
+      working?.(false);
     }
   }
-  const href =
+  const address =
     current && record !== undefined && current.file === saved
-      ? versioned(`/files/${model}/${record}/${field}`, current)
+      ? `/files/${model}/${record}/${field}`
       : undefined;
+  const href = address && versioned(address, current);
+  // What a person reaches is the button: it is the field's control, named by its words and the label.
+  const button = {
+    id,
+    "aria-labelledby": `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
     <div className="space-y-2" {...aria}>
+      {current && address && player?.(current, address)}
       {current ? (
         <div className="flex flex-wrap items-center gap-3">
           <Shown value={current} href={href} />
           <Button
+            {...button}
             type="button"
             variant="outline"
             disabled={busy}
@@ -106,26 +139,35 @@ export function FileInput({
           >
             {w.replace}
           </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => onChange("")}>
+          <Button
+            id={`${id}-remove`}
+            type="button"
+            variant="ghost"
+            aria-labelledby={`${id}-remove ${id}-label`}
+            disabled={busy}
+            onClick={() => onChange("")}
+          >
             <X aria-hidden className="size-4" /> {w.remove}
           </Button>
         </div>
       ) : (
         <Button
+          {...button}
           type="button"
           variant="outline"
           disabled={busy}
           onClick={() => fileInput.current?.click()}
         >
-          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : w.chooseFile}
+          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : chooseLabel}
         </Button>
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
-        accept={ACCEPT}
+        aria-hidden
+        disabled={busy}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => {
@@ -161,41 +203,73 @@ export function FilesInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
   const files = parseList(value);
   // A saved document is served by its place in the saved record, which moving does not change
   // until the record is saved.
   const [stored] = useState(() => new Map(parseList(value).map((f, i) => [f.file, i])));
+  // Every change is made to the latest list, which a document may join before it is drawn.
+  const root = useRef<HTMLDivElement>(null);
+  const latest = useRef(files);
+  const seen = useRef(value);
+  if (seen.current !== value) {
+    seen.current = value;
+    latest.current = files;
+  }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
-  const set = (next: FileValue[]) => onChange(next.length ? JSON.stringify(next) : "");
+  const set = (next: FileValue[]) => {
+    latest.current = next;
+    onChange(next.length ? JSON.stringify(next) : "");
+  };
   async function add(chosen: FileList | null) {
     if (!chosen?.length) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
-    let next = files;
+    const failed: string[] = [];
     try {
-      for (const file of [...chosen].slice(0, max - files.length)) {
-        next = [...next, await send(model, field, file)];
-        set(next);
+      // A copy: the picker is emptied, and its own list with it, while these are on their way.
+      for (const file of [...chosen]) {
+        if (latest.current.length >= max) {
+          failed.push(w.atMostFiles(max));
+          break;
+        }
+        try {
+          const sent = await send(model, field, file);
+          set([...latest.current, sent]);
+        } catch (error) {
+          // The others go on; the ones left out are named.
+          failed.push(`${file.name}: ${refusalText(error, w.fileNotAdded)}`);
+        }
       }
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.fileNotAdded);
+      if (failed.length) setFailure(failed.join(" "));
     } finally {
       setBusy(false);
+      working?.(false);
     }
   }
   const move = (from: number, to: number) => {
-    const next = [...files];
+    const next = [...latest.current];
     const [taken] = next.splice(from, 1);
     if (taken) next.splice(to, 0, taken);
     set(next);
   };
+  // The field's control is the button that adds, named by its words and the label; with no room for
+  // more there is none, and the list is the field.
+  const full = files.length >= max;
+  const named = {
+    id,
+    "aria-labelledby": full ? `${id}-label` : `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
-    <div className="space-y-2" {...aria}>
+    <div ref={root} className="space-y-2" {...aria} {...(full && { role: "group", ...named })}>
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((f, i) => {
@@ -217,7 +291,11 @@ export function FilesInput({
                     size="icon"
                     aria-label={w.moveEarlier(f.name)}
                     disabled={i === 0}
-                    onClick={() => move(i, i - 1)}
+                    data-part="earlier"
+                    onClick={() => {
+                      move(i, i - 1);
+                      stripFocus(root.current, i - 1, "earlier");
+                    }}
                   >
                     <ChevronUp aria-hidden className="size-4" />
                   </Button>
@@ -227,7 +305,11 @@ export function FilesInput({
                     size="icon"
                     aria-label={w.moveLater(f.name)}
                     disabled={i === files.length - 1}
-                    onClick={() => move(i, i + 1)}
+                    data-part="later"
+                    onClick={() => {
+                      move(i, i + 1);
+                      stripFocus(root.current, i + 1, "later");
+                    }}
                   >
                     <ChevronDown aria-hidden className="size-4" />
                   </Button>
@@ -236,7 +318,11 @@ export function FilesInput({
                     variant="ghost"
                     size="icon"
                     aria-label={w.removeIt(f.name)}
-                    onClick={() => set(files.filter((_, j) => j !== i))}
+                    data-part="remove"
+                    onClick={() => {
+                      set(latest.current.filter((_, j) => j !== i));
+                      stripFocus(root.current, i);
+                    }}
                   >
                     <X aria-hidden className="size-4" />
                   </Button>
@@ -246,8 +332,9 @@ export function FilesInput({
           })}
         </ul>
       )}
-      {files.length < max && (
+      {!full && (
         <Button
+          {...named}
           type="button"
           variant="outline"
           disabled={busy}
@@ -258,9 +345,10 @@ export function FilesInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
+        disabled={busy}
         multiple
         accept={ACCEPT}
         className="sr-only"

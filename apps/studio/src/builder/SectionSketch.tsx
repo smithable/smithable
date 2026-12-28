@@ -105,6 +105,33 @@ const HERO: Record<string, React.ReactNode> = {
       <Lines x={6} y={16} w={26} color="var(--color-panel)" />
     </>
   ),
+  // The shapes behind a text-only hero: the field in the accent, the shapes in lighter tints of it.
+  "shapes-horizon": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <ellipse cx={46} cy={44} rx={26} ry={16} fill="var(--color-panel)" opacity={0.3} />
+      <ellipse cx={22} cy={46} rx={34} ry={12} fill="var(--color-panel)" opacity={0.5} />
+      <ellipse cx={58} cy={46} rx={20} ry={10} fill="var(--color-panel)" opacity={0.7} />
+      <Lines x={6} y={9} w={26} n={2} color="var(--color-panel)" />
+    </>
+  ),
+  "shapes-slopes": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <path d="M40 40 L52 0 L64 0 L64 40Z" fill="var(--color-panel)" opacity={0.3} />
+      <path d="M54 40 L64 8 L64 40Z" fill="var(--color-panel)" opacity={0.55} />
+      <Lines x={6} y={9} w={26} n={2} color="var(--color-panel)" />
+    </>
+  ),
+  "shapes-fan": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <path d="M30 40 L50 0 L64 0 L64 40Z" fill="var(--color-panel)" opacity={0.3} />
+      <path d="M30 40 L64 6 L64 40Z" fill="var(--color-panel)" opacity={0.5} />
+      <path d="M30 40 L64 26 L64 40Z" fill="var(--color-panel)" opacity={0.7} />
+      <Lines x={6} y={9} w={22} n={2} color="var(--color-panel)" />
+    </>
+  ),
   inset: (
     <>
       <Lines x={5} y={12} w={24} />
@@ -157,6 +184,17 @@ const LAYOUTS: Record<string, React.ReactNode> = {
       <rect x={37} y={20} width={6} height={8} rx={1} fill={accent} />
     </>
   ),
+  dates: (
+    <>
+      {count(3).map((i) => (
+        <g key={i}>
+          <rect x={4} y={4 + i * 11.5} width={56} height={9.5} rx={2} fill="none" stroke={ink} />
+          <rect x={7} y={6 + i * 11.5} width={7} height={5.5} rx={1} fill={accent} />
+          <Lines x={18} y={7 + i * 11.5} w={30} n={1} />
+        </g>
+      ))}
+    </>
+  ),
   carousel: (
     <>
       <path d="M6 20l3-3M6 20l3 3M58 20l-3-3M58 20l-3 3" stroke={ink} />
@@ -195,7 +233,72 @@ const BANDS: Record<string, string> = {
   primary: accent,
 };
 
+/** Each chart view in small: the same three or four numbers, drawn its way. */
+const VIEW_DRAWINGS: Record<string, React.ReactNode> = {
+  bar: (
+    <>
+      {[14, 22, 10, 26].map((h, i) => (
+        <rect key={h} x={10 + i * 12} y={34 - h} width={8} height={h} fill={accent} />
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  line: (
+    <>
+      <polyline
+        points="8,26 22,16 36,22 50,8 58,12"
+        fill="none"
+        stroke={accent}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  pie: (
+    <>
+      <circle cx={32} cy={20} r={14} fill={pic} />
+      <path d="M32 20 L32 6 A14 14 0 0 1 45.3 24.3 Z" fill={accent} />
+    </>
+  ),
+  donut: (
+    <>
+      <circle cx={32} cy={20} r={11} fill="none" stroke={pic} strokeWidth={6} />
+      <path d="M32 9 A11 11 0 0 1 42.5 23.4" fill="none" stroke={accent} strokeWidth={6} />
+    </>
+  ),
+  groupedBar: (
+    <>
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect x={9 + i * 17} y={34 - (12 + i * 5)} width={6} height={12 + i * 5} fill={accent} />
+          <rect x={15 + i * 17} y={34 - (20 - i * 4)} width={6} height={20 - i * 4} fill={pic} />
+        </g>
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+  stackedBar: (
+    <>
+      {[0, 1, 2].map((i) => (
+        <g key={i}>
+          <rect
+            x={11 + i * 16}
+            y={34 - (10 + i * 3)}
+            width={10}
+            height={10 + i * 3}
+            fill={accent}
+          />
+          <rect x={11 + i * 16} y={34 - (22 + i * 2)} width={10} height={12 - i} fill={pic} />
+        </g>
+      ))}
+      <rect x={6} y={34} width={52} height={1} fill={ink} />
+    </>
+  ),
+};
+
 function drawing(kind: string, key: string, value: string): React.ReactNode {
+  if (key === "view") return VIEW_DRAWINGS[value];
   if (key === "layout") {
     if (kind === "hero") return HERO[value];
     if (kind === "mediaText" && value === "split") return HERO.split;

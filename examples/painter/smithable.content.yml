@@ -1,6 +1,12 @@
 # What visitors read. Derived from names when not given here.
 smithableContent: 0.1
 
+business:                            # shown in the contact section, the footer and the privacy page
+  name: Fairweather Painters Ab
+  address: Hamngatan 12, 22100 Mariehamn
+  phone: +358 18 555 0142
+  email: hello@fairweather.example
+
 models:
   Job:
     fields:
@@ -15,6 +21,7 @@ models:
       job: { label: About the job }
       message: { label: What you would like painted }
       followUpOn: { label: Follow up on }
+      note: { label: Our note }
       status: { values: { new: New, contacted: Contacted, visited: Visited, quoted: Quoted, won: Won, lost: Lost } }
 
 actions:
@@ -23,14 +30,17 @@ actions:
   quoted: { label: Quote sent }
   won: { label: Won }
   lost: { label: Lost }
+  writeNote: { label: Write a note, help: Only your team sees it. }
+
+outgoing:
+  enquiryReceived:
+    subject: "Enquiry from {name}"
+    text: Someone has asked for a quote. Their address and number are below; open the enquiry to follow it up.
 
 pages:
   privacy:
     title: Privacy
     operator:
-      name: Fairweather Painters Ab
-      address: Hamngatan 12, 22100 Mariehamn
-      email: hello@fairweather.example
       country: Åland, Finland
       hosting: in the EU
   home:
@@ -38,12 +48,8 @@ pages:
     hero:
       title: Paint that stands the sea air
       subtitle: Facades, roofs, windows and rooms, painted with the right paint for the surface and the weather. Look through our work and ask for a quote on one like yours.
-      button: See our work
-      image:
-        src: images/hero/hero-farm-b.webp
-        alt: A red farmhouse and barn by a field of grain under a wide sky
-        generated: true
-        kind: ai-realistic
+      button: Ask for a quote
+      secondButton: See our work
     latest:
       eyebrow: Recent work
       title: Recent painting projects
@@ -63,31 +69,16 @@ pages:
     gallery:
       title: Paint and finish
       items:
-        - caption: A bright interior after work
+        - caption: A bright interior
           image:
-            src: images/samples/hero-home-b.webp
-            alt: A bright living room with a sofa, rug, bookshelf and large windows
-            generated: true
-            kind: ai-realistic
-        - caption: Rolling a sage green accent wall
+            src: images/gallery/hero-home-p.webp
+            alt: A bright white room with a sofa, a patterned rug and a dining table by three tall windows
+            kind: photograph
+        - caption: Choosing the colour
           image:
-            src: images/samples/service-painting-b.webp
-            alt: A freshly painted green wall with a roller and an open tin of the same paint
-            generated: true
-            kind: ai-realistic
-    testimonials:
-      eyebrow: What clients say
-      title: In their words
-      items:
-        - quote: They spent three days scraping before they painted, and you can tell. The house looks as it did when it was built.
-          name: A homeowner
-          role: Facade, Jomala
-        - quote: Our windows were rotting at the sills. They came back in spring looking new, and they open again.
-          name: A summer resident
-          role: Windows, Föglö
-        - quote: Two rooms and a hall in a week, with us living in the house. Clean every evening.
-          name: A family
-          role: Walls and ceilings, Mariehamn
+            src: images/gallery/service-painting-p.webp
+            alt: A wide paint brush beside a colour wheel on sheets of paint samples
+            kind: photograph
     faq:
       eyebrow: Before you ask
       title: Common questions
@@ -101,13 +92,13 @@ pages:
         - question: Can I do part of the work myself?
           answer: Often, yes. Clearing and moving furniture are common. Say so in your enquiry and we price the rest.
     footer:
-      text: Fairweather Painters · Hamngatan 12, Mariehamn
       items:
         - { label: Our work, link: /jobs }
-        - { label: Email us, link: "mailto:hello@fairweather.example" }
     contact:
-      address: Åland
-      title: Our service area
+      title: Ask for a quote
+      text: Tell us what you would like painted and where. We answer within two working days and book a visit.
+      button: Send enquiry
+      thanks: Thank you. We will get back to you within two working days.
   jobs:
     title: Our work
     subtitle: Jobs we have finished on the islands, by surface, indoors and out. Open one to ask for a quote on something like it.

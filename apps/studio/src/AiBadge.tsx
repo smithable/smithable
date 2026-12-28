@@ -2,10 +2,10 @@
 // their style, the line and overlay beside realistic ones, the app's badge switch with its
 // confirmation, and "Show AI badges here", a way of looking kept per person (no operation).
 import { PICTURE_KINDS, type PictureKind } from "@smithable/core";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BADGE_WORDS } from "./badge-words";
 import { badgesShownHere, showBadgesInPreview } from "./preview";
-import { Button, Select } from "./ui";
+import { Button, DialogHeader, Select } from "./ui";
 
 type Styled = { id: string; kind?: PictureKind; generated: number };
 
@@ -44,9 +44,8 @@ export function BadgeNote() {
   );
 }
 
-function BadgeOverlay({ onClose }: { onClose: () => void }) {
+export function BadgeOverlay({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
   useEffect(() => {
     const shown = dialog.current;
     if (shown && !shown.open) shown.showModal();
@@ -54,17 +53,16 @@ function BadgeOverlay({ onClose }: { onClose: () => void }) {
   return (
     <dialog
       ref={dialog}
-      aria-labelledby={heading}
-      className="m-auto w-[min(32rem,92vw)] rounded-lg bg-panel p-5 text-sm text-fg shadow-xl backdrop:bg-black/30"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      aria-label={BADGE_WORDS.overlayTitle}
+      className="m-auto w-[min(32rem,92vw)] rounded-lg bg-panel p-0 text-sm text-fg shadow-xl backdrop:bg-black/30"
+      onClose={onClose}
     >
-      <h2 id={heading} className="mb-3 text-base font-semibold">
-        {BADGE_WORDS.overlayTitle}
-      </h2>
-      <ol className="list-decimal space-y-2 pl-5">
+      <DialogHeader
+        title={BADGE_WORDS.overlayTitle}
+        closeLabel={`${BADGE_WORDS.close} ${BADGE_WORDS.overlayTitle}`}
+        onClose={() => dialog.current?.close()}
+      />
+      <ol className="list-decimal space-y-2 p-5 pl-10">
         {BADGE_WORDS.overlay.map((line, i) => (
           <li key={line}>
             {line}
@@ -79,8 +77,8 @@ function BadgeOverlay({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ol>
-      <div className="mt-4 flex justify-end">
-        <Button onClick={onClose}>{BADGE_WORDS.close}</Button>
+      <div className="flex justify-end px-5 pb-5">
+        <Button onClick={() => dialog.current?.close()}>{BADGE_WORDS.close}</Button>
       </div>
     </dialog>
   );

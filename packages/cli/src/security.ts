@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import {
   advisoriesCacheDir,
@@ -9,14 +10,23 @@ import {
   type Read,
   readAdvisories,
 } from "./advisories.js";
+import { goBackFirst } from "./ask.js";
 import { appName } from "./build.js";
+import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
+import { customNew, ownSources } from "./custom-code.js";
 import { generate } from "./generate.js";
-import { discardChanges, ensureRepository, git, uncommitted, uncommittedRefusal } from "./git.js";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
-import { beginChecks, projectRevision, recordChecks } from "./release-review.js";
-import { childOptions } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { notAProject } from "./needs-project.js";
+import type { GoBack } from "./op-flags.js";
+import { declaredPlugins } from "./plugins.js";
+import { projectCommand } from "./project-command.js";
+import { withProjectWrites } from "./project-writes.js";
+import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
+import { childOptions, readTreeOrNone } from "./secrets.js";
+import { outsideLine } from "./surface-check.js";
+import { isDirectory, loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
 
 /**
@@ -91,7 +101,13 @@ export interface Result {
   findings: string[];
   /** False when the check could not run to its end: no findings then means nothing, and it fails. */
   checked?: false;
-  /** Said at every run though nothing fails for it: an advisory accepted, with why. */
+  /**
+   * A scan's: what each finding is, in their order, whatever its line says of a version or a line
+   * number that an update moves. A security update compares them with those from before it;
+   * undefined where that could not be told, which is never the same as anything.
+   */
+  keys?: (string | undefined)[];
+  /** Said at every run though nothing fails for it: an advisory accepted, with why; what a scan looked for. */
   notes?: string[];
 }
 
@@ -215,6 +231,12 @@ function dependencies(dir: string): Result {
   return readOsv(r);
 }
 
+/**
+ * The package and the advisory a line names ("next@1.0.0: GHSA-1 …"), without the version: a newer
+ * version that still has the hole has the same one.
+ */
+const advisoryKey = (line: string) => line.replace(/^(.+?)@[^\s:]+: (\S+).*$/s, "$1 $2");
+
 /** OSV-Scanner's answer: the vulnerabilities, or that it could not check. */
 export function readOsv(r: Ran): Result {
   const stopped = finished(TOOLS.osv, r);
@@ -236,7 +258,78 @@ export function readOsv(r: Ran): Result {
       ),
     ),
   );
-  return { what: TOOLS.osv.what, by: r.by, ok: findings.length === 0, findings };
+  return {
+    what: TOOLS.osv.what,
+    by: r.by,
+    ok: findings.length === 0,
+    findings,
+    keys: findings.map(advisoryKey),
+  };
+}
+
+/**
+ * The packages in the lockfile known to be malicious (an MAL- advisory, by its id or an alias), or
+ * why that is not known. With settings of our own: the project's osv-scanner.toml accepts none.
+ */
+export function maliciousPackages(dir: string): { found: string[] } | { unknown: string } {
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  // In the project, where the scanner's image can read it.
+  const own = mkdtempSync(join(dir, "data/.smithable/osv-"));
+  let r: Ran | undefined;
+  try {
+    writeFileSync(join(own, "settings.toml"), "");
+    r = runTool(TOOLS.osv, dir, (src) => [
+      "scan",
+      "source",
+      "--config",
+      `${src}/data/.smithable/${basename(own)}/settings.toml`,
+      "--lockfile",
+      `${src}/pnpm-lock.yaml`,
+      "--format",
+      "json",
+    ]);
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
+  const stopped = r ? finished(TOOLS.osv, r) : notRun(TOOLS.osv);
+  if (stopped || !r) return { unknown: stopped?.findings[0] ?? "" };
+  return readMalicious(r);
+}
+
+/** An answer only when all of it can be read and it agrees with the exit status (1: advisories). */
+function readMalicious(r: Ran): { found: string[] } | { unknown: string } {
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : undefined);
+  const field = (value: unknown, name: string) => (value as Record<string, unknown> | null)?.[name];
+  const results = list(field(parse<unknown>(r.stdout), "results"));
+  if (!results) return { unknown: "OSV-Scanner gave no report." };
+  const found: string[] = [];
+  let advisories = 0;
+  let readable = true;
+  for (const result of results) {
+    const packages = list(field(result, "packages"));
+    if (!packages?.length) readable = false;
+    for (const p of packages ?? []) {
+      const name = field(field(p, "package"), "name");
+      const version = field(field(p, "package"), "version");
+      const vulnerabilities = list(field(p, "vulnerabilities"));
+      if (typeof name !== "string" || typeof version !== "string" || !vulnerabilities?.length)
+        readable = false;
+      const ids = (vulnerabilities ?? []).flatMap((v) => {
+        const aliases = field(v, "aliases") ?? [];
+        const names = [field(v, "id"), ...(list(aliases) ?? [undefined])];
+        if (!names.every((id) => typeof id === "string" && id)) readable = false;
+        return names.filter((id) => typeof id === "string");
+      });
+      advisories += vulnerabilities?.length ?? 0;
+      const id = ids.find((each) => each.startsWith("MAL-"));
+      if (id) found.push(`${name}@${version}: ${id}`);
+    }
+  }
+  // A malicious package named in an answer that is odd elsewhere is still one.
+  if (found.length) return { found };
+  return readable && advisories > 0 === (r.status === 1)
+    ? { found }
+    : { unknown: "OSV-Scanner's report could not be read in full." };
 }
 
 /** What was read from the packages' advisory lists, kept an hour: GitHub answers sixty calls an hour without a token. */
@@ -287,6 +380,7 @@ export async function published(
     versions,
     lists.advisories.filter((a) => !(a.id in accepted)),
   );
+  const keys = findings.map(advisoryKey);
   if (lists.unread.length) {
     // Said as what happened and what to do: a newcomer's first deploy met this with "fix the
     // findings" and nothing to fix (the stranger walk, 2026-10-07).
@@ -314,6 +408,7 @@ export async function published(
     ...result,
     ok: findings.length === 0,
     findings,
+    keys,
     notes,
     ...(lists.unread.length ? { checked: false as const } : {}),
   };
@@ -351,46 +446,105 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
   const leaks =
     text === undefined
       ? undefined
-      : parse<{ File: string; StartLine: number; RuleID: string }[]>(text);
+      : parse<{ File: string; StartLine: number; RuleID: string; Commit?: string }[]>(text);
   if (!Array.isArray(leaks))
     return notChecked(TOOLS.gitleaks, r, "Gitleaks wrote no report, so this was not checked.");
   const findings = leaks.map((l) => `${l.File}:${l.StartLine}  ${l.RuleID}`);
-  return { what: TOOLS.gitleaks.what, by: r.by, ok: findings.length === 0, findings };
+  return {
+    what: TOOLS.gitleaks.what,
+    by: r.by,
+    ok: findings.length === 0,
+    findings,
+    // A line of a commit stays what it is; without the commit it may be another.
+    keys: leaks.map((l, i) => (l.Commit ? `${l.Commit} ${findings[i]}` : undefined)),
+  };
 }
 
-/** Risky code patterns in the app's source, generated and custom alike. */
-function code(dir: string): Result {
-  const r = runTool(TOOLS.semgrep, dir, (src) => [
-    "scan",
-    "--config",
-    "p/typescript",
-    "--config",
-    "p/react",
-    "--metrics",
-    "off",
-    "--json",
-    "--quiet",
-    "--exclude",
-    "node_modules",
-    "--exclude",
-    "dist",
-    `${src}/src`,
-  ]);
-  if (!r) return notRun(TOOLS.semgrep);
-  return readSemgrep(r);
+/**
+ * Whether code is scanned with Smithable's own rules only: on the hosted service. A workspace there
+ * is told its level; its image sets the other for whatever runs without one, as the weekly update.
+ */
+const ownRulesOnly = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  Boolean(hostedLevel(env)) || env.SMITHABLE_OWN_CODE_RULES === "1";
+
+/**
+ * Risky code patterns in the app's source, generated and custom alike: our own rules everywhere, and
+ * beside them, outside the hosted service, two sets that the scanner fetches.
+ */
+export function code(dir: string): Result {
+  const folder = mkdtempSync(join(tmpdir(), "smithable-rules-"));
+  try {
+    writeFileSync(join(folder, "rules.json"), JSON.stringify({ rules: CODE_RULES }));
+    const installed = has(TOOLS.semgrep.binary);
+    const configs = [
+      join(installed ? folder : "/rules", "rules.json"),
+      ...(ownRulesOnly() ? [] : ["p/typescript", "p/react"]),
+    ];
+    const own = ownSources(dir);
+    const r = runTool(
+      TOOLS.semgrep,
+      dir,
+      (src) => [
+        "scan",
+        ...configs.flatMap((config) => ["--config", config]),
+        "--metrics",
+        "off",
+        "--disable-version-check",
+        "--json",
+        "--quiet",
+        "--exclude",
+        "node_modules",
+        "--exclude",
+        "dist",
+        // It reads .mts and .cts only when they are named. A link that is named stops the scan.
+        "--scan-unknown-extensions",
+        `${src}/src`,
+        ...own.files.filter((path) => /\.[mc]ts$/.test(path)).map((path) => `${src}/${path}`),
+      ],
+      ["-v", `${folder}:/rules:ro`],
+    );
+    if (!r) return notRun(TOOLS.semgrep);
+    // Its image has the project at /src; the installed tool names the files where they are.
+    const at = (path: string) => resolve(dir, installed ? path : path.replace(/^\/src\//, ""));
+    const result = readSemgrep(r, (path) => readTreeOrNone(at(path))?.toString("utf8"));
+    if (result.checked === false) return result;
+    // It passes over a link and a file that is too large without a word.
+    const report = parse<{ paths?: { scanned?: string[] } }>(r.stdout);
+    const read = new Set((report?.paths?.scanned ?? []).map(at));
+    const unread = [...own.files, ...own.links].filter((path) => !read.has(resolve(dir, path)));
+    return {
+      ...result,
+      notes: [
+        ...(result.notes ?? []),
+        ...(unread.length ? [`Not read, so nothing is known of them: ${unread.join(", ")}`] : []),
+      ],
+    };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /**
  * Semgrep's answer: the findings, or that it could not check. An error it reports (a rule set
  * not fetched, a configuration it could not read) means the scan is not whole, whatever its exit
- * status; a file it could only partly read is a warning, said beside the result.
+ * status; a file it could only partly read is a warning, said beside the result. `source` reads a
+ * file of the app, for the code a finding is about.
  */
-export function readSemgrep(r: Ran): Result {
+export function readSemgrep(
+  r: Ran,
+  source: (path: string) => string | undefined = () => undefined,
+): Result {
   const stopped = finished(TOOLS.semgrep, r);
   if (stopped) return stopped;
   const report = parse<{
-    results?: { path: string; start: { line: number }; check_id: string }[];
-    errors?: { level?: string; message?: string; type?: unknown }[];
+    results?: {
+      path: string;
+      start: { line: number };
+      end?: { line: number };
+      check_id: string;
+    }[];
+    errors?: { level?: string; message?: string; type?: unknown; path?: string }[];
+    skipped_rules?: unknown[];
   }>(r.stdout);
   if (!report?.results)
     return notChecked(TOOLS.semgrep, r, "Semgrep gave no report, so this was not checked.");
@@ -402,16 +556,41 @@ export function readSemgrep(r: Ran): Result {
       r,
       `Semgrep could not scan everything (${String(serious[0]?.message ?? serious[0]?.type ?? "an error").split("\n")[0]}), so this was not checked.`,
     );
+  if (report.skipped_rules?.length)
+    return notChecked(TOOLS.semgrep, r, "Semgrep left out some rules, so this was not checked.");
+  // The scanner writes the folder a rule file was in before a rule's name: ours is a new one each time.
+  const nameOf = (id: string) => id.split(".").at(-1) as string;
+  const own = (id: string) =>
+    /^(rules|(.*\.)?smithable-rules-\w+)\.[^.]+$/.test(id)
+      ? CODE_RULES.find((rule) => rule.id === nameOf(id))
+      : undefined;
   const findings = report.results.map(
-    (f) => `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${f.check_id.split(".").at(-1)}`,
+    (f) =>
+      `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${nameOf(f.check_id)}${own(f.check_id) ? `: ${own(f.check_id)?.message}` : ""}`,
   );
-  const warnings = errors.map((e) => `Partly read: ${String(e.message ?? "").split("\n")[0]}`);
+  // The code itself, since an update moves lines and may change what stands on one.
+  const keys = report.results.map((f) => {
+    const code = source(f.path)
+      ?.split("\n")
+      .slice(f.start.line - 1, f.end?.line ?? f.start.line)
+      .map((line) => line.trim())
+      .join("\n");
+    return code ? `${f.path} ${own(f.check_id)?.id ?? f.check_id} ${code}` : undefined;
+  });
+  const warnings = errors.map((e) => {
+    const said = String(e.message ?? "")
+      .split("\n")[0]
+      ?.replace(" /src/", " ");
+    const path = e.path?.replace(/^\/src\//, "");
+    return `Partly read: ${path ? `${path}: ` : ""}${said}`;
+  });
   return {
     what: TOOLS.semgrep.what,
     by: r.by,
     ok: findings.length === 0,
     findings,
-    ...(warnings.length ? { notes: warnings } : {}),
+    keys,
+    notes: [LOOKED_FOR, ...warnings],
   };
 }
 
@@ -514,6 +693,111 @@ function command(dir: string, what: string, args: string[]): Result {
 }
 
 /**
+ * What the app's own code uses that it may not (custom-code-surface.md §4), whoever wrote it. An
+ * app whose list was not written down yet has nothing that can be told to be new.
+ */
+function ownCode(dir: string, options?: { refusesOwn?: boolean }): Result {
+  const { ir, auth, content, ux, path } = loadSpec(dir, { out: () => {}, err: () => {} });
+  const by = "Smithable";
+  if (!ir || !auth)
+    return {
+      what: "Your own code",
+      by,
+      ok: false,
+      checked: false,
+      findings: ["The spec has errors."],
+    };
+  // The folder of the spec that was read: a path to smithable.yml itself names the same app.
+  const found = customNew(dirname(path), { ir, auth, content, ux }, options) ?? [];
+  return { what: "Your own code", by, ok: !found.length, findings: found.map(outsideLine) };
+}
+
+/** The scans of a Normal check: what they find can have been there before a change, and be told so. */
+async function scans(dir: string, say: (what: string) => void = () => {}): Promise<Result[]> {
+  const run = <T>(what: string, check: () => T) => {
+    say(what);
+    return check();
+  };
+  return [
+    run("Dependencies", () => dependencies(dir)),
+    await run("Dependencies, at their source", () => published(dir)),
+    run("Secrets", () => secrets(dir)),
+    run("Code", () => code(dir)),
+  ];
+}
+
+/**
+ * Whether an update made an app worse: why it is refused, each reason as what it is, and the
+ * findings that were there before it. A failed command, a check that could not run before or after
+ * it (also when the other found nothing) and a finding that is new or more frequent refuse; so
+ * does one that cannot be told from a new one, and a package known to be malicious, whoever
+ * brought it.
+ */
+export function worsened(
+  before: Result[],
+  after: Result[],
+): { refused: string[]; carried: string[] } {
+  const refused: string[] = [];
+  const carried: string[] = [];
+  for (const now of after) {
+    const was = before.find(({ what }) => what === now.what);
+    if (now.checked === false) refused.push(`${now.what}: this could not be checked.`);
+    else if (was?.checked === false)
+      refused.push(`${now.what}: this could not be checked before the update, to compare with.`);
+    else if (!now.ok && !now.keys) refused.push(`${now.what}: this failed.`);
+    else {
+      const left = [...(was?.keys ?? [])];
+      for (const [i, finding] of now.findings.entries()) {
+        const key = now.keys?.[i];
+        const at = key === undefined ? -1 : left.indexOf(key);
+        if (key === undefined)
+          refused.push(`${now.what}: cannot be compared with before the update, ${finding}`);
+        else if (/^\S+ MAL-/.test(key))
+          refused.push(`${now.what}: a malicious package, ${finding}`);
+        else if (at < 0) refused.push(`${now.what}: new with the update, ${finding}`);
+        else {
+          left.splice(at, 1);
+          carried.push(`${now.what}: ${finding}`);
+        }
+      }
+    }
+  }
+  return { refused, carried };
+}
+
+/**
+ * `smithable custom-code`: that check alone, for a commit hook or a build. It installs
+ * nothing and starts no process, but reading the spec loads the plugins it declares,
+ * and a plugin can end the process: with `noPlugins` a project that declares one is not read.
+ * A host that allows no file of the owner's own asks with `refusesOwn`. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
+ */
+export function customCodeCommand(
+  dir: string,
+  io: Io,
+  { noPlugins = false, refusesOwn = false }: { noPlugins?: boolean; refusesOwn?: boolean } = {},
+): number {
+  // Not checked, so 2 as for a spec with errors: 1 means something was found.
+  const missing = notAProject(dir, "smithable.yml");
+  if (missing) {
+    io.err(missing);
+    return 2;
+  }
+  if (noPlugins && declaredPlugins(isDirectory(dir) ? dir : dirname(dir)).length) {
+    io.err(
+      "The app's own code was not checked: the project declares plugins, and none is run here.\n",
+    );
+    return 2;
+  }
+  const { checked, findings } = ownCode(dir, { refusesOwn });
+  if (checked === false) {
+    io.err("The app's own code was not checked: its spec has errors. Run smithable validate.\n");
+    return 2;
+  }
+  for (const line of new Set(findings)) io.out(`${line}\n`);
+  return findings?.length ? 1 : 0;
+}
+
+/**
  * The checks of a level. Release also needs the built image and the app running: `release`
  * gives their name and address. `say` hears each check's name as it starts (they take
  * minutes together, and the report comes at the end).
@@ -533,12 +817,7 @@ export async function checks(
     run("Tests", () => command(dir, "Tests", ["test"])),
   ];
   if (level === "fast") return results;
-  results.push(
-    run("Dependencies", () => dependencies(dir)),
-    await run("Dependencies, at their source", () => published(dir)),
-    run("Secrets", () => secrets(dir)),
-    run("Code", () => code(dir)),
-  );
+  results.push(...(await scans(dir, say)));
   if (level === "normal") return results;
   if (!release) throw new Error("Release checks need the built image and the running app.");
   const assets = assetReview(dir);
@@ -552,12 +831,16 @@ export async function checks(
     ],
   });
   results.push(
+    run("Your own code", () => ownCode(dir)),
     run("Smoke tests", () => command(dir, "Smoke tests", ["test:smoke"])),
     run("Container image", () => image(dir, release.image)),
     run("Running app", () => running(dir, release.url)),
   );
   return results;
 }
+
+/** Names each check as it starts. */
+const saying = (io: Io) => (what: string) => io.out(`  ${what}…\n`);
 
 export function report(io: Io, level: Level, results: Result[]): number {
   io.out(`Security check (${level}):\n`);
@@ -574,7 +857,7 @@ export function report(io: Io, level: Level, results: Result[]): number {
   io.out(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.\n`
-      : "\nAll checks passed.\n",
+      : "\nAll checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.\n",
   );
   return failed ? 1 : 0;
 }
@@ -585,10 +868,10 @@ export function report(io: Io, level: Level, results: Result[]): number {
  * scanned.
  */
 export async function security(dir: string, io: Io, level: Level): Promise<number> {
-  const revision = projectRevision(dir);
+  const revision = releaseRevision(dir);
   const run = beginChecks(dir, level, revision);
   if (level !== "release") {
-    const results = await checks(dir, level);
+    const results = await checks(dir, level, undefined, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   }
@@ -637,9 +920,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
       } catch {}
       await new Promise((r) => setTimeout(r, 500));
     }
-    const results = await checks(dir, level, { image: name, url }, (what) =>
-      io.out(`  ${what}…\n`),
-    );
+    const results = await checks(dir, level, { image: name, url }, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   } finally {
@@ -649,37 +930,67 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
 
 /**
  * `smithable update --security [dir]`: brings in this Smithable's security fixes (the stack
- * profile's overrides and versions), reinstalls, and keeps them only when the type check,
- * the tests and the normal security checks pass. One commit, undoable.
+ * profile's overrides and versions), installs them only when none of the versions chosen is known
+ * to be malicious (one that is, or no answer, leaves every version as it was), and keeps them only when the type check and
+ * the tests pass and the normal scans ran and found nothing the version before did not have: an
+ * old key in the history, or an advisory with no fix, is no reason to stay without the fixes
+ * there are. One commit, undoable.
  */
-export async function updateSecurity(dir: string, io: Io): Promise<number> {
+export async function updateSecurity(dir: string, io: Io, goBack?: GoBack): Promise<number> {
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
+  return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
+}
+
+async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
   ensureRepository(dir);
   const refused = uncommittedRefusal(dir, "so the update can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
   }
-  if ((await generate(dir, io, { tools: true, force: false })) !== 0) {
-    discardChanges(dir);
-    return 1;
-  }
-  const code = report(io, "normal", await checks(dir, "normal"));
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("The update was undone: fix the findings above, or update the dependency by hand.\n");
-    return 1;
-  }
-  if (uncommitted(dir).length === 0) {
-    io.out("Already up to date.\n");
+  return withProjectWrites(dir, io, async (writes) => {
+    io.out("Checking the app as it is, to compare with:\n");
+    const before = await scans(dir, saying(io));
+    // The hosted service tells the two refusals apart by their first sentence.
+    const mayInstall = () => {
+      const packages = maliciousPackages(dir);
+      if ("found" in packages && !packages.found.length) return true;
+      io.err(
+        "unknown" in packages
+          ? `The update was not installed: its versions could not be checked for malicious packages. ${packages.unknown}\nEvery version stays as it was.\n`
+          : `The update was not installed: it would bring packages known to be malicious.\n${packages.found.map((what) => `  ${what}\n`).join("")}Every version stays as it was.\n`,
+      );
+      return false;
+    };
+    if ((await generate(dir, io, { tools: true, force: false, writes, mayInstall })) !== 0)
+      return 1;
+    io.out("Checking the app with the update:\n");
+    const after = await checks(dir, "normal", undefined, saying(io));
+    report(io, "normal", after);
+    const { refused, carried } = worsened(before, after);
+    if (refused.length) {
+      io.err(
+        `The update was not kept:\n${refused.map((why) => `  ${why}\n`).join("")}Fix these, or update the dependency by hand.\n`,
+      );
+      return 1;
+    }
+    if (carried.length)
+      io.out(
+        `These were there before the update, so they do not stop it. They still need fixing:\n${carried.map((what) => `  ${what}\n`).join("")}`,
+      );
+    if (!writes.changed) {
+      io.out("Already up to date.\n");
+      return 0;
+    }
+    const commit = writes.commit(
+      "smithable: Apply security updates\n\nSmithable-Update: security\n",
+    );
+    if (!commit.ok) {
+      io.err(`Could not checkpoint the update: ${commit.out}\n`);
+      return 1;
+    }
+    io.out("Applied the security updates. Undo with: smithable undo\n");
     return 0;
-  }
-  git(dir, ["add", "-A"]);
-  git(dir, [
-    "commit",
-    "-q",
-    "-m",
-    "smithable: Apply security updates\n\nSmithable-Update: security\n",
-  ]);
-  io.out("Applied the security updates. Undo with: smithable undo\n");
-  return 0;
+  });
 }

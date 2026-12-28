@@ -1,7 +1,9 @@
-import { applyOperation, type ProjectFiles } from "@smithable/core";
-import { expect, test } from "vitest";
+import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
+import { describe, expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
+import { openButtons } from "./draft-access.js";
 import {
+  appStages,
   BLANK,
   blankFor,
   computedField,
@@ -13,11 +15,13 @@ import {
   repaired,
   repairFieldShorthand,
   repairLongField,
+  type Step,
+  stageActions,
   untranslated,
   visitorFlaws,
 } from "./draft-operations.js";
 import { PAGE_START } from "./language.js";
-import type { Provider } from "./provider.js";
+import { CutOffAnswerError, ModelTimeoutError, type Provider } from "./provider.js";
 
 const toProjectFiles = (files: Record<string, string | undefined>) => ({
   spec: files["smithable.yml"] ?? "",
@@ -83,6 +87,14 @@ test("field shorthand slips are mended", () => {
   expect(repairFieldShorthand("attachments")).toBe("files");
   expect(repairFieldShorthand("image!")).toBe("picture!");
   expect(repairFieldShorthand("photo | video")).toBe("photo | video");
+  // A choice written as its label is its value (T2499); one in other letters goes back as before.
+  expect(repairFieldShorthand("Garden | Hand tools | POWER")).toBe("garden | handTools | power");
+  expect(repairFieldShorthand("card | bank transfer = bank")).toBe("card | bankTransfer");
+  expect(repairFieldShorthand("Open | Closed = Closed")).toBe("closed | open");
+  expect(repairFieldShorthand("öppen | stängd")).toBe("öppen | stängd");
+  expect(repairFieldShorthand('Card | Bank transfer = "Bank transfer"')).toBe(
+    "bankTransfer | card",
+  );
 });
 
 test("a draft starts with the starter's access default and sees the starter as its example", async () => {
@@ -96,13 +108,15 @@ test("a draft starts with the starter's access default and sees the starter as i
   expect(blankFor(undefined)).toBe(BLANK);
   expect(blankFor({ "smithable.yml": "" })).toBe(BLANK);
   const prompts: string[] = [];
+  let listed: string[] = [];
   const provider: Provider = {
     name: "fake",
     tier: "frontier",
     location: "eu",
     price: { input: 1, output: 3 },
-    async complete({ user }) {
+    async complete({ system, user }) {
       prompts.push(user);
+      listed = `${system}\n${user}`.split("\n");
       return {
         text: JSON.stringify({
           operations: [
@@ -131,6 +145,9 @@ test("a draft starts with the starter's access default and sees the starter as i
   // The starter's roles and access are part of the example: its auth file is shown too.
   expect(prompts[0]).toContain("smithable.auth.yml:\n```yaml\nsmithableAuth: 0.1");
   expect(draftOperations().map((o) => o.name)).toContain("setDefaultAccess");
+  // Each operation a draft may use is listed once, with its arguments or by name.
+  for (const { name, summary } of draftOperations())
+    expect(listed.filter((line) => line === `- ${name}: ${summary}`)).toHaveLength(1);
 });
 
 test("a shared draft with open sign-up is made invite-only, with a team page", async () => {
@@ -201,6 +218,145 @@ test("an action still refused after the last round is dropped and named, not the
   expect(draft.files["smithable.yml"]).not.toContain("register");
   expect(draft.dropped).toHaveLength(1);
   expect(draft.dropped?.[0]).toMatch(/^addAction register: /);
+});
+
+/** Drafts a booking app whose mail step is `mail`; each later answer is the next of `corrections`. */
+async function withMail(mail: object, corrections: (object[] | Error)[], more: object[] = []) {
+  const answers = [
+    [
+      { op: "setApp", args: { name: "Lessons" } },
+      { op: "addModel", args: { model: "Booking", fields: { title: "string!", email: "email!" } } },
+      { op: "addPage", args: { page: "bookings", model: "Booking" } },
+      mail,
+      ...more,
+    ],
+    ...corrections,
+  ];
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "lesson bookings, and tell the customer",
+    providers: [
+      {
+        ...answering({}),
+        async complete(request) {
+          prompts.push(request.user);
+          const operations = answers[Math.min(prompts.length, answers.length) - 1];
+          if (operations instanceof Error) throw operations;
+          return {
+            text: JSON.stringify({ operations }),
+            model: "fake",
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        },
+      },
+    ],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  return { draft, prompts };
+}
+const outgoing = (args: object) => ({
+  op: "addOutgoing",
+  args: { outgoing: "bookingMade", when: "Booking created", ...args },
+});
+
+test("a refused mail goes back to the model, and its correction is in the app (T4806)", async () => {
+  const { draft, prompts } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ outgoing: "confirmation", recipient: "email" })],
+    [],
+  ]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("was refused and is not in the app");
+  expect(prompts[1]).toContain("bookingMade");
+  expect(draft.files["smithable.yml"]).toContain("confirmation:");
+  expect(draft.dropped).toBeUndefined();
+});
+
+test.each([
+  ["still refused after the last round", [[outgoing({ recipient: "phone" })]]],
+  ["left out of the correction", [[]]],
+  ["whose correction fails", [new Error("The answer is not JSON.")]],
+  ["left out beside another one", [[{ op: "setApp", args: { name: "Lessons" } }], []]],
+])("a mail %s is named, not dropped without a word (T4806)", async (_, corrections) => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), corrections);
+  expect(draft.files["smithable.yml"]).not.toContain("outgoing:");
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
+});
+
+test.each([
+  ["on another trigger", { outgoing: "bookingChanged", when: "Booking changed" }],
+  ["of its name on another trigger", { when: "Booking changed" }],
+  ["of its name over another channel", { to: "push", recipient: "admin" }],
+  ["over another channel", { outgoing: "bookingPush", to: "push", recipient: "admin" }],
+])("another mail %s does not stand for the refused one (T4806)", async (_, other: object) => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ recipient: "email", ...other })],
+    [],
+  ]);
+  expect(draft.files["smithable.yml"]).toContain(
+    `${"outgoing" in other ? other.outgoing : "bookingMade"}:`,
+  );
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
+});
+
+test("two refused mails on one trigger are both corrected, in any order and under a new name (T4806)", async () => {
+  const both = [
+    outgoing({ outgoing: "toStaff", recipient: "nobody" }),
+    outgoing({ outgoing: "toCustomer", recipient: "phone" }),
+  ];
+  const { draft, prompts } = await withMail(
+    both[0] as object,
+    [
+      [
+        outgoing({ outgoing: "confirmation", recipient: "email" }),
+        outgoing({ outgoing: "toStaff", recipient: "admin" }),
+      ],
+      [],
+    ],
+    both.slice(1),
+  );
+  expect(prompts).toHaveLength(2);
+  expect(draft.dropped).toBeUndefined();
+});
+
+test("a trigger the app does not have is mended under the same name (T4806)", async () => {
+  const { draft } = await withMail(outgoing({ when: "Lesson booked", recipient: "email" }), [
+    [outgoing({ recipient: "email" })],
+    [],
+  ]);
+  expect(draft.files["smithable.yml"]).toContain("bookingMade:");
+  expect(draft.dropped).toBeUndefined();
+});
+
+test("a mail the app has, sent again, is not named as missing; one to someone else is (T4806)", async () => {
+  const has = outgoing({ recipient: "email" });
+  const again = await withMail(has, [], [outgoing({ recipient: "email", show: ["title"] })]);
+  expect(again.draft.files["smithable.yml"]).toContain("bookingMade:");
+  expect(again.draft.dropped).toBeUndefined();
+  for (const other of [{ recipient: "admin" }, { recipient: "email", when: "Booking changed" }]) {
+    const { draft } = await withMail(has, [], [outgoing(other)]);
+    expect(draft.dropped).toHaveLength(1);
+  }
+});
+
+const opened = { op: "setPublic", args: { pages: [], read: ["Booking"] } };
+
+test("a refused mail does not take the place of what visitors would find too open (T4806)", async () => {
+  const { draft, prompts } = await withMail(outgoing({ recipient: "phone" }), [[]], [opened]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("bookingMade");
+  expect(prompts[1]?.match(/^- /gm)?.length).toBeGreaterThan(1);
+  expect(draft.dropped).toHaveLength(1);
+});
+
+test("a correction that sets the mail up and opens personal details is not taken, and the mail is named (T4806)", async () => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ recipient: "email" }), opened],
+    [],
+  ]);
+  expect(draft.files["smithable.yml"]).not.toContain("outgoing:");
+  expect(draft.files["smithable.auth.yml"] ?? "").not.toContain("Booking");
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
 });
 
 test("a total over a list added in the same model follows the list", async () => {
@@ -509,6 +665,141 @@ test("a public landing page's button to a list of public records opens that list
   expect(visitorFlaws(tidied)).toEqual([]);
   // Nothing to take off: the files are the same.
   expect(dropClosedShortcuts(tidied, [])).toBe(tidied);
+});
+
+test("no button of a public page leads to one visitors cannot open: to their form, or none", () => {
+  const spec = (contact: string) => `smithable: 0.1
+app:
+  name: Roofs
+models:
+  Work:
+    fields:
+      name: string!
+  Letter:
+    fields:
+      email: email!
+      message: text!
+pages:
+  front:
+    route: /
+    landing:
+      hero:
+        button: works
+        secondButton: works
+      half:
+        mediaText:
+        button: works
+      callToAction:
+        button: works
+${contact}      footer:
+  works:
+    crud: Work
+  letters:
+    crud: Letter
+  crew:
+    users: manage
+`;
+  const form = "      contact:\n        form: Letter\n";
+  const auth = (pages: string, signUp = false) => `smithableAuth: 0.1
+signIn:
+  providers: [email]
+  selfSignUp: ${signUp}
+defaultAccess: ${signUp ? "own" : "shared"}
+roles:
+  admin:
+  member:
+defaultRole: member
+admins: [owner@roofs.example]
+public:
+  pages: [${pages}]
+  read: [Work]
+  create: [Letter]
+`;
+  const content = `smithableContent: 0.1
+pages:
+  front:
+    hero:
+      title: Roofs that last
+      button: See our work
+    callToAction:
+      title: Ready?
+      button: See our work
+`;
+  const parts = (files: { spec: string }) =>
+    Object.fromEntries(
+      (
+        validateSpec({ path: "smithable.yml", text: files.spec }).ir?.pages.find(
+          (p) => p.id === "front",
+        )?.sections ?? []
+      ).map((s) => [
+        s.name,
+        [s.hideButton ? "none" : s.button, s.buttonSection, s.secondButton].filter(Boolean),
+      ]),
+    );
+  const files = (contact: string, pages = "front", signUp = false) => ({
+    spec: spec(contact),
+    auth: auth(pages, signUp),
+    content,
+  });
+
+  // A form visitors can send: each first button leads there, with no words of the closed page's.
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const led = openButtons(files(form), done);
+  expect(parts(led)).toEqual({
+    hero: ["front", "contact"],
+    half: ["front", "contact"],
+    callToAction: ["front", "contact"],
+    contact: [],
+    footer: [],
+  });
+  expect(led.content).not.toContain("See our work");
+  expect(led.content).toContain("Roofs that last");
+  expect(led.content?.match(/button: Contact us/g)?.length).toBe(3);
+  const swedish = { ...files(form), content: content.replace("0.1\n", "0.1\nlanguage: sv\n") };
+  expect(openButtons(swedish, []).content).toContain("button: Kontakta oss");
+  expect(done.every((step) => ["setHeroButtons", "setTexts"].includes(step.op))).toBe(true);
+  expect(led.auth).toBe(files(form).auth);
+  expect(openButtons(led, [])).toBe(led);
+
+  // A second button goes only where the first leads to that same form, not to one of its name elsewhere.
+  const two = (first: string) =>
+    parts(
+      openButtons(
+        {
+          ...files(form, "front, about"),
+          spec: spec(form)
+            .replace(/^( +)button: works\n/m, `$1button: ${first}\n`)
+            .concat("  about:\n    landing:\n      contact:\n        form: Letter\n"),
+        },
+        [],
+      ),
+    ).hero;
+  expect(two("{ page: about, section: contact }")).toEqual(["about", "contact", "front"]);
+  expect(two("{ section: contact }")).toEqual(["front", "contact"]);
+  // Nor beside a first button moved to that form: one that named no page, or one the second was there before.
+  const hero = (from: RegExp, to: string) =>
+    parts(openButtons({ ...files(form), spec: spec(form).replace(from, to) }, [])).hero;
+  expect(hero(/^ +button: works\n/m, "")).toEqual(["front", "contact"]);
+  expect(hero(/secondButton: works/, "secondButton: { section: contact }")).toEqual([
+    "front",
+    "contact",
+  ]);
+
+  // None: the buttons are left out, and a call to action, which is nothing without one.
+  const bare = openButtons(files(""), []);
+  expect(parts(bare)).toEqual({ hero: ["none"], half: [], footer: [] });
+  expect(bare.content).not.toContain("See our work");
+
+  // A button that names no page opens the app's first, closed too.
+  const unsaid = openButtons(
+    { ...files(""), spec: spec("").replace(/^ +(?:button|secondButton): works\n/gm, "") },
+    [],
+  );
+  expect(parts(unsaid)).toEqual({ hero: ["none"], half: [], footer: [] });
+
+  // The page is open, or opens for whoever makes an account: nothing to mend.
+  for (const as of [files("", "front, works"), files("", "front", true)])
+    expect(openButtons(as, [])).toBe(as);
 });
 
 // A tool library whose public landing page shows tools, and a fake model answering in turn.
@@ -1036,6 +1327,66 @@ test("a website import repairs a draft that only created a privacy page", async 
   });
 });
 
+test("a sample site's main action repairs a hero with a private target", async () => {
+  const prompts: string[] = [];
+  const first = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "home" } },
+      { op: "addLandingPage", args: { page: "staff", public: false } },
+      { op: "setHeroButtons", args: { page: "home", button: "staff" } },
+    ],
+  });
+  const repair = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "contact" } },
+      { op: "setHeroButtons", args: { page: "home", button: "contact" } },
+    ],
+  });
+  const result = await draftProjectByOperations({
+    description: "An instrument repair workshop. The primary action is to contact the workshop.",
+    requireHeroTarget: true,
+    providers: [
+      {
+        ...first,
+        complete(request) {
+          prompts.push(request.user);
+          return (prompts.length === 1 ? first : repair).complete(request);
+        },
+      },
+    ],
+  });
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("explicit local target for the primary visitor action");
+  expect(prompts[1]).toContain("setHeroButtons");
+  expect(result.kind === "draft" && result.files["smithable.yml"]).toContain("button: contact");
+});
+
+test("a hero button to a part of the home page is an explicit local target", async () => {
+  let calls = 0;
+  const provider = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "home" } },
+      { op: "addSection", args: { page: "home", section: "contact" } },
+      { op: "setHeroButtons", args: { page: "home", buttonSection: "contact" } },
+    ],
+  });
+  const result = await draftProjectByOperations({
+    description: "An instrument repair workshop. The primary action is to contact the workshop.",
+    requireHeroTarget: true,
+    providers: [
+      {
+        ...provider,
+        complete(request) {
+          calls += 1;
+          return provider.complete(request);
+        },
+      },
+    ],
+  });
+  expect(calls).toBe(1);
+  expect(result.kind === "draft" && result.files["smithable.yml"]).toContain("section: contact");
+});
+
 test("a first answer whose list cannot be read is asked for once more, with its shape, and counted (T1718)", async () => {
   const valid = [
     { op: "setApp", args: { name: "Tasks" } },
@@ -1094,4 +1445,552 @@ test("a first answer whose list cannot be read is asked for once more, with its 
     expect(twice.result.message).toContain(
       "The answer has no operations: operations was a string that is not JSON.",
     );
+});
+
+test("a draft's choice visitors pick and an action goes by is given to the app at its first value; a topic stays theirs (T2459)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, topic: wedding | funeral, status: new | answered }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message, filters: [topic] }
+actions:
+  answer:
+    on: Message
+    when: { status: new }
+    set: { status: answered }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const next = appStages(files, done);
+  expect(done).toEqual([
+    { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+  ]);
+  expect(next.spec).toContain("status: { type: new | answered, by: app }");
+  expect(next.spec).toContain("topic: wedding | funeral");
+  // Run again, nothing is left to change.
+  const again: typeof done = [];
+  expect(appStages(next, again)).toBe(next);
+  expect(again).toEqual([]);
+});
+
+test("a draft's own default on a choice handed to the app stays (T2459)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, status: { type: new | open | answered, default: open } }
+pages:
+  home: { landing: { contact: { form: Message } } }
+actions:
+  answer:
+    on: Message
+    when: { status: open }
+    set: { status: answered }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const next = appStages(files, done);
+  expect(done).toEqual([
+    { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+  ]);
+  expect(next.spec).toMatch(/status: \{[^}]*default: open/);
+});
+
+test("a draft's choice on a visitor's form that says not whose it is goes back once; one that says so does not (T2459)", () => {
+  const florist = (status: string) => ({
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, status: ${status} }
+pages:
+  home: { landing: { contact: { form: Message } } }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  });
+  // The florist's enquiry: a stage nothing reads, so nothing decides it here; the model is asked.
+  expect(visitorFlaws(florist("new | answered")).join("\n")).toContain(
+    "Message.status is a choice that does not say whose it is",
+  );
+  // A real pick, said so, and a stage given to the app: nothing goes back.
+  for (const said of [
+    "{ type: wedding | funeral, by: person }",
+    "{ type: new | answered, by: app, default: new }",
+  ])
+    expect(visitorFlaws(florist(said)).join("\n")).not.toContain("does not say whose it is");
+});
+
+test("a footer link to a part of a page is left out, the footer's other links kept (T2498)", async () => {
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 1, output: 3 },
+    async complete() {
+      return {
+        text: JSON.stringify({
+          operations: [
+            { op: "setApp", args: { name: "Spoke Workshop" } },
+            { op: "addModel", args: { model: "Service", fields: { name: "string!" } } },
+            { op: "addPage", args: { page: "services", model: "Service" } },
+            { op: "addLandingPage", args: { page: "home" } },
+            {
+              op: "setItems",
+              args: {
+                page: "home",
+                section: "footer",
+                items: [
+                  { label: "Services", link: "#services" },
+                  { label: "Contact", link: " #contact" },
+                  { label: "All services", link: "/services" },
+                ],
+              },
+            },
+          ],
+        }),
+        model: "fake",
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    },
+  };
+  const draft = await draftProjectByOperations({
+    description: "a bicycle workshop where customers see services",
+    providers: [provider],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  const content = draft.files["smithable.content.yml"] ?? "";
+  expect(content).toContain("label: Services");
+  expect(content).toContain("label: Contact");
+  expect(content).toContain("link: /services");
+  expect(content).not.toContain("#services");
+  expect(content).not.toContain("#contact");
+  expect(checkSpecFiles(draft.files)).toEqual([]);
+});
+
+test("a draft that lets visitors add a model no public page adds goes back once (T2587)", () => {
+  const lessons = (pages: string) => ({
+    spec: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Course:
+    fields: { title: string! }
+  Request:
+    fields: { note: text! }
+pages:
+  courses: { crud: Course }
+  requests: { crud: Request }
+  home: { landing: { contact: { form: Request } } }
+`,
+    auth: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [${pages}], read: [Course], create: [Request] }\n`,
+  });
+  expect(visitorFlaws(lessons("courses")).join("\n")).toContain(
+    "Visitors may add a Request, but no public page has a form for it",
+  );
+  expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
+});
+
+test("a year is text in the guidance, unless a formula or bounds need the number (T4755)", async () => {
+  let system = "";
+  const provider = answering({ operations: [{ op: "setApp", args: { name: "Houses" } }] });
+  await draftProjectByOperations({
+    description: "houses",
+    providers: [
+      {
+        ...provider,
+        complete(request) {
+          system ||= request.system;
+          return provider.complete(request);
+        },
+      },
+    ],
+  });
+  expect(system).toContain("A year on its own (finished, built, founded) is a string");
+  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
+  // The exception holds in the spec: a formula refuses a year that is text, and takes the number.
+  const house = (built: string) =>
+    checkSpecFiles({
+      ...BLANK,
+      "smithable.yml": `${BLANK["smithable.yml"]}
+models:
+  House:
+    fields:
+      name: string!
+      built: ${built}
+      age: { type: int, formula: 2026 - built }
+`,
+    });
+  expect(house("{ type: int, min: 1900 }")).toEqual([]);
+  expect(house("string")).toMatchObject([{ code: "invalid-formula" }]);
+});
+
+test("every draft is sent the same operations: the guidance's with their arguments, the others by name and summary (T2499)", async () => {
+  const sent: { system: string; schema: unknown }[] = [];
+  const provider = answering({ operations: [{ op: "setApp", args: { name: "Talks" } }] });
+  for (const preserveSourceCopy of [false, true])
+    await draftProjectByOperations({
+      description: "event registration",
+      preserveSourceCopy,
+      providers: [
+        {
+          ...provider,
+          complete(request) {
+            sent.push({ system: request.system, schema: request.schema });
+            return provider.complete(request);
+          },
+        },
+      ],
+    });
+  // Everything up to the end of the operations list is one cached block, whatever the wording of
+  // the landing page's texts, which comes after it (T2936).
+  const prefix = (system: string) =>
+    system.slice(0, system.indexOf("\n\nThe landing page's texts: "));
+  const [own, copy] = [sent[0]?.system ?? "", sent[1]?.system ?? ""];
+  expect(prefix(own)).toBe(prefix(copy));
+  for (const op of draftOperations()) expect(prefix(own)).toContain(`- ${op.name}: `);
+  expect(own).toContain("never its sentences");
+  expect(copy).toContain("verbatim in their original language");
+  expect(own.length - prefix(own).length).toBeLessThan(500);
+  const system = own;
+  expect(system).toMatch(/- addModel: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addField: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- setHeroButtons: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- removeSection: [^\n]*\n {2}arguments: \{/);
+  expect(system).toMatch(/- addTimer: [^\n]*\n- /);
+  // Every operation stays on offer, with fewer than half of the arguments it had.
+  for (const op of draftOperations()) expect(system).toContain(`- ${op.name}: `);
+  expect(system.slice(system.indexOf("\n\nOperations:\n")).length).toBeLessThan(70_000);
+  const items = (
+    sent[0] as { schema: { properties: { operations: { items: { anyOf: unknown[] } } } } }
+  ).schema.properties.operations.items.anyOf;
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      properties: {
+        op: { enum: expect.arrayContaining(["addTimer"]) },
+        args: { type: "object" },
+      },
+    }),
+  );
+});
+
+test("an operation listed by name only and refused goes back once, with its arguments (T2499)", async () => {
+  const prompts: string[] = [];
+  const answers = [
+    {
+      operations: [
+        { op: "setApp", args: { name: "Events" } },
+        { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+        { op: "addPage", args: { page: "talks", model: "Talk" } },
+        { op: "addTimer", args: {} },
+      ],
+    },
+    // The same slip again is not asked about a second time: the draft is made without it.
+    { operations: [{ op: "addTimer", args: {} }] },
+  ];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with a reminder the day before each talk",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = answers[prompts.length - 1] ?? { operations: [] };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts[0]).not.toContain("Their arguments");
+});
+
+test("an operation listed by name only, refused for what it names and not its arguments, costs no second call (T2499)", async () => {
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "event registration, with the talks as articles",
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Events" } },
+              { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+              { op: "addPage", args: { page: "talks", model: "Talk" } },
+              { op: "setArticles", args: { page: "history" } },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(draft.kind).toBe("draft");
+  expect(prompts).toHaveLength(1);
+});
+
+test("a refused step goes back with what is still wrong once its slips are mended (T2499)", async () => {
+  const prompts: string[] = [];
+  await draftProjectByOperations({
+    description: "invoicing",
+    repairs: 1,
+    providers: [
+      {
+        ...answering({}),
+        async complete({ user }) {
+          prompts.push(user);
+          const answer = {
+            operations: [
+              { op: "setApp", args: { name: "Invoices" } },
+              {
+                op: "addModel",
+                args: {
+                  model: "Invoice",
+                  fields: {
+                    method: "card | bank transfer",
+                    total: { type: "money", formula: "netTotal * 2" },
+                  },
+                },
+              },
+            ],
+          };
+          return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  expect(prompts[1]).toContain("These operations were refused");
+  expect(prompts[1]).toContain("netTotal");
+  expect(prompts[1]).not.toContain("must start with a lowercase letter");
+  // The step goes back as mended, so the model corrects what is left.
+  expect(prompts[1]).toContain("card | bankTransfer");
+});
+
+test("a listed-only operation's arguments go to the next model too when the first one fails (T2499)", async () => {
+  const first = {
+    operations: [
+      { op: "setApp", args: { name: "Events" } },
+      { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
+      { op: "addPage", args: { page: "talks", model: "Speaker" } },
+      { op: "addTimer", args: {} },
+    ],
+  };
+  const prompts: Record<string, string[]> = { a: [], b: [] };
+  const model = (name: "a" | "b"): Provider => ({
+    ...answering({}),
+    name,
+    async complete({ user }) {
+      prompts[name]?.push(user);
+      // The first model fails in its correction round, with no page yet; the next one goes on.
+      if (name === "a" && prompts.a?.length === 2) throw new Error("unavailable");
+      const answer = prompts[name]?.length === 1 ? first : { operations: [] };
+      return { text: JSON.stringify(answer), model: name, inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  // The last provider is asked first.
+  await draftProjectByOperations({
+    description: "event registration",
+    providers: [model("b"), model("a")],
+  });
+  expect(prompts.a?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts.b?.[0]).toMatch(/Their arguments:\n- addTimer: \{/);
+});
+
+/** A model that gives these recorded answers in turn; an error is thrown. Then it has no more. */
+const recorded = (answers: (Step[] | Error)[], name = "a") => {
+  const prompts: string[] = [];
+  const provider: Provider = {
+    ...answering({}),
+    name,
+    async complete({ user }) {
+      prompts.push(user);
+      const answer = answers[prompts.length - 1];
+      if (!answer) throw new Error("no more answers");
+      if (answer instanceof Error) throw answer;
+      const text = JSON.stringify({ operations: answer });
+      return { text, model: name, inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  return { prompts, provider };
+};
+
+describe("a draft whose later round fails", () => {
+  const description = "event registration";
+  const setApp = { op: "setApp", args: { name: "Events" } };
+  const talk = { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } };
+  const page = { op: "addPage", args: { page: "talks", model: "Talk" } };
+  // Refused: there is no such model.
+  const wrong = { op: "addPage", args: { page: "speakers", model: "Speaker" } };
+  const mail = {
+    op: "addOutgoing",
+    args: { outgoing: "tell", when: "Speaker created", to: "mail" },
+  };
+  const down = () => new Error("The service answered 503: try later");
+  const dropped = () =>
+    new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "ECONNRESET" }) });
+
+  test.each([
+    ["a 5xx", down],
+    ["a dropped connection", dropped],
+    ["a stream that stopped", () => new Error("m stopped sending before its answer was finished.")],
+    ["a timeout", () => new ModelTimeoutError("frontier", "m", 180, false)],
+  ])("%s is asked once more, and the draft goes on", async (_name, failure) => {
+    const { prompts, provider } = recorded([[setApp, talk, wrong], failure(), [page]]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toBe(prompts[1]);
+    expect(draft.files["smithable.yml"]).toContain("talks");
+    expect(draft.dropped).toBeUndefined();
+  });
+
+  test("failing twice, a valid app is returned with the refused steps as dropped", async () => {
+    const a = recorded([[setApp, talk, page, wrong, mail], down(), down()]);
+    const b = recorded([[setApp]], "b");
+    // The last provider is asked first.
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(a.prompts).toHaveLength(3);
+    expect(b.prompts).toHaveLength(0);
+    expect(checkSpecFiles(draft.files)).toEqual([]);
+    expect(draft.files["smithable.yml"]).toContain("Talk");
+    // Each once, the mail too.
+    expect(draft.dropped).toHaveLength(2);
+    expect(draft.dropped?.join("\n")).toMatch(/addPage speakers: .*Speaker/);
+    expect(draft.dropped?.join("\n")).toMatch(/addOutgoing tell: /);
+  });
+
+  test.each([
+    ["a refusal", () => new Error("The service answered 400: we answered 503: before"), 2],
+    [
+      // Asked for again as any draft's answer that cannot be read.
+      "an answer cut off twice",
+      () => new CutOffAnswerError({ text: "{", model: "a", inputTokens: 1, outputTokens: 1 }),
+      3,
+    ],
+  ])("%s is not asked again for it, and the valid app is kept", async (_name, failure, calls) => {
+    const { prompts, provider } = recorded([[setApp, talk, page, wrong], failure(), failure()]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    expect(draft.kind).toBe("draft");
+    expect(prompts).toHaveLength(calls);
+  });
+
+  test("with no valid app yet, the next model goes on from what was applied", async () => {
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    // Its own first call stumbles too: what it was handed is worth one more try.
+    const b = recorded([down(), [page]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(a.prompts).toHaveLength(3);
+    expect(b.prompts).toHaveLength(2);
+    expect(b.prompts[0]).toContain(
+      `Applied so far (do not repeat them):\n${JSON.stringify([setApp, talk])}`,
+    );
+    expect(b.prompts[0]).toContain(`These operations were refused:\n${JSON.stringify(wrong)}`);
+    expect(draft.operations?.slice(0, 3)).toEqual([setApp, talk, page]);
+  });
+
+  test("a shared app with only the team page it is given is no valid app yet", async () => {
+    const files = {
+      "smithable.yml": "smithable: 0.1\napp: { name: Team }\n",
+      "smithable.auth.yml":
+        "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    };
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    const b = recorded([[page]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+      starter: { name: "crm", files },
+    });
+    // After the starter's theme.
+    expect(b.prompts[0]).toContain(`${JSON.stringify(setApp)},${JSON.stringify(talk)}]`);
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(draft.files["smithable.yml"]).toContain("talks");
+  });
+
+  test("what was handed on is no draft by itself, and reaches the model after the next", async () => {
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    const b = recorded([[], []], "b");
+    const c = recorded([[page]], "c");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [c.provider, b.provider, a.provider],
+    });
+    expect(b.prompts).toHaveLength(2);
+    expect(c.prompts[0]).toContain(JSON.stringify([setApp, talk]));
+    expect(draft.kind).toBe("draft");
+    const alone = await draftProjectByOperations({
+      description,
+      providers: [
+        recorded([[], []], "b").provider,
+        recorded([[setApp, talk, wrong], down(), down()]).provider,
+      ],
+    });
+    expect(alone.kind).toBe("failed");
+  });
+
+  test("a first call that fails is not asked again: nothing is lost", async () => {
+    const { prompts, provider } = recorded([down(), [setApp, talk, page]]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    expect(draft.kind).toBe("failed");
+    expect(prompts).toHaveLength(1);
+  });
+});
+
+test("a stage the app holds on a visitor's record that no action sets gets one that asks for it, for those who may change the record (T4776)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, status: { type: new | answered, default: new, by: app } }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const [step, ...more] = stageActions(files);
+  expect(more).toEqual([]);
+  expect(step).toEqual({
+    op: "addAction",
+    args: { action: "setMessageStatus", on: "Message", set: { status: "" } },
+  });
+  const added = applyOperation(files, step?.op ?? "", step?.args ?? {});
+  if (!added.ok) throw new Error(added.message);
+  // Set once, it is left alone.
+  expect(stageActions(added.files)).toEqual([]);
+  // The button is on the list's page, so there is a control.
+  expect(added.files.spec).toMatch(/messages:[^\n]*setMessageStatus/);
+  // A choice the app already held before the change gets none: taking its setter away stays.
+  expect(stageActions(files, added.files)).toEqual([]);
+  // One that decides what visitors read is not opened to a new action.
+  const approval: ProjectFiles = {
+    ...files,
+    auth: files.auth?.replace(
+      "create: [Message] }",
+      "create: [Message], read: [{ Message: { where: { status: answered } } }] }",
+    ),
+  };
+  expect(stageActions(approval)).toEqual([]);
+  const twoLists = { ...files, spec: `${files.spec}  inbox: { crud: Message }\n` };
+  expect(stageActions(twoLists)).toEqual([]);
 });

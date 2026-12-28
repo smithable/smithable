@@ -128,3 +128,18 @@ test("a replay asks for records around its recording's day, not today", async ()
   });
   expect(asked[0]?.user).toContain("Dates fall in the weeks around 2026-11-14.");
 });
+
+test("a reload of one record type asks for that model's rows alone (T2344)", async () => {
+  const asked: CompletionRequest[] = [];
+  const dish = { name: "Soupe", price: 9, course: "starter" };
+  const { samples } = await draftSamples({
+    description: "A bistro",
+    ir,
+    providers: [fake({ Dish: [dish] }, asked)],
+    models: ["Dish"],
+  });
+  expect(Object.keys(samples)).toEqual(["Dish"]);
+  // Chef's own fields are not asked for, though a dish still names its chef.
+  expect(JSON.stringify(asked[0])).not.toContain('"since"');
+  expect(JSON.stringify(asked[0])).toContain('"chef"');
+});

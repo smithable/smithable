@@ -5,11 +5,8 @@ import { type AnyOperation, type Operation, OperationError } from "../operation.
 function put(spec: YamlEditor, key: string, value: string | undefined): void {
   if (value === undefined) return;
   const path = ["app", key];
-  if (value === "none") {
-    if (key === "name") throw new OperationError("An app needs a name.");
-    if (spec.has(path)) spec.removeAndPrune(path, 1);
-  } else if (spec.has(path)) spec.set(path, value);
-  else spec.add(["app"], key, value);
+  if (value === "none" && key === "name") throw new OperationError("An app needs a name.");
+  spec.put(path, value === "none" ? undefined : value, { prune: 1 });
 }
 
 const setApp: Operation<{

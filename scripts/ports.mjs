@@ -1,5 +1,6 @@
 import { connect } from "node:net";
 import { lintGuard } from "./lint-guard.mjs";
+import { walkGuard } from "./walk-guard.mjs";
 
 // The ports above 1024 that browsers, and so Node's fetch, refuse to talk to (the Fetch
 // standard's "bad ports"). A test server on one of them starts fine and then never "answers":
@@ -13,9 +14,11 @@ export const refused = (port) => REFUSED.has(port);
 
 /**
  * Stops with the reason when a test would use a refused port. Every browser walk asks this before
- * it starts anything, so the walks' lint guard runs here too.
+ * it starts anything, so the walks' lint guard runs here too, and the guard against a run beside
+ * Studio's walk.
  */
 export function checkPorts(what, ports) {
+  walkGuard();
   lintGuard();
   const bad = ports.filter(refused);
   if (!bad.length) return;
@@ -90,3 +93,18 @@ export async function claimPort(port, app, wait = 10_000) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
+
+/**
+ * Vite's arguments for an app's dev server on a fixed port: Vite would otherwise move to another one
+ * while the old server is stopping. The host is given because the scripts ask on `localhost`: where
+ * the machine's only IPv6 address is its loopback (a Docker container), Vite takes `localhost` as
+ * ::1 and Node's fetch takes it as 127.0.0.1, so a server that is ready never answers.
+ */
+export const devServerArgs = (port) => [
+  "dev",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  String(port),
+  "--strictPort",
+];

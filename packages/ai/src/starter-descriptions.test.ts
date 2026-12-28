@@ -18,7 +18,12 @@ const filesOf = (starter: string): ProjectFiles => {
     ux: file("smithable.ux.yml"),
   };
 };
-const starters = [...new Set(Object.keys(all).map((path) => path.split("/").at(-2) as string))];
+// An internal example (scripts/embed.mjs: ultra) is no starter a description leads to: it has no
+// description, and the reader never answers with it.
+const INTERNAL = ["ultra"];
+const starters = [
+  ...new Set(Object.keys(all).map((path) => path.split("/").at(-2) as string)),
+].filter((starter) => !INTERNAL.includes(starter));
 const text = (starter: string) => STARTER_TEXTS[starter]?.text ?? "";
 
 describe("each starter's description", () => {
@@ -88,6 +93,20 @@ describe("an edited description", () => {
     if (closed.kind !== "edit") throw new Error(JSON.stringify(closed));
     expect(closed.steps).toEqual([{ op: "setPublic", args: { pages: [], read: [], create: [] } }]);
     expect(closed.files.auth).not.toMatch(/read: \[Item\]/);
+  });
+
+  test("our question's yes wins over an edit that reads as closed; its other changes stay (T4980)", () => {
+    const shut = text("marketplace")
+      .replace("a public catalog", "a catalog")
+      .concat(" Nothing is public.");
+    const open = readEdit("marketplace", shut, filesOf("marketplace"), true);
+    if (open.kind !== "edit") throw new Error(JSON.stringify(open));
+    expect(open.steps).toEqual([]);
+    expect(open.files).toEqual(filesOf("marketplace"));
+    // It opens nothing the starter did not show, and says nothing of another kind of edit.
+    const opened = text("crm").replace("with nothing public", "with a public customer list");
+    for (const mayLook of [false, true])
+      expect(readEdit("crm", opened, filesOf("crm"), mayLook).kind).toBe("rewrite");
   });
 
   test("what the reader cannot do safely is a new description, and it says why", () => {

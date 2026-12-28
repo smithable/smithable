@@ -1,18 +1,61 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   changeDetail,
+  closeStudioServer,
+  listenAlsoOn,
   pictureRefusal,
-  projectPhotos,
   refusal,
   studio,
+  studioRequestUrl,
   trace,
   unchangedEdit,
 } from "./studio.js";
+import { projectPhotos } from "./studio-routes-look.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+
+test("Studio answers an unparseable request target with a fixed bad-request response", () => {
+  const json = vi.fn();
+  expect(studioRequestUrl("/api/status", json)?.pathname).toBe("/api/status");
+  expect(json).not.toHaveBeenCalled();
+  const parse = vi.spyOn(URL, "parse").mockReturnValueOnce(null);
+  try {
+    expect(studioRequestUrl("/api/status", json)).toBeNull();
+    expect(json).toHaveBeenCalledExactlyOnceWith(
+      { ok: false, output: "Invalid request target." },
+      400,
+    );
+  } finally {
+    parse.mockRestore();
+  }
+});
+
+test("Studio ends event streams before closing and bounds the wait for other connections", async () => {
+  vi.useFakeTimers();
+  try {
+    const server = createServer();
+    const stream = { end: vi.fn() };
+    const clients = new Set([stream]);
+    vi.spyOn(server, "close").mockImplementation(() => {
+      expect(stream.end).toHaveBeenCalledOnce();
+      expect(clients.size).toBe(0);
+      return server;
+    });
+    const forceClose = vi.spyOn(server, "closeAllConnections");
+    const stopped = closeStudioServer(server, clients);
+    expect(forceClose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopped;
+    expect(forceClose).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 test("locally, only this machine's own host names reach Studio", () => {
   expect(refusal({ host: "localhost:4321" }, undefined, undefined)).toBeUndefined();
@@ -57,6 +100,15 @@ test("a change needs Studio's header, JSON and no other site's origin", () => {
   ).toBe(403);
 });
 
+test("Studio tells you how to start a project in an empty folder", async () => {
+  const dir = tempDir("studio-empty-");
+  const io = captureIo();
+  expect(await studio(dir, io, 4999)).toBe(1);
+  expect(io.stderr).toBe(
+    `No spec found at ${join(dir, "smithable.yml")}.\nTo create a project, run \`smithable new my-app\`, then run \`smithable studio\` inside \`my-app\`.\n`,
+  );
+});
+
 test("on the network, Studio does not start without a token unless told to run open", async () => {
   const saved = process.env.SMITHABLE_STUDIO_TOKEN;
   delete process.env.SMITHABLE_STUDIO_TOKEN;
@@ -68,6 +120,62 @@ test("on the network, Studio does not start without a token unless told to run o
     if (saved !== undefined) process.env.SMITHABLE_STUDIO_TOKEN = saved;
   }
 });
+
+test("Studio answers on another address too, and passes over one it cannot have", async () => {
+  const server = createServer((_, res) => res.end("Studio"));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  const at = (host: string) => fetch(`http://${host}:${port}/`).then((res) => res.text());
+  // The first is its own already, the third is no address of this machine, and the last cannot be
+  // listened on without the interface it belongs to.
+  const without = await listenAlsoOn(server, port, [
+    ...["127.0.0.1", "127.0.0.2", "192.0.2.1", "fe80::1"],
+  ]);
+  expect(without).toEqual(["fe80::1 (EINVAL)"]);
+  expect([await at("127.0.0.1"), await at("127.0.0.2")]).toEqual(["Studio", "Studio"]);
+  await closeStudioServer(server, new Set());
+  await expect(at("127.0.0.2")).rejects.toThrow();
+});
+
+test("where its port is taken, Studio ends with nothing of the app's started", async () => {
+  const dir = tempDir("smithable-studio-port-");
+  mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp: { name: Port }\n");
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  // The app's dev server, which says that it was started.
+  const started = join(dir, "started");
+  const vite = join(dir, "node_modules", ".bin", "vite");
+  writeFileSync(vite, `#!/bin/sh\n: > "${started}"\n`, { mode: 0o755 });
+  // Two ports beside each other, both ours: where the second is another's, the next pair.
+  let other = createServer();
+  const beside = createServer();
+  for (let ours = false; !ours; ) {
+    other = createServer();
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    ours = await new Promise<boolean>((done) => {
+      beside.once("error", () => done(false));
+      beside.listen((other.address() as AddressInfo).port + 1, "127.0.0.1", () => done(true));
+    });
+    if (!ours) other.close();
+  }
+  try {
+    const { port } = other.address() as AddressInfo;
+    const options = { host: "127.0.0.1", insecure: true };
+    const next = port + 1;
+    const io = captureIo();
+    expect(await studio(dir, io, port, options)).toBe(1);
+    // The preview's port stops nothing there, and is said; Studio's own does.
+    expect(io.stderr).toContain(
+      `Port ${next} is taken by another program. Stop it, or give another --port. Studio starts without the app's preview, which keeps trying.\n`,
+    );
+    expect(io.stderr).toContain(`Port ${port} is taken by another program.`);
+    await new Promise((done) => setTimeout(done, 1000));
+    expect(existsSync(started)).toBe(false);
+  } finally {
+    other.close();
+    beside.close();
+  }
+}, 20_000);
 
 test("a crashed preview restarts at once a few times, then with a growing pause, never giving up", async () => {
   const { previewRestartDelay } = await import("./preview-process.js");
@@ -159,8 +267,7 @@ test("a request's body is refused past its limit, before it is read in full", as
 
 test("the dev server's last word about a replaced app's modules is not the new app's log", async () => {
   const { oldAppEcho } = await import("./studio.js");
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const dir = tempDir("echo-");
   mkdirSync(join(dir, "src", "generated"), { recursive: true });

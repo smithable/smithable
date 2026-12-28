@@ -5,13 +5,14 @@ import {
   actionAccess,
   type FieldIR,
   kebab,
-  type ModelIR,
   type SpecIR,
   type StandardActionIR,
   titleField,
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { checksLoaded, closedBy, closesOnDelete, hasLocks } from "./data.js";
+import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -26,9 +27,11 @@ import {
   ownerKey,
   ownerOf,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   shownTitleKey,
   type Texts,
+  withOwner,
 } from "./shared.js";
 
 /** The list a split moves records of: its field, the records' model, and their reference back. */
@@ -80,7 +83,7 @@ async function writer() {
 }
 
 /** Splits the ${inert(n.label.toLowerCase())}: the picked records go to a new one, whose id it returns. */
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), picked: z.array(z.number().int()).min(1).max(1000) }))
   .handler(async ({ data }) => ${a.run}(await writer(), data.id, data.picked));
 ${
@@ -112,6 +115,19 @@ export function splitActionServer(
   const { model, child, backKey } = splitList(ir, action);
   const n = names(model, t);
   const cn = names(child, t);
+  // A child moves through its own change checks, as any change does (A 153): its locks, its rules;
+  // the reference it is moved on is the split's to change, freed as an action's set is.
+  // A child's rule that reads a formula reads it as the page loads the record (update does the same).
+  const load = (ids: string) =>
+    checksLoaded(child)
+      ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => { const row = await ${cn.data}.get(viewer, c); if (!row) throw new AccessDenied(viewer !== null); return [c, row as Record<string, unknown>] as const; })));\n`
+      : "";
+  // Records are neither taken out of a closed list nor put into one (closed-lines.md).
+  const inList = closedBy(ir, child).length > 0;
+  const guarded = closesOnDelete(ir, model);
+  const move = (to: string, from: string, ids: string) =>
+    `${inList ? `keepMoves(tx, { moved: ${ids}.map((c) => ({ model: ${JSON.stringify(child.name)}, key: ${JSON.stringify(backKey)}, id: c })) }, ${to});\n      ` : ""}for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child, ir) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -154,9 +170,9 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
   const back = childrenOf(viewer, id)
     .filter((c) => split.moved.includes(c.id) && allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""}))
     .map((c) => c.id);
-  try {
+${load("back")}  try {
     db.transaction((tx) => {
-      if (back.length) tx.update(${cn.table}).set({ ${backKey}: split.from }).where(and(inArray(${cn.table}.id, back), eq(${cn.table}.${backKey}, id))).run();
+      ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -166,7 +182,17 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
   return { original: split.from, stayed: split.moved.length - back.length };
 }
 `;
-  return `${HEADER}import { and, eq, inArray${child.trash ? ", isNull" : ""}${numbered ? ", max" : ""}${model.trash ? ", sql" : ""} } from "drizzle-orm";
+  const orm = [
+    ...new Set([
+      "and",
+      "eq",
+      "inArray",
+      ...(child.trash ? ["isNull"] : []),
+      ...sequenceDrizzle([model], auth),
+      ...(model.trash ? ["sql"] : []),
+    ]),
+  ].sort();
+  return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";
@@ -174,8 +200,8 @@ import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from
 import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
-import { ${n.schema} } from "${n.module}.schema";
-import { ${n.access}, ${n.data} } from "${n.module}.server";
+${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}import { ${n.schema} } from "${n.module}.schema";
+import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 
 /** The ${child.name === model.name ? "records" : inert(cn.pluralLabel.toLowerCase())} of a ${inert(n.label.toLowerCase())} the viewer may see: those on it now, with whose each is. */
@@ -202,18 +228,17 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
   if (chosen.some((c) => !on.some((o) => o.id === c))) throw new AccessDenied(true);
   if (chosen.length >= on.length) throw new Conflict(w.splitLeaveOne(${cn.ui}.label));
   // Each record that moves is the viewer's to change.
-  for (const c of on.filter((o) => chosen.includes(o.id)))
-    if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
-  let created: typeof ${n.table}.$inferSelect;
+  ${signedIn ? "for (const c of on.filter((o) => chosen.includes(o.id)))\n    " : ""}if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
+${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
   try {
     // The copied fields as the viewer sees them, as a new record takes them (its defaults fill the rest).
     const shown = row as unknown as Record<string, unknown>;
     const values = ${n.schema}.parse({ ${copied.map((k) => `${k}: shown.${k}`).join(", ")} });
     created = db.transaction((tx) => {
       // Made as any new record is (A 153): its rules, its numbers counting up.
-      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
+      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, ${withOwner(signedIn, model, n, "values", addressFrom(model, "row"))})${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
-      tx.update(${cn.table}).set({ ${backKey}: made.id }).where(and(inArray(${cn.table}.id, chosen), eq(${cn.table}.${backKey}, id))).run();
+      ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).
       audit(tx, viewer, { action: "split", model: ${JSON.stringify(model.name)}, record: made.id, details: { from: id, by: ${JSON.stringify(action.name)}, moved: chosen } });
       return made;

@@ -1,0 +1,8 @@
+id: pie-without-colour
+title: A pie or donut told its slices apart by colour alone, with nothing between them and no numbers in the key.
+severity: fix
+exposure: A visitor who does not tell the colours apart could not see which slice was which.
+introduced: be304c867
+affects:
+  kit: [src/kit/Chart.tsx]
+migration: none

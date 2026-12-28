@@ -98,6 +98,61 @@ test("unique per owner needs sign-in", () => {
   expect(uniqueScope("owner", model, visitors)).toBe("app");
 });
 
+test("a short unique that is per owner while a role besides admin reads them all is said", () => {
+  const loans = (code: string, more = "") =>
+    spec(
+      `  Loan:\n    fields:\n      code: ${code}\n      year: int!\n      shelf: string!\n${more}`,
+    ).replace("crud: Invoice", "crud: Loan");
+  const advice = (text: string, roles: string, access = "private", rest = "") => {
+    const checked = validateSpec({ path: "smithable.yml", text });
+    expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: ${access}\nroles:\n  admin: all\n${roles}defaultRole: member\n${rest}`,
+      },
+      checked.ir,
+    );
+    expect(auth.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return auth.diagnostics.filter((d) => d.code === "unique-per-owner");
+  };
+  const member = "  member: { pages: all, create: [Loan] }\n";
+  const staff = "  staff: { pages: all, read: [Loan], create: [Loan] }\n";
+  const short = loans("string! unique");
+
+  const [note, ...others] = advice(short, staff + member);
+  expect(others).toEqual([]);
+  expect(note?.severity).toBe("note");
+  expect(note?.message).toBe(
+    "Loan.code is unique among one owner's records, not in the whole app, though staff may read everyone's: two people can each have a Loan with the same code.",
+  );
+  expect(note?.hint).toContain("setFieldRules Loan code --unique app");
+  // Which was meant is the builder's to say, so nothing is offered to apply.
+  expect(note?.fix).toBeUndefined();
+  // Fields unique together too.
+  const pair = advice(loans("string!", "    unique: [[year, shelf]]\n"), staff + member);
+  expect(pair.map((d) => d.message)).toEqual([
+    "Loan's year and shelf together are unique among one owner's records, not in the whole app, though staff may read everyone's: two people can each have a Loan with the same year and shelf.",
+  ]);
+  expect(pair[0]?.hint).toContain("setUnique Loan year shelf --scope app");
+
+  // Only admin reads them all; or it is the whole app's: every role reads them, shared, public.
+  expect(advice(short, member)).toEqual([]);
+  expect(advice(short, "  member: { pages: all, read: [Loan], create: [Loan] }\n")).toEqual([]);
+  expect(advice(short, member, "shared")).toEqual([]);
+  expect(advice(short, staff + member, "private", "public: { read: [Loan] }\n")).toEqual([]);
+  // Said outright, there is nothing to say.
+  for (const where of ["owner", "app"])
+    expect(advice(loans(`{ type: string!, unique: ${where} }`), staff + member)).toEqual([]);
+  // One booking per person and session is what a capacity's unique reference is for.
+  const booking = (capacity: string) =>
+    spec(
+      `  Session:\n    fields:\n      name: string!\n  Loan:\n    fields:\n      session: Session! unique\n${capacity}`,
+    ).replace("crud: Invoice", "crud: Loan");
+  expect(advice(booking(""), staff + member)).toHaveLength(1);
+  expect(advice(booking("    capacity: { per: session, max: 5 }\n"), staff + member)).toEqual([]);
+});
+
 const files = {
   spec: spec(
     "  Customer:\n    fields:\n      name: string!\n  Invoice:\n    fields:\n      customer: Customer!\n      number: int!\n      slug: string unique\n",

@@ -1,6 +1,6 @@
 // Deterministic local projection. The map is private source data, never model context.
-import { createHmac, randomBytes } from "node:crypto";
-import { parse, TextNode } from "node-html-parser";
+import { randomBytes } from "node:crypto";
+import { parse } from "node-html-parser";
 import type { SiteImageContext } from "./image-context.js";
 import type { SiteSourceCorpus } from "./site-bundle.js";
 import {
@@ -8,730 +8,49 @@ import {
   isSiteBusinessType,
   type SiteFact,
   type SiteFacts,
+  UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
-import { integer, list, record, string } from "./site-validation.js";
+import { separatedText, unmarked } from "./site-text-boundaries.js";
 
-export type SiteContentMode = "sample" | "full";
-export type SitePersonalKind = "name" | "email" | "phone" | "address" | "identity";
-export interface SitePersonalMap {
-  version: 1;
-  key: string;
-  classification?: { business: boolean; person: boolean };
-  nextPhoneOrdinal?: number;
-  entries: {
-    id: string;
-    kind: SitePersonalKind;
-    ordinal: number;
-    original: string;
-    replacement: string;
-  }[];
-  handles: { id: string; original: string; handle: string }[];
-}
-export interface SiteModelProjection {
-  version: 1;
-  contentMode: SiteContentMode;
-  facts: SiteFacts;
-  images: SiteImageContext[];
-  description: string;
-  personal: { version: 1; counts: Record<SitePersonalKind, number> };
-}
-const KINDS: SitePersonalKind[] = ["name", "email", "phone", "address", "identity"];
-// Version 2 expands the starter-name collision pool; safe version 1 choices stay pinned.
-export const SITE_PERSONAL_SAMPLES = {
-  version: 2,
-  names: [
-    "Elin Sjöberg",
-    "Omar Haddad",
-    "Emma Lindqvist",
-    "Oskar Berg",
-    "Aino Virtanen",
-    "Nils Ek",
-    "Maja Lindqvist",
-    "Tomas Berg",
-  ],
-} as const;
-const MAX_TEXT = 8 * 1024 * 1024;
-const MAX_ENTRIES = 2000;
-const ORDINARY_NAMES = new Set(
-  "a an and art as at be bill black blue brown business by call example code company contact data day field for from grace green hill home in is it june lane mark may model name of on or our page person private product public record red rose sample service shop source staff street studio team text the their they this to type us user was we white will with workshop you your".split(
-    " ",
-  ),
-);
-function nameToken(value: string, allowOrdinary = false): boolean {
-  const text = normalizeSitePersonalText(value);
-  return (
-    /^[\p{L}][\p{L}\p{M}’'-]+$/u.test(text) &&
-    (/^\p{Lu}/u.test(text) || !/[\p{Lu}\p{Ll}]/u.test(text)) &&
-    (allowOrdinary || !ORDINARY_NAMES.has(text.toLowerCase()))
-  );
-}
+export { parseSitePersonalMap } from "./site-personal-map.js";
+export { replaceSitePersonalText, sitePersonalReplacer } from "./site-personal-replace.js";
+export { isSitePersonNameShape, normalizeSitePersonalText } from "./site-personal-text.js";
+export {
+  SITE_PERSONAL_SAMPLES,
+  type SiteContentMode,
+  type SiteModelProjection,
+  type SitePersonalKind,
+  type SitePersonalMap,
+} from "./site-personal-types.js";
 
-const HTML_REFERENCE = /&(?:#x[\da-f]{1,8};?|#\d{1,8};?|[a-z][a-z\d]{0,31};?)/giu;
-const PERCENT_SCALAR =
-  /%(?:[0-7][a-f\d]|[cd][a-f\d]%[89ab][a-f\d]|e[a-f\d](?:%[89ab][a-f\d]){2}|f[0-4](?:%[89ab][a-f\d]){3})/giu;
-const decodePercent = (part: string) => {
-  try {
-    const decoded = decodeURIComponent(part);
-    // Encoded controls in otherwise ordinary text remain literal; raw controls still refuse.
-    wellFormed(decoded);
-    return decoded;
-  } catch {
-    return part;
-  }
-};
+import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
+import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
+import {
+  CONTACT_US,
+  isIconLabel,
+  isServicePhrase,
+  isServiceWord,
+  saysWhich,
+} from "./site-personal-service.js";
+import {
+  BUSINESS_WORD,
+  canonical,
+  isSitePersonNameShape,
+  keyed,
+  nameToken,
+  normalizeSitePersonalText,
+  wellFormed,
+} from "./site-personal-text.js";
+import {
+  KINDS,
+  MAX_ENTRIES,
+  MAX_TEXT,
+  type SiteContentMode,
+  type SiteModelProjection,
+  type SitePersonalKind,
+  type SitePersonalMap,
+} from "./site-personal-types.js";
 
-/** A bare person-shaped label is not, by itself, evidence of a trading name. */
-const BUSINESS_WORD =
-  /(?<![\p{L}\p{N}])(?:photography|photographer|workshop|studio|salon|shop|store|cafe|café|bakery|cuts|repair|repairs|yoga|consulting|services|company|restaurant|hotel|harbour|harbor|ltd|llc|inc|ab|oy|frisör|salong|bageri|massage|verkstad|kiosk|butik|gård)(?![\p{L}\p{N}])/iu;
-export function isSitePersonNameShape(value: string): boolean {
-  const text = normalizeSitePersonalText(value);
-  return (
-    /^(?:\p{Lu}[\p{L}’'-]+\s+){1,3}\p{Lu}[\p{L}’'-]+$/u.test(text) && !BUSINESS_WORD.test(text)
-  );
-}
-const keyed = (key: string, kind: string, value: string) =>
-  createHmac("sha256", Buffer.from(key, "hex")).update(`${kind}\0${value}`).digest("hex");
-function wellFormed(value: string): void {
-  if (value.includes("\ufffd") || Buffer.byteLength(value) > MAX_TEXT)
-    throw new Error("Source text cannot be normalized safely.");
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if ((code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code <= 159))
-      throw new Error("Malformed source text control character.");
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(++i);
-      if (!(next >= 0xdc00 && next <= 0xdfff)) throw new Error("Malformed source text encoding.");
-    } else if (code >= 0xdc00 && code <= 0xdfff) throw new Error("Malformed source text encoding.");
-  }
-}
-/** Bounded canonical decoding also applies to output, repair messages, and metadata. */
-export function normalizeSitePersonalText(value: string): string {
-  wellFormed(value);
-  if (/\\{9}/u.test(value)) throw new Error("Source text has excessive encoding layers.");
-  let text = value;
-  for (let round = 0; round < 4; round++) {
-    const before = text;
-    text = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
-    text = text.replace(new RegExp(HTML_REFERENCE), (part) => new TextNode(part).text);
-    text = text.replace(new RegExp(PERCENT_SCALAR), decodePercent);
-    text = text.replace(/(?:\\{1,8}u[a-fA-F\d]{4})+/gu, (match) => {
-      try {
-        return JSON.parse(`"${match.replace(/\\{1,8}u/gi, "\\u")}"`) as string;
-      } catch {
-        throw new Error("Malformed source text encoding.");
-      }
-    });
-    text = text
-      .replace(/\\{1,8}[nrt]/g, (part) =>
-        part.endsWith("n") ? "\n" : part.endsWith("r") ? "\r" : "\t",
-      )
-      .replace(/\\{1,8}\//g, "/");
-    wellFormed(text);
-    if (text === before) return text.replace(/\s+/gu, " ").trim();
-  }
-  throw new Error("Source text has excessive encoding layers.");
-}
-const canonical = (text: string) => normalizeSitePersonalText(text).toLowerCase();
-function legacySample(kind: SitePersonalKind, ordinal: number, original = ""): string {
-  const n = ordinal + 1;
-  const base =
-    kind === "name"
-      ? `${SITE_PERSONAL_SAMPLES.names[ordinal % 6]} (sample ${n})`
-      : kind === "email"
-        ? `sample-${n}@example.com`
-        : kind === "phone"
-          ? `+999 000 ${String(n).padStart(6, "0")}`
-          : kind === "address"
-            ? `Sample Street ${n}`
-            : `Sample business ${n}`;
-  if (canonical(original) !== canonical(base)) return base;
-  return kind === "email"
-    ? `sample-${n}-preview@example.com`
-    : kind === "phone"
-      ? `+999 001 ${String(n).padStart(6, "0")}`
-      : `${base} (preview)`;
-}
-function sampleCandidate(entry: SitePersonalMap["entries"][number], value: string): boolean {
-  const n = entry.ordinal + 1;
-  if (value === legacySample(entry.kind, entry.ordinal, entry.original)) return true;
-  if (
-    entry.kind === "name" &&
-    SITE_PERSONAL_SAMPLES.names.some((name) => value === `${name} (sample ${n})`)
-  )
-    return true;
-  const match =
-    entry.kind === "name"
-      ? /^Person (\d+) \(sample\)$/.exec(value)
-      : entry.kind === "email"
-        ? /^sample-(\d+)@example\.com$/.exec(value)
-        : entry.kind === "phone"
-          ? /^\+999 000 (\d+)$/.exec(value)
-          : entry.kind === "address"
-            ? /^Sample Street (\d+)$/.exec(value)
-            : /^Preview (\d+)$/.exec(value);
-  if (!match) return false;
-  const slot = Number(match[1]);
-  return (
-    Number.isSafeInteger(slot) &&
-    slot >= n &&
-    slot <= n + (MAX_ENTRIES + 1) * MAX_ENTRIES &&
-    (slot - n) % MAX_ENTRIES === 0 &&
-    (entry.kind !== "phone" || value === `+999 000 ${String(slot).padStart(6, "0")}`)
-  );
-}
-/** Allocate against the whole detected set. Existing IDs/ordinals remain pinned; only a
- * newly colliding display value moves to the next deterministic candidate. */
-function allocateSamples(entries: SitePersonalMap["entries"]): SitePersonalMap["entries"] {
-  const full = new Set(entries.map((entry) => canonical(entry.original)));
-  const phone = new Set(
-    entries
-      .filter((entry) => entry.kind === "phone")
-      .map((entry) => entry.original.replace(/\D/g, "")),
-  );
-  const phrases = entries.flatMap((entry) => {
-    const text = normalizeSitePersonalText(entry.original);
-    if (entry.kind === "name")
-      return [
-        ...(text.split(/\s+/u).length > 1 || nameToken(text) ? [text] : []),
-        ...text.split(/[\s.-]+/u).filter((part) => nameToken(part, true)),
-      ];
-    if (entry.kind === "identity")
-      return text.split(/\s+/u).length > 1 || nameToken(text) ? [text] : [];
-    return entry.kind === "address" && /\p{L}/u.test(text) ? [text] : [];
-  });
-  const source = [...new Set(phrases)]
-    .map((text) => {
-      const first = /^[\p{L}\p{N}]/u.test(text) ? "(?<![\\p{L}\\p{N}])" : "";
-      const last = /[\p{L}\p{N}]$/u.test(text) ? "(?![\\p{L}\\p{N}])" : "";
-      return `${first}${escapePattern(text).replace(/ /g, "\\s+")}${last}`;
-    })
-    .join("|");
-  if (source.length > 128000) throw new Error("Source sample guard exceeds its bound.");
-  const blocked = source ? new RegExp(source, "iu") : undefined;
-  const safe = (kind: SitePersonalKind, value: string) =>
-    !full.has(canonical(value)) &&
-    !blocked?.test(normalizeSitePersonalText(value)) &&
-    !(kind === "phone" && [...phone].some((digits) => value.replace(/\D/g, "").includes(digits)));
-  return entries.map((entry) => {
-    const n = entry.ordinal + 1;
-    if (sampleCandidate(entry, entry.replacement) && safe(entry.kind, entry.replacement))
-      return entry;
-    const candidates: string[] = [];
-    if (entry.kind === "name") {
-      for (let offset = 0; offset < SITE_PERSONAL_SAMPLES.names.length; offset++)
-        candidates.push(
-          `${SITE_PERSONAL_SAMPLES.names[((entry.ordinal % 6) + offset) % SITE_PERSONAL_SAMPLES.names.length]} (sample ${n})`,
-        );
-    } else candidates.push(legacySample(entry.kind, entry.ordinal, entry.original));
-    for (const replacement of candidates)
-      if (safe(entry.kind, replacement)) return { ...entry, replacement };
-    for (let offset = 1; offset <= MAX_ENTRIES + 1; offset++) {
-      const slot = n + offset * MAX_ENTRIES;
-      const replacement =
-        entry.kind === "name"
-          ? `Person ${slot} (sample)`
-          : entry.kind === "email"
-            ? `sample-${slot}@example.com`
-            : entry.kind === "phone"
-              ? `+999 000 ${String(slot).padStart(6, "0")}`
-              : entry.kind === "address"
-                ? `Sample Street ${slot}`
-                : `Preview ${slot}`;
-      if (safe(entry.kind, replacement)) return { ...entry, replacement };
-    }
-    throw new Error("No safe sample value fits the bounded source context.");
-  });
-}
-export function parseSitePersonalMap(value: unknown): SitePersonalMap {
-  const item = record(value, [
-    "version",
-    "key",
-    "entries",
-    "handles",
-    "classification",
-    "nextPhoneOrdinal",
-  ]);
-  if (item.version !== 1 || typeof item.key !== "string" || !/^[a-f\d]{64}$/.test(item.key))
-    throw new Error("Invalid private source map.");
-  const key = item.key,
-    ids = new Set<string>(),
-    seen = new Set<string>(),
-    ordinals = new Map<string, number>();
-  const entries = list(item.entries, MAX_ENTRIES).map((value) => {
-    const entry = record(value, ["id", "kind", "ordinal", "original", "replacement"]);
-    if (!KINDS.includes(entry.kind as SitePersonalKind))
-      throw new Error("Invalid source replacement kind.");
-    const kind = entry.kind as SitePersonalKind,
-      original = string(entry.original, 1000),
-      ordinal = integer(entry.ordinal, MAX_ENTRIES),
-      id = keyed(key, kind, canonical(original));
-    if (!canonical(original)) throw new Error("An identifier has no searchable characters.");
-    if (
-      kind === "phone" &&
-      (!/^\+?[\d\s().-]+$/.test(original) || original.replace(/\D/g, "").length < 1)
-    )
-      throw new Error("Invalid source phone identifier.");
-    if (
-      entry.id !== id ||
-      ids.has(id) ||
-      seen.has(canonical(original)) ||
-      (kind === "phone"
-        ? ordinal < (ordinals.get(kind) ?? 0)
-        : ordinal !== (ordinals.get(kind) ?? 0))
-    )
-      throw new Error("Invalid source replacement mapping.");
-    if (kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(original))
-      throw new Error("Invalid source email identifier.");
-    ids.add(id);
-    seen.add(canonical(original));
-    ordinals.set(kind, ordinal + 1);
-    return { id, kind, ordinal, original, replacement: string(entry.replacement, 1000) };
-  });
-  const handles = list(item.handles, 5000).map((value, index) => {
-    const entry = record(value, ["id", "original", "handle"]),
-      original = string(entry.original, 4096),
-      id = keyed(key, "url", original),
-      handle = `https://source.invalid/ref/${index + 1}`;
-    if (entry.id !== id || entry.handle !== handle || ids.has(id))
-      throw new Error("Invalid opaque source handle.");
-    ids.add(id);
-    return { id, original, handle };
-  });
-  const classification =
-    item.classification === undefined
-      ? { business: false, person: false }
-      : record(item.classification, ["business", "person"]);
-  if (typeof classification.business !== "boolean" || typeof classification.person !== "boolean")
-    throw new Error("Invalid private source classification.");
-  for (const entry of entries)
-    if (!sampleCandidate(entry, entry.replacement))
-      throw new Error("Invalid source replacement mapping.");
-  const historicalNext =
-    Math.max(
-      -1,
-      ...entries.filter((entry) => entry.kind === "phone").map((entry) => entry.ordinal),
-    ) + 1;
-  const nextPhoneOrdinal =
-    item.nextPhoneOrdinal === undefined
-      ? historicalNext
-      : integer(item.nextPhoneOrdinal, MAX_ENTRIES + 1);
-  if (nextPhoneOrdinal < historicalNext)
-    throw new Error("Invalid source phone allocation watermark.");
-  const retiredPhones = entries.some(
-    (entry) => entry.kind === "phone" && entry.original.replace(/\D/g, "").length < 7,
-  );
-  const allocated = allocateSamples(
-    entries.filter(
-      (entry) => entry.kind !== "phone" || entry.original.replace(/\D/g, "").length >= 7,
-    ),
-  );
-  return {
-    version: 1,
-    key,
-    entries: allocated,
-    handles,
-    ...(retiredPhones || item.nextPhoneOrdinal !== undefined ? { nextPhoneOrdinal } : {}),
-    classification: { business: classification.business, person: classification.person },
-  };
-}
-const escapePattern = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-interface SearchText {
-  text: string;
-  starts: number[];
-  ends: number[];
-}
-function searchable(value: string, queryPlus = false): SearchText {
-  wellFormed(value);
-  if (/\\{9}/u.test(value)) throw new Error("Source text has excessive encoding layers.");
-  let current: SearchText = {
-    text: value,
-    starts: Array.from({ length: value.length }, (_, i) => i),
-    ends: Array.from({ length: value.length }, (_, i) => i + 1),
-  };
-  const transform = (regex: RegExp, decode: (value: string, index: number) => string) => {
-    const changes: { at: number; length: number; next: string }[] = [];
-    for (const match of current.text.matchAll(regex)) {
-      const next = decode(match[0], match.index ?? 0);
-      if (next !== match[0]) {
-        changes.push({ at: match.index ?? 0, length: match[0].length, next });
-        if (changes.length > 100000)
-          throw new Error("Text normalization exceeds its fragment bound.");
-      }
-    }
-    if (!changes.length) return;
-    const text: string[] = [],
-      starts: number[] = [],
-      ends: number[] = [];
-    let at = 0;
-    for (const change of changes) {
-      text.push(current.text.slice(at, change.at));
-      for (let i = at; i < change.at; i++) {
-        starts.push(current.starts[i] ?? i);
-        ends.push(current.ends[i] ?? i + 1);
-      }
-      text.push(change.next);
-      for (let i = 0; i < change.next.length; i++) {
-        starts.push(current.starts[change.at] ?? change.at);
-        ends.push(current.ends[change.at + change.length - 1] ?? change.at + change.length);
-      }
-      at = change.at + change.length;
-    }
-    text.push(current.text.slice(at));
-    for (let i = at; i < current.text.length; i++) {
-      starts.push(current.starts[i] ?? i);
-      ends.push(current.ends[i] ?? i + 1);
-    }
-    current = { text: text.join(""), starts, ends };
-  };
-  for (let round = 0; round < 4; round++) {
-    const before = current.text;
-    if (current.text !== current.text.normalize("NFKC")) {
-      // Grapheme boundaries preserve composed and decomposed names across scripts.
-      const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" }),
-        parts: string[] = [],
-        starts: number[] = [],
-        ends: number[] = [];
-      for (const item of segmenter.segment(current.text)) {
-        const next = item.segment.normalize("NFKC");
-        parts.push(next);
-        for (let i = 0; i < next.length; i++) {
-          starts.push(current.starts[item.index] ?? item.index);
-          ends.push(
-            current.ends[item.index + item.segment.length - 1] ?? item.index + item.segment.length,
-          );
-        }
-      }
-      current = { text: parts.join(""), starts, ends };
-    }
-    transform(/\p{Cf}/gu, () => "");
-    transform(new RegExp(HTML_REFERENCE), (text) => new TextNode(text).text);
-    transform(new RegExp(PERCENT_SCALAR), decodePercent);
-    transform(
-      /\\{1,8}u[dD][89aAbB][a-fA-F\d]{2}\\{1,8}u[dD][c-fC-F][a-fA-F\d]{2}|\\{1,8}u[a-fA-F\d]{4}/gu,
-      (text) => JSON.parse(`"${text.replace(/\\{1,8}u/gi, "\\u")}"`) as string,
-    );
-    transform(/\\{1,8}[nrt]/g, (text) =>
-      text.endsWith("n") ? "\n" : text.endsWith("r") ? "\r" : "\t",
-    );
-    transform(/\\{1,8}\//g, () => "/");
-    wellFormed(current.text);
-    if (current.text === before) {
-      if (queryPlus && current.text.includes("+")) {
-        const ranges: { start: number; end: number }[] = [];
-        const fragments: { start: number; end: number }[] = [];
-        for (const fragment of current.text.matchAll(/#[^\s<>"'`)\]}]*/gu)) {
-          fragments.push({ start: fragment.index, end: fragment.index + fragment[0].length });
-          if (fragments.length > 10000) throw new Error("Query normalization exceeds its bound.");
-        }
-        let examined = 0,
-          fragmentIndex = 0;
-        for (const match of current.text.matchAll(/\?/g)) {
-          if (++examined > 10000) throw new Error("Query normalization exceeds its bound.");
-          const start = match.index ?? 0;
-          while (fragmentIndex < fragments.length && (fragments[fragmentIndex]?.end ?? 0) <= start)
-            fragmentIndex++;
-          const fragment = fragments[fragmentIndex];
-          if (fragment && start >= fragment.start && start < fragment.end) continue;
-          const tail = current.text.slice(start + 1, start + 4097),
-            delimiter = tail.search(/[\s<>"'`)\]}#]/u),
-            query = tail.slice(0, delimiter < 0 ? tail.length : delimiter);
-          let offset = 0;
-          for (const parameter of query.split("&")) {
-            const equals = parameter.indexOf("=");
-            if (equals >= 0 && equals + 1 < parameter.length) {
-              ranges.push({
-                start: start + 1 + offset + equals + 1,
-                end: start + 1 + offset + parameter.length,
-              });
-              if (ranges.length > 10000) throw new Error("Query normalization exceeds its bound.");
-            }
-            offset += parameter.length + 1;
-          }
-        }
-        ranges.sort((a, b) => a.start - b.start || a.end - b.end);
-        let range = 0;
-        transform(/\+/g, (part, index) => {
-          while (range < ranges.length && (ranges[range]?.end ?? 0) <= index) range++;
-          const active = ranges[range];
-          if (
-            !active ||
-            index < active.start ||
-            value.slice(current.starts[index], current.ends[index]) !== "+" ||
-            (current.text[index - 1] === "=" && /\d/.test(current.text[index + 1] ?? ""))
-          )
-            return part;
-          return " ";
-        });
-      }
-      transform(/\s+/gu, () => " ");
-      return current;
-    }
-  }
-  throw new Error("Source text has excessive encoding layers.");
-}
-/** Search normalized text, splicing only matched source ranges. Single names are visible
- * text only; ordinary-word names also require a person context. Keys and code keep identifiers. */
-export function replaceSitePersonalText(
-  value: string,
-  map: SitePersonalMap,
-  options: SitePersonalOptions = {},
-): string {
-  return sitePersonalReplacer(map, options)(value);
-}
-type SitePersonalOptions = {
-  preserveSamples?: boolean;
-  context?: "text" | "value" | "name" | "key" | "code";
-};
-/** replaceSitePersonalText with the map's patterns built once, for many texts checked against
- * one map that does not change meanwhile (every literal of a generated app's files). */
-export function sitePersonalReplacer(
-  map: SitePersonalMap,
-  options: SitePersonalOptions = {},
-): (value: string) => string {
-  const encodings = map.entries
-    .map((entry) => Buffer.from(entry.original).toString("base64"))
-    .filter((encoded) => encoded.length >= 8);
-  type Row = {
-    original: string;
-    replacement: string;
-    kind: SitePersonalKind | "url";
-    ordinal: number;
-    derived: boolean;
-    normalized: string;
-    key: string;
-    single: boolean;
-    pattern: string;
-  };
-  const selected = new Map<string, Row>();
-  const visible = options.context !== "code" && options.context !== "key";
-  const insert = (
-    entry: {
-      original: string;
-      replacement: string;
-      kind: SitePersonalKind | "url";
-      ordinal: number;
-    },
-    derived = false,
-  ) => {
-    const normalized = normalizeSitePersonalText(entry.original);
-    let key: string,
-      pattern: string,
-      single = false;
-    const first = /^[\p{L}\p{N}]/u.test(normalized) ? "(?<![\\p{L}\\p{N}])" : "";
-    const last = /[\p{L}\p{N}]$/u.test(normalized) ? "(?![\\p{L}\\p{N}])" : "";
-    if (entry.kind === "url") {
-      key = `url:${canonical(normalized)}`;
-      pattern = `${escapePattern(normalized)}(?=$|[\\s<>"'\\x60)\\]}]|[.,;!?](?=$|[\\s<>"'\\x60)\\]}]))`;
-    } else if (
-      entry.kind === "phone" ||
-      (/^\+?[\d\s().-]+$/.test(normalized) && normalized.replace(/\D/g, "").length >= 7)
-    ) {
-      const digits = normalized.replace(/\D/g, "");
-      if (digits.length < 7) return;
-      key = `phone:${digits}`;
-      pattern = `(?<![\\p{L}\\p{N}])\\+?\\(?${digits.split("").map(escapePattern).join("[\\s().+-]*")}${normalized.endsWith(")") ? "\\)?" : ""}(?![\\p{L}\\p{N}])`;
-    } else if (entry.kind === "identity" && !/\s/u.test(normalized)) {
-      if (/^[\p{L}\p{M}]+$/u.test(normalized) && !visible) return;
-      if (ORDINARY_NAMES.has(normalized.toLowerCase())) {
-        if (!visible) return;
-        single = true;
-        key = `single:${canonical(normalized)}`;
-      } else key = `literal:${canonical(normalized)}`;
-      pattern = `${first}${escapePattern(normalized)}${last}`;
-    } else if (entry.kind === "name" || entry.kind === "identity") {
-      const tokens = normalized.split(/[\s._-]+/u).filter(Boolean);
-      if (!tokens.length) return;
-      if (!/\s/u.test(normalized)) {
-        if (!visible || !nameToken(normalized, true)) return;
-        single = true;
-        key = `single:${canonical(normalized)}`;
-      } else key = `name:${canonical(tokens.join(""))}`;
-      pattern = single
-        ? `${first}${escapePattern(normalized)}${last}`
-        : `${first}${tokens.map(escapePattern).join("[\\s._-]*")}${last}`;
-    } else {
-      key = `literal:${canonical(normalized)}`;
-      pattern = `${first}${escapePattern(normalized).replace(/ /g, "\\s+")}${last}`;
-    }
-    if (!selected.has(key))
-      selected.set(key, { ...entry, derived, normalized, key, single, pattern });
-  };
-  const explicit = [...map.entries].sort((a, b) => a.ordinal - b.ordinal);
-  for (const entry of explicit) insert(entry);
-  for (const entry of explicit.filter(
-    (entry) => entry.kind === "name" && entry.original.split(/\s+/u).length > 1,
-  ))
-    for (const original of entry.original.split(/[\s.-]+/u).filter((part) => nameToken(part, true)))
-      insert({ ...entry, original }, true);
-  for (const [ordinal, handle] of map.handles.entries())
-    insert({ original: handle.original, replacement: handle.handle, kind: "url", ordinal });
-  const rows = [...selected.values()].sort(
-    (a, b) =>
-      b.normalized.length - a.normalized.length ||
-      Number(a.derived) - Number(b.derived) ||
-      a.ordinal - b.ordinal,
-  );
-  const targets = [
-    ...new Set([
-      ...(options.preserveSamples !== false ? map.entries.map((entry) => entry.replacement) : []),
-      ...map.handles.map((entry) => entry.handle),
-      "https://source.invalid/omitted",
-    ]),
-  ]
-    .sort((a, b) => b.length - a.length)
-    .map(escapePattern)
-    .join("|");
-  if (targets.length > 400000) throw new Error("Sample text protection exceeds its bound.");
-  const urlRows = rows.filter((row) => row.kind === "url");
-  const hosts = new Set<string>();
-  for (const handle of map.handles) {
-    try {
-      const url = new URL(handle.original);
-      if (["http:", "https:"].includes(url.protocol) && url.hostname !== "source.invalid")
-        hosts.add(url.hostname.replace(/^www\./, ""));
-    } catch {
-      /* Non-web handles are exact only. */
-    }
-  }
-  const urlPatterns = urlRows.map((row) => row.pattern);
-  if (hosts.size)
-    urlPatterns.push(
-      `https?:\\/\\/(?:www\\.)?(?:${[...hosts].map(escapePattern).join("|")})(?::[0-9]{1,5})?(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])(?:[/?#][^\\s<>"'\\x60)\\]\\}]*)?`,
-    );
-  return (value) => {
-    wellFormed(value);
-    for (const match of value.matchAll(/data:/giu)) {
-      const header = value.slice((match.index ?? 0) + 5, (match.index ?? 0) + 261),
-        comma = header.indexOf(",");
-      if (
-        comma >= 0 &&
-        !/\s/u.test(header.slice(0, comma)) &&
-        /;base64$/iu.test(header.slice(0, comma))
-      )
-        throw new Error("Encoded source blobs are not model context.");
-    }
-    for (const encoded of encodings)
-      if (value.includes(encoded))
-        throw new Error("Encoded source identifiers are not model context.");
-    const source = searchable(value),
-      query = value.includes("+") && value.includes("?") ? searchable(value, true) : source;
-    const protections: { start: number; end: number }[] = [];
-    for (const match of source.text.matchAll(new RegExp(targets, "gu"))) {
-      const at = match.index ?? 0;
-      protections.push({
-        start: source.starts[at] ?? at,
-        end: source.ends[at + match[0].length - 1] ?? at + match[0].length,
-      });
-      if (protections.length > 10000) throw new Error("Too many sample text fragments.");
-    }
-    type Change = {
-      start: number;
-      end: number;
-      text: string;
-      length: number;
-      priority: number;
-      ordinal: number;
-    };
-    const changes: Change[] = [];
-    const collect = (patterns: string[], input: SearchText, single: boolean, url = false) => {
-      if (!patterns.length) return;
-      const combined = patterns.join("|");
-      if (combined.length > 128000)
-        throw new Error("Source replacement patterns exceed their bound.");
-      const regex = new RegExp(`(?=(${combined}))`, "giu");
-      let attempts = 0;
-      let protection = 0;
-      for (const match of input.text.matchAll(regex)) {
-        if (++attempts > 10000) throw new Error("Too many source text replacements.");
-        const text = match[1] ?? "",
-          at = match.index ?? 0;
-        let row: Row | undefined,
-          replacement: string | undefined,
-          matched = text;
-        const norm = normalizeSitePersonalText(text);
-        if (url) {
-          row = selected.get(`url:${canonical(norm)}`);
-          if (row) replacement = row.replacement;
-          else {
-            matched = text.replace(/[.,;!?]+$/u, "");
-            replacement = "https://source.invalid/omitted";
-          }
-        } else {
-          row = single
-            ? selected.get(`single:${canonical(norm)}`)
-            : (selected.get(`literal:${canonical(norm)}`) ??
-              selected.get(`name:${canonical(norm).replace(/[\s._-]/g, "")}`) ??
-              selected.get(`phone:${norm.replace(/\D/g, "")}`));
-          replacement = row?.replacement;
-        }
-        if (
-          row?.single &&
-          ORDINARY_NAMES.has(row.normalized.toLowerCase()) &&
-          options.context !== "name"
-        ) {
-          const before = input.text.slice(Math.max(0, at - 40), at);
-          const salutation =
-            /(?:^|[^\p{L}\p{N}])(?:thanks|thank you|regards|dear|hello|hi|owner|founder|author|contact|tack|hälsningar)[\s,:!—-]*$/iu.test(
-              before,
-            );
-          // Complete detected names already have their own longest-match row.
-          if (!salutation) continue;
-        }
-        if (!replacement) throw new Error("A source replacement could not be resolved.");
-        const start = input.starts[at] ?? at,
-          end = input.ends[at + matched.length - 1] ?? at + matched.length;
-        while (protection < protections.length && (protections[protection]?.end ?? 0) <= start)
-          protection++;
-        const protectedRange = protections[protection];
-        if (protectedRange && start < protectedRange.end && end > protectedRange.start) continue;
-        if (changes.length >= 10000) throw new Error("Too many source text replacements.");
-        changes.push({
-          start,
-          end,
-          text: replacement,
-          length: matched.length,
-          priority: url ? -1 : Number(row?.derived),
-          ordinal: row?.ordinal ?? MAX_ENTRIES,
-        });
-      }
-    };
-    collect(urlPatterns, source, false, true);
-    collect(
-      rows.filter((row) => row.kind !== "url" && !row.single).map((row) => row.pattern),
-      query,
-      false,
-    );
-    collect(
-      rows.filter((row) => row.single).map((row) => row.pattern),
-      query,
-      true,
-    );
-    changes.sort(
-      (a, b) =>
-        a.start - b.start ||
-        b.length - a.length ||
-        a.priority - b.priority ||
-        a.ordinal - b.ordinal,
-    );
-    const merged: Change[] = [];
-    for (const change of changes) {
-      const previous = merged.at(-1);
-      if (previous && change.start < previous.end)
-        previous.end = Math.max(previous.end, change.end);
-      else merged.push({ ...change });
-    }
-    const output: string[] = [];
-    let at = 0;
-    for (const change of merged) {
-      output.push(value.slice(at, change.start), change.text);
-      at = change.end;
-    }
-    output.push(value.slice(at));
-    const result = output.join("");
-    if (Buffer.byteLength(result) > MAX_TEXT) throw new Error("Replaced text exceeds its bound.");
-    return result;
-  };
-}
 export function projectSitePersonal(
   input: {
     facts: SiteFacts;
@@ -795,6 +114,10 @@ export function projectSitePersonal(
       personalMap: map,
     };
   const pending = new Map<string, { kind: SitePersonalKind; original: string }>();
+  // Every word of a name that something other than a label gave.
+  const evident = new Set<string>();
+  let evidence = true;
+  const known = new Set(map.entries.map((entry) => canonical(entry.original)));
   const add = (kind: SitePersonalKind, value: string) => {
     let original = normalizeSitePersonalText(value);
     if (kind === "email") {
@@ -814,6 +137,8 @@ export function projectSitePersonal(
       return;
     }
     if (original.length > 1000) throw new Error("A source identifier exceeds its bound.");
+    if (kind === "name" && evidence)
+      for (const part of original.split(/[\s.-]+/u)) evident.add(canonical(part));
     if (kind === "phone" && original.replace(/\D/g, "").length < 7) return;
     if (
       !map.entries.some((entry) => canonical(entry.original) === canonical(original)) &&
@@ -836,16 +161,22 @@ export function projectSitePersonal(
         )
           pending.set(canonical(part), { kind, original: part });
   };
-  const scan = (value: string, names = false) => {
+  /** As many capitalised words in a row as a role and a name of four have: more is a menu. */
+  const MENU = 5;
+  // Names only a picture's label or a word beside them speaks for, judged when all is read.
+  const labels = new Set<string>();
+  const scan = (value: string, names: false | "label" | "person" = false) => {
     const text =
       value.includes("?") && value.includes("+")
         ? searchable(value, true).text
         : normalizeSitePersonalText(value);
-    for (const match of text.matchAll(
+    // The marks only part the words of a name: everything else reads the page without them.
+    const plain = unmarked(text);
+    for (const match of plain.matchAll(
       /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,
     ))
       add("email", match[0]);
-    const phoneText = text.replace(
+    const phoneText = plain.replace(
       /(?<!\d[ .-]?)\b(?:(?:\d{1,2}[.:]\d{2}|\d{4})\s*[-–]\s*(?:\d{1,2}[.:]\d{2}|\d{4})|[12]\d{3}[- ](?:0?[1-9]|1[0-2])[- ](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[./ -](?:0?[1-9]|1[0-2])[./ -][12]\d{3}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-]\d{2})\b(?![ .-]\d)/gu,
       (part) => " ".repeat(part.length),
     );
@@ -858,7 +189,7 @@ export function projectSitePersonal(
       for (const match of phoneText.matchAll(pattern))
         if (match[0].replace(/\D/g, "").length >= 7) {
           const at = match.index ?? 0,
-            context = text.slice(Math.max(0, at - 16), at + match[0].length + 16);
+            context = plain.slice(Math.max(0, at - 16), at + match[0].length + 16);
           if (
             !/[+().-]/u.test(match[0]) &&
             /(?:€|£|:-|\bkr\b|\bEUR\b|\bUSD\b|\$|\bSEK\b)/iu.test(context) &&
@@ -872,14 +203,25 @@ export function projectSitePersonal(
             continue;
           add("phone", match[0]);
         }
-    for (const match of text.matchAll(
+    for (const match of plain.matchAll(
       /(?<![\p{L}\p{N}])(?:\d{1,5}\s+\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)|\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)\s+\d{1,5}[a-zA-Z]?|\p{Lu}[\p{L}'’-]*(?:gatan|vägen|tie|katu)\s+\d{1,5}[a-zA-Z]?)(?![\p{L}\p{N}])/gu,
     ))
       add("address", match[0]);
     const roleWords =
       "team|staff|owner|founder|director|manager|instructor|therapist|doctor|author|review|testimonial|contact|portrait|photo|medarbetare|ägare|personal|yrittäjä|henkilökunta";
     const beforeRole = new RegExp(`(?:${roleWords}|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`, "iu"),
-      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})\\b`, "iu");
+      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})(?!\\p{L})`, "iu");
+    // Beside one of these the capitals are a person's, whatever the words are.
+    const persons =
+      "owner|founder|director|manager|instructor|therapist|doctor|author|ägare|yrittäjä";
+    const personBefore = new RegExp(
+        `(?:(?<!\\p{L})(?:meet|${persons})|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`,
+        "iu",
+      ),
+      personAfter = new RegExp(
+        `^[\\s,:—(–-]*(?:(?:our|the|your)\\s+)?(?:${persons})(?!\\p{L})`,
+        "iu",
+      );
     const stop = new Set([
       "our",
       "meet",
@@ -890,27 +232,73 @@ export function projectSitePersonal(
       "ms",
       ...roleWords.split("|"),
     ]);
+    // A sentence that ends or goes on after the name is no menu, however many capitals come before.
+    for (const match of plain.matchAll(
+      new RegExp(
+        `(?<!\\p{L})(?:${persons
+          .split("|")
+          .map((role) => `[${role[0]?.toUpperCase()}${role[0]}]${role.slice(1)}`)
+          .join(
+            "|",
+          )})\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|\\s+\\p{Ll})`,
+        "gu",
+      ),
+    ))
+      if (match[1]) add("name", match[1]);
     for (const match of text.matchAll(
       /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,4}/gu,
     )) {
       const at = match.index ?? 0,
         parts = match[0].split(" ");
-      let prefixed = false;
+      let prefixed = false,
+        person = names === "person";
       while (parts[0] && stop.has(parts[0].toLowerCase())) {
         const prefix = parts.shift()?.toLowerCase() ?? "";
         if (["meet", "dr", "mr", "mrs", "ms", ...roleWords.split("|")].includes(prefix))
           prefixed = true;
+        if (["meet", "dr", "mr", "mrs", "ms", ...persons.split("|")].includes(prefix))
+          person = true;
       }
-      while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? "")) parts.pop();
-      if (
-        parts.length >= 2 &&
-        parts.length <= 4 &&
+      while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? ""))
+        if (persons.split("|").includes(parts.pop()?.toLowerCase() ?? "")) person = true;
+      const before = unmarked(text.slice(Math.max(0, at - 240), at)).slice(-120),
+        after = unmarked(text.slice(at + match[0].length, at + match[0].length + 240)).slice(
+          0,
+          120,
+        );
+      person ||= personBefore.test(before.slice(-30)) || personAfter.test(after.slice(0, 30));
+      // A menu read as text is one long run of capitals ("Driver Instructor Training Motorway
+      // Lessons Prices"): a role among them is an entry, not what the next words are.
+      const run =
+        parts.length +
+        (/(?:\p{Lu}[\p{L}'’-]+\s+)+$/u.exec(before)?.[0].trim().split(/\s+/u).length ?? 0) +
+        (/^(?:\s+\p{Lu}[\p{L}'’-]+)+/u.exec(after)?.[0].trim().split(/\s+/u).length ?? 0);
+      if (run > MENU && names !== "person" && !/\b(?:dr|mr|mrs|ms)\.\s*$/iu.test(before))
+        person = false;
+      else {
+        // "Ask Instructor Anna Berglund": the sentence's first word hides the role before the name.
+        // Only a heading with an occupation ("Driver Instructor Training Booking Line") may be a menu's.
+        const role = parts.findLastIndex((part) => persons.split("|").includes(part.toLowerCase()));
+        if (role >= 0 && parts.length - role > 2) {
+          const name = parts.slice(role + 1).join(" ");
+          if (saysWhich(parts[role - 1] ?? "") && !/^(?:[\s"'”’)]*[.!?,]|\s+\p{Ll})/u.test(after))
+            labels.add(name);
+          else add("name", name);
+        }
+      }
+      if (parts.length < 2 || parts.length > 4) continue;
+      const name = parts.join(" ");
+      if (person) add("name", name);
+      else if (
+        // After every sign of a person: a call to write is no label of one.
+        !CONTACT_US.test(match[0]) &&
         (names ||
           prefixed ||
-          beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
-          afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
-      )
-        add("name", parts.join(" "));
+          beforeRole.test(before.slice(-30)) ||
+          afterRole.test(after.slice(0, 30)))
+      ) {
+        labels.add(name);
+      }
     }
   };
   const sourceTelephone = (value: string) => {
@@ -918,8 +306,10 @@ export function projectSitePersonal(
     for (const match of normalized.matchAll(/\+?\d[\d\s().-]{1,38}\d/g))
       if (match[0].replace(/\D/g, "").length >= 7) add("phone", match[0]);
   };
+  evidence = false;
   for (const entry of map.entries.filter((entry) => entry.kind === "name"))
     add("name", entry.original);
+  evidence = true;
   const allFacts = [
     ...input.facts.fields,
     ...input.facts.navigation,
@@ -950,7 +340,7 @@ export function projectSitePersonal(
       ...image.subject,
       image.evidence.text,
     ])
-      scan(text, [image.alt, image.title, image.caption].includes(text));
+      scan(text, [image.alt, image.title, image.caption].includes(text) ? "label" : false);
   let nodes = 0;
   const visit = (value: unknown, depth = 0) => {
     if (++nodes > 100000 || depth > 30)
@@ -1032,7 +422,7 @@ export function projectSitePersonal(
     for (const element of root.querySelectorAll(
       '[itemtype$="/Person"], [itemprop="author"], [rel="author"], .author, .staff, .team, .person',
     ))
-      scan(element.structuredText, true);
+      scan(separatedText(element), "person");
     for (const element of root.querySelectorAll(
       '[itemprop="email"], [itemprop="telephone"], [itemprop="streetAddress"], address',
     )) {
@@ -1081,6 +471,8 @@ export function projectSitePersonal(
     for (const fact of input.facts.fields.filter((fact) => fact.kind === "name"))
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
+  evidence = false;
+  for (const name of labels) if (!isServicePhrase(name) && !isIconLabel(name)) add("name", name);
   for (const { kind, original } of [...pending.values()].sort((a, b) =>
     keyed(map.key, a.kind, canonical(a.original)).localeCompare(
       keyed(map.key, b.kind, canonical(b.original)),
@@ -1105,6 +497,16 @@ export function projectSitePersonal(
     });
   }
   map.entries = allocateSamples(map.entries);
+  // A word held before this reading was judged with what was read then.
+  const before = new Set(map.serviceWords);
+  const serviceWords = map.entries
+    .filter((entry) => entry.kind === "name")
+    .map((entry) => canonical(entry.original))
+    .filter(
+      (word) => isServiceWord(word) && !evident.has(word) && (before.has(word) || !known.has(word)),
+    );
+  delete map.serviceWords;
+  if (serviceWords.length) map.serviceWords = serviceWords.sort();
   const opaque = (value: string) => {
     wellFormed(value);
     if (value.length > 4096) throw new Error("A source URL exceeds its bound.");
@@ -1117,7 +519,28 @@ export function projectSitePersonal(
     return handle;
   };
   for (const page of input.pages ?? []) opaque(page.url);
-  const replace = (value: string) =>
+  // A direct contact's label can be a person even without a name marker in the source.
+  // Show an exact personal-map replacement when available; otherwise keep only the action.
+  const replacements = new Map(
+    map.entries.flatMap((entry) => [
+      [canonical(entry.original), entry.replacement] as const,
+      [canonical(entry.replacement), entry.replacement] as const,
+    ]),
+  );
+  const contactLabels = new Map<string, string>();
+  for (const fact of input.facts.fields) {
+    if (
+      fact.kind === "cta" &&
+      (fact.action?.destination === "phone" ||
+        fact.action?.destination === "email" ||
+        /^(?:tel|mailto):/i.test(fact.url ?? ""))
+    ) {
+      const key = canonical(fact.value);
+      contactLabels.set(key, replacements.get(key) ?? UNLABELED_CONTACT_ACTION);
+    }
+  }
+  const replaced = (value: string) =>
+    contactLabels.get(canonical(value)) ??
     replaceSitePersonalText(
       value.replace(
         /(?:tel:\+?[\d\s().-]{3,40}\d|https?:\/\/[^\s<>"'`)\]}]+|mailto:[^\s<>"'`)\]}]+)/giu,
@@ -1129,6 +552,8 @@ export function projectSitePersonal(
       map,
       { preserveSamples: false },
     );
+  // What a model is given has no marks in it: they are for reading names only.
+  const replace = (value: string) => unmarked(replaced(value));
   const projectFact = (fact: SiteFact, businessSlot = false): SiteFact => {
     const value = businessSlot && fact.kind === "name" ? fact.value : replace(fact.value);
     return {

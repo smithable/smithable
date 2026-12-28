@@ -17,6 +17,7 @@ models:
     fields:
       netTotal: { label: Total excluding VAT }
       vatTotal: { label: VAT total }
+      daysOverdue: { label: Days overdue }
       vatNote: { label: VAT note, help: Give the reason if no VAT is charged. }
   InvoiceLine:
     fields:
@@ -43,8 +44,8 @@ pages:
       button: Start invoicing
       image:
         src: images/hero.webp
-        alt: A calculator, receipts and a laptop on a wooden desk
-        generated: true
+        alt: A calculator and pen on printed figures with highlighted entries
+        kind: photograph
     features:
       eyebrow: Why Invoicely
       title: Everything a freelancer needs
@@ -81,7 +82,7 @@ pages:
         - question: Who can see my invoices?
           answer: Only you. Each freelancer sees their own clients and invoices, and nobody else's.
         - question: Can I change an invoice after sending it?
-          answer: A sent or paid invoice is not edited; you credit it instead. A draft you can change as often as you like.
+          answer: A sent or paid invoice is not edited. A draft you can change as often as you like.
         - question: What happens when a client pays late?
           answer: A week after the due date a sent invoice is marked overdue, and the overview shows how much is late in total.
         - question: Can I start a new invoice from an old one?

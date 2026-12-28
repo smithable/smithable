@@ -1,0 +1,8 @@
+id: article-preview-as-visitors
+title: A public article's own page, looked at another time by someone signed in, showed their own view instead of what visitors will get, so a draft or a hidden reference could appear in the preview.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:articles]
+migration: none

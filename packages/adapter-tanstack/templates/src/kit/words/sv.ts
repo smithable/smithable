@@ -56,12 +56,13 @@ export const w = {
   timeOfDay: "Tid på dagen",
   addYourName: "Lägg till ditt namn",
   admin: "Admin",
+  adminGivesThemOver: "En administratör ger dem till någon först; sedan kan personen tas bort.",
   aFirstCall: "Ett första anrop:",
   actAs: "Agera som",
   actions: "Åtgärder",
   active: "Aktiv",
   sampleUser: "Exempelanvändare",
-  activeFilters: "Aktiva filter",
+  addressUnconfirmed: "Adressen ej bekräftad",
   activity: "Aktivitet",
   overdue: "Försenad",
   previewOf: (list: string) => `En förhandsvisning av ${list}`,
@@ -88,6 +89,7 @@ export const w = {
   anything: "Vad som helst",
   apiIsAt: "API:et finns på",
   appearance: "Utseende",
+  appearanceButton: (now: string, next: string) => `Utseende: ${now}. Byt till ${next}`,
   appearanceDark: "Mörkt",
   appearanceLight: "Ljust",
   appearanceSystem: "System",
@@ -96,7 +98,10 @@ export const w = {
   areRequired: "är obligatoriska.",
   as: "Som",
   ask: "Fråga",
-  askPlaceholder: "Hur många … ? Visa de … som …",
+  askPlaceholder: "",
+  askAsRoleLead:
+    "Vad en assistent får med en nyckel för varje roll: fråga som den rollen och se svaret och varje verktyg som användes. Ändringar visas bara, de görs aldrig här.",
+  visitorNoKey: "En besökare, utan nyckel",
   askTheApp: "Fråga appen",
   asking: "Frågar…",
   awaitingReview: "Väntar på granskning",
@@ -106,26 +111,238 @@ export const w = {
   bookingClosed: "Bokningen för det här har stängt.",
   bookUntil: (when: string) => `Boka senast ${when}.`,
   bookingClosedAt: (when: string) => `Bokningen stängde ${when}.`,
+  builtWith: (name: string) => `Byggd med ${name}`,
   cancelUntil: (when: string) => `Avboka senast ${when}.`,
   cancellingClosedAt: (when: string) => `Avbokningen stängde ${when}: kontakta oss för att ändra.`,
   cancel: "Avbryt",
+  back: "Tillbaka",
+  doThisLater: "Gör det här senare",
+  finish: "Klar",
+  goOn: "Fortsätt",
+  did: {
+    "account created": "skapade ett konto",
+    called: "anropade",
+    "call not made": "anrop inte gjort",
+    "calls waiting": "har anrop som väntar: ingen adress och hemlighet är angivna för dem",
+    cancelled: "avbokade",
+    changed: "ändrade",
+    copied: "kopierade",
+    created: "skapade",
+    deleted: "tog bort",
+    "file approved": "godkände filen",
+    "file rejected": "avvisade filen",
+    "forgotten in the log": "glömde i loggen",
+    imported: "importerade",
+    "import undone": "tog tillbaka importen",
+    "invitation accepted": "tackade ja till inbjudan",
+    "invitation sent again": "skickade inbjudan igen",
+    "invitation withdrawn": "drog tillbaka inbjudan",
+    invited: "bjöd in",
+    "kept in the outbox": "behöll ett mejl i utkorgen",
+    "kept in the preview": "behöll ett mejl i förhandsvisningen (publicerad hade den skickats)",
+    "key made": "skapade en nyckel",
+    "key revoked": "återkallade en nyckel",
+    "link made": "skapade en länk",
+    "links withdrawn": "drog tillbaka länkarna",
+    "mail not sent": "mejl inte skickat",
+    "mail not sent yet": "mejl inte skickat ännu",
+    "mail to nobody": "mejl inte skickat: ingen har rollen det är till för",
+    mailed: "mejlade",
+    merged: "slog ihop",
+    "merged, kept": "slog ihop, behöll",
+    paid: "betalade",
+    "pay link made": "skapade en betallänk",
+    "payment asked": "bad om betalning",
+    "payment disputed": "betalning bestridd",
+    "payment failed": "betalning misslyckades",
+    "push not sent": "avisering inte skickad",
+    pushed: "skickade en avisering",
+    "records cleared": "tog bort användaren ur poster",
+    "records reassigned": "gav poster till någon annan",
+    "refund asked": "bad om återbetalning",
+    refunded: "återbetalade",
+    removed: "tog bort för gott",
+    restored: "återställde",
+    "role changed": "ändrade rollen",
+    "sign-in refused": "inloggning nekad",
+    "signed in": "loggade in",
+    "signed out": "loggade ut",
+    "skipped in the preview":
+      "hoppade över ett anrop i förhandsvisningen (publicerad hade det gjorts)",
+    split: "delade upp",
+    "split undone": "ångrade uppdelningen",
+    "text not sent": "sms inte skickat",
+    "text unknown": "skickade ett sms, men det är okänt om det kom fram",
+    texted: "skickade ett sms",
+    "timer caught up": "timern tog igen missade körningar",
+    "timer completed": "timern körde klart",
+    "timer stopped at a step": "timern stannade vid ett steg",
+    "timer given up": "timern gav upp",
+    "timer skipped": "timern hoppade över",
+    told: "meddelade",
+    trashed: "flyttade till papperskorgen",
+    "user removed": "tog bort användaren",
+  },
+  detail: {
+    action: "åtgärd",
+    amount: "belopp",
+    arrivedLate: "poster som lades till eller ändrades för sent",
+    back: "tillbaka",
+    because: "på grund av",
+    by: "genom",
+    call: "anrop",
+    column: "kolumn",
+    devices: "enheter",
+    started: "startade",
+    step: "steg",
+    due: "skulle köras",
+    email: "e-post",
+    entry: "utskick",
+    error: "fel",
+    expired: "påminnelser som inte längre var aktuella",
+    file: "fil",
+    from: "från",
+    import: "import",
+    into: "till",
+    kept: "behållna",
+    late: "missade",
+    links: "länkar",
+    madeUp: "körningar som togs igen",
+    mail: "mejl",
+    merged: "sammanslagna",
+    model: "typ",
+    moved: "flyttade",
+    name: "namn",
+    note: "anteckning",
+    outgoing: "utskick",
+    payment: "betalning",
+    push: "avisering",
+    reason: "anledning",
+    record: "post",
+    reached: "lästa rader",
+    records: "poster",
+    removed: "borttagna",
+    role: "roll",
+    sms: "sms",
+    status: "status",
+    target: "mottagare",
+    through: "via",
+    to: "till",
+    undone: "ångrade",
+    until: "till och med",
+    user: "användare",
+    why: "orsak",
+    withheld: "rollen gavs inte",
+  },
+  paymentNotes: {
+    "paid after the hold":
+      "Betalningen kom för sent. Kontrollera om pengarna behöver betalas tillbaka.",
+    "amount differs":
+      "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record no longer asks":
+      "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record is gone":
+      "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
+    "left unfinished":
+      "Betalningen slutfördes inte. Kontrollera med betaltjänsten innan du försöker igen.",
+    "not paid in time": "Tiden gick ut. Starta en ny betalning om det fortfarande behövs.",
+    cancelled: "Betalningen avbröts. Starta en ny betalning vid behov.",
+    declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
+    disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
+    "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "the fake provider refuses refunds":
+      "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
+    "the payment has no charge to refund":
+      "Det finns ingen debitering att återbetala. Kontrollera betalningen hos betaltjänsten.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Kontrollera beloppet. Betaltjänsten kan inte ta emot ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `Betaltjänsten svarade med ${code}. Kontrollera betalningen hos betaltjänsten.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Ange en giltig adress.",
+    "it is not http or https": "Använd en HTTP- eller HTTPS-adress.",
+    "it is not https": "Använd en HTTPS-adress.",
+    "it is the app itself": "Välj en adress utanför den här appen.",
+    "it does not resolve": "Kontrollera stavningen av värdnamnet. Adressen kunde inte hittas.",
+    "it is a private or local network":
+      "Använd en offentlig adress i stället för en privat eller lokal adress.",
+    "the target takes only calls of the outgoing section":
+      "Kontrollera mottagaren. Den tar bara emot anrop från appens regler för utgående anrop.",
+    "the call cannot be read": "Anropet kunde inte läsas. Kontrollera regeln för utgående anrop.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "Mottagaren tar inte emot den här händelsen. Kontrollera vilka händelser som är tillåtna.",
+    "the time from which the target may be sent cannot be read":
+      "Kontrollera mottagarens starttid. Den kunde inte läsas.",
+    "it happened before the time from which the target may be sent":
+      "Händelsen inträffade för tidigt. Kontrollera mottagarens starttid.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "Appen har nått dagens gräns för anrop. Den försöker igen om tio minuter.",
+    "The app had started again; tried again in a minute.":
+      "Appen startade om. Den försöker igen om en minut.",
+    "no answer within 10 seconds":
+      "Inget svar inom tio sekunder. Kontrollera att tjänsten är tillgänglig.",
+    "The result was not recorded: …": (reason: string) =>
+      `Kontrollera leveransen innan du försöker igen. Resultatet kunde inte sparas. ${reason}`,
+    "Not sent: ….": (reason: string) => `Skickades inte. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Anslut adressen för ${target} på projektets sida för anslutningar.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `Webbläsarens aviseringsadress nekades. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `Aviseringstjänsten svarade med ${code}. Kontrollera tjänsten.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `Nätverket stoppade leveransen (${code}). Kontrollera vilka mottagare som är tillåtna.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `Adressen för ${target} nekades. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Kontrollera ${target}. Svaret var ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Använd en offentlig adress. ${host} finns i ett privat nätverk (${address}).`,
+    "Proxy response (…)": (code: string) =>
+      `Nätverket svarade med ${code}. Kontrollera anslutningen.`,
+  },
+  detailSaid: {
+    because: { "the list of administrators": "listan över administratörer" },
+    error: {
+      "left running by a process that stopped": "avbröts när appen stannade",
+      "started, but the app stopped: it may not have finished":
+        "startade, men appen stannade: den blev kanske inte klar",
+    },
+    to: { "an address": "en adress" },
+    until: { none: "inget slutdatum" },
+    why: {
+      "its maker was removed": "den som skapade den togs bort",
+      "its maker's role changed": "den som skapade den fick en annan roll",
+      "its sender was removed": "den som skickade den togs bort",
+      "its sender's role changed": "den som skickade den fick en annan roll",
+    },
+    withheld: {
+      "the sign-in provider has not confirmed the address":
+        "inloggningstjänsten har inte bekräftat adressen",
+    },
+  },
   cancelBooking: "Avboka",
-  cancellingClosed: "Det är för sent att avboka: kontakta oss för att ändra.",
+  changingClosed: "Det är för sent att flytta eller avboka här: kontakta oss för att ändra.",
   cancelYourBooking: "Avboka din plats?",
+  cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
   cannotBeUndone: "Det här går inte att ångra.",
   changes: "ändringar",
   chooseLengthFirst: "Välj först vad du vill boka.",
   chooseTime: "Välj en tid",
   day: "Dag",
   findingTimes: "Letar efter lediga tider…",
+  lookAgain: "Sök igen",
+  timesFound: (count: number) => `${count} ${count === 1 ? "ledig tid" : "lediga tider"}.`,
   noFreeTimes: "Inga lediga tider den här dagen.",
+  timesNotRead: "De lediga tiderna kunde inte läsas.",
   notFree: (times: string) =>
     times
       ? `Den tiden är inte ledig. Lediga samma dag: ${times}.`
       : "Den tiden är inte ledig, och dagen har ingen annan.",
+  timePassed: "Den tiden har passerat. Välj en senare.",
   notInCalendar:
     "Det här finns inte i kalendern som visas, eller så kan du inte se det. Stäng och välj ett annat.",
-  tooLateToCancel: "Det är för sent att avboka här: kontakta oss för att ändra.",
+  tooLateToCancel: "Det är för sent att avboka här. Kontakta oss för att ändra.",
   editsWillBeLost: "Det du har skrivit i formuläret är inte sparat.",
   fieldsToFix: (n: number) => (n === 1 ? "1 fält att rätta:" : `${n} fält att rätta:`),
   keepEditing: "Fortsätt redigera",
@@ -133,7 +350,11 @@ export const w = {
   leaveWithoutSaving: "Lämna utan att spara?",
   trashKeepsIt: "Den ligger kvar i papperskorgen i 30 dagar och kan återställas där.",
   checkingPlaces: "Kontrollerar platser…",
+  checkFailedTryAgain: "Det gick inte att kontrollera vad som är deras. Stäng och försök igen.",
+  checkingTheirRecords: "Kontrollerar vad som är deras…",
   chooseFile: "Välj en fil",
+  chooseSound: "Välj ett ljud",
+  chooseHeirFirst: "Välj vem som tar över dem, ta sedan bort.",
   choosePicture: "Välj en bild",
   choosePictures: "Välj bilder",
   chooseSomeone: "Välj någon",
@@ -148,12 +369,25 @@ export const w = {
     "Appen vill använda kakor eller liknande för att räkna besök eller visa innehåll från andra tjänster. Inget används innan du godkänner.",
   consentTitle: "Kakor",
   contactUs: "Kontakta oss",
+  contactSubject: (title: string) => `Om ”${title}”`,
+  contactWrote: (who: string, title: string) => `${who} skrev om ”${title}”:`,
   cookieSettings: "Inställningar för kakor",
   copied: "Kopierad",
   copy: "Kopiera",
   copyKeyNow: "Kopiera nyckeln nu: den visas inte igen.",
   copyLink: "Kopiera länk",
-  couldNotSendCode: "Kunde inte skicka någon kod.",
+  copyOfData: (when: string) =>
+    `En kopia av appens data från ${when} UTC: ändringar som görs här sparas inte.`,
+  demoNote:
+    "Det här är en demo: logga in som vem som helst och prova. Allt återställs varje timme.",
+  getStarted: "Kom igång",
+  readyToStart: "Redo att komma igång?",
+  cannotBeDoneNow:
+    "Det går inte att göra nu: posten kan ha ändrats. Ladda om sidan för att se den som den är.",
+  cannotBeReached: (who: string) => `Det går inte att nå ${who === "owner" ? "ägaren" : who}.`,
+  recordGone: (label: string) => `Posten (${label.toLowerCase()}) finns inte längre.`,
+  couldNotSendCode:
+    "Kunde inte skicka någon kod. Kontrollera adressen och försök igen om en stund.",
   couldNotSignIn: "Kunde inte logga in. Försök igen.",
   cover: "Omslag",
   decline: "Avböj",
@@ -178,14 +412,15 @@ export const w = {
   enterValidPhone: "Ange ett giltigt telefonnummer",
   enterValidUrl: "Ange en giltig webbadress",
   enterWholeNumber: "Ange ett heltal",
-  errorTitle: "Något gick fel",
+  errorTitle: "Något gick fel.",
+  routeErrorNextStep: "Gå tillbaka eller öppna en annan sida.",
   everyone: "Alla",
   exportCsv: "Exportera CSV",
   exportedSome: (shown: number, total: number) =>
     `Exporterade ${numberText(shown)} av ${numberText(total)} poster som passar`,
   fieldsMarked: "Fält märkta med",
   fileKinds: "Välj en PDF, ett dokument, ett kalkylark, en text eller en bild.",
-  fileNotAdded: "Filen kunde inte läggas till.",
+  fileNotAdded: "Filen kunde inte läggas till. Försök igen, eller välj en annan fil.",
   fileNotUploaded: "Filen laddades inte upp här, eller för länge sedan: välj den igen.",
   storageFull: "Det finns inget utrymme kvar för filer i appen. Fråga dess ägare.",
   fileTooLarge: "Filen är för stor (högst 10 MB).",
@@ -196,13 +431,87 @@ export const w = {
   full: "Fullbokat",
   giveThemTo: "Ge dem till",
   history: "Historik",
+  home: "Hem",
   changed: (when: string) => `Ändrad ${when}`,
   changedBy: (when: string, who: string) => `Ändrad ${when} av ${who}`,
   if: "Om",
   inspectorPlaceholder: "Hur många … finns det? Visa de … som …",
-  inTrash: (at: string, by: string | null, until: string) =>
-    `I papperskorgen sedan ${at}${by ? `, borttagen av ${by}` : ""}. Den tas bort för gott ${until}.`,
+  onShow: "Visas",
+  onShowUntil: "Till",
+  shownFrom: (from: string) => `Visas från ${from}`,
+  shownUntil: (until: string) => `Visas till ${until}`,
+  shownBetween: (from: string, until: string) => `Visas från ${from} till ${until}`,
+  alwaysShown: "Visas alltid",
+  markFrom: (from: string) => `Från ${from}`,
+  markEnded: (until: string) => `Slutade ${until}`,
+  notOnShowFrom: (from: string) => `Visas inte: besökare ser detta från ${from}.`,
+  notOnShowEnded: (until: string) => `Visas inte: besökare såg detta till ${until}.`,
+  onShowNow: "Visas nu",
+  onShowComing: "Kommande",
+  onShowEnded: "Avslutade",
+  windowOrder: "Till måste komma efter Från.",
+  seeAnotherTime: "Se en annan tid",
+  seeAnotherTimeHint: "Sidorna visar det som visas då, för det du får ändra; resten är som nu.",
+  lookTomorrow: "I morgon",
+  lookWeekend: "Helgen",
+  lookShow: "Visa",
+  lookingAt: (when: string) => `Visar ${when}, som du ser det.`,
+  lookOnlyShow: "Bara det som visas ändras.",
+  lookChange: "Ändra",
+  lookBack: "Tillbaka till nu",
+  showHidden: "Visa mig det som inte visas",
+  showHiddenHint:
+    "Sidorna visar också de poster du får ändra som väntar eller har slutat, var och en märkt.",
+  inTrash: (
+    at: string,
+    by: string | null,
+    until: string,
+    heldBy?: string | null,
+    withTitle?: string | null,
+  ) =>
+    `I papperskorgen sedan ${at}${by ? `, borttagen av ${by}` : ""}. ${
+      withTitle
+        ? `Den tas bort för gott tillsammans med ”${withTitle}”.`
+        : heldBy
+          ? `Den ligger kvar här så länge den behövs av ${heldBy}.`
+          : `Den tas bort för gott ${until}.`
+    }`,
   invitationExpired: "Inbjudan har gått ut",
+  /** Varför en adress inte släpps in, på inloggningssidan. */
+  notLetIn: {
+    otherDomain: (domains: string[]) => `Bara konton på ${domains.join(" och ")} kan logga in.`,
+    expired: "Din inbjudan har gått ut. Be en administratör om en ny.",
+    notInvited: (app: string) =>
+      `Bara den som är inbjuden kan logga in i ${app}. Be en administratör om en inbjudan.`,
+    unconfirmed: "Tjänsten du loggar in med har inte bekräftat adressen.",
+  },
+  /** Vad teamsidan nekar, och varför. */
+  teamRefused: {
+    hasAccess: (address: string) => `${address} har redan tillgång.`,
+    invitationGone: "Inbjudan finns inte längre.",
+    ownRole: "Du kan inte ändra din egen roll.",
+    userGone: "Användaren finns inte längre.",
+    unconfirmed: (name: string) =>
+      `Adressen för ${name} är inte bekräftad än. En annan roll går att ge när personen har loggat in med en kod som skickats dit.`,
+    roleChanged: "Rollen ändrades under tiden: titta igen och välj.",
+    lastAdminStays: "Den sista administratören förblir administratör.",
+    yourself: "Du kan inte ta bort dig själv.",
+    chooseHeir: "Välj en annan användare att ge dem till.",
+    lastAdmin: "Den sista administratören kan inte tas bort.",
+    stillNamed: (name: string) => `${name} står fortfarande i poster: välj någon att ge dem till.`,
+    twice: (name: string, records: string) =>
+      `${name} kan inte ta över ${records}: ett värde som måste vara unikt skulle finnas två gånger. Välj någon annan, eller ändra det först.`,
+  },
+  confirmAddressFirst:
+    "Bekräfta din adress först. Logga in med en kod som skickas till adressen eller med en tjänst som har bekräftat den.",
+  nameOwner: (label: string) => `Fyll i ”${label}” för att ange vem som äger posten.`,
+  ownerForKey: (label: string) =>
+    `En API-nyckel kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  ownerForTimer: (label: string) =>
+    `En timer kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  relatedLimit: (limit: number) => `Välj högst ${limit} relaterade poster.`,
+  twoLetters: "Ange minst två bokstäver i namnet.",
+  endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
   invitedNameLater:
@@ -213,8 +522,6 @@ export const w = {
     "I förhandsvisningen fungerar en nyckel bara på den här datorn: andra program och assistenter når appen med den när den är publicerad.",
   keysLead:
     "För andra program som använder appens API. En nyckel agerar med sin roll och äger ingenting.",
-  keptInPreview: "behöll ett mejl i förhandsvisningen (publicerad hade den skickats)",
-  skippedInPreview: "hoppade över ett anrop i förhandsvisningen (publicerad hade det gjorts)",
   lastPlaceTaken: "Tyvärr, den sista platsen togs just.",
   leaveThisEmpty: "Lämna det här tomt",
   less: "Mindre",
@@ -224,9 +531,8 @@ export const w = {
   message: "Meddelande",
   messageKept:
     "Ditt meddelande ligger i förhandsvisningens utkorg, inte skickat: förhandsvisningen skickar ingen e-post.",
-  messageNotSent: "Meddelandet kunde inte skickas.",
+  messageNotSent: "Meddelandet kunde inte skickas, försök igen senare.",
   messageSent: "Ditt meddelande är skickat.",
-  modelNotReached: "Modellen gick inte att nå.",
   month: "Månad",
   language: "Språk",
   mine: "Mina",
@@ -236,6 +542,15 @@ export const w = {
   moreBelow: "Mer längre ned",
   pauseFilm: "Pausa filmen",
   playFilm: "Spela filmen",
+  read: "Läs",
+  partOf: (n: number, of: number) => `${n} av ${of}`,
+  play: "Spela",
+  pause: "Pausa",
+  again: "Igen",
+  pace: "Hur länge varje del visas",
+  secondsEach: (n: number) => `${n} sekunder`,
+  fullScreen: "Helskärm",
+  fade: "Tona ned",
   movedToTrash: (title: string) => `”${title}” ligger i papperskorgen.`,
   moveToTrash: "Flytta till papperskorgen",
   moveAllToTrash: "Flytta allt till papperskorgen",
@@ -269,6 +584,8 @@ export const w = {
   withRoot: (title: string) => `med ”${title}”`,
   andRecords: (n: number) => `och ${n} ${n === 1 ? "post" : "poster"}`,
   togetherColumn: "Tillsammans",
+  heldByColumn: "Behövs av",
+  trashHeld: "En post som en annan behöver ligger kvar här längre, tills det ändras.",
   restoreRootFirst: (label: string, title: string) =>
     `Återställ först ${label.toLowerCase()} ”${title}”: den här posten hamnade i papperskorgen tillsammans med den.`,
   noRightToDelete: (label: string) =>
@@ -278,11 +595,20 @@ export const w = {
     `${count} ${noun} har ${name} som ${field}.`,
   newerArticles: "Nyare artiklar",
   newestFirst: "Nyast först",
+  soonestFirst: "Närmast först",
+  latestFirst: "Senast först",
   next: "Nästa",
   nextPicture: "Nästa bild",
   no: "Nej",
   noActivityInPeriod: "Ingen aktivitet under perioden.",
+  showValues: "Visa siffrorna",
+  chartEarlier: "Rulla åt vänster för att se tidigare perioder.",
+  chartMore: "Rulla för att se fler värden.",
+  noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
+  tooManySlices: "Det finns för många kategorier för att visa dem som sektorer.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
+  noStart: "Ingen start",
+  noEnd: "Inget slut",
   noAnswer: "Det vet jag inte. Det här kan jag svara på:",
   noModelToAsk:
     "Appens assistent har ingen modell än som kan svara på det här; fråga den som driver appen.",
@@ -291,6 +617,8 @@ export const w = {
     `${label} har inget värde att skicka, så inget ändrades och inget skickades.`,
   nobodyYet: "Ingen ännu. Bjud in den första personen ovan.",
   notAllowed: "Du får inte göra det här.",
+  needsPerson:
+    "En person måste göra det här, eftersom det anger vem som gjorde det. En nyckel kan inte.",
   notAllowedTitle: "Inte för din roll",
   notDone: "Inte gjort.",
   notFound: "Hittades inte",
@@ -303,9 +631,15 @@ export const w = {
   nothingThisMonth: "Inget den här månaden ännu.",
   nothingThisWeek: "Inget den här veckan ännu.",
   nothingToChooseYet: "Det finns inget att välja ännu.",
+  optionSearchFailed: "Det gick inte att söka efter alternativ. Försök igen.",
   nothingToPreview: "Inget att förhandsgranska.",
   olderArticles: "Äldre artiklar",
   openIt: "Öppna den",
+  skipToContent: "Hoppa till innehållet",
+  countWaiting: (count: number) => `${count} väntar`,
+  fromYou: "Du",
+  fromThem: "Motparten",
+  shownOf: (shown: number, total: number) => `${shown} av ${total} visas.`,
   openMenu: "Öppna menyn",
   openingHours: "Öppettider",
   otherArticles: "Andra artiklar",
@@ -313,10 +647,11 @@ export const w = {
   person: "Person",
   phone: "Telefon",
   pictureKinds: "Välj en bild (JPEG, PNG, WebP eller HEIC).",
+  picture: "Bild",
   pictureOf: (n: number, of: number) => `Bild ${n} av ${of}`,
   pictureNotAdded: "Bilden kunde inte läggas till.",
   pictureNotRead: "Bilden kunde inte läsas.",
-  pictureRefused: "Bilden avvisades.",
+  pictureRefused: "Bilden kunde inte läggas till. Försök igen, eller välj en annan bild.",
   pictureTooLarge: "Bilden är för stor (högst 1 MB).",
   pictureTooWide: (side: number) => `Bilden är för stor (högst ${side} pixlar på längsta sidan).`,
   preview: "Förhandsgranska",
@@ -338,18 +673,35 @@ export const w = {
   chatGoodbye: "Hej då så länge.",
   chatNext: "Bra. Vad vill du veta härnäst?",
   tryAsking: "Fråga till exempel:",
+  dictate: "Diktera",
+  dictateStop: "Sluta diktera",
+  dictateStart: "Börja diktera",
+  dictateNotNow: "Inte nu",
+  dictateNote:
+    "Det som hörs skrivs i rutan så att du kan läsa och ändra det. Din fråga ställs först när du skickar den.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Din röst skickas till ${maker} för att skrivas ut och sparas enligt ${maker}s villkor.`
+      : "Din röst skickas till webbläsarens tillverkare för att skrivas ut och sparas enligt dess villkor.",
+  dictateHearing: (words: string) => `Hör: ${words}`,
+  dictateRefused: "Mikrofonen tilläts inte. Du kan skriva din fråga.",
+  dictateFailed: "Diktering kunde inte starta. Du kan skriva din fråga.",
   howManyAre: (plural: string) => `Hur många ${plural} finns det?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Visa alla ${plural}`,
   doneWords:
     /(?<!\p{L})(?:jag har (?:lagt till|ändrat|bytt namn på|uppdaterat|markerat|skapat|tagit bort|sparat|flyttat)|har (?:lagts till|ändrats|uppdaterats|markerats|skapats|tagits bort|sparats|flyttats))(?!\p{L})|^klart(?!\p{L})/imu,
   noneWords: /(?<!\p{L})(?:inga|inget|ingenting|noll|inte några|det finns ingen)(?!\p{L})/imu,
   notConfirmed: "Svaret kunde inte bekräftas mot appens poster: jämför med resultaten nedan.",
+  soundAsItIs: "Skickas som den är, med det filen säger om sig själv.",
+  soundKinds: "Välj ett ljud: MP3, M4A eller Ogg.",
   soundOn: "Ljud på",
   soundOff: "Ljud av",
   turnOnSound: "Slå på ljud",
   playSpeech: "Spela eller fortsätt svaret",
   pauseSpeech: "Pausa svaret",
   speechVoice: "Röst",
+  speechVoiceNumber: (index: number) => `Röst ${index}`,
   speechSpeed: "Hastighet",
   speakingSpeed: "Uppläsningshastighet",
   voiceSample: "Hej. Det här är min röst.",
@@ -371,12 +723,32 @@ export const w = {
   rulesStillAnswer: "Frågor som reglerna kan läsa besvaras fortfarande.",
   saveChanges: "Spara ändringar",
   saveTheChange: "Spara ändringen?",
+  saveAnyway: "Spara ändå?",
+  bookedUnder: (n: number) =>
+    n === 1
+      ? "1 bokning ligger i den här tiden. Den står kvar tills du ändrar den."
+      : `${n} bokningar ligger i den här tiden. De står kvar tills du ändrar dem.`,
+  comesAfter: (later: string, earlier: string) => `${later} måste komma efter ${earlier}.`,
   eachIsTold: (n: number, label: string) =>
     `Ändringen mejlas till var och en av dess ${label.toLowerCase()} (${n}).`,
   saved: "Sparade",
+  savedNow: "Sparat.",
   saving: "Sparar…",
   summary: "Sammanfattning",
   search: "Sök…",
+  searchBy: (labels: string[]) => {
+    const all = labels.map((label) => label.toLowerCase());
+    return `Sök på ${all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} eller ${all.at(-1)}`}`;
+  },
+  searchThe: (plural: string) => `Sök bland ${plural.toLowerCase()}`,
+  noneMatch: (plural: string, text: string) => `Inga ${plural.toLowerCase()} matchar ”${text}”.`,
+  noneMatchFilters: (plural: string) =>
+    `Inga ${plural.toLowerCase()} matchar sökningen och filtren.`,
+  noneSaved: (plural: string) => `Inga sparade ${plural.toLowerCase()} ännu.`,
+  noneSavedHeart: (plural: string) =>
+    `Inga sparade ${plural.toLowerCase()} ännu: spara med hjärtat.`,
+  newestShown: (count: number, searchable: boolean) =>
+    `De ${count} nyaste visas${searchable ? "; sök för att hitta de andra" : ""}.`,
   searchAction: "Sök",
   selectAll: "Välj alla",
   reply: "Svara",
@@ -387,21 +759,37 @@ export const w = {
   answered: (status: string) => `svarade ${status}`,
   callNotMade: "inte gjort efter ett dygns försök",
   noCallsYet: "Inga anrop ännu.",
+  callsWaiting: (n: number) => `${n} anrop väntar på att adress och hemlighet anges.`,
   sentTo: "Skickat till",
+  resumeTimerStep: "Fortsätt härifrån",
   sendAgain: "Skicka igen",
   sendInvitation: "Skicka inbjudan",
   sendMeACode: "Skicka mig en kod",
   sending: "Skickar…",
   shortcuts: "Genvägar",
-  showOnMap: "Visa på karta",
+  openInGoogleMaps: "Öppna i Google Maps",
   signIn: "Logga in",
+  bookedAlready: "Har du bokat?",
   signInCodes: "inloggningskoder",
+  signInRefused: {
+    INVALID_EMAIL: "Ange en giltig e-postadress.",
+    INVALID_OTP: "Koden stämmer inte. Kontrollera den eller be om en ny.",
+    OTP_EXPIRED: "Koden är för gammal. Be om en ny.",
+    TOO_MANY_ATTEMPTS: "Koden har prövats för många gånger. Be om en ny.",
+  },
   signInFirst: "Logga in först.",
   signInToBook: "Logga in för att boka",
   signOut: "Logga ut",
   site: "Webbplats",
-  somethingWentWrong: "Något gick fel.",
   sortBy: "Sortera efter",
+  sortWays: {
+    text: ["A till Ö", "Ö till A"],
+    number: ["lägst först", "högst först"],
+    date: ["äldst först", "nyast först"],
+  },
+  addedAt: "Tillagd",
+  changedAt: "Ändrad",
+  unread: "Olästa",
   status: "Status",
   submissions: "inskick",
   testimonials: "Omdömen",
@@ -419,13 +807,12 @@ export const w = {
   lastMonth: "Förra månaden",
   thisYear: "I år",
   period: "Period",
-  moreFilters: "Fler filter",
-  fewerFilters: "Färre filter",
   trashEmpty: "Papperskorgen är tom.",
-  trashLead: "Borttagna poster ligger här i trettio dagar och tas sedan bort för gott.",
+  trashLead: "Borttagna poster ligger här i 30 dagar och tas sedan bort för gott.",
   trashOf: (plural: string) => `${plural} i papperskorgen`,
   trashView: "Papperskorg",
   tryAgain: "Något gick fel. Försök igen.",
+  answerLost: "Inget svar kom, så det kan ha gått igenom. Titta efter innan du försöker igen.",
   tryItAs: "Prova som",
   undoIt: "Ångra",
   useAnotherAddress: "Använd en annan adress",
@@ -482,8 +869,8 @@ export const w = {
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER anger ${name}, som appen inte kan skicka via (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET och SMS_FROM behövs bredvid SMS_PROVIDER.",
+    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
   smsOverLimit: "Över dagens gräns för sms: Skicka igen fungerar i morgon.",
@@ -506,6 +893,8 @@ export const w = {
   notifications: "Aviseringar",
   notificationsHelp: "I den här webbläsaren, även när appen är stängd. Slå på de du vill ha.",
   pushUnavailable: "Den här webbläsaren kan inte ta emot aviseringar från appen.",
+  pushHomeScreen:
+    "På en iPhone eller iPad behöver aviseringar appen på hemskärmen: tryck på Dela, sedan Lägg till på hemskärmen, och öppna appen därifrån.",
   pushRefused:
     "Webbläsaren tillät inte aviseringar. Tillåt dem i dess inställningar för den här webbplatsen.",
   importIt: "Importera",
@@ -520,7 +909,9 @@ export const w = {
       "Appen är inställd på att skicka e-post bara till sina testare: e-postservern den skickar genom ska hålla tillbaka de andra adresserna i filen.",
     all: "Appen kan skicka e-post till adresserna i sina poster, också dem i den här filen.",
   },
-  importIgnored: (columns: string) => `Utelämnade (inget fält med det namnet): ${columns}.`,
+  importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
+  importWorkedOut: (columns: string) =>
+    `Appen beräknar de här värdena, så importen utelämnade ${columns}.`,
   importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
@@ -534,6 +925,14 @@ export const w = {
     `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}`,
   importCannotFill: (label: string) => `"${label}" kan inte fyllas från en fil.`,
   importTwoColumns: (label: string) => `Två kolumner fyller "${label}".`,
+  importNoSuchField: "Kolumnen är satt att fylla ett fält som filen inte kan fylla.",
+  importChooseAgain: "De valda kolumnerna passar inte filen: välj dem igen.",
+  importPreviewAgain:
+    "Filen eller dess kolumner ändrades efter förhandsvisningen: titta på den igen.",
+  importFieldFor: (column: string) => `Fält för kolumnen "${column}"`,
+  importIgnore: "Hoppa över",
+  importColumnHeader: "Kolumn",
+  importFieldHeader: "Fyller",
   importNoColumn: (label: string) => `Ingen kolumn fyller "${label}", som varje post behöver.`,
   importTooMany: (n: number, max: number) =>
     `Filen har ${n} poster; högst ${max} går in i en import.`,
@@ -542,19 +941,34 @@ export const w = {
   importNoSuch: (title: string) => `Ingen post heter "${title}".`,
   importNotYesNo: "Inte ja eller nej.",
   importNotDate: "Inte ett datum.",
+  importOtherOrder: (written: string, date: string, other: "day-month" | "month-day") =>
+    `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
+  importStopped: (row: number, of: number, n: number) =>
+    `En import av den här filen stannade efter ${row} av dess ${of} rader, med ${n === 1 ? "1 post" : `${n} poster`} tillagda. Ångra den innan du importerar filen igen, annars läggs de till två gånger.`,
+  importStillGoing: (row: number, of: number) =>
+    `Den här filen importeras just nu: ${row} av dess ${of} rader hittills. Välj den igen om en stund för att se hur det gick.`,
+  importGoing: "Importen pågår fortfarande. Försök igen när den är klar.",
+  importUnfollowed: (rows: string) =>
+    `Tillagda, men det appen gör efter en ny post misslyckades för de här raderna i filen: ${rows}. Importera dem inte igen.`,
+  importItemUnfollowed: "Den lades till, men det appen gör efter en ny post misslyckades.",
   importUndoGone: "Det finns ingen sådan import.",
   importListTooLong: (max: number) => `Högst ${max} poster i en lista.`,
   importUndoneAlready: "Den här importen är redan tagen tillbaka.",
   importListEmpty: "En tom lista lägger inte till något: ge en post, eller en lista av dem.",
   importUndoLate: "En import kan tas tillbaka i ett dygn; den här är äldre.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
+  listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "plats är redan bokad" : "platser är redan bokade"}; antalet kan inte bli lägre än så.`,
   atMostPictures: (max: number) => `Högst ${max} bilder; resten lämnades utanför.`,
+  atMostFiles: (max: number) => `Högst ${max} filer; resten lämnades utanför.`,
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} hoppades över` : ""}.`,
   found: (total: number, first: string[]) =>
@@ -574,7 +988,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,
@@ -588,7 +1005,7 @@ export const w = {
   invitationSentTo: (address: string) => `Inbjudan är skickad till ${address}.`,
   invitedAs: (app: string, role: string) => `Du är inbjuden till ${app} som ${role}. Logga in med`,
   invitedUntil: (date: string) => `Inbjuden, gäller till ${date}`,
-  modelAnswered: (status: number) => `Modellen svarade ${status}.`,
+  assistantNotNow: "Assistenten kan inte svara just nu. Försök igen om en stund.",
   modelTimedOut: (seconds: number) => `Modellen svarade inte inom ${seconds} sekunder.`,
   movePictureEarlier: (n: number) => `Flytta bild ${n} tidigare`,
   movePictureLater: (n: number) => `Flytta bild ${n} senare`,
@@ -601,12 +1018,23 @@ export const w = {
   placesLeft: (left: number, max: number) =>
     `${left} av ${max} ${max === 1 ? "plats" : "platser"} kvar`,
   range: (from: string, to: string, total: string) => `${from}–${to} av ${total}`,
-  removeFilter: (label: string) => `Ta bort filtret ${label.toLowerCase()}`,
   cannotChangeNow: (label: string) => `${label} kan inte ändras nu.`,
+  changedSinceShown:
+    "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
+  rowNotSaved:
+    "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
+  notYoursToFill: (label: string) =>
+    `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,
+  notYoursToChoose: (label: string) =>
+    `Din roll får inte välja ${label}. Låt det vara som det är, eller be någon som får.`,
+  timeSkipped: (taken: string) =>
+    `Klockan ställs fram då, så den tiden finns inte: ${taken} sparas.`,
+  requiredValue: (label: string) => `${label} måste fyllas i.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
   removePicture: (n: number) => `Ta bort bild ${n}`,
+  replacePicture: (n: number) => `Byt ut bild ${n}`,
   removeWho: (name: string) => `Ta bort ${name}?`,
   revokeKey: (name: string) =>
     `Återkalla ”${name}”? Program som använder den slutar fungera direkt.`,
@@ -634,6 +1062,16 @@ export const w = {
   deletedVerb: "togs bort",
   endsOptional: "Slutar gälla (valfritt)",
   filters: "Filter",
+  inUse: (n: number) => `${n} används`,
+  reset: "Återställ",
+  setNotShown: "Ifyllt, visas inte för dig",
+  apply: "Använd",
+  anyDate: "Alla datum",
+  dateRange: "Datumintervall",
+  fromDate: (from: string) => `Från ${from}`,
+  untilDate: (to: string) => `Till ${to}`,
+  showCounted: (records: string) => `Visa ${records}`,
+  showResults: "Visa resultat",
   mainMenu: "Huvudmeny",
   markdownHint: "Markdown: **fetstil**, *kursiv*, ## en rubrik, - en lista, [en länk](https://…)",
   noModel: ", ingen modell",
@@ -643,7 +1081,7 @@ export const w = {
   questions: "frågor",
   trashedVerb: "flyttades till papperskorgen",
   asRole: (role: string) => `som ${role}`,
-  contactThe: (who: string) => `Kontakta ${who}`,
+  contactThe: (who: string) => `Kontakta ${who === "owner" ? "ägaren" : who}`,
   continueWith: (provider: string) => `Fortsätt med ${provider}`,
   deleteHowMany: (n: number, noun: string) => `Ta bort ${n} ${noun}? Det går inte att ångra.`,
   deleteIt: (label: string) => `Ta bort ${label}`,
@@ -734,11 +1172,25 @@ export const w = {
     `Om du slår på aviseringar under ditt namn talar appen om för din webbläsare när det finns nya ${labels.join(", ")} den får visa dig. Rubriken och en länk går krypterade via webbläsarens egen aviseringstjänst (Googles, Apples, Mozillas eller Microsofts), som inte kan läsa dem. Att slå av dem, eller logga ut i den webbläsaren, avslutar dem.`,
   legalMailTitle: "E-post",
   legalMailSignIn: "Appen skickar e-post för inloggning och inbjudningar.",
+  legalMailContact: (forms: { about: string; keeps?: string }[]) => {
+    const kept = forms.filter((f) => f.keeps);
+    const copy =
+      kept.length === forms.length
+        ? " En kopia sparas i appen."
+        : kept.length
+          ? ` Gäller det ${kept.map((f) => f.about).join(", ")} sparas en kopia i appen.`
+          : "";
+    return `När du använder ett kontaktformulär i appen skickas det du skriver, tillsammans med ditt namn och din e-postadress, med e-post till den som ansvarar för det du frågar om.${copy}`;
+  },
+  legalMailServer: (host: string) =>
+    `Som appen är inställd nu går e-post via e-postservern ${host}.`,
   legalMailEvents: (labels: string[]) =>
-    `Den skickar också e-post när något händer med ${labels.join(", ")}, till den det gäller eller till dem som arbetar i appen.`,
+    `Den skickar också e-post när något händer med ${labels.join(", ")}, till den det gäller eller till personer med en viss roll i appen.`,
+  legalMailDone:
+    "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
   legalLogs:
-    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i en aktivitetslogg i 12 månader; namn och adresser i den tas bort efter 90 dagar.",
+    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter 90 dagar.",
   legalBackups: "Säkerhetskopior sparas så att appen kan återställas efter ett misstag.",
   legalBackupsAt: (hosting: string) =>
     `Appen och dess säkerhetskopior finns ${hosting}. Säkerhetskopior sparas så att appen kan återställas efter ett misstag.`,
@@ -758,6 +1210,9 @@ export const w = {
   orderPlaced: (number: string) => `Beställning ${number} har kommit in.`,
   orderClosed: (opens?: string) => (opens ? `Stängt, öppnar ${opens}` : "Stängt"),
   orderSoldOut: (label: string) => `Slutsåld: ${label}`,
+  orderEarliest: (time: string) => `Tidigast ${time}.`,
+  orderOutsideHours: "Då har vi stängt. Välj en tid när vi har öppet.",
+  orderGone: "Något du valde finns inte längre. Se över beställningen och skicka den igen.",
   orderEmpty: "Inget valt ännu.",
   payAmount: (amount: string) => `Betala ${amount}`,
   paymentPaid: (amount: string) => `Betalt ${amount}. Tack!`,
@@ -807,6 +1262,8 @@ export const w = {
     `Fler än en av dem har en egen post av typen ${label.toLowerCase()}, och det får bara finnas en: behåll en först.`,
   mergeMayNotChange: (plural: string) =>
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
+  mergeOverlaps: (n: number) =>
+    `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
   mergeSentence: (
     kept: string,
     moves: string[],
@@ -842,6 +1299,8 @@ export const w = {
   },
   combineRemove:
     "Lägg dem i papperskorgen: de är lika så när som på det som adderas, och inget hänvisar till dem",
+  paidWhenMade: (label: string) =>
+    `${label}: betalas när den skapas, så skapa den på dess egen sida.`,
   combineNotRemovable:
     "De kan läggas i papperskorgen bara när de är lika så när som på det som adderas, inget hänvisar till dem och du får ta bort dem.",
   combined: (from: string[], label: string, removed: boolean) => {
@@ -863,10 +1322,7 @@ export const w = {
   splitStayed: (n: number) =>
     `${n} ${n === 1 ? "post har" : "poster har"} flyttats någon annanstans sedan och blir kvar där.`,
   mergedIntoTitle: (title: string) => `ihopslagen med ”${title}”`,
-  mergeKeepIs: (which: "oldest" | "newest", title: string) =>
-    `Vid den här sammanslagningen blir den ${which === "oldest" ? "äldsta" : "nyaste"} av de två kvar: ${title}.`,
   mergeChoiceMissing: (field: string) => `${field} skiljer sig mellan dem: säg vems som blir kvar.`,
-  mergeDone: (other: string, kept: string) => `${other} slogs ihop med ${kept}.`,
   mergeStayed: (n: number) =>
     `${n} ${n === 1 ? "sak har" : "saker har"} ändrats sedan sammanslagningen, eller får inte ändras av dig, och blir som de är.`,
   /** Appkortet (kit AppCard, docs/design/app-card.md), för administratörerna. */
@@ -874,6 +1330,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} ”${title}”?` : `${label}?`),
     noRecipient:
       "Meddelandet skulle inte nå någon: posten har ingen adress att skicka till. Lägg till en först.",
+    toldNobody: "Ingen får veta det: posten anger ingen att skicka meddelandet till.",
     close: "Stäng",
   },
   document: {
@@ -936,6 +1393,8 @@ export const w = {
       `${fields} unika tillsammans ${scope === "owner" ? "per ägare" : "i hela appen"}`,
     belongs: (field: string) => `Var och en hör till sin ${field}.`,
     trash: "Borttagna hamnar först i papperskorgen.",
+    window:
+      "Var och en kan ha en starttid och en sluttid för när besökare ser den; utanför den perioden syns den bara för dem som får ändra den.",
     rules: (rules: string) => `Regler, med skaparens ord: ${rules}`,
     pageKinds: {
       crud: "en lista",
@@ -976,7 +1435,7 @@ export const w = {
       `${model} innehåller ${fields}; läses av ${readers}${visitorsWhere ? `, och av besökare där ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Bilder eller dokument lagras med ${models}.`,
     auditLog:
-      "Varje ändring skrivs i en logg i appens databas (vem, när, vilka fält, aldrig värdena); adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
+      "Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). Adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
     sensitiveKinds: {
       "card-data": "ett betalkorts nummer, säkerhetskod eller giltighetstid",
       "secret-field": "ett lösenord, en nyckel eller en token",
@@ -1018,7 +1477,7 @@ export const w = {
     payments: (on: string) =>
       `Betalningar för ${on}: görs på betaltjänstens sida (den ägaren väljer, PAYMENTS_SECRET_KEY) och registreras på dess signerade besked. Appen sparar beloppet, läget och betaltjänstens referens, aldrig kort- eller bankuppgifter.`,
     sentNone: "Bara texten skickas.",
-    sentAll: "Fälten som postens sida visar skickas.",
+    sentAction: "Det som åtgärden fick och det den gav tillbaka skickas.",
     sentFields: (fields: string) => `Fält som skickas: ${fields}.`,
     apiTalks: "API:et, för program med en nyckel.",
     analytics: (provider: string, cookies: boolean) =>
@@ -1027,15 +1486,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Fråga, assistenten i appen, är på för ${whom}, ${may === "change" ? "läser och ändrar det de får" : "läser bara"}. Dess modell är den som den som driver appen ställer in; det här kortet kan inte säga var den modellen körs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `Modellerna som hjälper till att bygga appen: ${
+      `För att bygga appen begär projektet ${
         policy === "local-only"
-          ? "bara modeller på skaparens egen dator"
+          ? "bara lokala modeller"
           : policy === "eu-only"
-            ? "bara modeller som körs inom EU"
+            ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "bara de leverantörer som kontextfilen tillåter"
-              : "den bästa inställda modellen, var den än körs"
-      }.`,
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
+              : "den bästa tillgängliga modellen, oavsett var den körs"
+      }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",
     builtTitle: "Vad som är genererat och vad som är eget",
     builtWith: (adapter?: string, database?: string) =>
@@ -1050,7 +1509,7 @@ export const w = {
     ) =>
       `Egen åtgärd ${label}: ${
         touches
-          ? `ett kontrakt som typkontrollen håller den till (läser ${touches.reads.join(", ") || "inget"}, skriver ${touches.writes.join(", ") || "inget"}), inte ett bevis för vad den gör`
+          ? `ett kontrakt (läser ${touches.reads.join(", ") || "inget"}, skriver ${touches.writes.join(", ") || "inget"}): typkontrollen håller koden till det, och en ändring av något annat nekas när den körs; inte ett bevis för vad den gör`
           : "inget kontrakt, så den kan nå allt som personen som kör den får"
       }; ${examples ? `${examples === 1 ? "ett exempel testar" : `${examples} exempel testar`} den` : "inget exempel testar den"}.`,
     customPage: (page: string, component: string) => `Egen sida ${page} (${component}).`,

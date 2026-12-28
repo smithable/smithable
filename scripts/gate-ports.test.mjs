@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomInt } from "node:crypto";
+import { once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { gatePorts, listening } from "./gate-ports.mjs";
-import { APP_LIMIT, APP_OFFSETS, appBases, claimPort } from "./ports.mjs";
+import { APP_LIMIT, APP_OFFSETS, appBases, claimPort, devServerArgs } from "./ports.mjs";
 
 test("the gate checks each example's six ports and Studio's six", () => {
   assert.deepEqual(
@@ -33,15 +35,47 @@ test("test-apps.mjs takes every port it adds from APP_PORT", () => {
   assert.deepEqual(script.match(/\bport\s*[+-]\s*\d+/g), null);
 });
 
-test("a server is not started on a port that already answers", async () => {
+test("a server is not started on a port that already answers", async (t) => {
   for (const host of ["127.0.0.1", "::1"]) {
     const server = createServer((socket) => socket.destroy());
-    await new Promise((resolve) => server.listen(0, host, resolve));
+    t.after(() => {
+      if (server.listening) server.close();
+    });
+    // Choose a port below the usual ephemeral ranges so the kernel does not hand it back
+    // to another socket between the close and the next probe.
+    for (let attempt = 0; ; attempt++) {
+      server.listen(randomInt(10_000, 30_000), host);
+      try {
+        await once(server, "listening");
+        break;
+      } catch (error) {
+        if (error.code !== "EADDRINUSE" || attempt === 9) throw error;
+      }
+    }
     const { port } = server.address();
     await assert.rejects(claimPort(port, "support", 300), new RegExp(`port ${port} .*support`));
-    // One just stopped is waited for.
-    setTimeout(() => server.close(), 100);
-    await claimPort(port, "support", 5000);
+    // Release only after a retry actually reaches the held port.
+    let probes = 0;
+    server.on("connection", () => {
+      if (++probes === 2) server.close();
+    });
+    await claimPort(port, "support");
+    assert.equal(probes, 2);
+  }
+});
+
+test("an app's dev server listens on 127.0.0.1, on the port it is given and no other", () => {
+  const args = devServerArgs(4500);
+  assert.equal(args[args.indexOf("--host") + 1], "127.0.0.1");
+  assert.equal(args[args.indexOf("--port") + 1], "4500");
+  assert.ok(args.includes("--strictPort"));
+});
+
+test("the scripts that start a dev server and ask it on localhost take its arguments from there", () => {
+  for (const name of ["test-apps", "dev-app", "test-visual", "bench-m7", "bench-ten-changes"]) {
+    const script = readFileSync(new URL(`${name}.mjs`, import.meta.url), "utf8");
+    assert.match(script, /\.\.\.devServerArgs\(port\)/i, name);
+    assert.doesNotMatch(script, /"--strictPort"/, name);
   }
 });
 

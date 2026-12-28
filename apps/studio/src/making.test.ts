@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { heldProgress, progress } from "./Making";
+import { heldProgress, modelLine, progress } from "./Making";
 
 test("the bar follows the usual time, slows past it, and is never full before the app is there", () => {
   expect(progress(0, 20_000)).toBe(0);
@@ -20,4 +20,13 @@ test("while questions wait the bar holds at half; answered, it goes on from half
   expect(heldProgress(10 * 60_000, 20_000, 60_000)).toBeLessThan(1);
   // No questions: the bar as before.
   expect(heldProgress(10_000, 20_000)).toBeCloseTo(0.45);
+});
+
+test("a local model at work says which, how long, and how much it wrote (T2913)", () => {
+  expect(modelLine({ model: "qwen2.5:7b", seconds: 45, characters: 0 })).toBe(
+    "The local model (qwen2.5:7b) is reading: 45s so far. A model on this machine can take minutes.",
+  );
+  expect(modelLine({ model: "qwen2.5:7b", seconds: 150, characters: 1234 })).toBe(
+    "The local model (qwen2.5:7b) is writing: 1,234 characters in 2m 30s.",
+  );
 });

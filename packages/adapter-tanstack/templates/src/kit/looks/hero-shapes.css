@@ -1,0 +1,157 @@
+/* Look plugin hero-shapes (a field, on a plain hero): large, calm shapes in tints of the theme's
+   own primary behind the headline (shapes-horizon, shapes-slopes, shapes-fan). The field fills the
+   hero's whole width with the primary, as a cover hero's brand wash does (a softer tint of it in
+   dark mode, where the primary is a light colour), and the text on it is the primary's own text
+   colour. The shapes mix from the field towards that text colour, so a theme or brand colour
+   change moves them with it, and none of them stands under text: on a wide screen they begin where
+   the text column ends (48rem from the content's start edge, the width the kit gives the headline),
+   fading in over the next quarter of the width; below lg they fill a strip of their own at the
+   hero's foot (--room), under the text, the facts, the shortcuts and the arrow, fading in from its
+   top. The text's pair is therefore the theme's own, and core checks it with a sliver of headroom
+   (washLowContrast, the look's envelope). They do not move. CSS only, no picture, no script. */
+@layer base {
+  [data-field-tone="wash"] {
+    --wash-field: var(--primary);
+    --wash-text: var(--primary-foreground);
+    /* How far each of the three shapes is from the field towards the text colour. */
+    --tint-1: 31%;
+    --tint-2: 54%;
+    --tint-3: 77%;
+    --room: 15rem;
+    /* The primary as text, and muted text, are the wash's text colour on it. */
+    --muted-foreground: var(--wash-text);
+    --primary-text: var(--wash-text);
+  }
+  [data-appearance="dark"] [data-field-tone="wash"] {
+    --wash-field: color-mix(in oklab, var(--primary) 35%, var(--background));
+    --wash-text: var(--foreground);
+    --tint-1: 14%;
+    --tint-2: 26%;
+    --tint-3: 38%;
+  }
+  /* The text keeps to its column, and a button on the field has no glint over its own fill. */
+  [data-field-tone="wash"] [data-part="hero-text"],
+  [data-field-tone="wash"] nav {
+    max-width: 48rem;
+  }
+  [data-field-tone="wash"] nav {
+    margin-inline: 0;
+  }
+  [data-field-tone="wash"] :is(a, button) {
+    background-image: none !important;
+  }
+  /* A bar standing over this hero is on the same field: its brand wash fades out of it. */
+  [data-kit="landing"]:has([data-hero][data-field-tone="wash"]) {
+    --cover-wash: color-mix(in oklab, var(--primary) 35%, var(--background));
+  }
+
+  [data-field-layer^="shapes-"] {
+    background: var(--wash-field);
+    --field-travel: none;
+  }
+  [data-field-layer^="shapes-"] > span {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: var(--room);
+    mask-image: linear-gradient(to bottom, transparent, #000 45%);
+  }
+  [data-field-layer^="shapes-"] i {
+    position: absolute;
+    display: none;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    transform: none;
+    clip-path: none;
+  }
+  [data-field-layer^="shapes-"] i:nth-child(1) {
+    background: color-mix(in oklab, var(--wash-text) var(--tint-1), var(--wash-field));
+  }
+  [data-field-layer^="shapes-"] i:nth-child(2) {
+    background: color-mix(in oklab, var(--wash-text) var(--tint-2), var(--wash-field));
+  }
+  [data-field-layer^="shapes-"] i:nth-child(3) {
+    background: color-mix(in oklab, var(--wash-text) var(--tint-3), var(--wash-field));
+  }
+
+  /* Horizon: three low hills meet along the bottom edge. */
+  [data-field-layer="shapes-horizon"] i {
+    display: block;
+    border-radius: 50%;
+  }
+  [data-field-layer="shapes-horizon"] i:nth-child(1) {
+    left: 36%;
+    top: 61%;
+    width: 85%;
+    height: 95%;
+    transform: rotate(-11deg);
+  }
+  [data-field-layer="shapes-horizon"] i:nth-child(2) {
+    left: -15%;
+    top: 80%;
+    width: 103%;
+    height: 77%;
+    transform: rotate(8deg);
+  }
+  [data-field-layer="shapes-horizon"] i:nth-child(3) {
+    left: 54%;
+    top: 83%;
+    width: 80%;
+    height: 70%;
+    transform: rotate(-8deg);
+  }
+
+  /* Slopes: two broad parallel bands cross the right edge. */
+  [data-field-layer="shapes-slopes"] i:nth-child(-n + 2) {
+    display: block;
+    transform: rotate(29deg);
+    height: 190%;
+  }
+  [data-field-layer="shapes-slopes"] i:nth-child(1) {
+    left: 57%;
+    top: -40%;
+    width: 27%;
+  }
+  [data-field-layer="shapes-slopes"] i:nth-child(2) {
+    left: 83%;
+    top: -37%;
+    width: 39%;
+    height: 180%;
+  }
+
+  /* Fan: three wedges spread from one low point. */
+  [data-field-layer="shapes-fan"] i {
+    display: block;
+  }
+  [data-field-layer="shapes-fan"] i:nth-child(1) {
+    clip-path: polygon(42% 100%, 73% 0, 100% 0, 100% 100%);
+  }
+  [data-field-layer="shapes-fan"] i:nth-child(2) {
+    clip-path: polygon(42% 100%, 100% 10%, 100% 100%);
+  }
+  [data-field-layer="shapes-fan"] i:nth-child(3) {
+    clip-path: polygon(42% 100%, 100% 62%, 100% 100%);
+  }
+
+  @media (width >= 64rem) {
+    [data-field-layer^="shapes-"] {
+      /* Where the text column ends, from the layer's start edge (it spans the window). */
+      --text-end: calc(max(0px, 50% - var(--landing-width) / 2) + 1.25rem + 48rem);
+    }
+    [data-field-layer^="shapes-"] > span {
+      inset-block: 0;
+      height: auto;
+      mask-image: linear-gradient(
+        to right,
+        transparent var(--text-end),
+        #000 calc(var(--text-end) + 24%)
+      );
+    }
+    :dir(rtl) > [data-field-layer^="shapes-"] > span {
+      transform: scaleX(-1);
+    }
+  }
+}

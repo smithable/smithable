@@ -1,5 +1,5 @@
 import type { FieldIR, ModelIR, SpecIR } from "@smithable/core";
-import { camel, kebab } from "@smithable/core";
+import { camel, isMoney, isUpload, kebab } from "@smithable/core";
 
 // The formula tree comes from @smithable/core's parser; only its shape is needed here.
 type Expr = NonNullable<FieldIR["formula"]>;
@@ -31,7 +31,13 @@ function tsType(field: FieldIR): string {
   }
 }
 
-const isMoney = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "money";
+const isDecimal = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "decimal";
+
+/** The digits a number has after the point: 2 for 0.25, 7 for 1e-7. */
+function decimalsOf(value: number): number {
+  const [digits = "", exponent = "0"] = String(value).split("e");
+  return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent));
+}
 
 /**
  * Compiles checked formulas to TypeScript that works on records as stored: money in cents.
@@ -79,7 +85,12 @@ export function ${withFormulasName(model)}<T extends Row>(row: T): ${withType} {
 `;
 }
 
-/** A Vitest test per example: the formula must give the expected value. */
+/**
+ * A Vitest test per example: the formula must give the expected value. A decimal is not compared
+ * exactly, since an example may give 1 / 3 as 0.33: it is compared to as many digits after the
+ * point as the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
+ * 0.3333 holds it to four digits.
+ */
 export function formulasTestSource(model: ModelIR): string | undefined {
   const cases = model.fields.flatMap((field) =>
     (field.examples ?? []).map((example) => ({ field, example })),
@@ -97,8 +108,12 @@ export function formulasTestSource(model: ModelIR): string | undefined {
       .map(([k, v]) => `${k} ${v}`)
       .join(", ");
     const expected = inCents(field.name, example.expected);
+    const matcher =
+      isDecimal(field) && typeof expected === "number"
+        ? `toBeCloseTo(${JSON.stringify(expected)}, ${Math.max(2, decimalsOf(expected))})`
+        : `toBe(${JSON.stringify(expected)})`;
     return `  test(${JSON.stringify(`${title} gives ${example.expected}`)}, () => {
-    expect(${formulasName(model)}.${field.name}({ ${input.join(", ")} })).toBe(${JSON.stringify(expected)});
+    expect(${formulasName(model)}.${field.name}({ ${input.join(", ")} })).${matcher};
   });`;
   });
   const byField = [...new Set(cases.map((c) => c.field.name))].map(
@@ -113,17 +128,67 @@ ${byField.join("\n\n")}
 `;
 }
 
-/** Lists that aggregates in the model's formulas read, e.g. "lines" for SUM(lines.amount). */
-export function aggregatedLists(model: ModelIR): string[] {
-  const found = new Set<string>();
+type Aggregate = Extract<Expr, { kind: "aggregate" }>;
+
+/** The aggregates the fields' formulas take, those of the model's other computed fields they read too. */
+function aggregatesOf(model: ModelIR, fields: FieldIR[]): Aggregate[] {
+  const found: Aggregate[] = [];
+  const reading = fields.filter((f) => f.formula);
   const visit = (e: unknown): void => {
     if (!e || typeof e !== "object") return;
-    const node = e as { kind?: string; list?: string };
-    if (node.kind === "aggregate" && node.list) found.add(node.list);
+    const node = e as Expr;
+    if (node.kind === "aggregate") found.push(node);
+    if (node.kind === "field") {
+      const own = model.fields.find((f) => f.name === node.name);
+      if (own?.formula && !reading.includes(own)) reading.push(own);
+    }
     for (const value of Object.values(e)) visit(value);
   };
-  for (const field of model.fields) visit(field.formula);
-  return [...found];
+  // Grows as a formula names another computed field.
+  for (const field of reading) visit(field.formula);
+  return found;
+}
+
+/** Lists that aggregates in the model's formulas read, e.g. "lines" for SUM(lines.amount). */
+export const aggregatedLists = (model: ModelIR): string[] => [
+  ...new Set(aggregatesOf(model, model.fields).map((a) => a.list)),
+];
+
+/** The computed fields that need a list of the record's, themselves or through another: its totals. */
+export const totalsOf = (model: ModelIR): FieldIR[] =>
+  model.fields.filter((f) => f.formula && aggregatesOf(model, [f]).length > 0);
+
+/** The model a list field lists. */
+export function listedModel(model: ModelIR, list: string, ir: SpecIR): ModelIR | undefined {
+  const type = model.fields.find((f) => f.name === list)?.type;
+  return type?.kind === "relation" ? ir.models.find((m) => m.name === type.model) : undefined;
+}
+
+/** Lists by name, each with the lists its own records are loaded with. */
+export interface ListTree {
+  [list: string]: ListTree;
+}
+
+/**
+ * The lists the fields' formulas read, each with what its records' own totals are worked out from:
+ * a customer's orders with their lines, for SUM(orders.total). It ends: a formula that comes back
+ * to itself through a list is refused by validation (formula-cycle).
+ */
+export function listTree(model: ModelIR, ir: SpecIR, fields = model.fields): ListTree {
+  const tree: ListTree = {};
+  for (const { name, list, field } of aggregatesOf(model, fields)) {
+    const listed = listedModel(model, list, ir);
+    // COUNT counts the records, whatever they hold.
+    const read = name === "COUNT" ? undefined : listed?.fields.find((f) => f.name === field);
+    tree[list] = joined(tree[list] ?? {}, listed && read ? listTree(listed, ir, [read]) : {});
+  }
+  return tree;
+}
+
+function joined(a: ListTree, b: ListTree): ListTree {
+  const both = { ...a };
+  for (const [list, under] of Object.entries(b)) both[list] = joined(both[list] ?? {}, under);
+  return both;
 }
 
 /**
@@ -137,12 +202,18 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
 
   const modelNamed = (name: string) => ir.models.find((m) => m.name === name) as ModelIR;
 
-  /** A field of a record in formula units. */
-  const fieldValue = (owner: ModelIR, name: string, row: string): string => {
+  /** A field of a record in formula units; `listed`: of a record in a list. */
+  const fieldValue = (owner: ModelIR, name: string, row: string, listed = false): string => {
     const field = owner.fields.find((f) => f.name === name) as FieldIR;
     // A computed field is read through its formula; another model's formulas are imported.
     if (field.formula && owner !== home) imports.add(owner);
-    const raw = field.formula ? `${formulasName(owner)}.${name}(${row})` : `${row}.${name}`;
+    const worked = `${formulasName(owner)}.${name}(${row})`;
+    // A listed record as a page shows it carries its total without the list it was worked out from.
+    const raw = !field.formula
+      ? `${row}.${name}`
+      : listed && totalsOf(owner).includes(field)
+        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${worked})`
+        : worked;
     if (field.type.kind === "choice") return `F.t(${raw})`;
     if (field.type.kind !== "scalar") return raw;
     switch (field.type.name) {
@@ -172,8 +243,11 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         return String(e.value);
       case "field":
         return fieldValue(owner, e.name, row);
-      case "unary":
-        return `-${compile(e.operand, owner, row)}`;
+      case "unary": {
+        const operand = compile(e.operand, owner, row);
+        // Without brackets two minus signs in a row would be "--", TypeScript's decrement.
+        return operand.startsWith("-") ? `-(${operand})` : `-${operand}`;
+      }
       case "binary": {
         const l = compile(e.left, owner, row);
         const r = compile(e.right, owner, row);
@@ -222,7 +296,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         if (e.name === "COUNT") return `${items}.length`;
         depth++;
         const item = `x${depth}`;
-        const value = fieldValue(target, e.field as string, item);
+        const value = fieldValue(target, e.field as string, item, true);
         const result =
           e.name === "LAST" || e.name === "FIRST"
             ? `(F.${e.name}(${items}, (${item}) => ${value})${emptyOf(target, e.field as string)})`
@@ -242,13 +316,51 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     if (field.type.kind !== "scalar") return "";
     if (["int", "decimal", "money"].includes(field.type.name)) return " ?? 0";
     if (field.type.name === "bool") return " ?? false";
-    if (["date", "datetime", "picture", "pictures", "file", "files"].includes(field.type.name))
-      return "";
+    if (["date", "datetime"].includes(field.type.name) || isUpload(field)) return "";
     return ' ?? ""';
   };
 
-  /** A computed value converted back to stored units. */
-  const stored = (field: FieldIR, code: string) => (isMoney(field) ? `F.toCents(${code})` : code);
+  /** A computed value converted back to stored units: money in cents, a decimal to nine decimals. */
+  const stored = (field: FieldIR, code: string) =>
+    isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
-  return { compile, stored, imports };
+  /** Whether a formula that gives a date or a text may give none, or an empty one. */
+  const mayBeNone = (e: Expr, unmade: boolean): boolean => {
+    const may = (x: Expr) => mayBeNone(x, unmade);
+    if (e.kind === "field") {
+      const read = model.fields.find((f) => f.name === e.name);
+      return unmade || !read?.required || Boolean(read.formula);
+    }
+    if (e.kind === "text") return e.value === "";
+    if (e.kind !== "call") return true;
+    if (e.name === "IF") return e.args.slice(1).some(may);
+    return e.name === "DATEADD" ? may(e.args[0] as Expr) : !["NOW", "TODAY"].includes(e.name);
+  };
+
+  /**
+   * What a formula on `row` gives a field of a record, as code: as the field stores it. `unmade`:
+   * the row is an empty one, of a record not made yet, where a required field is empty too.
+   */
+  const given = (field: FieldIR, formula: Expr, row: string, unmade = false): string => {
+    const code = stored(field, compile(formula, model, row));
+    const moment = field.type.kind === "scalar" && field.type.name === "datetime";
+    // A date and time is stored as a Date; a formula gives its ISO text, or an empty one.
+    if (!mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
+    const text = /^F\.(t|d|DATEADD)\(/.test(code) ? code : `F.t(${code})`;
+    if (moment) return field.required ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
+    return emptyAsNone(field, text) ?? code;
+  };
+
+  return { compile, stored, given, imports };
 }
+
+/**
+ * An address, a date or a choice may be left out, and an empty text is none: the field's check
+ * would refuse it. The code that gives an optional one, empty as nothing; undefined for others.
+ */
+export const emptyAsNone = (field: FieldIR, code: string): string | undefined =>
+  !field.required &&
+  (field.type.kind === "choice" ||
+    (field.type.kind === "scalar" && ["email", "url", "phone", "date"].includes(field.type.name)))
+    ? `${code} || null`
+    : undefined;

@@ -31,6 +31,7 @@ import {
   readTree,
   readTreeOrNone,
   releaseSecretsForTests,
+  reopenScratchForCleanup,
   scratchDir,
   sealScratch,
   studioToken,
@@ -88,6 +89,7 @@ test("children may run under a configured uid, with that user's home and name, a
 
 test("a scratch folder is the project group's to enter, and to write only where a child writes", () => {
   const plain = scratchDir("smithable-scratch-test-");
+  reopenScratchForCleanup(plain);
   expect(statSync(plain).mode & 0o7777).toBe(0o700);
   rmSync(plain, { recursive: true });
   if (process.platform !== "linux") return;
@@ -104,6 +106,8 @@ test("a scratch folder is the project group's to enter, and to write only where 
   expect(statSync(written).mode & 0o7777).toBe(0o2770);
   sealScratch(written);
   expect(statSync(written).mode & 0o7777).toBe(0o2750);
+  reopenScratchForCleanup(written);
+  expect(statSync(written).mode & 0o7777).toBe(0o2770);
   rmSync(written, { recursive: true });
 });
 
@@ -217,19 +221,46 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "secrets.ts")
     .filter((f) => readFileSync(join(here, f), "utf8").includes("scratchDir("));
   const writable = sites.filter((f) =>
-    /scratchDir\([^)]*, true\)/.test(readFileSync(join(here, f), "utf8")),
+    /scratchDir\((?:[^()]|\([^()]*\))*?,\s*true\)/.test(readFileSync(join(here, f), "utf8")),
   );
-  expect(writable.sort()).toEqual(["backup.ts", "pitr.ts", "theme-lab.ts"]);
+  expect(writable.sort()).toEqual([
+    "backup.ts",
+    "code.ts",
+    "kept-run.ts",
+    "pitr.ts",
+    "runtime-preflight.ts",
+    "theme-lab.ts",
+    "undo.ts",
+  ]);
   // The lab's folder is its app, changed by the generator's child for as long as the lab runs.
-  // Each locks it before it takes the child's files.
+  // The coder seals the parent as soon as Git creates the draft. The coder writes inside it.
+  // Each seals its scratch folder before it reads the child's changes.
   for (const [f, take] of [
     ["backup.ts", "takeBack("],
+    ["code.ts", "await coder.run("],
+    ["kept-run.ts", "copyCoderPackages("],
     ["pitr.ts", "copyBack("],
+    ["undo.ts", "copyCoderPackages("],
   ] as const) {
     const text = readFileSync(join(here, f), "utf8");
     expect(text.indexOf("sealScratch(")).toBeGreaterThan(-1);
     expect(text.indexOf("sealScratch(")).toBeLessThan(text.indexOf(take));
+    if (f === "code.ts") {
+      expect(text.indexOf("sealScratch(")).toBeGreaterThan(text.indexOf('"clone"'));
+      expect(text).toMatch(
+        /finally \{\s*reopenScratchForCleanup\(parent\);\s*removeTree\(draft\);\s*rmdirSync\(parent\);/,
+      );
+    }
   }
+  const runtime = readFileSync(join(here, "runtime-preflight.ts"), "utf8");
+  // The runtime's Git checkout and package checks write as the project user. Its parent is sealed
+  // before accepting the check results, then reopened for that user to remove the candidate.
+  expect(runtime).toMatch(
+    /await check\(app, "tests", \["test"\]\);\s*sealScratch\(scratch\);\s*if \(filesDigest/,
+  );
+  expect(runtime).toMatch(
+    /reopenScratchForCleanup\(scratch\);\s*removeTree\(join\(scratch, "app"\)\);/,
+  );
 });
 
 test("a project uid given alone, or not a number, refuses rather than running children as this user", () => {

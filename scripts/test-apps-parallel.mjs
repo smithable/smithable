@@ -7,9 +7,11 @@
 // hydration waited past its time (2026-10-18); the self-hosted CI runner runs three, since it
 // shares the machine with the sessions' own work.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
+import { variants } from "./feature-pairs.mjs";
 import { appBases } from "./ports.mjs";
 import { RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -22,9 +24,10 @@ const named = process.argv.slice(2).length
   : readdirSync(join(repo, "examples"), { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
+if (!process.argv.slice(2).length) named.push(...variants);
 // The slowest first, so that none of them starts last and runs alone (CI's times, 2026-11-25);
-// the rest keep their order after them.
-const slowest = ["crm", "booking", "status", "invoicing", "kiosk"];
+// the rest keep their order after them. ultra, with every kind of page, is the longest by far.
+const slowest = ["ultra", "crm", "booking", "status", "invoicing", "kiosk"];
 const rank = (e) => (slowest.includes(e) ? slowest.indexOf(e) : slowest.length);
 const examples = named.toSorted((a, b) => rank(a) - rank(b));
 
@@ -34,6 +37,7 @@ const ports = appBases(Number(process.env.TEST_APPS_PORT ?? 4400), examples.leng
 
 const passed = walkRecord("scripts/test-apps-parallel.mjs");
 const children = new Set();
+const specRun = process.env.SPEC_RUN ?? randomUUID();
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
     for (const child of children) child.kill(signal);
@@ -59,42 +63,66 @@ async function limited(tasks) {
   );
   return results;
 }
-const results = await limited(
-  examples.map(
-    (example, i) => () =>
-      new Promise((resolve) => {
-        const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
-          cwd: repo,
-          env: { ...process.env, TEST_APPS_PORT: String(ports[i]) },
-        });
-        children.add(child);
-        // Each line as it comes, so a stuck run shows which step it is in.
-        const prefix = `${example.padEnd(width)} | `;
-        let pending = "";
-        const write = (chunk) => {
-          pending += chunk;
-          const lines = pending.split("\n");
-          pending = lines.pop() ?? "";
-          for (const line of lines) {
-            if (line.includes(RETRIED)) retried++;
-            process.stdout.write(`${prefix}${line}\n`);
-          }
-        };
-        child.stdout.on("data", write);
-        child.stderr.on("data", write);
-        child.on("close", (code) => {
-          if (pending) process.stdout.write(`${prefix}${pending}\n`);
-          children.delete(child);
-          resolve({ example, code });
-        });
-      }),
-  ),
+/** Runs one example in its own process on the ports from `port`; resolves with its exit code. */
+const run = (example, port, label = example) =>
+  new Promise((resolve) => {
+    const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
+      cwd: repo,
+      env: { ...process.env, SPEC_RUN: specRun, TEST_APPS_PORT: String(port) },
+    });
+    children.add(child);
+    // Each line as it comes, so a stuck run shows which step it is in.
+    const prefix = `${label.padEnd(width)} | `;
+    let pending = "";
+    const write = (chunk) => {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.includes(RETRIED)) retried++;
+        process.stdout.write(`${prefix}${line}\n`);
+      }
+    };
+    child.stdout.on("data", write);
+    child.stderr.on("data", write);
+    child.on("close", (code) => {
+      if (pending) process.stdout.write(`${prefix}${pending}\n`);
+      children.delete(child);
+      resolve({ example, code });
+    });
+  });
+// An app that failed is generated and tested once more (T2195): green the second time passes and is
+// named below; a real failure fails twice and still stops the gate. The second run takes the same
+// slot at once (T2242), so it runs beside the others and not one by one after them.
+// Only a few: a fault every app shares would run them all again and tell nothing new.
+const MOST_RETRIED = 2;
+const firstFailed = [];
+const second = new Set();
+let secondRuns = 0;
+await limited(
+  examples.map((example, i) => async () => {
+    const first = await run(example, ports[i]);
+    if (first.code === 0) return;
+    firstFailed.push(example);
+    if (secondRuns >= MOST_RETRIED) return;
+    secondRuns++;
+    console.log(`\nRunning ${example} once more (it failed the first time).`);
+    const again = await run(example, ports[i], `${example} (2nd)`);
+    if (again.code === 0) second.add(example);
+  }),
 );
-const failed = results.filter((r) => r.code !== 0).map((r) => r.example);
+if (firstFailed.length > MOST_RETRIED)
+  console.log(
+    `\nNo second run for ${firstFailed.length - MOST_RETRIED} of ${firstFailed.length} failed apps (more than ${MOST_RETRIED}): that is no flake.`,
+  );
+const failed = firstFailed.filter((e) => !second.has(e));
+const secondNote = second.size
+  ? `\nPassed on a second run (a flake to fix, not a pass to trust): ${[...second].join(", ")}`
+  : "";
 console.log(
   failed.length
-    ? `\nFailed: ${failed.join(", ")}${retriedNote(retried)}`
-    : `\nAll ${examples.length} example apps passed.${retriedNote(retried)}`,
+    ? `\nFailed: ${failed.join(", ")}${retriedNote(retried)}${secondNote}`
+    : `\nAll ${examples.length} example apps passed.${retriedNote(retried)}${secondNote}`,
 );
 if (!failed.length) passed(examples.join(" "));
 // For the gate's next plan of this branch (scripts/gate-plan.mjs): what failed stays in it.

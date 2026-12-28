@@ -1,14 +1,41 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 
-const state = globalThis as typeof globalThis & { smithableOutbox?: unknown };
+const { timerMessage } = (await import(
+  "../../adapter-tanstack/templates/src/kit/timer-work.server.ts" as string
+)) as { timerMessage: unknown };
+
+const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
-  delete state.smithableOutbox;
+  delete state.appOutbox;
   vi.useRealTimers();
 });
 
 class Conflict extends Error {}
+
+// The kit's own, without the rest of mail.ts (nodemailer is the app's).
+const mailKit = readFileSync(
+  new URL("../../adapter-tanstack/templates/src/kit/mail.ts", import.meta.url),
+  "utf8",
+);
+const refusedBy = new Function(
+  `${stripTypeScriptTypes(/export (function refusedBy[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return refusedBy;`,
+)() as (error: unknown) => string;
+const mailAddress = new Function(
+  `${stripTypeScriptTypes(
+    /export const mailFrom[\s\S]*?\n\};/.exec(mailKit)?.[0].replaceAll("export ", "") ?? "",
+  )}; return mailAddress;`,
+)() as () => string | undefined;
+
+// The rule that limits what a target may be sent, as the generated apps get it.
+const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
+const { notAllowed, pauseAfter } = (await import(kitPath)) as {
+  notAllowed: unknown;
+  pauseAfter: (tries: number) => number;
+};
 
 function fixture() {
   vi.useFakeTimers();
@@ -20,34 +47,55 @@ function fixture() {
     error?: string;
     tries: number;
     createdAt: Date;
-    body: string;
-    target: string;
+    body?: string;
+    target?: string;
+    entry?: string;
+    model?: string | null;
+    text?: string;
   };
-  const rows = { mail: [] as Row[], call: [] as Row[] };
-  const table = (kind: "mail" | "call") => ({ kind, id: "id", nextAt: "nextAt" });
+  const audited: object[] = [];
+  const log = { warn: vi.fn(), error: vi.fn() };
+  const rows = { mail: [] as Row[], call: [] as Row[], audit: [] as Row[] };
+  // A column is its name, and a condition a test of a row: the kit's own conditions are what runs.
+  type Test = (row: Row) => boolean;
+  const cell = (row: Row, column: string) => (row as unknown as Record<string, unknown>)[column];
+  const table = (kind: "mail" | "call" | "audit") =>
+    new Proxy({ kind }, { get: (t, name) => (name === "kind" ? t.kind : name) });
+  /** What the hosted service's proxy answered a call with, when it was that. */
+  const held: { status?: number } = {};
   const mail = table("mail");
   const call = table("call");
-  const storage = { failures: 0 };
+  const storage = { failures: 0, words: "database is locked" };
   const db = {
-    select: () => ({
+    select: (fields?: { n?: unknown }) => ({
       from: (t: typeof mail) => ({
-        where: () => ({
+        where: (test: Test) => ({
+          get: () =>
+            fields?.n ? { n: rows[t.kind].filter(test).length } : rows[t.kind].find(test),
+          all: () => rows[t.kind].filter(test),
           orderBy: () => ({
             limit: (n: number) => ({
-              all: () =>
-                rows[t.kind]
-                  .filter((r) => !r.sentAt && !r.failedAt && r.nextAt.getTime() <= Date.now())
-                  .slice(0, n),
+              all: () => rows[t.kind].filter(test).slice(0, n),
             }),
           }),
         }),
       }),
     }),
+    insert: (t: typeof mail) => ({
+      values: (values: object) => ({
+        run: () => {
+          const now = new Date();
+          rows[t.kind].push({ id: 90, tries: 0, createdAt: now, nextAt: now, ...values });
+        },
+      }),
+    }),
     update: (t: typeof mail) => ({
       set: (values: object) => ({
-        where: (id: number) => ({
+        where: (test: Test) => ({
           run: () => {
-            Object.assign(rows[t.kind].find((r) => r.id === id) ?? {}, values);
+            const changed = rows[t.kind].filter(test);
+            for (const row of changed) Object.assign(row, values);
+            return { changes: changed.length };
           },
         }),
       }),
@@ -55,7 +103,7 @@ function fixture() {
     transaction: (fn: (tx: unknown) => void) => {
       if (storage.failures > 0) {
         storage.failures--;
-        throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+        throw Object.assign(new Error(storage.words), { code: "SQLITE_BUSY" });
       }
       return fn(db);
     },
@@ -76,11 +124,17 @@ function fixture() {
       "db",
       "outgoingMail",
       "outgoingCall",
+      "auditLog",
       "eq",
       "and",
+      "count",
+      "gt",
+      "isNotNull",
       "isNull",
       "lte",
       "sendMail",
+      "refusedBy",
+      "mailAddress",
       "mailConfigured",
       "audit",
       "log",
@@ -88,35 +142,62 @@ function fixture() {
       "proxied",
       "proxyRefusal",
       "targetSettings",
+      "notAllowed",
       "pauseAfter",
       "withoutTokens",
       "createHmac",
+      "randomUUID",
       "outsideTrace",
       "Conflict",
-      `${source}; return {sendDue, workedOut};`,
+      "timerMessage",
+      `${source}; return {sendDue, workedOut, queueMail, queueContact, sendAgain, waitingCalls, db};`,
     )(
       db,
       mail,
       call,
-      (_: unknown, id: number) => id,
-      () => {},
-      () => {},
-      () => {},
+      table("audit"),
+      (column: string, value: unknown) => (r: Row) => cell(r, column) === value,
+      (...tests: Test[]) =>
+        (r: Row) =>
+          tests.every((test) => test(r)),
+      () => "count",
+      (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) > value,
+      (column: string) => (r: Row) => cell(r, column) != null,
+      (column: string) => (r: Row) => cell(r, column) == null,
+      (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
+      refusedBy,
+      mailAddress,
       () => true,
-      () => {},
-      { warn: vi.fn(), error: vi.fn() },
+      (_tx: unknown, _viewer: unknown, line: object) => {
+        audited.push(line);
+        rows.audit.push({ at: new Date(), ...line } as unknown as Row);
+      },
+      log,
       post,
       () => true,
-      () => undefined,
-      () => ({ url: "TEST_WEBHOOK_URL", secret: "TEST_WEBHOOK_SECRET" }),
-      () => 60000,
+      () => held.status,
+      () => ({
+        url: "TEST_WEBHOOK_URL",
+        secret: "TEST_WEBHOOK_SECRET",
+        only: "TEST_WEBHOOK_ONLY",
+        since: "TEST_WEBHOOK_SINCE",
+      }),
+      notAllowed,
+      pauseAfter,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
+      randomUUID,
       (fn: () => void) => fn(),
       Conflict,
+      timerMessage,
     ) as {
       sendDue(): Promise<number>;
+      db: unknown;
+      queueMail(tx: unknown, viewer: null, happening: object, to: object[], own: boolean): number;
+      queueContact(mail: object, kept?: object): void;
+      sendAgain(viewer: object, again: { call: number }): void;
+      waitingCalls(target: string): number;
       workedOut(fields: [string, string, () => unknown, (v: unknown) => string][]): {
         labels: [string, string][];
         values: Record<string, string>;
@@ -132,7 +213,7 @@ function fixture() {
     body: "{}",
     target: "test",
   });
-  return { rows, row, post, sendMail, load, storage };
+  return { rows, row, post, sendMail, load, storage, audited, log, held };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -195,6 +276,151 @@ test("a failed webhook releases its guard for later calls and keeps retry timing
   f.rows.call.push(f.row(2));
   expect(await kit.sendDue()).toBe(1);
   expect(f.post).toHaveBeenCalledTimes(2);
+});
+
+/** The keys the receiver was given, call by call. */
+const keysOf = (post: { mock: { calls: unknown[][] } }) =>
+  post.mock.calls.map((c) => (c[1] as Record<string, string>)["Idempotency-Key"]);
+
+const HOUR = 60 * 60_000;
+
+test("a call's key is the same on every try, Send again and its new day included (T5012)", async () => {
+  const { rows, row, post, load, held, audited } = fixture();
+  rows.call.push(row(1));
+  const began = Date.now();
+  const { sendDue, sendAgain } = load();
+  /** Turns every minute until the call is given up, by hourly answers: how long that took. */
+  const untilGivenUp = async (answers: (number | undefined)[]) => {
+    const from = Date.now();
+    while (!rows.call[0]?.failedAt) {
+      held.status = answers[Math.floor((Date.now() - from) / HOUR) % answers.length];
+      await sendDue();
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(Date.now() - from).toBeLessThan(28 * HOUR);
+    }
+    return rows.call[0].failedAt.getTime() - from;
+  };
+  post.mockRejectedValue(new Error("no answer"));
+  expect(await untilGivenUp([undefined])).toBeGreaterThanOrEqual(24 * HOUR);
+  // Days later: a whole day again, and once more, whatever mix of answers there is: the hosted
+  // service's proxy asking to wait a minute (407) or ten (429), and the receiver's own errors.
+  for (const answers of [[undefined], [407, undefined], [429, 407, undefined], [429]]) {
+    vi.setSystemTime(Date.now() + 72 * HOUR);
+    sendAgain({ role: "admin" }, { call: 1 });
+    expect(rows.call[0]?.failedAt).toBeNull();
+    expect(audited.at(-1)).toMatchObject({ action: "call sent again", details: { call: 1 } });
+    expect(await untilGivenUp(answers)).toBeGreaterThanOrEqual(24 * HOUR);
+  }
+  sendAgain({ role: "admin" }, { call: 1 });
+  post.mockResolvedValue(200);
+  await sendDue();
+  expect(rows.call[0]?.sentAt).toBeInstanceOf(Date);
+  // The key an app built before had, so a rebuild changes none under way.
+  expect(new Set(keysOf(post))).toEqual(new Set([`1-${began}`]));
+  // Sent: Send again does and says nothing.
+  const lines = audited.length;
+  sendAgain({ role: "admin" }, { call: 1 });
+  expect(audited).toHaveLength(lines);
+});
+
+test("only its own Send again gives an old call a new day (T5012)", async () => {
+  const { rows, row, post, load } = fixture();
+  const old = new Date(Date.now() - 48 * HOUR);
+  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old, failedAt: old });
+  post.mockRejectedValue(new Error("no answer"));
+  // One more that was given up, and that nobody sends again.
+  rows.call.push({ ...row(3), createdAt: old, failedAt: old });
+  const { sendDue, sendAgain } = load();
+  sendAgain({ role: "admin" }, { call: 2 });
+  expect(rows.call.map((c) => c.failedAt)).toEqual([undefined, null, old]);
+  // A line of another kind with the same number, as an app's own code may write.
+  rows.audit.push({ at: new Date(), action: "rang", details: { call: 1 } } as never);
+  await sendDue();
+  expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
+  expect(rows.call[1]?.failedAt).toBeNull();
+  expect(keysOf(post)).toEqual([`1-${old.getTime()}`, `2-${old.getTime()}`]);
+});
+
+test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
+  const { rows, row, post, load, audited } = fixture();
+  vi.stubEnv("TEST_WEBHOOK_URL", "");
+  rows.call.push(row(1), row(2));
+  post.mockResolvedValue(200);
+  const { sendDue, sendAgain, waitingCalls } = load();
+  await sendDue();
+  const said = [{ action: "calls waiting", details: { target: "test" } }];
+  expect(audited).toEqual(said);
+  // Not given up: Send again leaves it waiting, and says nothing.
+  for (const call of [1, 2]) sendAgain({ role: "admin" }, { call });
+  expect(waitingCalls("test")).toBe(2);
+  expect(waitingCalls("other")).toBe(0);
+  // Looked at again every ten minutes, a later call among them: nothing more is said.
+  rows.call.push(row(3));
+  for (let i = 0; i < 3; i++) {
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await sendDue();
+  }
+  expect(audited).toEqual(said);
+  expect(waitingCalls("test")).toBe(3);
+  expect(post).not.toHaveBeenCalled();
+  // Set: they go, and none is counted. Unset again: a new line.
+  vi.stubEnv("TEST_WEBHOOK_URL", "https://example.test/hook");
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  await sendDue();
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(waitingCalls("test")).toBe(0);
+  vi.stubEnv("TEST_WEBHOOK_SECRET", "");
+  rows.call.push(row(4));
+  await sendDue();
+  expect(audited.filter((l) => (l as { action: string }).action === "calls waiting")).toHaveLength(
+    2,
+  );
+});
+
+test("a target is sent only the entries its limits name, by the limits of each try", async () => {
+  const f = fixture();
+  const call = (id: number, mark: string, at = "2027-01-05T08:00:00.000Z") => ({
+    ...f.row(id),
+    entry: "told",
+    model: "Case",
+    body: JSON.stringify({ event: "told", at, record: { id }, mark }),
+  });
+  f.post.mockResolvedValue(200);
+  const kit = f.load();
+  vi.stubEnv("TEST_WEBHOOK_ONLY", "aa");
+  f.rows.call.push(call(1, "aa"), call(2, "bb"), { ...f.row(3), entry: "tell", model: null });
+  expect(await kit.sendDue()).toBe(1);
+  // What went is what was queued, to the byte.
+  expect(f.post.mock.calls.map((c) => c[2])).toEqual([call(1, "aa").body]);
+  expect(f.rows.call.map((c) => [Boolean(c.sentAt), Boolean(c.failedAt)])).toEqual([
+    [true, false],
+    [false, true],
+    [false, true],
+  ]);
+  expect(f.audited.slice(1)).toMatchObject(
+    [
+      { action: "call not made", details: { outgoing: "told", call: 2 } },
+      { action: "call not made", details: { outgoing: "tell", call: 3 } },
+    ].map((line) => ({
+      ...line,
+      details: { ...line.details, error: expect.stringMatching(/^Not sent: /) },
+    })),
+  );
+  // One that failed under a wider limit is held to the one of its next try.
+  f.post.mockRejectedValueOnce(new Error("offline"));
+  f.rows.call.push(call(4, "aa"));
+  expect(await kit.sendDue()).toBe(0);
+  vi.stubEnv("TEST_WEBHOOK_ONLY", "cc");
+  vi.advanceTimersByTime(61_000);
+  expect(await kit.sendDue()).toBe(0);
+  expect(f.rows.call[3]?.failedAt).toBeDefined();
+  expect(f.post).toHaveBeenCalledTimes(2);
+  // "Send again" makes the row new, not what happened: SINCE goes by the call's own time.
+  vi.stubEnv("TEST_WEBHOOK_ONLY", undefined);
+  vi.stubEnv("TEST_WEBHOOK_SINCE", "2027-01-05T09:00:00Z");
+  f.rows.call.push(call(5, "aa"), call(6, "aa", "2027-01-05T09:00:00.000Z"));
+  expect(await kit.sendDue()).toBe(1);
+  expect(f.rows.call.slice(4).map((c) => Boolean(c.sentAt))).toEqual([false, true]);
 });
 
 for (const kind of ["mail", "call"] as const) {
@@ -316,4 +542,156 @@ test("worked-out values a mail names: written as the page writes them; one with 
       ],
     ]),
   ).toThrow(new Conflict("full"));
+});
+
+// T4652: a visitor's message, whose mail server repeats the address and the words it refuses.
+const written = {
+  to: "owner@shop.example",
+  replyTo: '"Karin" <karin@home.example>',
+  subject: "About “Porch”",
+  text: "Karin (karin@home.example) wrote: paint our porch",
+};
+const echoes = () =>
+  Object.assign(new Error(`554 refused karin@home.example: ${written.text}`), {
+    code: "EMESSAGE",
+    responseCode: 554,
+    response: `554 ${written.text}`,
+  });
+
+test("a contact form's mail that is refused, tried again and given up says only the server's codes", async () => {
+  const f = fixture();
+  f.sendMail.mockImplementation(async () => {
+    throw echoes();
+  });
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  await vi.advanceTimersByTimeAsync(0);
+  const [row] = f.rows.mail;
+  expect(row).toMatchObject({ entry: ":contact", tries: 1, error: "EMESSAGE 554" });
+  const first = {
+    action: "mail not sent yet",
+    model: "Enquiry",
+    record: 40,
+    details: { outgoing: ":contact", email: "owner@shop.example" },
+  };
+  expect(f.audited).toEqual([first]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await f.load().sendDue();
+  expect(row).toMatchObject({ tries: 2, error: "EMESSAGE 554" });
+  await vi.advanceTimersByTimeAsync(24 * 3600_000);
+  await f.load().sendDue();
+  expect(row?.failedAt).toBeInstanceOf(Date);
+  expect(f.audited).toEqual([
+    first,
+    {
+      action: "mail not sent",
+      model: "Enquiry",
+      record: 40,
+      details: {
+        outgoing: ":contact",
+        email: "owner@shop.example",
+        mail: 90,
+        error: "EMESSAGE 554",
+      },
+    },
+  ]);
+  expect(f.log.warn).toHaveBeenCalledTimes(3);
+  expect(
+    JSON.stringify([row?.error, f.audited, f.log.warn.mock.calls, f.log.error.mock.calls]),
+  ).not.toMatch(/karin|porch/i);
+});
+
+test("a contact form's mail that went keeps no copy of what the visitor wrote; another mail keeps its text", async () => {
+  const f = fixture();
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  f.rows.mail.push({ ...f.row(2), entry: "projectMade", text: "A project was made" });
+  await vi.advanceTimersByTimeAsync(0);
+  const [contact, other] = f.rows.mail;
+  expect(f.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: written.text }));
+  expect(contact?.sentAt).toBeInstanceOf(Date);
+  expect(contact).toMatchObject({ text: "", replyTo: null });
+  expect(other).toMatchObject({ text: "A project was made" });
+});
+
+test.each([
+  ['"Support@Acme" <support@acme.example>', "acme.example"],
+  ["Acme <support@acme.example>", "acme.example"],
+  ["support@acme.example (Support@Work)", "acme.example"],
+  ['"<a@b.example>" <support@acme.example>', "acme.example"],
+  [undefined, "localhost"],
+])(
+  "a thread mail's id is at the domain of the address, whatever the name in MAIL_FROM: %s",
+  async (from, domain) => {
+    vi.stubEnv("MAIL_FROM", from);
+    const f = fixture();
+    const kit = f.load();
+    const keep = vi.fn();
+    const thread = { tag: "[Acme #1]", references: ["<first@acme.example>"], keep };
+    const happening = { entry: "replied", model: "Request", record: 1, subject: "Re", fields: [] };
+    const to = [{ id: "u1", email: "ada@example.com" }];
+    expect(kit.queueMail(kit.db, null, { ...happening, thread }, to, true)).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const id = keep.mock.calls[0]?.[0] as string;
+    expect(id).toMatch(/^<[0-9a-f-]{36}@[a-z.]+>$/);
+    expect(id.endsWith(`@${domain}>`)).toBe(true);
+    // The one kept for the thread is the one the mail goes out with.
+    expect(f.rows.mail[0]).toMatchObject({ messageId: id });
+    expect(f.sendMail).toHaveBeenCalledWith(expect.objectContaining({ messageId: id }));
+  },
+);
+
+test("an outgoing entry called contact keeps its mail as any other, beside a contact form's", async () => {
+  // The spec takes the one name and refuses the form's own.
+  const named = (name: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Shop }\nmodels: { Contact: { fields: { name: string! } } }\noutgoing:\n  "${name}": { when: Contact created, to: mail, recipient: owner }\n`,
+    }).diagnostics.filter((d) => d.severity === "error");
+  expect(named("contact")).toEqual([]);
+  expect(named(":contact").map((d) => d.code)).toEqual(["invalid-name"]);
+  const f = fixture();
+  const own = { text: "A contact was added", replyTo: "desk@shop.example" };
+  f.rows.mail.push({ ...f.row(2), entry: "contact", ...own });
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  await vi.advanceTimersByTimeAsync(0);
+  const [entry, form] = f.rows.mail;
+  expect(entry?.sentAt).toBeInstanceOf(Date);
+  expect(entry).toMatchObject(own);
+  expect(form?.sentAt).toBeInstanceOf(Date);
+  expect(form).toMatchObject({ text: "", replyTo: null });
+});
+
+test("a mail an older version queued as contact is sent, keeps its text and says only codes", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "contact", text: written.text });
+  f.sendMail.mockImplementationOnce(async () => {
+    throw echoes();
+  });
+  await f.load().sendDue();
+  expect(f.rows.mail[0]).toMatchObject({ tries: 1, error: "EMESSAGE 554" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  await f.load().sendDue();
+  expect(f.rows.mail[0]?.sentAt).toBeInstanceOf(Date);
+  expect(f.rows.mail[0]).toMatchObject({ text: written.text });
+});
+
+test("a contact form's mail whose result cannot be recorded says only the database's code", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: ":contact" });
+  f.storage.failures = 10;
+  f.storage.words = "params: karin@home.example, paint our porch";
+  const sending = f.load().sendDue();
+  await vi.advanceTimersByTimeAsync(200_000);
+  await sending;
+  expect(f.rows.mail[0]?.error).toBe("The result was not recorded: SQLITE_BUSY");
+  const said = f.log.error.mock.calls.map(([line, values]) => `${line} ${values?.error}`).join();
+  expect(said).toContain("SQLITE_BUSY");
+  expect(JSON.stringify(f.audited) + said).not.toMatch(/karin|porch/i);
+});
+
+test("any other mail keeps the mail server's words, for the app's administrator", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "projectMade" });
+  f.sendMail.mockRejectedValueOnce(new Error("550 no such user"));
+  await f.load().sendDue();
+  expect(f.rows.mail[0]?.error).toBe("550 no such user");
 });

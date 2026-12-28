@@ -7,6 +7,7 @@ import { git } from "./git.js";
 
 const TOOLS = [
   ".smithable/files.json",
+  ".smithable/custom-code.json",
   ".smithable/oplog.jsonl",
   "smithable.lock",
   "pnpm-lock.yaml",

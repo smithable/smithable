@@ -1,0 +1,8 @@
+id: mail-failure-shown-at-once
+title: A mail that could not be sent was not shown until a day of retries had passed.
+severity: fix
+exposure: An enquiry's mail could fail without the owner knowing for a day.
+introduced: unknown
+affects:
+  kit: [src/kit/outgoing.server.ts]
+migration: none

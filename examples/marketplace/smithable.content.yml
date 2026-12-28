@@ -1,5 +1,6 @@
 # What visitors read. Derived from names when not given here.
 smithableContent: 0.1
+logo: { src: images/logo.webp, alt: "Torget's monogram, a letter T", generated: true }
 
 models:
   Item:
@@ -10,6 +11,13 @@ models:
       place: { label: Where }
 
 pages:
+  privacy:
+    operator:
+      name: Torget
+      address: Torggatan 9, 22100 Mariehamn
+      email: owner@torget.example
+      country: Åland, Finland
+      hosting: in the EU
   catalog:
     title: For sale
     subtitle: Second-hand things from people nearby.
@@ -25,8 +33,9 @@ pages:
       secondButton: Sell something
       image:
         src: images/hero.webp
-        alt: An outdoor market with stalls of vegetables and flowers
+        alt: "A drawing of second-hand things: a chair, a lamp, a bicycle, books, a record player, a teapot and a basket"
         generated: true
+        kind: ai-drawn
     latest:
       eyebrow: Near you
       title: Like new
@@ -34,4 +43,9 @@ pages:
       title: A second home for good things
       text: "A useful object can have more than one chapter. Meet people nearby, look closely at the details and pass on something you no longer need.\n\nClear pictures and an honest description help the next person choose with confidence."
       caption: Find something useful in your neighbourhood.
+      image:
+        src: images/hero.webp
+        alt: "A drawing of second-hand things: a chair, a lamp, a bicycle, books, a record player, a teapot and a basket"
+        generated: true
+        kind: ai-drawn
       button: Explore the market

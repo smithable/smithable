@@ -116,3 +116,12 @@ test("the file's shape: a list of mappings, each with the three keys, the answer
   ]);
   expect(ask("# none yet\n").asks).toEqual([]);
 });
+
+test("a quote left open is reported where it opens, in one line of text", () => {
+  const { diagnostics } = ask(
+    '- role: operator\n  expects: { kind: Component, answer: names }\n  question: "Is anything down?\n- role: admin\n',
+  );
+  expect(diagnostics).toMatchObject([
+    { code: "yaml", line: 3, column: 13, message: 'Missing closing "quote' },
+  ]);
+});

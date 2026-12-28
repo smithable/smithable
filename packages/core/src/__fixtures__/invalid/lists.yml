@@ -37,7 +37,7 @@ pages:
     contact: { to: owner, keep: Ask }         # expect: invalid-value
   nobody:
     crud: Item
-    contact: { keep: Tag }                    # expect: missing-key
+    contact: { keep: Tag }                    # expect: invalid-value
   home:
     route: /
     landing:

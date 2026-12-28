@@ -118,6 +118,21 @@ pages:
     index,
   });
   expect(content(drafted["smithable.content.yml"] ?? "")).toEqual([]);
+  // A slot whose file cannot be fetched is told as missed, not as filled (T2340).
+  let misses: { hero: boolean } | undefined;
+  await addLibraryPictures({
+    description: "a café with its menu",
+    ir,
+    files: { "smithable.content.yml": "smithableContent: 0.1\n" },
+    io: { out: () => {}, err: () => {} } as never,
+    fetchFn: async (url) =>
+      String(url).includes("cafe") ? new Response("", { status: 404 }) : fakeFetch(url),
+    index,
+    onPicked: (picked) => {
+      misses = picked.misses;
+    },
+  });
+  expect(misses?.hero).toBe(true);
   expect(out.join("")).toContain("Pictures from the Smithable image library");
   const dir = temp();
   writePictures(dir, written);
@@ -223,6 +238,35 @@ test("a model with drafted records gets its own pictures, named in its sample fi
   });
 });
 
+test("samplesOnly, as a website build asks: the drafted record gets its picture, hero and mark stay the site's (T2355)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Kaffe }\nmodels:\n  Dish:\n    fields: { name: string!, photo: picture }\npages:\n  home: { route: /, landing: { hero: { button: menu } } }\n  menu: { crud: Dish }\n",
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  const content = "smithableContent: 0.1\n";
+  const files: Record<string, string> = { "smithable.content.yml": content };
+  const written = await addLibraryPictures({
+    description: "a café with its menu",
+    ir,
+    samplesOnly: true,
+    drafted: new Set(["Dish"]),
+    files,
+    io: { out: () => {}, err: () => {} } as never,
+    fetchFn: fakeFetch,
+    index,
+  });
+  expect(written.map((w) => w.file)).toEqual(["samples/dish-1.webp"]);
+  // The drafted record names its picture (T2639).
+  const samples = sampleFiles({ Dish: [{ name: "Fish soup" }] }, ir, written);
+  expect(validateSamples(samples, ir).diagnostics).toEqual([]);
+  expect(validateSamples(samples, ir).samples.Dish?.[0]?.photo).toMatchObject({
+    picture: "dish-1.webp",
+  });
+  // No library hero or logo goes into the content: the site's own stay.
+  expect(files["smithable.content.yml"]).toBe(content);
+});
+
 test("an app whose records have no pictures gets no sample pictures, only its hero", async () => {
   const ir = validateSpec({
     path: "smithable.yml",
@@ -238,6 +282,98 @@ test("an app whose records have no pictures gets no sample pictures, only its he
     index,
   });
   expect(written.map((w) => w.file)).toEqual(["hero.webp"]);
+});
+
+test("a hero is a picture that fits, or none: no picture stands in, for a site or an app (T3205, T3238)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Harbour }\nmodels:\n  Visit: { fields: { name: string! } }\npages:\n  home: { route: /, landing: { hero: { button: visits } } }\n  visits: { crud: Visit }\n",
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  const calm = {
+    id: "hero-abstract-calm-b",
+    kind: "hero",
+    url: "https://x/hero/hero-abstract-calm-b.webp",
+    alt: "Soft light through curtains",
+    tags: ["hero", "abstract", "calm"],
+  };
+  // Every file, so that nothing of a picture that was not taken is written anywhere.
+  const untouched = { "smithable.content.yml": "smithableContent: 0.1\n" };
+  const place = async (options: {
+    description: string;
+    website?: boolean;
+    heroSubject?: string;
+  }) => {
+    const files: Record<string, string> = { ...untouched };
+    const out: string[] = [];
+    const written = await addLibraryPictures({
+      ...options,
+      ir,
+      files,
+      io: { out: (s: string) => out.push(s), err: (s: string) => out.push(s) } as never,
+      fetchFn: fakeFetch,
+      index: [...index, calm],
+    });
+    return { written, files, out: out.join("") };
+  };
+  // A sample site whose subject no picture's tags say, and one with no subject at all: plain.
+  for (const heroSubject of ["Haircut", ""]) {
+    const plain = await place({ description: "Book a haircut", website: true, heroSubject });
+    expect(plain.written).toEqual([]);
+    expect(plain.files).toEqual(untouched);
+    expect(plain.out).toContain("none that shows this site's subject");
+    expect(calls.filter((u) => u.endsWith(".webp"))).toEqual([]);
+  }
+  // A subject a picture's own tags say: that picture, with its own alt.
+  const fits = await place({ description: "Book a table", website: true, heroSubject: "Café" });
+  expect(fits.written.map((w) => [w.file, w.alt])).toEqual([["hero.webp", "A café"]]);
+  expect(fits.files["smithable.content.yml"]).toContain("alt: A café");
+  // A full import ranks by the site's own words; with none that fits it is plain too.
+  const full = await place({ description: "Quarterly compliance filings", website: true });
+  expect(full.written).toEqual([]);
+  expect(full.files).toEqual(untouched);
+  expect((await place({ description: "Our café", website: true })).written[0]?.alt).toBe("A café");
+  // An app from a starter or from free text: plain too when nothing fits, and the line says why.
+  const app = await place({ description: "Quarterly compliance filings" });
+  expect(app.written).toEqual([]);
+  expect(app.files).toEqual(untouched);
+  expect(app.out).toContain("none that shows this app's subject");
+  expect((await place({ description: "Our café" })).written[0]?.alt).toBe("A café");
+});
+
+test("an app with picture fields where no sample fits: the line names its records, not 'no picture fields' (T3250)", async () => {
+  const run = async (text: string, samplesOnly?: boolean) => {
+    const ir = validateSpec({ path: "smithable.yml", text }).ir;
+    if (!ir) throw new Error("invalid");
+    const out: string[] = [];
+    const written = await addLibraryPictures({
+      description: "Quarterly compliance filings",
+      ir,
+      ...(samplesOnly ? { samplesOnly } : {}),
+      files: { "smithable.content.yml": "smithableContent: 0.1\n" },
+      io: { out: (s: string) => out.push(s), err: (s: string) => out.push(s) } as never,
+      fetchFn: fakeFetch,
+      index,
+    });
+    return { written, out: out.join("") };
+  };
+  const filing =
+    "smithable: 0.1\napp: { name: Filings }\nmodels:\n  Filing:\n    fields: { title: string!, scan: picture }\npages:\n";
+  const plain = await run(`${filing}  filings: { crud: Filing }\n`);
+  expect(plain.written).toEqual([]);
+  expect(plain.out).toBe(
+    "No pictures: the Smithable image library has none that fits this app's Filing records.\n",
+  );
+  // samplesOnly with a landing hero: the hero is the site's own, so its miss is not the reason;
+  // the records' is.
+  const site = await run(
+    `${filing}  home: { route: /, landing: { hero: { button: filings } } }\n  filings: { crud: Filing }\n`,
+    true,
+  );
+  expect(site.written).toEqual([]);
+  expect(site.out).toBe(
+    "No pictures: the Smithable image library has none that fits this app's Filing records.\n",
+  );
 });
 
 test("an app with no picture fields and no hero wants no pictures, and the line says so", async () => {

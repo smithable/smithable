@@ -1,9 +1,14 @@
 import { expect, test } from "vitest";
 import type { ReleaseReview } from "./api";
 import {
+  brokenRules,
   checksPassed,
   needsLook,
+  newlyBroken,
+  openItems,
+  publishLabel,
   releaseProgress,
+  reviewNextLabel,
   reviewSections,
   trustedRelease,
 } from "./release-review";
@@ -36,6 +41,85 @@ function fixture(): ReleaseReview {
     verifiedRestore: "2026-11-14",
   };
 }
+
+test("own code that uses what it may not is an open item, first in the list", () => {
+  const stopped = { ...fixture(), ownCode: ["src/custom/a.ts:1 uses #/db."] };
+  expect(reviewSections(stopped)[0]).toMatchObject({
+    id: "own-code",
+    title: "Your own code",
+    state: "needs-look",
+  });
+  expect(needsLook(stopped)).toBe(needsLook(fixture()) + 1);
+  expect(openItems(stopped)[0]?.lines).toEqual(stopped.ownCode);
+  for (const ownCode of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(ownCode ? { ownCode } : {}) }).some(
+        (s) => s.id === "own-code",
+      ),
+    ).toBe(false);
+});
+
+test("the owner's own files are named, and never hold up publishing", () => {
+  const some = { ...fixture(), ownFiles: ["src/custom/a.ts", "src/custom/b.ts"] };
+  expect(reviewSections(some).find((s) => s.id === "own-files")).toMatchObject({
+    state: "suggestion",
+    summary: "2 files are outside the check by your choice",
+  });
+  expect(needsLook(some)).toBe(needsLook(fixture()));
+  for (const ownFiles of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(ownFiles ? { ownFiles } : {}) }).some(
+        (s) => s.id === "own-files",
+      ),
+    ).toBe(false);
+});
+
+test("names an upgrade left are told, on the hosted service too, and are no open item", () => {
+  const some = { ...fixture(), leftNames: ["Client (once Customer)"] };
+  for (const hosted of [false, true]) {
+    expect(reviewSections(some, { hosted }).find((s) => s.id === "left-names")).toMatchObject({
+      state: "suggestion",
+      summary: "some history stayed under an old name",
+    });
+    expect(needsLook(some, { hosted })).toBe(needsLook(fixture(), { hosted }));
+  }
+  for (const leftNames of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(leftNames ? { leftNames } : {}) }).some(
+        (s) => s.id === "left-names",
+      ),
+    ).toBe(false);
+});
+
+test("a kept rule is told as it stands, and never holds up publishing", () => {
+  const at = (state: string) => {
+    const rules = [{ rule: "late", asked: "Not after.", state, says: "It could." }];
+    const kept = { id: "kept", kind: "unit", state, says: "It could.", evidence: { rules } };
+    return { ...fixture(), kept } as unknown as ReleaseReview;
+  };
+  const part = (state: string) => reviewSections(at(state)).find((s) => s.id === "kept");
+  expect(part("passed")).toMatchObject({ state: "fine", summary: "still as you confirmed" });
+  expect(part("not-configured")).toBeUndefined();
+  for (const state of ["failed", "inconclusive", "not-run"]) {
+    expect(part(state)?.state).toBe("suggestion");
+    expect(needsLook(at(state))).toBe(needsLook(fixture()));
+  }
+  // Only one that does not hold asks once more.
+  expect(brokenRules(at("failed"))).toEqual([{ rule: "late", line: "“Not after.” It could." }]);
+  for (const state of ["passed", "inconclusive", "not-run"])
+    expect(brokenRules(at(state))).toEqual([]);
+  expect(brokenRules(fixture())).toEqual([]);
+  // A failure whose rules cannot be read still asks, in the check's own words.
+  const bare = at("failed");
+  if (bare.kept) bare.kept.evidence = undefined as never;
+  expect(brokenRules(bare)).toEqual([{ rule: "", line: "It could." }]);
+  // A yes is only to what it was shown with.
+  expect(newlyBroken(at("failed"), [])).toBe(true);
+  expect(newlyBroken(at("failed"), brokenRules(at("failed")))).toBe(false);
+  expect(newlyBroken(at("not-run"), [])).toBe(false);
+  // Another rule told in the very same words is another rule.
+  expect(newlyBroken(at("failed"), [{ rule: "other", line: "“Not after.” It could." }])).toBe(true);
+});
 
 test("current evidence keeps fine and unchanged sections quiet, with zero attention count", () => {
   const review = fixture();
@@ -203,4 +287,34 @@ test("pictures an AI made are a suggestion: shown, never counted, publishing sta
   expect(needsLook(review)).toBe(0);
   expect(needsLook(review, { hosted: true })).toBe(0);
   expect(reviewSections(fixture()).find((s) => s.id === "pictures")).toBeUndefined();
+});
+
+test("the owner's Review names no migrations", () => {
+  const review = fixture();
+  for (const migrations of [[], ["New kind of record: Note."]])
+    for (const comparison of ["available", "unavailable"] as const) {
+      const section = reviewSections({ ...review, migrations, comparison }).find(
+        (s) => s.id === "migrations",
+      );
+      expect(`${section?.title} ${section?.summary}`).not.toMatch(/migration|model/i);
+    }
+});
+
+test("the way to publishing says how many items are open, and lists the access lines (T4772)", () => {
+  const review = {
+    ...fixture(),
+    warnings: ["The staff role can open the users page."],
+    privacy: [],
+  };
+  const open = openItems(review, { hosted: true });
+  expect(open.map((item) => item.title)).toEqual(["Broad access", "Privacy page"]);
+  expect(open[0]?.lines).toEqual(review.warnings);
+  // What may be lost is said in its own words, not only that the records changed.
+  const removed = { ...fixture(), migrations: ["Removed field Customer.note."] };
+  expect(openItems(removed, { hosted: true })[0]?.lines).toEqual(removed.migrations);
+  expect(publishLabel(open.length)).toBe("Continue to publishing, 2 items open");
+  expect(publishLabel(1)).toBe("Continue to publishing, 1 item open");
+  expect(publishLabel(0)).toBe("Continue to publishing");
+  expect(reviewNextLabel(open.length)).toBe("Next: confirm, 2 items open");
+  expect(reviewNextLabel(0)).toBe("Next: confirm");
 });

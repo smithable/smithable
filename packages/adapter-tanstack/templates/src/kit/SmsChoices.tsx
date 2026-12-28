@@ -2,6 +2,7 @@
 // gives their own number, types back the code texted to it, and turns on each text they want;
 // nobody sets a number or turns a text on for someone else. Removing the number ends them all.
 import { useEffect, useState } from "react";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface SmsApi {
@@ -37,7 +38,7 @@ export function SmsChoices({ api }: { api: SmsApi }) {
     try {
       await work();
     } catch (error) {
-      setProblem((error as Error).message);
+      setProblem(refusalText(error, w.tryAgain));
     }
   };
   return (

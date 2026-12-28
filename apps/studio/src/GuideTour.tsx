@@ -5,8 +5,9 @@
 // stop scrolls its window into view (A 172). A stop whose place is not on the screen is left out,
 // except the preview, which is brought on screen (onStop). After "Ask me", Smith offers to show one
 // change made three ways (§12.5, `shown`).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { doneKey, SHOWN, type Stop } from "./guide";
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { SHOWN, type Stop } from "./guide";
+import { keptOrAnew, lookInPane } from "./open-latest";
 import { Button } from "./ui";
 
 const CARD = { width: 300, height: 170, gap: 10 };
@@ -73,8 +74,8 @@ export interface ShownChange {
   apply: () => Promise<boolean>;
   /** No code at the kind of record, the new field's row lit. */
   byHand: () => void;
-  /** Code at the field's line. */
-  inCode: () => void;
+  /** Code at the field's line; absent with Code mode off, when the tour has no Code step. */
+  inCode?: () => void;
   /** Kept or undone; the manual view closes and the preview is in front. */
   end: (keep: boolean) => void;
   /** Where each step's place is on the screen. */
@@ -86,7 +87,7 @@ type Shown = "offer" | "smith" | "byHand" | "code" | "end";
 const firstSentence = (text: string) => text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text;
 
 export function Guide({
-  app,
+  skipRef,
   active = true,
   stops: tour,
   onEnd,
@@ -96,12 +97,12 @@ export function Guide({
   cards = true,
   shown: offer,
 }: {
-  app: string;
+  skipRef: Ref<() => void>;
   /** Closed while the person edits; the tour's stop and shown-change state stay here. */
   active?: boolean;
   /** The tour of the view's open sub-tab (guide.ts). */
   stops: Stop[];
-  onEnd: () => void;
+  onEnd: (completed: boolean) => void;
   /** Each stop as it opens, so a place that is not shown (the preview) can be. */
   onStop?: (anchor: string) => void;
   /** Where the stop's place is on the screen, as it is measured: Smith's panel moves off it. */
@@ -118,12 +119,14 @@ export function Guide({
   const [stops, setStops] = useState<{ stop: Stop; element: HTMLElement }[]>([]);
   const [at, setAt] = useState(0);
   const [box, setBox] = useState<DOMRect>();
+  const [litAt, setLitAt] = useState<string>();
   // The shown change's step, while it runs, and its place once found.
   const [step, setStep] = useState<Shown>();
   const [stepPlace, setStepPlace] = useState<HTMLElement>();
   const offered = useRef(false);
   // Smith's change is being made: Esc and Next wait for it (no Undo of nothing, no field left).
   const applying = useRef(false);
+  const skipAfterApply = useRef<() => void>(undefined);
   // The shown change as it was offered: Studio makes it anew each render, and once its field is
   // added the next kind of record without one would be the one named.
   const [shown, setShown] = useState<ShownChange>();
@@ -131,18 +134,25 @@ export function Guide({
   // Back to where the person was when the tour ends.
   const before = useRef<Element | null>(null);
 
-  const end = () => {
-    try {
-      localStorage.setItem(doneKey(app), "1");
-    } catch {
-      // Without storage the tour may show again next time; nothing else depends on it.
-    }
+  const close = (completed: boolean) => {
     asLine?.(undefined);
     (before.current as HTMLElement | null)?.focus?.();
-    onEnd();
+    onEnd(completed);
   };
+  const end = () => close(true);
+  const skip = (completed: boolean) => {
+    if (applying.current) {
+      skipAfterApply.current = () => close(completed);
+      return;
+    }
+    if (step && step !== "offer") shown?.end(false);
+    close(completed);
+  };
+  useImperativeHandle(skipRef, () => () => skip(true));
+  const abort = useRef(() => skip(false));
+  abort.current = () => skip(false);
   const onward = () => (at === stops.length - 1 ? end() : setAt(at + 1));
-  // Ask me's Next offers one change shown three ways, once: that stop is not the end yet.
+  // Ask me's Next offers one change shown by Smith and by hand (and in Code with Code mode on), once: that stop is not the end yet.
   const offers = current?.stop.anchor === "change" && !!offer && !offered.current;
   const next = () => {
     if (offers) {
@@ -173,7 +183,7 @@ export function Guide({
         timer = setTimeout(look, 100);
         return;
       }
-      if (found.length === 0) return end();
+      if (found.length === 0) return abort.current();
       setStops(found);
       const kept = found.findIndex(({ stop }) => stop.anchor === anchor);
       setAt(kept < 0 ? Math.min(at, found.length - 1) : kept);
@@ -188,15 +198,11 @@ export function Guide({
   useEffect(() => {
     setStepPlace(undefined);
     if (!active || !step || step === "offer" || step === "end" || !shown) return;
-    let tries = 0;
-    const look = () => {
-      const found = document.querySelector<HTMLElement>(shown.places[step]);
-      const seen = found?.getBoundingClientRect();
-      if (found && seen && seen.width > 0) return setStepPlace(found);
-      if (tries++ < 50) timer = setTimeout(look, 100);
+    const find = () => {
+      const place = document.querySelector<HTMLElement>(shown.places[step]);
+      return place && place.getBoundingClientRect().width > 0 ? place : undefined;
     };
-    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(look, 150);
-    return () => clearTimeout(timer);
+    return lookInPane(find, setStepPlace, () => abort.current());
   }, [active, step, shown]);
 
   // A step of the shown change is lit at its own place once found; the offer and the end at the
@@ -208,24 +214,45 @@ export function Guide({
   useLayoutEffect(() => {
     if (!active) {
       setBox(undefined);
+      setLitAt(undefined);
       return;
     }
-    if (!current) return;
+    if (!current || (own && !place)) return;
     if (!step) onStop?.(current.stop.anchor);
     // Visiting Code replaces No code's DOM. Resolve each stop again rather than measuring
     // the disconnected element found when the tour started.
-    const locate = () =>
-      own ? place : document.querySelector<HTMLElement>(`[data-guide="${current.stop.anchor}"]`);
-    locate()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // A step's own place too: No code makes its form anew as it opens a part, and the row found
+    // just before that is gone while its new one is on the screen.
+    const query = () =>
+      document.querySelector<HTMLElement>(
+        (own && shown?.places[step]) || `[data-guide="${current.stop.anchor}"]`,
+      ) ?? undefined;
+    const show = (it?: HTMLElement) => it?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const locate = own ? keptOrAnew(place, query, show) : query;
+    show(locate());
     const anchor = own ? `shown-${step}` : current.stop.anchor;
     let frame: number;
     let previous: DOMRect | undefined;
+    let lastVisible = performance.now();
     const measure = () => {
-      frame = requestAnimationFrame(measure);
       const target = locate();
-      if (!target?.isConnected) return;
-      const now = target.getBoundingClientRect();
-      if (!now.width || !now.height) return;
+      const now = target?.isConnected ? target.getBoundingClientRect() : undefined;
+      const at = performance.now();
+      if (
+        !now?.width ||
+        !now.height ||
+        now.bottom <= 0 ||
+        now.right <= 0 ||
+        now.top >= window.innerHeight ||
+        now.left >= window.innerWidth
+      ) {
+        // Changing windows can briefly hide the next place.
+        if (at - lastVisible >= 1500) abort.current();
+        else frame = requestAnimationFrame(measure);
+        return;
+      }
+      lastVisible = at;
+      frame = requestAnimationFrame(measure);
       if (
         previous &&
         now.x === previous.x &&
@@ -236,6 +263,7 @@ export function Guide({
         return;
       previous = now;
       setBox(now);
+      setLitAt(anchor);
       onPlace?.(anchor, now);
     };
     measure();
@@ -264,6 +292,12 @@ export function Guide({
                 applying.current = true;
                 void shown?.apply().then((ok) => {
                   applying.current = false;
+                  if (skipAfterApply.current) {
+                    if (ok) shown.end(false);
+                    skipAfterApply.current();
+                    skipAfterApply.current = undefined;
+                    return;
+                  }
                   if (ok) setStep("smith");
                   else {
                     setStep(undefined);
@@ -293,7 +327,17 @@ export function Guide({
               },
             ]
           : step === "byHand"
-            ? [{ label: "Next", main: true, act: () => (shown?.inCode(), setStep("code")) }]
+            ? [
+                {
+                  label: "Next",
+                  main: true,
+                  act: () => {
+                    if (!shown?.inCode) return setStep("end");
+                    shown.inCode();
+                    setStep("code");
+                  },
+                },
+              ]
             : step === "code"
               ? [{ label: "Next", main: true, act: () => setStep("end") }]
               : step === "end"
@@ -342,14 +386,29 @@ export function Guide({
   }, [active]);
 
   if (!active || !box || !line) return null;
-  const lit = own ? `shown-${step}` : current?.stop.anchor;
+  // Named for the place the ring was last measured at, so a step whose place is not on screen
+  // never says it is lit.
+  const lit = litAt;
+  // The frame, 4 px out from its place but never off the window. It lies above Smith's panel, docked
+  // or floating (z-50), which would else hide the side next to it; it takes no clicks.
+  const frame = {
+    top: Math.max(box.top - 4, 0),
+    left: Math.max(box.left - 4, 0),
+    right: Math.min(box.right + 4, document.documentElement.clientWidth),
+    bottom: Math.min(box.bottom + 4, document.documentElement.clientHeight),
+  };
   const ring = (
     <div
       key={lit}
       aria-hidden
       data-guide-lit={lit}
-      className="guide-lit pointer-events-none fixed z-[45] rounded-md ring-2 ring-accent"
-      style={{ top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8 }}
+      className="guide-lit pointer-events-none fixed z-[52] rounded-md ring-2 ring-inset ring-accent"
+      style={{
+        top: frame.top,
+        left: frame.left,
+        width: frame.right - frame.left,
+        height: frame.bottom - frame.top,
+      }}
     />
   );
   // A phone: the place lit, nothing dimmed; Smith's line says the stop.

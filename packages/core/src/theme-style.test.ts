@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { BUILT_IN_THEMES, parseTheme } from "./theme.js";
+import { builtInThemes, parseTheme } from "./theme.js";
 import { themeFit } from "./theme-fit.js";
-import { DEFAULT_STYLE } from "./theme-style.js";
+import { DEFAULT_STYLE, themeFaces } from "./theme-style.js";
 
 const colors = `light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }
 dark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }
@@ -28,7 +28,14 @@ tables: { numbers: tabular, rows: zebra }
   expect(theme?.font).toBe("Source Sans 3");
   expect(theme?.style).toEqual({
     headingFont: "Fraunces",
-    headings: { weight: 600, tracking: "normal", scale: "large", case: "none", align: "center" },
+    headings: {
+      weight: 600,
+      tracking: "normal",
+      scale: "large",
+      case: "none",
+      align: "center",
+      leading: "regular",
+    },
     labels: { case: "none", tracking: "normal" },
     surfaces: { cards: "flat", sections: "open", dividers: "light", bands: "soft" },
     buttons: { shape: "pill", weight: "bold" },
@@ -56,6 +63,11 @@ test("fonts from the list only, values from their sets, and no tight capitals", 
   );
   expect(codes("surfaces: { cards: foggy }\n")).toContain("invalid-value");
   expect(codes("headings: { align: right }\n")).toContain("invalid-value");
+  // The display titles' line height, apart from body text (T3530): regular unless a theme says.
+  expect(read("headings: { leading: tight }\n").theme?.style.headings.leading).toBe("tight");
+  expect(read("headings: { scale: huge }\n").theme?.style.headings.leading).toBe("regular");
+  expect(codes("headings: { leading: 1.04 }\n")).toContain("expected-text");
+  expect(codes("headings: { leading: snug }\n")).toContain("invalid-value");
   expect(read("fonts: { body: Outfit }\n").theme?.font).toBe("Outfit");
   // A banded theme: every second landing section on the muted band; open is the default.
   expect(read("surfaces: { sections: banded }\n").theme?.style.surfaces.sections).toBe("banded");
@@ -68,7 +80,7 @@ test("fonts from the list only, values from their sets, and no tight capitals", 
 });
 
 test("the four presets carry their shapes as data", () => {
-  const style = (name: string) => BUILT_IN_THEMES.find((t) => t.name === name)?.style;
+  const style = (name: string) => builtInThemes().find((t) => t.name === name)?.style;
   expect(style("modern")).toEqual(DEFAULT_STYLE);
   expect(style("minimal")?.headings).toMatchObject({ weight: 600, tracking: "normal" });
   expect(style("playful")).toMatchObject({
@@ -92,11 +104,11 @@ test("the four presets carry their shapes as data", () => {
     "midnight",
     "craft",
   ])
-    expect(BUILT_IN_THEMES.find((t) => t.name === name)?.style, name).toEqual(DEFAULT_STYLE);
+    expect(builtInThemes().find((t) => t.name === name)?.style, name).toEqual(DEFAULT_STYLE);
 });
 
 test("the theme lab's three styles (§6) read with their fields, and none has an avoid", () => {
-  const theme = (name: string) => BUILT_IN_THEMES.find((t) => t.name === name);
+  const theme = (name: string) => builtInThemes().find((t) => t.name === name);
   expect(theme("restaurant")?.style).toMatchObject({
     headingFont: "Fraunces",
     headings: { weight: 600, scale: "large" },
@@ -204,6 +216,14 @@ test("look breadth (docs/design/look-breadth.md §2–3): the new faces and fiel
   expect(faint.diagnostics.map((d) => d.message)).toEqual(
     expect.arrayContaining([expect.stringContaining("glass card")]),
   );
+  // A theme in oklch colours is read in hex as it is parsed, so its glass is checked as well.
+  const oklch = parseTheme({
+    path: "themes/x.yml",
+    text: `smithableTheme: 0.1\nsurfaces: { cards: glass }\nlight: { primary: "oklch(0.5 0.1 150)", background: "oklch(0.2 0.01 150)", foreground: "oklch(0.95 0.01 150)", card: "oklch(0.98 0 0)" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+  });
+  expect(oklch.diagnostics.map((d) => d.message)).toEqual(
+    expect.arrayContaining([expect.stringContaining("on a glass card may be hard to read (1.1:1")]),
+  );
 });
 
 test("a one-mode theme (modes: light | dark) carries one block and fills the other", () => {
@@ -223,5 +243,36 @@ test("a one-mode theme (modes: light | dark) carries one block and fills the oth
   // A wrong word for modes is one error, and both blocks still read.
   expect(codes("modes: dusk\n")).toEqual(["invalid-value"]);
   expect(read("").theme?.modes).toBe("both");
-  for (const t of BUILT_IN_THEMES) expect(t.modes, t.name).toBe("both");
+  for (const t of builtInThemes()) expect(t.modes, t.name).toBe("both");
+});
+
+test("brand and cards are fonts of their own; unsaid, they take the headings' face (look-plugins.md §4)", () => {
+  const { theme, diagnostics } = read(
+    "fonts: { body: Inter, heading: Fraunces, brand: Bungee, cards: Oswald }\n",
+  );
+  expect(diagnostics).toEqual([]);
+  expect(theme?.style.brandFont).toBe("Bungee");
+  expect(theme?.style.cardsFont).toBe("Oswald");
+  const plain = read("fonts: { body: Inter, heading: Fraunces }\n").theme;
+  if (!plain) throw new Error("the plain theme did not parse");
+  expect(plain.style.brandFont).toBeUndefined();
+  expect(plain.style.cardsFont).toBeUndefined();
+  expect(themeFaces(plain.style, "Inter")).toEqual(["Inter", "Fraunces"]);
+  expect(codes("fonts: { brand: Comic Sans }\n")).toContain("invalid-value");
+});
+
+test("four faces at most in one theme: a fifth is refused with the reason", () => {
+  const five = read(
+    "fonts: { body: Inter, heading: Fraunces, labels: JetBrains Mono, brand: Bungee, cards: Oswald }\n",
+  );
+  expect(five.diagnostics.map((d) => d.message).join("\n")).toMatch(
+    /names 5 faces \(Inter, Fraunces, JetBrains Mono, Bungee, Oswald\); 4 at most, since each is a download/,
+  );
+  expect(five.theme).toBeUndefined();
+  // A role that names a face already shown counts once.
+  expect(
+    codes(
+      "fonts: { body: Inter, heading: Fraunces, labels: JetBrains Mono, brand: Bungee, cards: Fraunces }\n",
+    ),
+  ).toEqual([]);
 });

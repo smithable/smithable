@@ -75,6 +75,35 @@ test("the questions step picks a starter and asks at most three questions; a bad
   });
 });
 
+test("who sends a form is asked only where the description names one, and only the team alone counts", async () => {
+  const named = "Visitors browse the catalogue, and our volunteers submit the contact form.";
+  const team = { who: "our volunteers", side: "team" };
+  const read = async (description: string, senders?: unknown) => {
+    const requests: string[] = [];
+    const model = scripted([{ starter: "records", questions: [], senders }]);
+    const { complete } = model;
+    model.complete = (request) => {
+      requests.push(`${request.system}${JSON.stringify(request.schema)}`);
+      return complete(request);
+    };
+    const answer = await clarifyProject({ description, starters, providers: [model] });
+    return { asked: requests[0]?.includes('"senders"'), team: answer.teamSendsForm };
+  };
+  expect(await read(named, [team])).toEqual({ asked: true, team: true });
+  for (const senders of [
+    [team, { who: "visitors", side: "outside" }],
+    [{ who: "anyone", side: "outside" }],
+    [],
+    undefined,
+    "team",
+    [team, null],
+  ])
+    expect(await read(named, senders)).toEqual({ asked: true, team: undefined });
+  // Without a form the request is as it always was, and an answer nobody asked for is not read.
+  for (const description of ["A site for my dogs", "A site for our club, without a contact form"])
+    expect(await read(description, [team])).toEqual({ asked: false, team: undefined });
+});
+
 test("answers are folded into the description; blank ones are left out", () => {
   expect(
     describedWith("A site for my dogs", [

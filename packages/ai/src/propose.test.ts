@@ -1,15 +1,25 @@
-import { type SpecIR, validateSpec } from "@smithable/core";
+import { forModels, OPERATIONS, type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
 import {
   answerSchema,
+  DICTATED,
   plainSchema,
   promptFor,
   proposeChange,
   relevantOperations,
   withoutOperations,
 } from "./propose.js";
-import { allowedBy, type Provider, parsePolicy, route } from "./provider.js";
+import {
+  allowedBy,
+  CutOffAnswerError,
+  FailedAnswerError,
+  heldBack,
+  ModelTimeoutError,
+  type Provider,
+  parsePolicy,
+  route,
+} from "./provider.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/crm/smithable.yml", {
@@ -181,6 +191,31 @@ describe("proposeChange", () => {
     expect(proposal.usage).toHaveLength(2);
   });
 
+  test("the repair hears the errors with their hints, and no warning beside them", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Customer", field: "mobile", type: "Ordr" } }],
+    };
+    const model = scripted([wrong, addPhone]);
+    // An example administrator is a warning in every project of this kind.
+    await propose("Sales people keep asking where to put a customer's mobile", [model]);
+    const told = model.prompts[1]?.split("It cannot be applied: ")[1]?.split("\n")[0];
+    expect(told).toBe(
+      'addField: addField would make smithable.yml invalid. There is no model named "Ordr". Did you mean "Order"?',
+    );
+  });
+
+  test("a request no model could do says the errors without the hints", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Customer", field: "mobile", type: "Ordr" } }],
+    };
+    const model = scripted(Array(6).fill(wrong));
+    expect(
+      await propose("Sales people keep asking where to put a customer's mobile", [model]),
+    ).toMatchObject({ kind: "failed", message: expect.stringMatching(/named "Ordr"\.$/) });
+  });
+
   test("when a tier cannot do it, the next tier gets the same request; costs add up", async () => {
     const local = scripted(["not json"]);
     const hosted = scripted([addPhone], {
@@ -233,7 +268,8 @@ describe("proposeChange", () => {
     const same = { kind: "operations", operations: [{ op: "setApp", args: { name: "Acme CRM" } }] };
     const model = scripted([same]);
     const proposal = await propose("The app is called Acme CRM", [model]);
-    expect(proposal).toMatchObject({ kind: "none", reason: "This changes nothing." });
+    expect(proposal).toMatchObject({ kind: "failed" });
+    expect((proposal as { message: string }).message).toContain("it may be so already");
   });
 
   test("a list sent as a JSON string is read; one under another key is asked for again, by its shape (T1718)", async () => {
@@ -268,7 +304,27 @@ describe("proposeChange", () => {
     });
     expect(proposal).toMatchObject({ kind: "answer", text: "I make apps, not poems." });
     // No operations and no docs part in what was sent.
-    expect(model.prompts[0]).not.toContain("Operations (change the app only through these):");
+    for (const { summary } of OPERATIONS) expect(model.prompts[0]).not.toContain(summary);
+  });
+
+  test("a refusal no model mends is told in plain words too, and the model is given its hint", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "setDefaultAccess", args: { access: "private" } }],
+    };
+    const model = scripted(Array(12).fill(wrong));
+    const proposal = await proposeChange({
+      request: "Keep records private",
+      files: { spec },
+      context: buildContext(index, "Keep records private"),
+      providers: [model],
+    });
+    expect(proposal).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining("This project has no smithable.auth.yml."),
+      plain: expect.stringContaining("settings for sign-in and access are missing"),
+    });
+    expect(model.prompts[1]).toContain("Put it back from the project's history");
   });
 
   test("an ambiguous request becomes a question, not a guess", async () => {
@@ -389,21 +445,43 @@ describe("what a model is offered", () => {
       text: `Request: ${request}`,
       tokens: { semantic: 5, implementation: 0, total: 5 },
     });
-    const hosted = promptFor({ location: "eu" }, slice(["page:orders"], "Show orders first"));
-    const local = promptFor({ location: "local" }, slice(["page:orders"], "Show orders first"));
+    const hosted = promptFor({ tier: "smithable" }, slice(["page:orders"], "Show orders first"));
+    const local = promptFor({ tier: "local" }, slice(["page:orders"], "Show orders first"));
     expect(hosted.user).toContain("- setNavigation {");
     expect(hosted.user).not.toContain("- addField {");
     expect(local.system).toContain("- addField {");
     expect(local.user).not.toContain("- addField {");
     expect(local.system).toBe(
-      promptFor({ location: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
+      promptFor({ tier: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
     );
     // The kit's own words go in the stable prefix, for every provider (A 163).
     const kit = ["AppShell: the menu stays in view while the page scrolls."];
-    for (const location of ["eu", "local"] as const)
+    for (const tier of ["smithable", "local"] as const)
       expect(
-        promptFor({ location }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
+        promptFor({ tier }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
       ).toContain("- AppShell: the menu stays in view");
+  });
+
+  test.each([
+    "Make the menu sticky",
+    "Add a phone number to Customer",
+    "Sort the Customer page by name",
+    // In other words than the app's, so nothing says that addField fits: it is there by name.
+    "Lägg till ett fält för kundens mobil",
+  ])("every operation is listed once, whichever fit: %s", (request) => {
+    const context = buildContext(index, request);
+    for (const tier of ["local", "smithable", "frontier"] as const)
+      for (const builds of [false, true]) {
+        const { system, user } = promptFor({ tier }, context, undefined, [], builds);
+        const lines = `${system}\n${user}`.split("\n");
+        for (const op of OPERATIONS)
+          expect(
+            lines.filter(
+              (l) => /^- (\w+)/.exec(l)?.[1] === op.name && l.endsWith(`: ${op.summary}`),
+            ),
+            `${op.name}, ${tier}`,
+          ).toHaveLength(op.name !== "editSpec" && forModels(op) ? 1 : 0);
+      }
   });
 });
 
@@ -416,6 +494,13 @@ describe("the AI policy", () => {
     expect(parsePolicy(undefined)).toBe("best-available");
     expect(parsePolicy("eu-only")).toBe("eu-only");
     expect(route([us, eu, local], "eu-only").map((p) => p.name)).toEqual(["ollama", "mistral"]);
+  });
+
+  test("a model whose location is unknown is allowed only under best-available", () => {
+    const unsaid = scripted([], { name: "mistral", tier: "smithable", location: "unknown" });
+    for (const policy of ["eu-only", "local-only", { allow: ["mistral"] }] as const)
+      expect(route([unsaid], policy as Parameters<typeof route>[1])).toEqual([]);
+    expect(route([unsaid], "best-available")).toHaveLength(1);
   });
 
   test("local-only, best-available and an allowlist", () => {
@@ -457,10 +542,16 @@ describe("small talk (A 151)", () => {
   });
 
   test("the models are told to answer small talk, never to refuse it", () => {
-    const { system } = promptFor({ location: "local" }, buildContext(index, "hi"));
+    const { system } = promptFor({ tier: "local" }, buildContext(index, "hi"));
     expect(system).toContain("also for a greeting, thanks or other small talk");
     expect(system).toContain('Never answer "none" to small talk.');
   });
+});
+
+test("the models are told that a year is text, unless it is a number to the app (T4755)", () => {
+  const { system } = promptFor({ tier: "local" }, buildContext(index, "Add the year it was built"));
+  expect(system).toContain("A year on its own is a string");
+  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
 });
 
 test("a question's context leaves out the operations, and keeps the custom code after them", () => {
@@ -470,4 +561,810 @@ test("a question's context leaves out the operations, and keeps the custom code 
     "Request: who can?\n\nRelevant parts\n\nCustom code:\n--- a.ts\ncode",
   );
   expect(withoutOperations("no list")).toBe("no list");
+});
+
+test("a look no setting gives comes back as a checked style rule; one naming a page goes back for repair (T3060)", async () => {
+  const model = scripted([
+    { kind: "style", rule: '[data-page="home"] [data-kit="card"] { color: #555555 }' },
+    { kind: "style", rule: '[data-kit="card"] { color: red }' },
+    { kind: "style", rule: '[data-kit="card"] { color: #555555 }', note: "Darker card text." },
+  ]);
+  const proposal = await propose("Make the text on the cards darker", [model]);
+  expect(proposal).toMatchObject({
+    kind: "style",
+    rule: '[data-kit="card"] { color: #555555 }',
+    note: "Darker card text.",
+  });
+  expect(model.prompts).toHaveLength(3);
+  expect(model.prompts[1]).toContain("write it for any page");
+  expect(model.prompts[2]).toContain("color: red");
+  expect(model.systems[0]).toContain('"kind":"style"');
+});
+
+// T3269 (T2085 finding 2): a proposal that takes away what a role could do is never a side line.
+describe("a create, read or write a role loses", () => {
+  const auth = Object.values(
+    import.meta.glob("../../../examples/crm/smithable.auth.yml", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  )[0] as string;
+  // sales may create every model; this takes it down to orders, so sales loses Customer and more.
+  const narrowed = {
+    kind: "operations",
+    operations: [{ op: "grant", args: { role: "sales", what: "create", names: ["Order"] } }],
+  };
+  const ask = (
+    request: string,
+    model: Provider,
+    conversation?: { request: string; reply: string }[],
+  ) =>
+    proposeChange({
+      request,
+      files: { spec, auth },
+      context: buildContext(index, request),
+      providers: [model],
+      ...(conversation ? { conversation } : {}),
+    });
+
+  test("goes back to the model once, which keeps the access on the next round", async () => {
+    const model = scripted([narrowed, addPhone]);
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(result.kind).toBe("change");
+    expect(model.prompts[1]).toContain(
+      "It takes away: sales can no longer create Customer records",
+    );
+  });
+
+  test("still taken away on the second round, it is put to the person as its own question", async () => {
+    const model = scripted([narrowed, narrowed]);
+    const result = await ask("hello, add a phone number to customers", model);
+    expect(model.prompts).toHaveLength(2);
+    expect(result).toMatchObject({
+      kind: "question",
+      question:
+        "To do this as planned, sales can no longer create Customer records, and sales can no longer create FollowUp records. Is that what you want?",
+      options: [
+        "Yes, take it away: sales can no longer create Customer records; sales can no longer create FollowUp records",
+        "No, keep it",
+      ],
+    });
+    // Its yes, as Studio sends an option after the request, lets that very change through.
+    const yes = (result as { options: string[] }).options[0];
+    const done = await ask(`hello, add a phone number to customers (${yes})`, scripted([narrowed]));
+    expect(done.kind).toBe("change");
+  });
+
+  test("the question keeps the plan without the step that takes access, for No, keep it (T4661)", async () => {
+    const both = {
+      kind: "operations",
+      operations: [...addPhone.operations, ...narrowed.operations],
+    };
+    const result = await ask("hello, add a phone number to customers", scripted([both, both]));
+    expect(result).toMatchObject({
+      kind: "question",
+      keep: {
+        operations: [{ op: "addField" }],
+        note: "Nobody loses access now. Left out of the plan: sales may add orders.",
+      },
+    });
+    expect((result as { keep: { operations: unknown[] } }).keep.operations).toHaveLength(1);
+    // A plan of nothing but the step that takes access has nothing to keep.
+    const alone = await ask(
+      "hello, add a phone number to customers",
+      scripted([narrowed, narrowed]),
+    );
+    expect(alone).not.toHaveProperty("keep");
+  });
+
+  test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
+    // The model sends the same plan again, as it is told to when the request asks for it.
+    const model = scripted([narrowed, narrowed]);
+    const result = await ask("hello, only admins may add customers", model);
+    expect(result.kind).toBe("question");
+  });
+
+  test("a yes counts only for the losses it names", async () => {
+    // Said yes to Customer's create alone; the plan also takes FollowUp's: asked again.
+    const result = await ask(
+      "hello, add a phone number to customers (Yes, take it away: sales can no longer create Customer records)",
+      scripted([narrowed, narrowed]),
+    );
+    expect(result.kind).toBe("question");
+    // Model names keep their case: CUSTOMER is not Customer.
+    expect(
+      (
+        await ask(
+          "hello, add a phone number to customers (Yes, take it away: sales can no longer create CUSTOMER records; sales can no longer create FOLLOWUP records)",
+          scripted([narrowed, narrowed]),
+        )
+      ).kind,
+    ).toBe("question");
+    // A bare "yes" names nothing.
+    expect((await ask("Yes, take it away", scripted([narrowed, narrowed]))).kind).toBe("question");
+  });
+
+  test("opening every record to everyone loses nobody their own", async () => {
+    const opened = {
+      kind: "operations",
+      operations: [{ op: "setDefaultAccess", args: { access: "shared" } }],
+    };
+    const privateAuth = auth.replace(/^defaultAccess: shared/m, "defaultAccess: private");
+    const model = scripted([opened]);
+    const result = await proposeChange({
+      request: "hello, let everyone see all records",
+      files: { spec, auth: privateAuth },
+      context: buildContext(index, "hello, let everyone see all records"),
+      providers: [model],
+    });
+    expect(model.prompts).toHaveLength(1);
+    expect(result.kind).toBe("change");
+  });
+});
+
+describe("a dictated request (T4186)", () => {
+  const sentFor = async (dictated?: boolean) => {
+    const model = scripted([{ kind: "answer", text: "Use Review and publish." }]);
+    await proposeChange({
+      request: "How do I publish this app?",
+      files: { spec },
+      context: buildContext(index, "How do I publish this app?"),
+      providers: [model],
+      ...(dictated === undefined ? {} : { dictated }),
+    });
+    return model.prompts.join("\n");
+  };
+
+  test("says it was dictated, so words that sound alike are read by meaning", async () => {
+    const prompt = await sentFor(true);
+    expect(prompt).toContain(DICTATED);
+    expect(DICTATED).toContain("add and ad");
+  });
+
+  test("a typed request carries no such line", async () => {
+    expect(await sentFor()).not.toContain("dictated");
+    expect(await sentFor(false)).not.toContain("dictated");
+  });
+});
+
+describe("the request answered is the one asked now (T4660)", () => {
+  const request = "Show the due date of a follow-up as a weekday";
+  // A valid plan for the request before it: the team page's icon.
+  const earlier = {
+    kind: "operations",
+    operations: [{ op: "setIcon", args: { page: "team", icon: "users" } }],
+  };
+  const conversation = [
+    {
+      request: "Give the team page the users icon",
+      reply: "Done: Show the team page with the users icon",
+    },
+  ];
+  const ask = (model: Provider, words = request) =>
+    proposeChange({
+      request: words,
+      files: { spec },
+      context: buildContext(index, words),
+      providers: [model],
+      conversation,
+    });
+
+  test("after the conversation, the request is said again, last", async () => {
+    const model = scripted([addPhone]);
+    await ask(model, "hello, add a phone number to customers");
+    const prompt = model.prompts[0] ?? "";
+    expect(prompt.indexOf("The conversation so far")).toBeGreaterThan(-1);
+    expect(
+      prompt
+        .trimEnd()
+        .endsWith("The request to answer now: hello, add a phone number to customers"),
+    ).toBe(true);
+    expect(prompt).toContain("each request in it is answered already");
+  });
+
+  test("without a conversation the prompt has the request once, at the top", async () => {
+    const model = scripted([addPhone]);
+    await propose("hello, add a phone number to customers", [model]);
+    expect(model.prompts[0]).not.toContain("The request to answer now");
+  });
+
+  test("a plan that changes none of what the request names goes back to the model once", async () => {
+    const model = scripted([earlier, { kind: "none", reason: "No operation shows weekdays." }]);
+    const result = await ask(model);
+    expect(model.prompts).toHaveLength(2);
+    expect(model.prompts[1]).toContain("the plan changes the page team");
+    expect(model.prompts[1]).toContain("not one from the conversation");
+    // The repair round, too, ends with the request to answer now.
+    expect(model.prompts[1]?.trimEnd().endsWith(`The request to answer now: ${request}`)).toBe(
+      true,
+    );
+    expect(result.kind).toBe("none");
+  });
+
+  test("sent again, it is not offered: the person is told what it would have changed", async () => {
+    const model = scripted([earlier, earlier]);
+    const result = await ask(model);
+    expect(result).toMatchObject({ kind: "failed" });
+    expect((result as { message: string }).message).toMatch(
+      /^The change I found is to the page team, not to what you asked about \(.*FollowUp.*\)/,
+    );
+  });
+
+  test("a plan that changes a part the request names is offered", async () => {
+    const plan = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "followUps", fields: ["note"] } }],
+    };
+    const result = await ask(scripted([plan]));
+    expect(result.kind).toBe("change");
+  });
+
+  test("a plan of steps that change nothing is no change", async () => {
+    const same = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+    };
+    const result = await propose("hello, add a phone number to customers", [scripted([same])]);
+    expect(result).toMatchObject({ kind: "failed" });
+  });
+
+  test("a step that changes nothing is left out of the plan", async () => {
+    const same = {
+      kind: "operations",
+      operations: [
+        { op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } },
+        ...addPhone.operations,
+      ],
+    };
+    const result = await propose("hello, add a phone number to customers", [scripted([same])]);
+    expect(result).toMatchObject({ kind: "change" });
+    expect((result as { operations: { op: string }[] }).operations.map((o) => o.op)).toEqual([
+      "addField",
+    ]);
+  });
+});
+
+describe("a change whose text is only a stand-in (T4771)", () => {
+  const request = "Add a contact section to the home page with our address";
+  // The walk's answer: a valid step, and the line read before Apply only this word.
+  const hollow = { ...addPhone, note: "placeholder" };
+  const titled = (text: string) => ({
+    kind: "operations",
+    operations: [{ op: "setText", args: { path: ["pages", "customers", "subtitle"], text } }],
+  });
+
+  test("is giving up: the next model gets the request, and its change is the one offered", async () => {
+    const small = scripted([hollow]);
+    const strong = scripted([{ ...addPhone, note: "The number is optional." }], {
+      name: "strong",
+      tier: "frontier",
+    });
+    const result = await propose(request, [small, strong]);
+    expect(small.prompts).toHaveLength(1);
+    expect(strong.prompts).toHaveLength(1);
+    expect(result).toMatchObject({ kind: "change", note: "The number is optional." });
+    expect(result.usage).toHaveLength(2);
+  });
+
+  test("with one address, it is asked again as a repair, which a gateway sends to its stronger model", async () => {
+    const repairs: (boolean | undefined)[] = [];
+    const answers = [hollow, addPhone];
+    const model = scripted([], {
+      async complete({ repair }) {
+        repairs.push(repair);
+        const text = JSON.stringify(answers.shift());
+        return { text, model: "stand-in", inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    expect((await propose(request, [model])).kind).toBe("change");
+    expect(repairs).toEqual([undefined, true]);
+  });
+
+  test("from the last model twice, nothing is offered, and it is not called impossible", async () => {
+    const model = scripted([hollow, hollow, addPhone]);
+    const result = await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+    expect(model.prompts[1]).toContain('the note is only "placeholder"');
+    expect(result).toMatchObject({ kind: "failed" });
+    expect((result as { message: string }).message).toContain("It may still be possible");
+  });
+
+  test("a style rule's note counts too", async () => {
+    const rule = { kind: "style", rule: ".card { border-radius: 0 }", note: "Placeholder." };
+    const model = scripted([rule, addPhone]);
+    await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test.each(["placeholder", "Placeholder text", "[Your text here]", "Lorem ipsum dolor sit amet."])(
+    "a text in the change that is only %s",
+    async (text) => {
+      const model = scripted([titled(text), addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("a text in it is only");
+    },
+  );
+
+  test.each(["TODO", "…", "Placeholder note", "Platshållare", "[insert address here]"])(
+    "a note that is only %s",
+    async (note) => {
+      const model = scripted([{ ...addPhone, note }, addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("the note is only");
+    },
+  );
+
+  test("the last model's own words stand after a stand-in: it may say that it cannot", async () => {
+    const strong = scripted([{ kind: "none", reason: "No operation does it." }], {
+      tier: "frontier",
+    });
+    expect(await propose(request, [scripted([hollow]), strong])).toMatchObject({
+      kind: "none",
+      reason: "No operation does it.",
+    });
+  });
+
+  test.each([
+    ["the word in a longer text", request, titled("The placeholder shown before a number")],
+    ["asked for", `${request}, with placeholder text`, titled("Lorem ipsum dolor sit amet.")],
+    [
+      "quoted in the request",
+      'Set the customers subtitle to "Your text here"',
+      titled("Your text here"),
+    ],
+    [
+      "asked for beside a no",
+      "Add a customers subtitle with placeholder text, but no phone number",
+      titled("Lorem ipsum"),
+    ],
+    ["a note in another script", request, { ...addPhone, note: "検索…" }],
+    [
+      "a name, not a text",
+      "Customers need one more thing to fill in, called placeholder",
+      {
+        kind: "operations",
+        operations: [
+          { op: "addField", args: { model: "Customer", field: "placeholder", type: "text" } },
+        ],
+      },
+    ],
+  ])("offered as it is: %s", async (_, words, answer) => {
+    const model = scripted([answer]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(1);
+  });
+
+  test("an earlier request for such a text lets none through now", async () => {
+    const words = "Write our address as the customers subtitle";
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    const result = await proposeChange({
+      request: words,
+      files: { spec },
+      context: buildContext(index, words),
+      providers: [model],
+      conversation: [{ request: "Fill the home page with placeholder text", reply: "Done." }],
+    });
+    expect(result.kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test.each([
+    "Remove the placeholder and write our address as the customers subtitle",
+    "Replace the placeholder text in the customers subtitle with our address",
+    "Replace some placeholder text in the customers subtitle with our address",
+    "Write our address as the customers subtitle without using placeholder text",
+    "Write our address as the customers subtitle and avoid using placeholder text",
+    "Write our address as the customers subtitle and stop using placeholder text",
+    "Write our address as the customers subtitle instead of using placeholder text",
+    "Write our address as the customers subtitle rather than using placeholder text",
+    "Write our address in the customers subtitle, don't use placeholder text",
+    "Write our address in the customers subtitle, don't ever use placeholder text",
+  ])("a request that speaks of one lets none through: %s", async (words) => {
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
+  });
+});
+
+describe("he tries harder (T4692)", () => {
+  const request = "hello, add a phone number to customers";
+  const cannot = { kind: "none", reason: "No operation adds a phone." };
+  const nothing = {
+    kind: "operations",
+    operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+  };
+  const elsewhere = {
+    kind: "operations",
+    operations: [{ op: "setIcon", args: { page: "team", icon: "users" } }],
+  };
+  const hollow = { ...addPhone, note: "placeholder" };
+  const broken = {
+    kind: "operations",
+    operations: [{ op: "addField", args: { model: "Nobody", field: "phone", type: "phone" } }],
+  };
+
+  /** One address: a marked call goes to its stronger model, as a gateway sends it. */
+  function address(small: unknown[], strong: unknown[], over: Partial<Provider> = {}) {
+    const asked: { model: "small" | "strong"; prompt: string }[] = [];
+    const provider: Provider = {
+      name: "gateway",
+      tier: "smithable",
+      location: "eu",
+      price: { input: 0, output: 0 },
+      stronger: { model: "strong", location: "eu" },
+      async complete({ user, repair }) {
+        const model = repair ? "strong" : "small";
+        asked.push({ model, prompt: user });
+        const answer = (repair ? strong : small).shift();
+        if (answer === undefined) throw new Error("no more answers");
+        return { text: JSON.stringify(answer), model, inputTokens: 1, outputTokens: 1 };
+      },
+      ...over,
+    };
+    return { asked, provider };
+  }
+  const run = (providers: Provider[], over: Partial<Parameters<typeof proposeChange>[0]> = {}) =>
+    proposeChange({
+      request,
+      files: { spec },
+      context: buildContext(index, request),
+      providers,
+      ...over,
+    });
+  const models = (asked: { model: string }[]) => asked.map(({ model }) => model);
+
+  const givenUp: [string, unknown, string | undefined][] = [
+    ["says it cannot", cannot, "A smaller model said this cannot be done"],
+    ["changes nothing", nothing, "leave the app as it is"],
+    ["changes something else", elsewhere, undefined],
+    ["leaves a stand-in", hollow, undefined],
+    ["fails the checks", broken, undefined],
+  ];
+
+  test.each(givenUp)(
+    "behind one address, the stronger model gets a request the first %s",
+    async (_what, answer, claim) => {
+      const { asked, provider } = address([answer], [addPhone]);
+      let closer = 0;
+      const result = await run([provider], { onCloser: () => closer++ });
+      expect(result.kind).toBe("change");
+      expect(models(asked)).toEqual(["small", "strong"]);
+      expect(closer).toBe(1);
+      expect(result.usage).toHaveLength(2);
+      if (claim) expect(asked[1]?.prompt).toContain(claim);
+    },
+  );
+
+  test.each(givenUp.slice(0, 4))(
+    "behind two addresses, the next model gets a request the first %s",
+    async (_what, answer) => {
+      // Something else is told to the model once first, as before.
+      const small = scripted(answer === elsewhere ? [answer, answer] : [answer]);
+      const strong = scripted([addPhone], { tier: "frontier" });
+      let closer = 0;
+      const result = await run([small, strong], { onCloser: () => closer++ });
+      expect(result.kind).toBe("change");
+      expect(strong.prompts).toHaveLength(1);
+      expect(strong.prompts[0]).toContain("Check that against the operations");
+      expect(closer).toBe(1);
+    },
+  );
+
+  test("each model gives up once, and the last one's words stand", async () => {
+    const { asked, provider } = address([cannot], [{ kind: "none", reason: "Truly not." }]);
+    expect(await run([provider])).toMatchObject({ kind: "none", reason: "Truly not." });
+    expect(models(asked)).toEqual(["small", "strong"]);
+  });
+
+  test("a repair round was the stronger model's turn: it is not asked again for a no", async () => {
+    const { asked, provider } = address([broken], [cannot]);
+    expect((await run([provider])).kind).toBe("none");
+    expect(models(asked)).toEqual(["small", "strong"]);
+  });
+
+  test.each([
+    ["leaves a stand-in", hollow, "failed"],
+    ["changes something else", elsewhere, "failed"],
+  ])(
+    "the stronger model that %s after the first said no has had its turn",
+    async (_w, answer, kind) => {
+      const { asked, provider } = address([cannot], [answer, addPhone]);
+      expect((await run([provider])).kind).toBe(kind);
+      expect(models(asked)).toEqual(["small", "strong"]);
+    },
+  );
+
+  test("the stronger model may still mend an answer that fails the checks", async () => {
+    const { asked, provider } = address([cannot], [broken, addPhone]);
+    expect((await run([provider])).kind).toBe("change");
+    expect(models(asked)).toEqual(["small", "strong", "strong"]);
+  });
+
+  test("an allowlist reaches a stronger model only when it names it", async () => {
+    for (const [allow, reached] of [
+      [["gateway"], false],
+      [["strong"], false],
+      [["gateway", "strong"], true],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone]);
+      const providers = route([provider], { allow: [...allow] });
+      if (providers.length) await run(providers);
+      expect(models(asked).includes("strong")).toBe(reached);
+    }
+  });
+
+  test("a stronger model with a blank name, or its provider's own, is not named", async () => {
+    for (const [model, policy] of [
+      [" ", "eu-only"],
+      ["gateway", { allow: ["gateway"] }],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone], {
+        stronger: { model, location: "eu" },
+      });
+      await run(route([provider], typeof policy === "string" ? policy : { allow: ["gateway"] }));
+      expect(models(asked)).not.toContain("strong");
+    }
+  });
+
+  test("all the steps there are get their turn, the one behind an address first", async () => {
+    const { asked, provider } = address([cannot], [cannot]);
+    const next = scripted([addPhone], { tier: "frontier" });
+    expect((await run([provider, next])).kind).toBe("change");
+    expect(models(asked)).toEqual(["small", "strong"]);
+    expect(next.prompts).toHaveLength(1);
+  });
+
+  test("the request asked now is still said last, after the claim", async () => {
+    const { asked, provider } = address([cannot], [addPhone]);
+    await run([provider], { conversation: [{ request: "Hi there", reply: "Hello." }] });
+    expect(asked[1]?.prompt.trimEnd().endsWith(`The request to answer now: ${request}`)).toBe(true);
+  });
+
+  test("an address that names no stronger model is asked no more than before", async () => {
+    for (const [answer, times, kind] of [
+      [cannot, 1, "none"],
+      [nothing, 1, "failed"],
+      [elsewhere, 2, "failed"],
+    ] as const) {
+      const model = scripted([answer, answer, answer]);
+      let closer = 0;
+      expect((await run([model], { onCloser: () => closer++ })).kind).toBe(kind);
+      expect(model.prompts).toHaveLength(times);
+      expect(closer).toBe(0);
+    }
+  });
+
+  test("a question goes to the person at once", async () => {
+    const { asked, provider } = address([{ kind: "question", question: "Which?" }], []);
+    expect((await run([provider])).kind).toBe("question");
+    expect(asked).toHaveLength(1);
+  });
+
+  test.each([
+    ["not in the EU", { model: "strong", location: "elsewhere" as const }],
+    ["not said where", { model: "strong" }],
+    ["not named", undefined],
+  ])("under eu-only a stronger model %s is never reached, by a repair either", async (_w, at) => {
+    for (const answers of [[cannot], [nothing], [broken, addPhone]]) {
+      const { asked, provider } = address([...answers], [addPhone]);
+      const { stronger: _, ...plain } = provider;
+      const offered = at ? { ...plain, stronger: at } : plain;
+      await run(route([offered], "eu-only"));
+      expect(asked).toHaveLength(answers.length);
+      expect(models(asked)).not.toContain("strong");
+    }
+  });
+
+  test("one in the EU is reached under eu-only, and any under best-available", async () => {
+    for (const [location, policy] of [
+      ["eu", "eu-only"],
+      ["elsewhere", "best-available"],
+    ] as const) {
+      const { asked, provider } = address([cannot], [addPhone], {
+        stronger: { model: "strong", location },
+      });
+      expect((await run(route([provider], policy))).kind).toBe("change");
+      expect(models(asked)).toEqual(["small", "strong"]);
+    }
+  });
+
+  test("what the policy kept back is said once, when he did not manage it", async () => {
+    const far = { stronger: { model: "strong", location: "elsewhere" as const } };
+    const fact =
+      "Your setting keeps this app's AI in the EU; I used the strongest model it allows.";
+    const { provider } = address([cannot], [], far);
+    expect(heldBack([provider], "eu-only")).toBe(fact);
+    const result = await run(route([provider], "eu-only"), { heldBack: fact });
+    expect(result).toMatchObject({ kind: "none", reason: `${cannot.reason} ${fact}` });
+    // One that could not be reached stopped for another reason.
+    const down = address([], [], far).provider;
+    const failed = await run(route([down], "eu-only"), { heldBack: fact });
+    expect(JSON.stringify(failed)).not.toContain("Your setting");
+    // A change says nothing of it.
+    const managed = address([addPhone], [], far).provider;
+    expect(JSON.stringify(await run([managed], { heldBack: fact }))).not.toContain("Your setting");
+  });
+
+  test("nothing was kept back when every stronger model was allowed", () => {
+    const { provider } = address([], []);
+    const local = scripted([]);
+    const far = scripted([], { tier: "frontier", location: "elsewhere" });
+    expect(heldBack([local, provider], "eu-only")).toBeUndefined();
+    expect(heldBack([local, provider, far], "best-available")).toBeUndefined();
+    expect(heldBack([], "eu-only")).toBeUndefined();
+    // Two of one tier: the order says nothing of which is stronger.
+    const other = { ...provider, name: "other" };
+    expect(heldBack([provider, other], { allow: ["gateway", "strong"] })).toBeUndefined();
+    expect(heldBack([local, provider, far], "eu-only")).toContain("in the EU");
+    expect(heldBack([local, provider], "local-only")).toContain("on this machine");
+  });
+});
+
+describe("a change that brings a visitor form's stage (T4776)", () => {
+  const auth =
+    "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n";
+  const shop = (status: string, actions = "") => `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, status: ${status} }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message }
+${actions}`;
+  const planned = async (before: string, operations: unknown[]) => {
+    const result = await proposeChange({
+      request: "keep track of the status of messages",
+      files: { spec: before, auth },
+      context: buildContext(index, "keep track of the status of messages"),
+      providers: [scripted([{ kind: "operations", operations }])],
+    });
+    if (result.kind !== "change") throw new Error(JSON.stringify(result));
+    return result.operations.map((o) => o.op);
+  };
+
+  test("gets the action that sets it", async () => {
+    const ops = await planned(shop("{ type: new | answered, default: new }"), [
+      { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+    ]);
+    expect(ops).toEqual(["setFieldRules", "addAction"]);
+  });
+
+  test("that takes the only setter away is left as asked", async () => {
+    const before = shop(
+      "{ type: new | answered, default: new, by: app }",
+      "actions:\n  answer: { on: Message, set: { status: answered } }\n",
+    );
+    const ops = await planned(before, [{ op: "removeAction", args: { action: "answer" } }]);
+    expect(ops).toEqual(["removeAction"]);
+  });
+});
+
+describe("an answer that was cut off or cannot be read", () => {
+  const request = "Sales people keep asking where to put a customer's mobile";
+  const used = (text: string) => ({ text, model: "m", inputTokens: 1000, outputTokens: 50 });
+  const whole = JSON.stringify(addPhone);
+  // As each arrives: cut off at the output limit, words around the JSON, a run that says so itself.
+  const cutOff = () => new CutOffAnswerError(used(whole.slice(0, 60)));
+  const prose = `Sure! ${whole}`;
+  const malformed = () => new FailedAnswerError("Unexpected token", "malformed", used("{no"), true);
+  const timeout = () => new ModelTimeoutError("smithable", "m", 180, false);
+  const parserWords = /JSON|token|position|Unexpected/i;
+
+  /** A model that answers with these in turn; an error is thrown. */
+  function recorded(answers: (string | Error)[], over: Partial<Provider> = {}) {
+    const asked: { repair: boolean; prompt: string }[] = [];
+    const provider: Provider = {
+      name: "hosted",
+      tier: "smithable",
+      location: "eu",
+      price: { input: 0, output: 0 },
+      async complete({ user, repair }) {
+        asked.push({ repair: repair === true, prompt: user });
+        const answer = answers.shift();
+        if (answer === undefined) throw new Error("no more answers");
+        if (typeof answer !== "string") throw answer;
+        return used(answer);
+      },
+      ...over,
+    };
+    return { asked, provider };
+  }
+  const stronger = { stronger: { model: "strong", location: "eu" as const } };
+  const unread: [string, () => string | Error, string][] = [
+    ["cut off", cutOff, "The model's answer was cut off."],
+    ["not JSON", () => prose, "The model's answer could not be read."],
+    ["reported as malformed", malformed, "The model's answer could not be read."],
+  ];
+
+  test.each(unread)("%s: the stronger model behind the address is asked once", async (_w, bad) => {
+    const { asked, provider } = recorded([bad(), whole], stronger);
+    let closer = 0;
+    const result = await proposeChange({
+      request,
+      files: { spec },
+      context: buildContext(index, request),
+      providers: [provider],
+      onCloser: () => closer++,
+    });
+    expect(result.kind).toBe("change");
+    expect(result.usage).toHaveLength(2);
+    expect(asked.map(({ repair }) => repair)).toEqual([false, true]);
+    expect(asked[1]?.prompt).toContain("keep it short");
+    expect(closer).toBe(1);
+  });
+
+  test.each(unread)(
+    "%s: with no stronger model, the same one is asked once more",
+    async (_w, bad) => {
+      const { asked, provider } = recorded([bad(), whole]);
+      expect((await propose(request, [provider])).kind).toBe("change");
+      expect(asked.map(({ repair }) => repair)).toEqual([false, true]);
+      expect(asked[1]?.prompt).toContain("keep it short");
+    },
+  );
+
+  test.each(unread)("%s: the next provider is the one more call", async (_w, bad) => {
+    const small = recorded([bad(), whole]);
+    const next = recorded([whole], { name: "next", tier: "frontier" });
+    expect((await propose(request, [small.provider, next.provider])).kind).toBe("change");
+    expect(small.asked).toHaveLength(1);
+    expect(next.asked).toHaveLength(1);
+    expect(next.asked[0]?.prompt).toContain("keep it short");
+  });
+
+  test.each(unread)("%s twice: it ends there, in plain words", async (_w, bad, said) => {
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([bad(), bad(), whole], over);
+      const result = await propose(request, [provider]);
+      expect(asked).toHaveLength(2);
+      expect(result).toMatchObject({
+        kind: "failed",
+        message: `No model found a change that applies. ${said}`,
+      });
+      expect((result as { message: string }).message).not.toMatch(parserWords);
+      expect(result.usage).toHaveLength(2);
+    }
+  });
+
+  test("in a repair round, the next one still hears why the answer before did not apply", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Client", field: "mobile", type: "phone" } }],
+    };
+    const { asked, provider } = recorded([JSON.stringify(wrong), cutOff(), whole]);
+    expect((await propose(request, [provider])).kind).toBe("change");
+    expect(asked[2]?.prompt).toContain("It cannot be applied: addField:");
+    expect(asked[2]?.prompt).toContain("keep it short");
+  });
+
+  test("a timeout is not asked again", async () => {
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([timeout(), whole], over);
+      const result = await propose(request, [provider]);
+      expect(asked).toHaveLength(1);
+      expect(result).toMatchObject({ kind: "failed", unreached: true });
+      expect((result as { message: string }).message).toContain("within 3 minutes");
+    }
+  });
+
+  test("a question that timed out is not waited for twice, and the next provider gets it", async () => {
+    const question = "Can you show examples of publishing?";
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([timeout(), whole], over);
+      const result = await propose(question, [provider]);
+      expect(asked).toHaveLength(1);
+      expect(result).toMatchObject({ kind: "failed", unreached: true });
+      expect((result as { message: string }).message).toContain("within 3 minutes");
+    }
+    const slow = recorded([timeout(), whole]);
+    const next = recorded([JSON.stringify({ kind: "answer", text: "Use Review and publish." })], {
+      name: "next",
+      tier: "frontier",
+    });
+    expect((await propose(question, [slow.provider, next.provider])).kind).toBe("answer");
+    expect(slow.asked).toHaveLength(1);
+    expect(next.asked).toHaveLength(1);
+  });
 });

@@ -17,10 +17,12 @@ import * as local from "./tool-steps.js";
 export interface Steps {
   createMigration(migration?: MigrationPlan): Promise<boolean | undefined>;
   routeTree(): Promise<boolean>;
-  applyMigrations(): Promise<boolean | undefined>;
+  applyMigrations(migration?: MigrationPlan): Promise<boolean | undefined>;
+  /** Read only: is every journal entry in the database (undefined: not known). */
+  verifyMigrations(): Promise<boolean | undefined>;
 }
 
-type Step = "warm" | "createMigration" | "routeTree" | "applyMigrations";
+type Step = "createMigration" | "routeTree" | "applyMigrations" | "verifyMigrations";
 interface Answer {
   value: boolean | undefined;
   err: string;
@@ -208,9 +210,10 @@ export function stopWorkers(): void {
 export function stepsFor(dir: string, say: local.Say): Steps {
   if (!loadsNoProjectCode())
     return {
-      createMigration: (migration) => local.createMigration(dir, migration),
+      createMigration: (migration) => local.createMigration(dir, say, migration),
       routeTree: () => local.routeTree(dir, say),
-      applyMigrations: async () => local.applyMigrations(dir, say),
+      applyMigrations: async (migration) => local.applyMigrations(dir, say, migration),
+      verifyMigrations: async () => local.verifyMigrations(dir, say),
     };
   const worker = workerFor(dir);
   const ask = async (step: Step, migration?: MigrationPlan) => {
@@ -225,15 +228,17 @@ export function stepsFor(dir: string, say: local.Say): Steps {
   return {
     createMigration: (migration) => ask("createMigration", migration),
     routeTree: async () => (await ask("routeTree")) === true,
-    applyMigrations: () => ask("applyMigrations"),
+    applyMigrations: (migration) => ask("applyMigrations", migration),
+    verifyMigrations: () => ask("verifyMigrations"),
   };
 }
 
 /**
- * Loads the app's tools ahead of the first operation (Studio, once it has started): in this
- * process, or by starting the project worker. Failures only mean no head start.
+ * Loads the app's tools ahead of the first operation (Studio, once it has started), in this
+ * process. Failures only mean no head start. Where project code runs in the worker, the worker
+ * starts on its first step instead: warm, it holds about 215 MiB per workspace for a head start
+ * of about a second (T2805).
  */
 export async function warmTools(dir: string): Promise<void> {
-  if (!loadsNoProjectCode()) return local.warmTools(dir);
-  await workerFor(dir).ask("warm");
+  if (!loadsNoProjectCode()) await local.warmTools(dir);
 }

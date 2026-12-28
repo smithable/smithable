@@ -46,12 +46,13 @@ export const w = {
   timeOfDay: "Time of day",
   addYourName: "Add your name",
   admin: "Admin",
+  adminGivesThemOver: "An administrator gives these to someone first; then they can be removed.",
   aFirstCall: "A first call:",
   actAs: "Act as",
   actions: "Actions",
   active: "Active",
   sampleUser: "Sample user",
-  activeFilters: "Active filters",
+  addressUnconfirmed: "Address not confirmed",
   activity: "Activity",
   // A dashboard's list of what is due and its latest changes (look-gap §4).
   overdue: "Overdue",
@@ -79,6 +80,8 @@ export const w = {
   anything: "Anything",
   apiIsAt: "The API is at",
   appearance: "Appearance",
+  /** The footer's button: what is chosen, and what a click chooses. */
+  appearanceButton: (now: string, next: string) => `Appearance: ${now}. Switch to ${next}`,
   appearanceDark: "Dark",
   appearanceLight: "Light",
   appearanceSystem: "System",
@@ -87,7 +90,11 @@ export const w = {
   areRequired: "are required.",
   as: "As",
   ask: "Ask",
-  askPlaceholder: "How many … ? Show the … that …",
+  askPlaceholder: "",
+  /** The administrators' page that asks as each role's key would. */
+  askAsRoleLead:
+    "What an assistant gets with a key of each role: ask as that role, and see the answer and every tool it took. Changes are only shown, never made here.",
+  visitorNoKey: "A visitor, without a key",
   askTheApp: "Ask the app",
   asking: "Asking…",
   awaitingReview: "Awaiting review",
@@ -98,26 +105,237 @@ export const w = {
   bookingClosed: "Booking for this has closed.",
   bookUntil: (when: string) => `Book until ${when}.`,
   bookingClosedAt: (when: string) => `Booking closed at ${when}.`,
+  builtWith: (name: string) => `Built with ${name}`,
   cancelUntil: (when: string) => `Cancel until ${when}.`,
   cancellingClosedAt: (when: string) => `Cancelling closed at ${when}: contact us to change it.`,
   cancel: "Cancel",
+  back: "Back",
+  doThisLater: "Do this later",
+  finish: "Finish",
+  goOn: "Continue",
+  /** What the activity log says was done, by the name an event is written down under; an app's
+   * own actions go by their labels. */
+  did: {
+    "account created": "account created",
+    called: "called",
+    "call not made": "call not made",
+    "calls waiting": "has calls waiting: no address and secret are set for them",
+    cancelled: "cancelled",
+    changed: "changed",
+    copied: "copied",
+    created: "created",
+    deleted: "deleted",
+    "file approved": "file approved",
+    "file rejected": "file rejected",
+    "forgotten in the log": "forgotten in the log",
+    imported: "imported",
+    "import undone": "import undone",
+    "invitation accepted": "invitation accepted",
+    "invitation sent again": "invitation sent again",
+    "invitation withdrawn": "invitation withdrawn",
+    invited: "invited",
+    "kept in the outbox": "kept in the outbox",
+    "kept in the preview": "kept a mail in the preview (published, it would have been sent)",
+    "key made": "key made",
+    "key revoked": "key revoked",
+    "link made": "link made",
+    "links withdrawn": "links withdrawn",
+    "mail not sent": "mail not sent",
+    "mail not sent yet": "mail not sent yet",
+    "mail to nobody": "mail not sent: nobody has the role it is for",
+    mailed: "mailed",
+    merged: "merged",
+    "merged, kept": "merged, kept",
+    paid: "paid",
+    "pay link made": "pay link made",
+    "payment asked": "payment asked",
+    "payment disputed": "payment disputed",
+    "payment failed": "payment failed",
+    "push not sent": "push not sent",
+    pushed: "pushed",
+    "records cleared": "records cleared",
+    "records reassigned": "records reassigned",
+    "refund asked": "refund asked",
+    refunded: "refunded",
+    removed: "removed",
+    restored: "restored",
+    "role changed": "role changed",
+    "sign-in refused": "sign-in refused",
+    "signed in": "signed in",
+    "signed out": "signed out",
+    "skipped in the preview": "skipped a call in the preview (published, it would have been made)",
+    split: "split",
+    "split undone": "split undone",
+    "text not sent": "text not sent",
+    "text unknown": "text sent, but not known to have arrived",
+    texted: "texted",
+    "timer caught up": "timer caught up",
+    "timer completed": "timer completed",
+    "timer stopped at a step": "timer stopped at a step",
+    "timer given up": "timer given up",
+    "timer skipped": "timer skipped",
+    told: "told",
+    trashed: "trashed",
+    "user removed": "user removed",
+  },
+  /** The names of what a line of the activity log says besides (audit.server.ts), as it writes them. */
+  detail: {
+    action: "action",
+    amount: "amount",
+    arrivedLate: "records added or changed too late",
+    back: "back",
+    because: "because",
+    by: "by",
+    call: "call",
+    column: "column",
+    devices: "devices",
+    started: "started",
+    step: "step",
+    due: "due",
+    email: "email",
+    entry: "entry",
+    error: "error",
+    expired: "reminders past their time",
+    file: "file",
+    from: "from",
+    import: "import",
+    into: "into",
+    kept: "kept",
+    late: "late",
+    links: "links",
+    madeUp: "runs made up",
+    mail: "mail",
+    merged: "merged",
+    model: "model",
+    moved: "moved",
+    name: "name",
+    note: "note",
+    outgoing: "outgoing",
+    payment: "payment",
+    push: "push",
+    reason: "reason",
+    record: "record",
+    reached: "rows read",
+    records: "records",
+    removed: "removed",
+    role: "role",
+    sms: "sms",
+    status: "status",
+    target: "target",
+    through: "through",
+    to: "to",
+    undone: "undone",
+    until: "until",
+    user: "user",
+    why: "why",
+    withheld: "withheld",
+  },
+  paymentNotes: {
+    "paid after the hold": "The payment arrived too late. Check whether it still needs a refund.",
+    "amount differs":
+      "The amount or currency did not match. Check whether the payment still needs a refund.",
+    "the record no longer asks":
+      "The record no longer requires payment. Check whether the money needs to be returned.",
+    "the record is gone": "The record is gone. Check whether the money needs to be returned.",
+    "left unfinished": "Payment did not finish. Check with the provider before trying again.",
+    "not paid in time": "Time ran out. Start a new payment if one is still needed.",
+    cancelled: "Payment was cancelled. Start a new payment if needed.",
+    declined: "Payment was declined. Ask the payer to check with their bank.",
+    disputed: "The payer disputed the payment. Review the dispute with the provider.",
+    "the provider could not be reached": "The payment service was unavailable. Try again later.",
+    "the fake provider refuses refunds":
+      "The test provider refused the refund. Check the test settings.",
+    "the payment has no charge to refund":
+      "No charge was found to refund. Check the payment with the provider.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Check the amount. The provider cannot accept ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `The payment service returned ${code}. Check the payment with the provider.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Enter a valid address.",
+    "it is not http or https": "Use an HTTP or HTTPS address.",
+    "it is not https": "Use an HTTPS address.",
+    "it is the app itself": "Choose an address outside this app.",
+    "it does not resolve": "Check the spelling of the host name. Its address could not be found.",
+    "it is a private or local network": "Use a public address instead of a private or local one.",
+    "the target takes only calls of the outgoing section":
+      "Check the destination. It only accepts calls from the app’s outgoing rules.",
+    "the call cannot be read": "The call could not be read. Check the outgoing rule.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "This destination does not accept this event. Check which events it allows.",
+    "the time from which the target may be sent cannot be read":
+      "Check the start time for this destination. It could not be read.",
+    "it happened before the time from which the target may be sent":
+      "This event was too early. Check the start time for this destination.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "The app reached its daily call limit. It retries in ten minutes.",
+    "The app had started again; tried again in a minute.":
+      "The app restarted. It retries in one minute.",
+    "no answer within 10 seconds":
+      "No reply within ten seconds. Check that the service is available.",
+    "The result was not recorded: …": (reason: string) =>
+      `Check delivery before trying again. The result could not be saved. ${reason}`,
+    "Not sent: ….": (reason: string) => `Not sent. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Connect the address for ${target} on the project’s Connections page.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `The browser’s notification address was refused. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `The notification service returned ${code}. Check the service.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `The network blocked delivery (${code}). Check the allowed destinations.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `The address for ${target} was refused. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Check ${target}. It returned ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Use a public address. ${host} is on a private network (${address}).`,
+    "Proxy response (…)": (code: string) => `The network returned ${code}. Check the connection.`,
+  },
+  /** What the app itself writes as such a value, by the detail's name; anything else is a person's or the spec's. */
+  detailSaid: {
+    because: { "the list of administrators": "the list of administrators" },
+    error: {
+      "left running by a process that stopped": "left running by a process that stopped",
+      "started, but the app stopped: it may not have finished":
+        "started, but the app stopped: it may not have finished",
+    },
+    to: { "an address": "an address" },
+    until: { none: "none" },
+    why: {
+      "its maker was removed": "its maker was removed",
+      "its maker's role changed": "its maker's role changed",
+      "its sender was removed": "its sender was removed",
+      "its sender's role changed": "its sender's role changed",
+    },
+    withheld: {
+      "the sign-in provider has not confirmed the address":
+        "the sign-in provider has not confirmed the address",
+    },
+  },
   cancelBooking: "Cancel booking",
-  cancellingClosed: "It is too late to cancel this: contact us to change it.",
+  changingClosed: "It is too late to move or cancel this here: contact us to change it.",
   cancelYourBooking: "Cancel your booking?",
+  /** One of several bookings of the same thing, by what tells it from the others. */
+  cancelBookingOf: (name: string) => `Cancel the booking “${name}”?`,
   cannotBeUndone: "This cannot be undone.",
   changes: "changes",
   chooseLengthFirst: "Choose what to book first.",
   chooseTime: "Choose a time",
   day: "Day",
   findingTimes: "Looking for free times…",
+  lookAgain: "Look again",
+  timesFound: (count: number) => `${count} free ${count === 1 ? "time" : "times"}.`,
   noFreeTimes: "No free times this day.",
+  timesNotRead: "The free times could not be read.",
   notFree: (times: string) =>
     times
       ? `That time is not free. Free that day: ${times}.`
       : "That time is not free, and that day has no other.",
+  timePassed: "That time has passed. Choose a later one.",
   notInCalendar:
     "This is not on the calendar shown, or you cannot see it. Close this and choose another.",
-  tooLateToCancel: "It is too late to cancel here: contact us to change it.",
+  tooLateToCancel: "It is too late to cancel here. Contact us to change it.",
   editsWillBeLost: "What you entered on this form is not saved.",
   fieldsToFix: (n: number) => (n === 1 ? "1 field to fix:" : `${n} fields to fix:`),
   keepEditing: "Keep editing",
@@ -125,7 +343,11 @@ export const w = {
   leaveWithoutSaving: "Leave without saving?",
   trashKeepsIt: "It stays in the trash for 30 days, where it can be restored.",
   checkingPlaces: "Checking places…",
+  checkFailedTryAgain: "What is theirs could not be checked. Close and try again.",
+  checkingTheirRecords: "Checking what is theirs…",
   chooseFile: "Choose a file",
+  chooseSound: "Choose a sound",
+  chooseHeirFirst: "Choose who takes these over, then remove.",
   choosePicture: "Choose a picture",
   choosePictures: "Choose pictures",
   chooseSomeone: "Choose someone",
@@ -140,12 +362,25 @@ export const w = {
     "This app would like to use cookies or similar to count visits or show content from other services. Nothing is used before you accept.",
   consentTitle: "Cookies",
   contactUs: "Contact us",
+  /** The mail to a record's owner: its subject, and the line over the message. */
+  contactSubject: (title: string) => `About “${title}”`,
+  contactWrote: (who: string, title: string) => `${who} wrote about “${title}”:`,
   cookieSettings: "Cookie settings",
   copied: "Copied",
   copy: "Copy",
   copyKeyNow: "Copy the key now: it is not shown again.",
   copyLink: "Copy link",
-  couldNotSendCode: "Could not send a code.",
+  /** The banner of a copy of an app's data; `when` in UTC. */
+  copyOfData: (when: string) =>
+    `A copy of this app's data as of ${when} UTC: changes made here are not kept.`,
+  demoNote: "This is a demo: sign in as anyone and try things; the data is reset every hour.",
+  getStarted: "Get started",
+  readyToStart: "Ready to get started?",
+  cannotBeDoneNow:
+    "This cannot be done now: the record may have changed. Load the page again to see it as it is.",
+  cannotBeReached: (who: string) => `The ${who} cannot be reached.`,
+  recordGone: (label: string) => `This ${label.toLowerCase()} is not there any more.`,
+  couldNotSendCode: "Could not send a code. Check the address and try again in a moment.",
   couldNotSignIn: "Could not sign in. Please try again.",
   cover: "Cover",
   decline: "Decline",
@@ -170,14 +405,15 @@ export const w = {
   enterValidPhone: "Enter a valid phone number",
   enterValidUrl: "Enter a valid web address",
   enterWholeNumber: "Enter a whole number",
-  errorTitle: "Something went wrong",
+  errorTitle: "Something went wrong.",
+  routeErrorNextStep: "Go back or open a different page.",
   everyone: "Everyone",
   exportCsv: "Export CSV",
   exportedSome: (shown: number, total: number) =>
     `Exported ${numberText(shown)} of ${numberText(total)} matching records`,
   fieldsMarked: "Fields marked",
   fileKinds: "Choose a PDF, a document, a spreadsheet, a text or a picture.",
-  fileNotAdded: "The file could not be added.",
+  fileNotAdded: "The file could not be added. Try again, or choose another file.",
   fileNotUploaded: "This file was not uploaded here, or too long ago: choose it again.",
   storageFull: "There is no room left for files in this app. Ask its owner.",
   fileTooLarge: "The file is too large (at most 10 MB).",
@@ -188,13 +424,90 @@ export const w = {
   full: "Full",
   giveThemTo: "Give them to",
   history: "History",
+  home: "Home",
   changed: (when: string) => `Changed ${when}`,
   changedBy: (when: string, who: string) => `Changed ${when} by ${who}`,
   if: "If",
   inspectorPlaceholder: "How many … are there? Show the … that …",
-  inTrash: (at: string, by: string | null, until: string) =>
-    `In the trash since ${at}${by ? `, deleted by ${by}` : ""}. It is removed for good on ${until}.`,
+  // A show window (docs/design/show-window.md §5): the form's group, a list's mark, the banner.
+  onShow: "On show",
+  onShowUntil: "Until",
+  shownFrom: (from: string) => `Shown from ${from}`,
+  shownUntil: (until: string) => `Shown until ${until}`,
+  shownBetween: (from: string, until: string) => `Shown from ${from} until ${until}`,
+  alwaysShown: "Always shown",
+  markFrom: (from: string) => `From ${from}`,
+  markEnded: (until: string) => `Ended ${until}`,
+  notOnShowFrom: (from: string) => `Not on show: visitors see this from ${from}.`,
+  notOnShowEnded: (until: string) => `Not on show: visitors stopped seeing this on ${until}.`,
+  onShowNow: "On show now",
+  onShowComing: "Coming",
+  onShowEnded: "Ended",
+  windowOrder: "Until must come after From.",
+  seeAnotherTime: "See another time",
+  seeAnotherTimeHint:
+    "The pages show what is on show then, for what you may change; the rest stays as now.",
+  lookTomorrow: "Tomorrow",
+  lookWeekend: "The weekend",
+  lookShow: "Show",
+  lookingAt: (when: string) => `Showing ${when}, as you see it.`,
+  lookOnlyShow: "Only what is on show changes.",
+  lookChange: "Change",
+  lookBack: "Back to now",
+  showHidden: "Show me what is not on show",
+  showHiddenHint:
+    "Pages also show the records you may change that are waiting or ended, each marked.",
+  inTrash: (
+    at: string,
+    by: string | null,
+    until: string,
+    heldBy?: string | null,
+    withTitle?: string | null,
+  ) =>
+    `In the trash since ${at}${by ? `, deleted by ${by}` : ""}. ${
+      withTitle
+        ? `It is removed for good together with “${withTitle}”.`
+        : heldBy
+          ? `It stays here for as long as it is needed by ${heldBy}.`
+          : `It is removed for good on ${until}.`
+    }`,
   invitationExpired: "Invitation expired",
+  /** Why an address is not let in, said on the sign-in page. */
+  notLetIn: {
+    otherDomain: (domains: string[]) => `Only ${domains.join(" and ")} accounts can sign in.`,
+    expired: "Your invitation has expired. Ask an administrator for a new one.",
+    notInvited: (app: string) =>
+      `Only invited people can sign in to ${app}. Ask an administrator for an invitation.`,
+    unconfirmed: "Your sign-in provider has not confirmed this address.",
+  },
+  /** What the team page refuses, and why. */
+  teamRefused: {
+    hasAccess: (address: string) => `${address} already has access.`,
+    invitationGone: "This invitation no longer exists.",
+    ownRole: "You cannot change your own role.",
+    userGone: "This user no longer exists.",
+    unconfirmed: (name: string) =>
+      `${name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.`,
+    roleChanged: "Their role changed meanwhile: look again and choose.",
+    lastAdminStays: "The last administrator stays an administrator.",
+    yourself: "You cannot remove yourself.",
+    chooseHeir: "Choose someone on the team to give them to.",
+    lastAdmin: "The last administrator cannot be removed.",
+    stillNamed: (name: string) =>
+      `${name} is still named in records: choose someone to give them to.`,
+    twice: (name: string, records: string) =>
+      `${name} cannot take over the ${records}: a value that must be unique would be there twice. Choose someone else, or change it first.`,
+  },
+  confirmAddressFirst:
+    "Confirm your address first. Sign in with a code sent to it or with a provider that has confirmed it.",
+  nameOwner: (label: string) => `Fill in “${label}” to say who owns the record.`,
+  ownerForKey: (label: string) =>
+    `An API key cannot own a record. Fill in “${label}” to name the owner.`,
+  ownerForTimer: (label: string) =>
+    `A timer cannot own a record. Fill in “${label}” to name the owner.`,
+  relatedLimit: (limit: number) => `Choose at most ${limit} related records.`,
+  twoLetters: "Enter at least two letters of the name.",
+  endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
   invitedNameLater:
@@ -205,8 +518,6 @@ export const w = {
     "In the preview a key works only on this computer: other programs and assistants reach the app with it once it is published.",
   keysLead:
     "For other programs that use this app's API. A key acts with its role and owns nothing.",
-  keptInPreview: "kept a mail in the preview (published, it would have been sent)",
-  skippedInPreview: "skipped a call in the preview (published, it would have been made)",
   lastPlaceTaken: "Sorry, the last place was just taken.",
   leaveThisEmpty: "Leave this empty",
   less: "Less",
@@ -215,9 +526,8 @@ export const w = {
   menu: "Menu",
   message: "Message",
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
-  messageNotSent: "The message could not be sent.",
+  messageNotSent: "The message could not be sent, please try again later.",
   messageSent: "Your message is sent.",
-  modelNotReached: "The model could not be reached.",
   month: "Month",
   /** The language switch of an app in several languages. */
   language: "Language",
@@ -229,6 +539,16 @@ export const w = {
   moreBelow: "More below",
   pauseFilm: "Pause the film",
   playFilm: "Play the film",
+  /** A record's parts read one at a time (docs/design/reading-view.md). */
+  read: "Read",
+  partOf: (n: number, of: number) => `${n} of ${of}`,
+  play: "Play",
+  pause: "Pause",
+  again: "Again",
+  pace: "How long each part stays",
+  secondsEach: (n: number) => `${n} seconds`,
+  fullScreen: "Full screen",
+  fade: "Fade",
   movedToTrash: (title: string) => `“${title}” is in the trash.`,
   moveToTrash: "Move to trash",
   // Deleting a record that others point to (docs/design/delete-together.md).
@@ -270,6 +590,8 @@ export const w = {
   /** A root with members in the trash: "and 15 records". */
   andRecords: (n: number) => `and ${n} ${n === 1 ? "record" : "records"}`,
   togetherColumn: "Together",
+  heldByColumn: "Needed by",
+  trashHeld: "A record that another one needs stays here longer, until that changes.",
   restoreRootFirst: (label: string, title: string) =>
     `Restore the ${label.toLowerCase()} “${title}” first: this record went to the trash with it.`,
   noRightToDelete: (label: string) =>
@@ -279,11 +601,20 @@ export const w = {
     `${count} ${noun} ${count === 1 ? "has" : "have"} ${name} as ${field}.`,
   newerArticles: "Newer articles",
   newestFirst: "Newest first",
+  soonestFirst: "Soonest first",
+  latestFirst: "Latest first",
   next: "Next",
   nextPicture: "Next picture",
   no: "No",
   noActivityInPeriod: "No activity in this period.",
+  showValues: "Show the numbers",
+  chartEarlier: "Scroll left to see earlier periods.",
+  chartMore: "Scroll to see more values.",
+  noShares: "These numbers are not shares of a whole, so they are not drawn.",
+  tooManySlices: "There are too many categories to draw as slices.",
   nobodyLeaveEmpty: "Nobody (leave them empty)",
+  noStart: "No start",
+  noEnd: "No end",
   noAnswer: "I don't know that. Here is what I can answer about:",
   noModelToAsk: "The app's assistant has no model yet to answer this; ask whoever runs the app.",
   noPlacesLeft: "No places left.",
@@ -291,6 +622,7 @@ export const w = {
     `${label} has no value to send, so nothing was changed and nothing was sent.`,
   nobodyYet: "Nobody yet. Invite the first person above.",
   notAllowed: "You are not allowed to do this.",
+  needsPerson: "A person must do this, since it says who did it. A key cannot.",
   notAllowedTitle: "Not for your role",
   notDone: "Not done.",
   notFound: "Not found",
@@ -304,9 +636,15 @@ export const w = {
   nothingThisMonth: "Nothing this month yet.",
   nothingThisWeek: "Nothing this week yet.",
   nothingToChooseYet: "There is nothing to choose yet.",
+  optionSearchFailed: "Could not search for options. Please try again.",
   nothingToPreview: "Nothing to preview.",
   olderArticles: "Older articles",
   openIt: "Open it",
+  skipToContent: "Skip to the content",
+  countWaiting: (count: number) => `${count} waiting`,
+  fromYou: "You",
+  fromThem: "Them",
+  shownOf: (shown: number, total: number) => `${shown} of ${total} shown.`,
   openMenu: "Open menu",
   openingHours: "Opening hours",
   otherArticles: "Other articles",
@@ -314,10 +652,12 @@ export const w = {
   person: "Person",
   phone: "Phone",
   pictureKinds: "Choose a picture (JPEG, PNG, WebP or HEIC).",
+  /** A picture without a description, where it is said as text. */
+  picture: "Picture",
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
-  pictureRefused: "The picture was refused.",
+  pictureRefused: "The picture could not be added. Try again, or choose another picture.",
   pictureTooLarge: "The picture is too large (at most 1 MB).",
   pictureTooWide: (side: number) =>
     `The picture is too large (at most ${side} pixels on its longest side).`,
@@ -344,8 +684,23 @@ export const w = {
   chatGoodbye: "Bye for now.",
   chatNext: "Good. What would you like to know next?",
   tryAsking: "Try asking:",
+  // Press-to-dictate in Ask (T4065): the maker is named only for a browser known for certain.
+  dictate: "Dictate",
+  dictateStop: "Stop dictating",
+  dictateStart: "Start dictating",
+  dictateNotNow: "Not now",
+  dictateNote:
+    "What is heard is written into the box for you to read and change. Your question is asked only when you send it.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Your voice is sent to ${maker} to be written out, and kept under ${maker}'s terms.`
+      : "Your voice is sent to your browser's maker to be written out, and kept under its terms.",
+  dictateHearing: (words: string) => `Hearing: ${words}`,
+  dictateRefused: "The microphone was not allowed. You can type your question.",
+  dictateFailed: "Dictation could not start. You can type your question.",
   howManyAre: (plural: string) => `How many ${plural} are there?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Show all ${plural}`,
   /** Ask's answer checks (ask-checks.md §3): a claim that a change was made, or that there is none. */
   doneWords:
     /\b(?:I(?:'ve| have)? (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved)|(?:has|have) been (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved))\b|^done\b/im,
@@ -353,12 +708,15 @@ export const w = {
     /\b(?:none|nothing|no such|not any|zero|there (?:are|is|were|was) no)\b|(?:^|[.!?]\s+)no \p{L}+(?: \p{L}+)?s\b|\bno \p{L}+(?: \p{L}+)? (?:found|matches|match)\b/imu,
   notConfirmed:
     "This answer could not be confirmed from the app's records: check it against the results below.",
+  soundAsItIs: "Sent as it is, with what the file says of itself.",
+  soundKinds: "Choose a sound: MP3, M4A or Ogg.",
   soundOn: "Sound on",
   soundOff: "Sound off",
   turnOnSound: "Turn on sound",
   playSpeech: "Play or resume the answer",
   pauseSpeech: "Pause the answer",
   speechVoice: "Voice",
+  speechVoiceNumber: (index: number) => `Voice ${index}`,
   speechSpeed: "Speed",
   speakingSpeed: "Speaking speed",
   voiceSample: "Hello. This is my voice.",
@@ -382,13 +740,34 @@ export const w = {
   saveChanges: "Save changes",
   /** The question before saving a change that mails people (a session moved). */
   saveTheChange: "Save the change?",
+  saveAnyway: "Save it anyway?",
+  bookedUnder: (n: number) =>
+    n === 1
+      ? "1 booking lies in this time. It stays as it is until you change it."
+      : `${n} bookings lie in this time. They stay as they are until you change them.`,
+  comesAfter: (later: string, earlier: string) => `${later} must come after ${earlier}.`,
   /** Who a change tells: one mail per record of the list, and how many ("each of its bookings (3)"). */
   eachIsTold: (n: number, label: string) =>
     `The change is mailed to each of its ${label.toLowerCase()} (${n}).`,
   saved: "Saved",
+  savedNow: "Saved.",
   saving: "Saving…",
   summary: "Summary",
   search: "Search…",
+  /** A list's search box, by the fields it reads ("Search by name, email or phone"). */
+  searchBy: (labels: string[]) => {
+    const all = labels.map((label) => label.toLowerCase());
+    return `Search by ${all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} or ${all.at(-1)}`}`;
+  },
+  searchThe: (plural: string) => `Search ${plural.toLowerCase()}`,
+  noneMatch: (plural: string, text: string) => `No ${plural.toLowerCase()} match “${text}”.`,
+  noneMatchFilters: (plural: string) => `No ${plural.toLowerCase()} match the search and filters.`,
+  noneSaved: (plural: string) => `No saved ${plural.toLowerCase()} yet.`,
+  noneSavedHeart: (plural: string) =>
+    `No saved ${plural.toLowerCase()} yet: the heart on one saves it.`,
+  /** Under a list that shows only its newest records; `searchable` when it has a search box. */
+  newestShown: (count: number, searchable: boolean) =>
+    `The newest ${count} are shown${searchable ? "; search to find the others" : ""}.`,
   searchAction: "Search",
   selectAll: "Select all",
   /** The reply box of a conversation (docs/design/conversation.md). */
@@ -401,21 +780,42 @@ export const w = {
   answered: (status: string) => `answered ${status}`,
   callNotMade: "not made after a day of tries",
   noCallsYet: "No calls yet.",
+  callsWaiting: (n: number) =>
+    `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
+  resumeTimerStep: "Carry on from here",
   sendAgain: "Send again",
   sendInvitation: "Send invitation",
   sendMeACode: "Send me a code",
   sending: "Sending…",
   shortcuts: "Shortcuts",
-  showOnMap: "Show on map",
+  openInGoogleMaps: "Open in Google Maps",
   signIn: "Sign in",
+  /** On a full session, before a link to sign in. */
+  bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
+  /** What the sign-in library refuses, by its code. */
+  signInRefused: {
+    INVALID_EMAIL: "Enter a valid email address.",
+    INVALID_OTP: "That code is not right. Check it, or ask for a new one.",
+    OTP_EXPIRED: "That code is too old. Ask for a new one.",
+    TOO_MANY_ATTEMPTS: "That code has been tried too many times. Ask for a new one.",
+  },
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",
   signOut: "Sign out",
   site: "Site",
-  somethingWentWrong: "Something went wrong.",
   sortBy: "Sort by",
+  /** Both ways of an order, by what the field holds, after the field's label ("Name, A to Z"). */
+  sortWays: {
+    text: ["A to Z", "Z to A"],
+    number: ["low to high", "high to low"],
+    date: ["oldest first", "newest first"],
+  },
+  /** The fields every record has, as a list filters and sorts by them. */
+  addedAt: "Added",
+  changedAt: "Changed",
+  unread: "Unread",
   status: "Status",
   submissions: "submissions",
   testimonials: "Testimonials",
@@ -435,13 +835,12 @@ export const w = {
   thisYear: "This year",
   period: "Period",
   /** The filters folded away when a list is first reached, and folding them again. */
-  moreFilters: "More filters",
-  fewerFilters: "Fewer filters",
   trashEmpty: "Nothing is in the trash.",
-  trashLead: "Deleted records stay here for thirty days, then they are removed for good.",
+  trashLead: "Deleted records stay here for 30 days, then they are removed for good.",
   trashOf: (plural: string) => `${plural} in the trash`,
   trashView: "Trash",
   tryAgain: "Something went wrong. Please try again.",
+  answerLost: "No answer came, so it may have gone through. Look before you try again.",
   tryItAs: "Try it as",
   undoIt: "Undo",
   useAnotherAddress: "Use another address",
@@ -506,8 +905,8 @@ export const w = {
   smsNotWhole:
     "The number is not in the international form: + and the country's code, then the number.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER names ${name}, which this app cannot send through (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET and SMS_FROM are needed beside SMS_PROVIDER.",
+    `Ask the app operator to choose a supported text service. This app cannot use ${name}.`,
+  smsNoSettings: "Ask the app operator to finish setting up text messages.",
   smsRefused: (status: number) => `The text provider answered ${status}.`,
   smsTurnedOff: "Turned off before it was sent.",
   smsOverLimit: "Over the day's limit of texts: Send again works tomorrow.",
@@ -529,6 +928,8 @@ export const w = {
   notifications: "Notifications",
   notificationsHelp: "In this browser, also when the app is closed. Turn on each you want.",
   pushUnavailable: "This browser cannot take notifications from this app.",
+  pushHomeScreen:
+    "On an iPhone or iPad, notifications need the app on your home screen: tap Share, then Add to Home Screen, and open the app from there.",
   pushRefused: "The browser did not allow notifications. Allow them in its settings for this site.",
   importIt: "Import",
   importTitle: (plural: string) => `Import ${plural.toLowerCase()} from a file`,
@@ -542,7 +943,9 @@ export const w = {
       "This app is set to mail its testers only: the mail server it sends through is to hold back the other addresses in this file.",
     all: "This app may mail the addresses in its records, the ones in this file too.",
   },
-  importIgnored: (columns: string) => `Left out (no field of that name): ${columns}.`,
+  importIgnored: (columns: string) => `Left out: ${columns}.`,
+  importWorkedOut: (columns: string) =>
+    `The app calculates these values, so the import skipped ${columns}.`,
   importWillAdd: (n: number) =>
     n === 1 ? "1 record will be added." : `${n} records will be added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
@@ -557,6 +960,14 @@ export const w = {
     `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}`,
   importCannotFill: (label: string) => `"${label}" cannot be filled from a file.`,
   importTwoColumns: (label: string) => `Two columns fill "${label}".`,
+  importNoSuchField: "This column is set to fill a field the file cannot fill.",
+  importChooseAgain: "The columns chosen do not fit this file: choose them again.",
+  importPreviewAgain:
+    "The file or its columns changed after the preview: look at the preview again.",
+  importFieldFor: (column: string) => `Field for the column "${column}"`,
+  importIgnore: "Ignore",
+  importColumnHeader: "Column",
+  importFieldHeader: "Fills",
   importNoColumn: (label: string) => `No column fills "${label}", which every record needs.`,
   importTooMany: (n: number, max: number) =>
     `The file has ${n} records; at most ${max} go in one import.`,
@@ -565,13 +976,31 @@ export const w = {
   importNoSuch: (title: string) => `No record named "${title}".`,
   importNotYesNo: "Not yes or no.",
   importNotDate: "Not a date.",
+  /** `date` is `written` as the order `other` reads it, "2026-12-25". */
+  importOtherOrder: (written: string, date: string, other: "day-month" | "month-day") =>
+    `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
+  importStopped: (row: number, of: number, n: number) =>
+    `An import of this file stopped after ${row} of its ${of} rows, with ${n === 1 ? "1 record" : `${n} records`} added. Undo it before you import the file again, or they are added twice.`,
+  importStillGoing: (row: number, of: number) =>
+    `This file is being imported now: ${row} of its ${of} rows so far. Choose it again in a while to see how it went.`,
+  importGoing: "This import is still going on. Try again when it has ended.",
+  importUnfollowed: (rows: string) =>
+    `Added, but what the app does after a new record failed for these lines of the file: ${rows}. Do not import them again.`,
+  importItemUnfollowed: "It was added, but what the app does after a new record failed.",
   importUndoGone: "There is no such import.",
   importListTooLong: (max: number) => `At most ${max} records in one list.`,
   importUndoneAlready: "This import was taken back already.",
   importListEmpty: "An empty list adds nothing: give one record, or a list of them.",
   importUndoLate: "An import can be taken back for a day; this one is older.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} of the ${all} imported ${records} cannot be changed now, so the import was not undone.`,
+  /** A list its record has closed (a sent invoice's lines). */
+  listClosed: (list: string, record: string) =>
+    `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
+  /** Where such a list would have its button: "Closed while Status is Sent, Paid or Overdue." */
+  closedWhile: (conditions: string[]) => `Closed while ${conditions.join(" and ")}.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>
@@ -580,6 +1009,7 @@ export const w = {
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "is" : "are"} already taken; the number cannot go below that.`,
   atMostPictures: (max: number) => `At most ${max} pictures; the rest were left out.`,
+  atMostFiles: (max: number) => `At most ${max} files; the rest were left out.`,
   /** The selection bar: "3 orders deleted, 1 skipped." */
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} skipped` : ""}.`,
@@ -601,7 +1031,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} is ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `from ${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
-  orList: (values: string[]) => values.join(" or "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`
+      : values.join(" or "),
   over: (n: string) => `over ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `largest ${label} first` : `by ${label}`,
@@ -616,7 +1049,7 @@ export const w = {
   /** Followed by the address in bold. */
   invitedAs: (app: string, role: string) => `You were invited to ${app} as ${role}. Sign in with`,
   invitedUntil: (date: string) => `Invited, valid until ${date}`,
-  modelAnswered: (status: number) => `The model answered ${status}.`,
+  assistantNotNow: "The assistant cannot answer right now. Try again in a moment.",
   modelTimedOut: (seconds: number) => `The model did not answer within ${seconds} seconds.`,
   movePictureEarlier: (n: number) => `Move picture ${n} earlier`,
   movePictureLater: (n: number) => `Move picture ${n} later`,
@@ -632,13 +1065,25 @@ export const w = {
     `${left} of ${max} ${max === 1 ? "place" : "places"} left`,
   /** Under a table that is one page of a longer list: "1–50 of 1,234". */
   range: (from: string, to: string, total: string) => `${from}–${to} of ${total}`,
-  removeFilter: (label: string) => `Remove the ${label.toLowerCase()} filter`,
   // A field's rules on the record (record-rules.md): a lock, a requirement while a condition holds.
   cannotChangeNow: (label: string) => `${label} cannot be changed now.`,
+  changedSinceShown:
+    "Someone changed this record since it was shown to you. Look at it again, then try again.",
+  rowNotSaved:
+    "A line on this page is not saved yet. See what is said under it, mend it and save again.",
   requiredNow: (label: string) => `${label} is required now.`,
+  notYoursToFill: (label: string) =>
+    `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
+  notYoursToChoose: (label: string) =>
+    `Your role may not choose ${label}. Leave it as it is, or ask someone who may.`,
+  /** Under a time the change to summer time skips: the one that is saved for it. */
+  timeSkipped: (taken: string) =>
+    `The clocks go forward then, so there is no such time: ${taken} is saved.`,
+  requiredValue: (label: string) => `${label} is required.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",
   removePicture: (n: number) => `Remove picture ${n}`,
+  replacePicture: (n: number) => `Replace picture ${n}`,
   removeWho: (name: string) => `Remove ${name}?`,
   revokeKey: (name: string) => `Revoke "${name}"? Programs using it stop working at once.`,
   roleOf: (name: string) => `Role of ${name}`,
@@ -669,6 +1114,17 @@ export const w = {
   deletedVerb: "deleted",
   endsOptional: "Ends (optional)",
   filters: "Filters",
+  inUse: (n: number) => `${n} in use`,
+  reset: "Reset",
+  /** A reference field whose record the person may not read. */
+  setNotShown: "Set, not shown to you",
+  apply: "Apply",
+  anyDate: "Any date",
+  dateRange: "Date range",
+  fromDate: (from: string) => `From ${from}`,
+  untilDate: (to: string) => `Until ${to}`,
+  showCounted: (records: string) => `Show ${records}`,
+  showResults: "Show results",
   mainMenu: "Main",
   markdownHint: "Markdown: **bold**, *italic*, ## a heading, - a list, [a link](https://…)",
   noModel: ", no model",
@@ -770,11 +1226,22 @@ export const w = {
     `If you turn notifications on under your name, the app tells your browser of new ${labels.join(", ")} it may show you. The title and a link go, encrypted, through your browser's own push service (Google's, Apple's, Mozilla's or Microsoft's), which cannot read them. Turning them off, or signing out in that browser, ends them.`,
   legalMailTitle: "Mail",
   legalMailSignIn: "The app sends mail for signing in and for invitations.",
+  legalMailContact: (forms: { about: string; keeps?: string }[]) =>
+    forms
+      .map(
+        ({ about, keeps }) =>
+          `When you use the contact form of one of the ${about}, what you write is mailed, with your name and email address, to the person responsible for it.${keeps ? ` A copy is kept among the app's ${keeps}.` : ""}`,
+      )
+      .join(" "),
+  legalMailServer: (host: string) =>
+    `As the app is set up now, mail goes through the mail server ${host}.`,
   legalMailEvents: (labels: string[]) =>
-    `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to the people who work in the app.`,
+    `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to people with a certain role in the app.`,
+  legalMailDone:
+    "It also sends mail when certain things are done in the app, to people with a certain role or to users the mail concerns.",
   legalLogsTitle: "Logs and backups",
   legalLogs:
-    "Requests are logged with your address and browser for 90 days. Changes to records are kept in an activity log for 12 months; names and addresses in it are removed after 90 days.",
+    "Requests are logged with your address and browser for 90 days. Changes to records are kept in the activity log for 12 months. Names and addresses in it are removed after 90 days.",
   legalBackups: "Backups are kept so the app can be restored after a mistake.",
   legalBackupsAt: (hosting: string) =>
     `The app and its backups are hosted ${hosting}. Backups are kept so the app can be restored after a mistake.`,
@@ -796,6 +1263,9 @@ export const w = {
   orderPlaced: (number: string) => `Order ${number} is in.`,
   orderClosed: (opens?: string) => (opens ? `Closed, opens ${opens}` : "Closed"),
   orderSoldOut: (label: string) => `Sold out: ${label}`,
+  orderEarliest: (time: string) => `The earliest time is ${time}.`,
+  orderOutsideHours: "We are closed then. Choose a time when we are open.",
+  orderGone: "Something you chose is no longer offered. Look through your order and send it again.",
   orderEmpty: "Nothing chosen yet.",
   /** Payments (payments.md §3.4, §4.2). */
   payAmount: (amount: string) => `Pay ${amount}`,
@@ -851,6 +1321,8 @@ export const w = {
     `More than one of them has its own ${label.toLowerCase()}, and there can be only one: keep one first.`,
   mergeMayNotChange: (plural: string) =>
     `Some ${plural.toLowerCase()} that refer to it are not yours to change, so nothing was merged.`,
+  mergeOverlaps: (n: number) =>
+    `${n} ${n === 1 ? "booking" : "bookings"} would lie over time that is already taken there. Move ${n === 1 ? "it" : "them"} first.`,
   /** "Arctic Outdoor Co keeps its values; 3 orders move to it, and Arctic Outdoor goes to the trash." */
   mergeSentence: (
     kept: string,
@@ -888,6 +1360,8 @@ export const w = {
   },
   combineRemove:
     "Put them in the trash: they are the same apart from what is added up, and nothing refers to them",
+  paidWhenMade: (label: string) =>
+    `${label}: it is paid for when it is made, so make it on its own page.`,
   combineNotRemovable:
     "They can go to the trash only when they are the same apart from what is added up, nothing refers to them, and you may delete them.",
   /** "Combined A, B and C into a new customer; they stay as they were." */
@@ -909,10 +1383,7 @@ export const w = {
   splitStayed: (n: number) =>
     `${n} ${n === 1 ? "record was" : "records were"} moved elsewhere since and stay there.`,
   mergedIntoTitle: (title: string) => `merged into “${title}”`,
-  mergeKeepIs: (which: "oldest" | "newest", title: string) =>
-    `With this merge the ${which} of the two stays: ${title}.`,
   mergeChoiceMissing: (field: string) => `${field} differs among them: say whose stays.`,
-  mergeDone: (other: string, kept: string) => `${other} was merged into ${kept}.`,
   mergeStayed: (n: number) =>
     `${n} ${n === 1 ? "thing was" : "things were"} changed since the merge, or ${n === 1 ? "is" : "are"} not yours to change, and stay as ${n === 1 ? "it is" : "they are"}.`,
   /** The app card (kit AppCard, docs/design/app-card.md), for the administrators. */
@@ -921,6 +1392,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} "${title}"?` : `${label}?`),
     noRecipient:
       "Its message would reach nobody: this record has no address to send it to. Add one first.",
+    toldNobody: "Nobody is told of it: this record names nobody to send its message to.",
     close: "Close",
   },
   /** A record as a document (record-documents.md §4.2): the words the maker did not give. */
@@ -977,7 +1449,7 @@ export const w = {
     choiceOf: (choices: string) => `a choice of ${choices}`,
     referenceTo: (model: string) => `a reference to ${model}`,
     listOf: (model: string) => `a list of ${model}`,
-    computed: "computed",
+    computed: "calculated",
     required: "required",
     unique: (scope: "owner" | "app") =>
       `unique ${scope === "owner" ? "per owner" : "in the whole app"}`,
@@ -986,6 +1458,8 @@ export const w = {
       `${fields} unique together ${scope === "owner" ? "per owner" : "in the whole app"}`,
     belongs: (field: string) => `Each belongs to its ${field}.`,
     trash: "Deleted ones go to a trash first.",
+    window:
+      "Each may have a time visitors start seeing it and a time they stop; outside it, only those who may change it see it.",
     rules: (rules: string) => `Rules, in the maker's words: ${rules}`,
     pageKinds: {
       crud: "a list",
@@ -1027,7 +1501,7 @@ export const w = {
       `${model} hold ${fields}; read by ${readers}${visitorsWhere ? `, and by visitors where ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Pictures or documents are stored with ${models}.`,
     auditLog:
-      "Every change is written to an audit log in the app's database (who, when, which fields, never their values); addresses and browsers on it are blanked after 90 days, and its lines removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
+      "Every change is written to the activity log in the app's database (who, when, which fields, never their values). Addresses and browsers in it are blanked after 90 days, and its lines are removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
     sensitiveKinds: {
       "card-data": "a payment card's number, security code or expiry",
       "secret-field": "a password, a key or a token",
@@ -1069,7 +1543,7 @@ export const w = {
     payments: (on: string) =>
       `Payments for ${on}: made on the payment provider's page (the one the owner sets, PAYMENTS_SECRET_KEY), recorded by its signed word. The app keeps the amount, the state and the provider's reference, never card or bank details.`,
     sentNone: "The text alone goes.",
-    sentAll: "The fields its record page shows go.",
+    sentAction: "What the action was given and what it returned go.",
     sentFields: (fields: string) => `Fields that go: ${fields}.`,
     apiTalks: "The API, for programs with a key.",
     analytics: (provider: string, cookies: boolean) =>
@@ -1078,15 +1552,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Ask, the assistant in the app, is on for ${whom}, ${may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `The models that help build the app: ${
+      `The project requests ${
         policy === "local-only"
-          ? "only models on the maker's own machine"
+          ? "only local models"
           : policy === "eu-only"
-            ? "only models hosted in the EU"
+            ? "local and EU-hosted models"
             : policy === "custom"
-              ? "only the providers the context file allows"
+              ? "providers named in the context file, otherwise the host’s list or local models if neither has a list"
               : "the best model configured, wherever it runs"
-      }.`,
+      } for building the app. The host may be stricter.`,
     customMayCall: "Custom code and plugins may call services this card cannot see.",
     builtTitle: "What is generated and what is custom",
     builtWith: (adapter?: string, database?: string) =>
@@ -1101,7 +1575,7 @@ export const w = {
     ) =>
       `Custom action ${label}: ${
         touches
-          ? `a contract the type check holds it to (read ${touches.reads.join(", ") || "nothing"}, write ${touches.writes.join(", ") || "nothing"}), not a proof of what it does`
+          ? `a contract (read ${touches.reads.join(", ") || "nothing"}, write ${touches.writes.join(", ") || "nothing"}): the type check holds the code to it, and a change to anything else is refused when it runs; not a proof of what it does`
           : "no contract, so it may reach anything the person running it may"
       }; ${examples ? `${examples === 1 ? "one example tests" : `${examples} examples test`} it` : "no example tests it"}.`,
     customPage: (page: string, component: string) => `Custom page ${page} (${component}).`,

@@ -1,0 +1,8 @@
+id: reference-enter-keeps
+title: Enter in an untouched reference field chose the first record in the list instead of saving the form, the marked option could be out of view, and a click did not open the list again.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Combobox.tsx]
+migration: none

@@ -1,0 +1,8 @@
+id: push-iphone
+title: On an iPhone or iPad, turning notifications on could be refused, and nothing said the app must first be added to the home screen.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/PushChoices.tsx]
+migration: none

@@ -10,21 +10,29 @@ import { generateApp } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type SpecIR,
+  sectionImages,
   validateAuth,
   validateContent,
+  validateContext,
   validateSpec,
   validateUx,
   YamlEditor,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
+import { contextFacts } from "./privacy-review.js";
 
 const EXAMPLES = join(import.meta.dirname, "../../../examples");
-// smithable.context.yml is left out: no example has one, and its free texts (adapter, database,
-// conventions, guidance) are read by models, never written into the app. What the generator takes
-// from it is held to a pattern or a list: exact package versions, an analytics id, the payment
-// provider, and the AI policy the app card reads. When an example gets one, add it here and pass
-// those options to generateApp, so the values validation lets through are checked as well.
-const FILES = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"];
+// The free texts of smithable.context.yml (adapter, database, conventions, guidance) are read by
+// models, never written into the app. What the generator takes from it is held to a pattern or a
+// list: exact package versions, an analytics id, the payment provider, and the AI policy the app
+// card reads.
+const FILES = [
+  "smithable.yml",
+  "smithable.auth.yml",
+  "smithable.content.yml",
+  "smithable.ux.yml",
+  "smithable.context.yml",
+];
 const MARK = "zq9x";
 // Three: one that may stand on one line, one with line breaks (for the texts that allow them),
 // and a short one for the texts with a length limit, which the long ones would not reach.
@@ -44,6 +52,7 @@ const SCHEMAS: Record<string, string> = {
   "smithable.auth.yml": "smithable.auth.schema.json",
   "smithable.content.yml": "smithable.content.schema.json",
   "smithable.ux.yml": "smithable.ux.schema.json",
+  "smithable.context.yml": "smithable.context.schema.json",
 };
 
 /** The paths a schema takes free text at ("*" a name, "[]" an item): no enum or pattern. */
@@ -147,56 +156,134 @@ interface Read {
   errors: { file: string; line: number }[];
 }
 
-/** The four files read as the CLI reads them, with the lines of their errors. */
+/**
+ * A few recent results by key. The halving in accepted() mostly changes one file at a time, so
+ * the others read as before: each result is kept by the texts it was read from.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+function memo<T>(size: number) {
+  const kept = new Map<string, T>();
+  return (key: string, make: () => T): T => {
+    const hit = kept.get(key);
+    if (hit !== undefined) return hit;
+    // Frozen, so a later reader that changed a kept result would fail here, not pass on stale data.
+    const made = deepFreeze(make());
+    kept.set(key, made);
+    if (kept.size > size) kept.delete(kept.keys().next().value as string);
+    return made;
+  };
+}
+const specOf = memo<ReturnType<typeof validateSpec>>(8);
+const authOf = memo<ReturnType<typeof validateAuth>>(8);
+const contentOf = memo<ReturnType<typeof validateContent>>(8);
+const uxOf = memo<ReturnType<typeof validateUx>>(8);
+
+/** The files read as the CLI reads them, with the lines of their errors. */
 function read(texts: Record<string, string>): Read {
   const errorsOf = (file: string, ds: { severity: string; line: number }[]) =>
     ds.filter((d) => d.severity === "error").map((d) => ({ file, line: d.line }));
-  const spec = validateSpec({ path: "smithable.yml", text: texts["smithable.yml"] ?? "" });
+  const s = texts["smithable.yml"] ?? "";
+  const spec = specOf(s, () => validateSpec({ path: "smithable.yml", text: s }));
   const errors = errorsOf("smithable.yml", spec.diagnostics);
   const ir = spec.ir as SpecIR;
   if (!spec.ir) return { ir, auth: undefined as unknown as AuthIR, errors };
-  const a = validateAuth(
-    { path: "smithable.auth.yml", text: texts["smithable.auth.yml"] ?? "" },
-    ir,
+  const t = texts["smithable.auth.yml"] ?? "";
+  const a = authOf(JSON.stringify([s, t]), () =>
+    validateAuth({ path: "smithable.auth.yml", text: t }, ir),
   );
   errors.push(...errorsOf("smithable.auth.yml", a.diagnostics));
   const c = texts["smithable.content.yml"];
+  // A background picture can replace a field, so it participates in the UX cache key.
   const content = c
-    ? validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth)
+    ? contentOf(JSON.stringify([s, t, c]), () =>
+        validateContent({ path: "smithable.content.yml", text: c }, ir, undefined, a.auth),
+      )
     : undefined;
   if (content) errors.push(...errorsOf("smithable.content.yml", content.diagnostics));
   const u = texts["smithable.ux.yml"];
-  const ux = u ? validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth) : undefined;
+  const images = sectionImages(content?.content);
+  const ux = u
+    ? uxOf(JSON.stringify([s, t, u, images]), () =>
+        validateUx({ path: "smithable.ux.yml", text: u }, ir, [], a.auth, images),
+      )
+    : undefined;
   if (ux) errors.push(...errorsOf("smithable.ux.yml", ux.diagnostics));
+  const x = texts["smithable.context.yml"];
+  if (x)
+    errors.push(
+      ...errorsOf(
+        "smithable.context.yml",
+        validateContext({ path: "smithable.context.yml", text: x }),
+      ),
+    );
   return { ir, auth: a.auth as AuthIR, content: content?.content, ux: ux?.ux, errors };
 }
 
-/** The line of each value in withPayload's text (JSON with one value a line). */
-function lineOf(text: string, path: Path): number {
-  const doc = JSON.parse(text);
-  let line = 1;
-  let found = 0;
-  const walk = (value: unknown, p: Path) => {
-    if (found) return;
-    if (JSON.stringify(p) === JSON.stringify(path)) found = line;
-    if (value && typeof value === "object") {
-      const entries = Object.entries(value);
-      if (!entries.length) return;
-      for (const [k, v] of entries) {
-        line++;
-        walk(v, [...p, Array.isArray(value) ? Number(k) : k]);
-        if (found) return;
+/**
+ * Where each value stands in withPayload's text (JSON with one value a line), by its path: its
+ * first line and its last. A text is read once for all its values: a large example asks for
+ * thousands of them in a round.
+ */
+const linesOf = memo<Map<string, [number, number]>>(8);
+function lines(text: string): Map<string, [number, number]> {
+  return linesOf(text, () => {
+    const found = new Map<string, [number, number]>();
+    let line = 1;
+    const walk = (value: unknown, p: Path) => {
+      const first = line;
+      if (value && typeof value === "object") {
+        const entries = Object.entries(value);
+        for (const [k, v] of entries) {
+          line++;
+          walk(v, [...p, Array.isArray(value) ? Number(k) : k]);
+        }
+        if (entries.length) line++;
       }
-      line++;
-    }
-  };
-  walk(doc, []);
-  return found;
+      found.set(JSON.stringify(p), [first, line]);
+    };
+    walk(JSON.parse(text), []);
+    return found;
+  });
+}
+function lineOf(text: string, path: Path): number {
+  return lines(text).get(JSON.stringify(path))?.[0] ?? 0;
+}
+
+/** A part of a file the payload made (the file has none there) with values under it. */
+interface Made {
+  file: string;
+  part: Path;
+  values: Leaf[];
+}
+
+/**
+ * The topmost part over a value that the file does not have itself and that an error names: a
+ * section's texts on a page without that section, say. Such a part is refused whole.
+ */
+function refusedPart(docs: Docs, texts: Record<string, string>, bad: Set<string>, l: Leaf) {
+  const at = lines(texts[l.file] as string);
+  let node: unknown = docs[l.file];
+  for (let n = 1; n < l.path.length; n++) {
+    const key = l.path[n - 1] as string;
+    node = node && typeof node === "object" ? (node as Doc)[key] : undefined;
+    if (node !== undefined) continue;
+    const part = l.path.slice(0, n);
+    if (bad.has(`${l.file}:${at.get(JSON.stringify(part))?.[0]}`)) return part;
+  }
+  return undefined;
 }
 
 /**
  * The values that take the payload with every file valid: all at first; then those on a line
- * with an error are left out, until none is; the rest by halving.
+ * with an error are left out, until none is; the rest file by file, by halving, with the parts
+ * only the payload makes tried apart (below). Which values come out is an outcome of the order
+ * they are tried in where two exclude each other; the test needs them valid together, and many.
  */
 function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
   let set = all;
@@ -212,18 +299,113 @@ function accepted(docs: Docs, all: Leaf[], payload: string): Leaf[] {
     set = next;
   }
   const kept: Leaf[] = [];
-  const tryAdd = (part: Leaf[]) => {
+  const tryAdd = (part: Leaf[], byLine = true) => {
     if (!part.length) return;
-    if (!read(withPayload(docs, [...kept, ...part], payload)).errors.length) {
+    const texts = withPayload(docs, [...kept, ...part], payload);
+    const { errors } = read(texts);
+    if (!errors.length) {
       kept.push(...part);
       return;
     }
     if (part.length === 1) return;
+    if (byLine) {
+      // A value alone on a line with an error is left out at once, as in the rounds above.
+      // Values that share such a line are tried again by halving, so a valid one is kept.
+      const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
+      const lineKey = (l: Leaf) => `${l.file}:${lineOf(texts[l.file] as string, l.path)}`;
+      const onBad = new Map<string, Leaf[]>();
+      const rest: Leaf[] = [];
+      // A value that a deeper one of this try has written over (a text where the deeper one
+      // needs a part) is not judged by the error on its line: it is tried again without those,
+      // and they after it.
+      const through = new Set<string>();
+      for (const l of part)
+        for (let n = 1; n < l.path.length; n++)
+          through.add(JSON.stringify([l.file, l.path.slice(0, n)]));
+      const written = part.filter(
+        (l) => through.has(JSON.stringify([l.file, l.path])) && bad.has(lineKey(l)),
+      );
+      const writers = part.filter((l) =>
+        written.some(
+          (w) =>
+            w.file === l.file &&
+            l.path.length > w.path.length &&
+            w.path.every((k, i) => l.path[i] === k),
+        ),
+      );
+      const apart = new Set([...written, ...writers]);
+      for (const l of part) {
+        if (apart.has(l)) continue;
+        const key = lineKey(l);
+        if (bad.has(key)) onBad.set(key, [...(onBad.get(key) ?? []), l]);
+        else rest.push(l);
+      }
+      if (rest.length < part.length) {
+        tryAdd(rest);
+        for (const shared of onBad.values()) if (shared.length > 1) tryAdd(shared, false);
+        tryAdd(written);
+        tryAdd(writers);
+        return;
+      }
+    }
     const half = Math.ceil(part.length / 2);
-    tryAdd(part.slice(0, half));
-    tryAdd(part.slice(half));
+    tryAdd(part.slice(0, half), byLine);
+    tryAdd(part.slice(half), byLine);
   };
-  tryAdd(set);
+  // File by file, in the order they are read: a file is read only when those before it are
+  // valid, so its errors show only once their values are settled.
+  for (const file of Object.keys(docs)) {
+    let mine = set.filter((l) => l.file === file);
+    // The parts only the payload makes and the file refuses are set aside with their values, a
+    // whole part on one error. A large example's content file has thousands of such values, and
+    // tried one by one each cost a read of the files.
+    const aside = new Map<string, Made>();
+    for (let round = 0; round < 8; round++) {
+      const texts = withPayload(docs, [...kept, ...mine], payload);
+      const { errors } = read(texts);
+      if (!errors.length) break;
+      const bad = new Set(errors.map((e) => `${e.file}:${e.line}`));
+      const next: Leaf[] = [];
+      for (const l of mine) {
+        const part = refusedPart(docs, texts, bad, l);
+        if (!part) {
+          next.push(l);
+          continue;
+        }
+        const key = JSON.stringify(part);
+        const made = aside.get(key) ?? { file, part, values: [] };
+        made.values.push(l);
+        aside.set(key, made);
+      }
+      if (next.length === mine.length) break;
+      mine = next;
+    }
+    tryAdd(mine);
+    // The values set aside, one of each part in a read: what is wrong inside one such part does
+    // not depend on another, so an error within a part refuses that part's value and no other.
+    // The rest is read once more before it is kept; an error anywhere else, or in that second
+    // read, sends the round's values the long way (tryAdd), as before.
+    const parts = [...aside.values()];
+    for (let n = 0; parts.some((p) => n < p.values.length); n++) {
+      const tried = parts.filter((p) => n < p.values.length);
+      const values = tried.map((p) => p.values[n] as Leaf);
+      const texts = withPayload(docs, [...kept, ...values], payload);
+      const at = lines(texts[file] as string);
+      const ranges = tried.map((p) => at.get(JSON.stringify(p.part)));
+      const refused = new Set<Leaf>();
+      let elsewhere = false;
+      for (const e of read(texts).errors) {
+        const i =
+          e.file === file ? ranges.findIndex((r) => r && e.line >= r[0] && e.line <= r[1]) : -1;
+        if (i < 0) elsewhere = true;
+        else refused.add(values[i] as Leaf);
+      }
+      const rest = values.filter((v) => !refused.has(v));
+      if (!elsewhere && !read(withPayload(docs, [...kept, ...rest], payload)).errors.length)
+        kept.push(...rest);
+      else tryAdd(values);
+    }
+  }
   return kept;
 }
 
@@ -340,13 +522,27 @@ export function checkSpecText(example: string) {
       "a text %s stays text in the generated code",
       (_, payload) => {
         const set = accepted(docs, all, payload);
-        const spec = read(withPayload(docs, set, payload));
+        const texts = withPayload(docs, set, payload);
+        const spec = read(texts);
         expect(spec.errors).toEqual([]);
+        // Every accepted place holds the payload in the files that were read: none is counted
+        // that a deeper one has written over.
+        const written = Object.fromEntries(
+          Object.entries(texts).map(([file, text]) => [file, JSON.parse(text)]),
+        );
+        expect(
+          set
+            .filter((l) => at(written[l.file], l.path) !== payload)
+            .map((l) => `${l.file}: ${l.path.join(".")}`),
+        ).toEqual([]);
         const files = generateApp(spec.ir, {
           smithableVersion: "0.0.0",
           auth: spec.auth,
           content: spec.content,
           ux: spec.ux,
+          ...contextFacts(texts["smithable.context.yml"]),
+          packages: written["smithable.context.yml"]?.packages,
+          cardFiles: Object.entries(texts).map(([name, text]) => ({ name, text })),
         });
         const problems = files.flatMap((f) =>
           markerOutOfPlace(f.path, f.content).map((p) => `${f.path} ${p}`),

@@ -1,0 +1,8 @@
+id: mail-thread-known-senders
+title: A reply that joined its record's thread by a mail id it was passed made its sender count as one the record knew, for its later mails.
+severity: security
+exposure: Someone who answered a mail passed on to them could later have added to a record, or changed it, by its subject's tag alone.
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: additive

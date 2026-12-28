@@ -1,12 +1,17 @@
 // Smithable app kit: what to do with the chosen records (docs/design/actions.md §9): each action
 // that fits at least one of them, with how many it applies to, and Delete. One run, all or none.
-import { type ReactNode, useRef, useState } from "react";
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { focusAfter } from "./focus";
+import { selectionHeight } from "./measure";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
+import type { Once } from "./once";
 import { refusalText } from "./refusal";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
 import { tx, w } from "./words";
@@ -22,7 +27,10 @@ export interface SelectionAction {
   ask?: { ui: ModelUi; schema: z.ZodType; loadOptions?: () => Promise<Options> };
   /** It asks before it runs (record-documents.md §6): for several records, by its label and count. */
   confirm?: true;
-  run: (values?: Record<string, unknown>) => Promise<{ changed: number; skipped: number }>;
+  run: (
+    values: Record<string, unknown> | undefined,
+    once: Once,
+  ) => Promise<{ changed: number; skipped: number }>;
 }
 
 export function SelectionBar({
@@ -65,16 +73,15 @@ export function SelectionBar({
   // A delete refused because other records point to one of them: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const confirm = useRef<HTMLDialogElement>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+  const finished = !count && !busy && !!message;
+  useEffect(() => {
+    if (finished) focusAfter(() => result.current);
+  }, [finished]);
   const counted = (done: number, skipped: number, verb: string) =>
     w.counted(done, noun[0], noun[1], verb, skipped);
-  // A refusal from the server: "in-use:12" names the record still in use.
-  const words = (error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error);
-    const inUse = /^in-use:(\d+)$/.exec(text);
-    return inUse
-      ? w.stillInUse(titleOf(Number(inUse[1])))
-      : refusalText(error, text, { label: noun[0] });
-  };
+  const words = (error: unknown, changes = true) =>
+    refusalText(error, w.tryAgain, { label: noun[0], titleOf, changes });
   const remove = async (together?: boolean) => {
     setBusy(true);
     setFailure(undefined);
@@ -92,7 +99,11 @@ export function SelectionBar({
   };
   if (count === 0 && !message) return null;
   return (
-    <div data-kit="selection-bar" className="sticky top-18 z-20 mb-3 lg:top-0">
+    <div
+      ref={selectionHeight}
+      data-kit="selection-bar"
+      className="sticky top-18 z-20 mb-3 lg:top-0"
+    >
       {count > 0 && (
         <Card className="flex flex-wrap items-center gap-2 p-2 pl-4">
           <span className="mr-auto text-sm font-medium" role="status">
@@ -109,15 +120,17 @@ export function SelectionBar({
                   concept={a.concept}
                   ask={a.ask && { ...a.ask, initial: {}, app }}
                   {...(a.confirm ? { confirm: {} } : {})}
-                  onRun={async (values) => {
+                  onRun={async (values, once) => {
                     setFailure(undefined);
                     try {
-                      const r = await a.run(values);
+                      const r = await a.run(values, once);
                       setMessage(`${a.label}: ${counted(r.changed, r.skipped, w.changedVerb)}`);
-                      await onDone();
                     } catch (error) {
-                      setFailure(words(error));
+                      // What was typed stays in the action's form, and the refusal is said there.
+                      if (a.ask) throw new Error(words(error));
+                      return setFailure(words(error));
                     }
+                    await onDone().catch((error) => setFailure(words(error, false)));
                   }}
                 />
               ))}
@@ -142,6 +155,7 @@ export function SelectionBar({
       )}
       {(message || failure) && (
         <p
+          ref={result}
           role={failure ? "alert" : "status"}
           className={
             failure ? "mt-2 text-sm text-destructive" : "mt-2 text-sm text-muted-foreground"
@@ -150,28 +164,16 @@ export function SelectionBar({
           {failure ?? message}
         </p>
       )}
-      <dialog
-        ref={confirm}
-        aria-label={trash ? w.moveToTrash : w.delete}
-        className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
-      >
-        <Card className="space-y-4 rounded-xl p-card">
-          <p className="font-medium">
-            {(trash ? w.trashHowMany : w.deleteHowMany)(
-              deletable,
-              deletable === 1 ? noun[0] : noun[1],
-            )}
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => remove()}>
-              {trash ? w.moveToTrash : w.delete}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => confirm.current?.close()}>
-              {w.cancel}
-            </Button>
-          </div>
-        </Card>
-      </dialog>
+      <ConfirmDialog
+        dialog={confirm}
+        title={(trash ? w.trashHowMany : w.deleteHowMany)(
+          deletable,
+          deletable === 1 ? noun[0] : noun[1],
+        )}
+        action={trash ? w.moveToTrash : w.delete}
+        disabled={busy}
+        onConfirm={() => remove()}
+      />
       {inUse && (
         <TogetherDialog
           facts={inUse}

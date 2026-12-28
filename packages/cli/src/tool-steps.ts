@@ -1,25 +1,44 @@
 // The app's own tools run in this process (T991): the route generator, drizzle-kit's API on the
 // app's schema, and its migrator, each loaded from the project. Studio holding a secret never
 // calls these itself: they run in the project worker (project-worker.ts), a child without them.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  changeLines,
   choiceValueSql,
+  convertColumns,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
+  emptyTrashSql,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
-  quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
+  wholeReferences,
 } from "@smithable/adapter-tanstack";
+import { addedByHandHere } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
+import { looseColumnsHere } from "./loose-columns.js";
+import { refusedAtStart } from "./publish-drops.js";
+import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
+import { nothingSql, takenBack, takesBackLine } from "./taken-back.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -36,6 +55,15 @@ function esmEntry(from: string, name: string): string {
   const entry = JSON.parse(readFileSync(manifest, "utf8")).exports?.["."]?.import;
   const file = typeof entry === "string" ? entry : entry?.default;
   return file ? join(dirname(manifest), file) : load.resolve(name);
+}
+
+/** What a tool says of its failure; what the project's code throws need not turn into words. */
+function reason(error: unknown): string {
+  try {
+    return `${error instanceof Error ? error.message : error}`;
+  } catch {
+    return "no reason given";
+  }
 }
 
 /**
@@ -63,9 +91,7 @@ export async function routeTree(dir: string, io: Say): Promise<boolean> {
     return true;
   } catch (error) {
     // The generator's own reason, before tsr tries the same and usually says less.
-    io.err(
-      `The route generator failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    io.err(`The route generator failed: ${reason(error)}\n`);
     return false;
   }
 }
@@ -117,6 +143,7 @@ export async function warmTools(dir: string): Promise<void> {
 
 export async function createMigration(
   dir: string,
+  say: Say,
   migration?: MigrationPlan,
 ): Promise<boolean | undefined> {
   const root = resolve(dir);
@@ -149,10 +176,14 @@ export async function createMigration(
     // taken (an older version applied) drops that column first.
     const statements: string[] = [];
     let base = JSON.stringify(prev);
-    const diff = async (from: string, to: Snapshot) =>
-      (await api.generateSQLiteMigration(JSON.parse(from) as Snapshot, to)).map((s) =>
-        copyKeptColumns(quoteReferences(s), from),
-      );
+    const tags = journal.entries.map((e) => e.tag);
+    const diff = async (from: string, to: Snapshot) => {
+      const sql = await api.generateSQLiteMigration(JSON.parse(from) as Snapshot, to);
+      const fills = [...(migration.fill ?? [])];
+      if (sql.some((s) => s.includes("`__new_")))
+        fills.push(...looseColumnsHere(root, tags, from, statements));
+      return sql.map((s) => fillColumns(copyKeptColumns(wholeReferences(s, to), from), fills));
+    };
     const first = base;
     for (const m of inTurn(migration.models ?? [], undefined, (name) => inSnapshot(first, name))) {
       // A newer model on the name goes first (an older version applied).
@@ -173,17 +204,30 @@ export async function createMigration(
         statements.push(...(await diff(base, JSON.parse(taken.snapshot) as Snapshot)));
         base = taken.snapshot;
       }
-      statements.push(renameColumnSql(r.model, r.from, r.to, r.reference));
+      statements.push(...renameColumnSql(base, r.model, r.from, r.to, r.reference));
       base = renameInSnapshot(base, r.model, r.from, r.to, r.reference);
     }
     // What goes before what comes, when drizzle-kit would otherwise ask if they are one renamed.
+    // A trash that goes is emptied while its columns still say what is in it.
+    statements.push(...emptyTrashSql(base, current, migration.kinds ?? {}));
     const settled = goneFirst(base, current as unknown as Parameters<typeof goneFirst>[1]);
     if (settled) {
       statements.push(...(await diff(base, JSON.parse(settled) as Snapshot)));
       base = settled;
     }
-    statements.push(...(await diff(base, current)), ...valueSql(migration));
+    statements.push(
+      ...convertColumns(
+        await diff(rebuiltFor(base, migration.converts), current),
+        migration.converts,
+        migration.fill,
+      ),
+      ...valueSql(migration),
+    );
+    const known = journal.entries.length;
+    const line = takesBackLine(root, known, migration.takesBack, current.tables);
+    if (statements.length === 0 && line) statements.push(...nothingSql(current.tables));
     if (statements.length === 0) return true;
+    const changes = changeLines(migration.converts, migration.fill, migration.values);
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;
     // Keys in the order the command line writes them.
@@ -198,17 +242,90 @@ export async function createMigration(
       _meta: { schemas: {}, tables: current._meta.tables, columns: current._meta.columns },
       internal: current.internal,
     };
-    writeFileSync(
-      join(root, "drizzle", `${tag}.sql`),
-      statements.join("--> statement-breakpoint\n"),
-    );
-    writeFileSync(join(meta, `${numbered(idx)}_snapshot.json`), JSON.stringify(snapshot, null, 2));
-    journal.entries.push({ idx, version: last.version, when: Date.now(), tag, breakpoints: true });
-    writeFileSync(join(meta, "_journal.json"), JSON.stringify(journal, null, 2));
+    // Whole before the journal lists it: the app's server may start at any moment and apply it, and
+    // a file that changes after that is no longer what the database applied (T5786). The journal is
+    // renamed into place, never read half; where that fails, the files it does not list go (T5796).
+    const sql = join(root, "drizzle", `${tag}.sql`);
+    const shape = join(meta, `${numbered(idx)}_snapshot.json`);
+    const beside = join(meta, "_journal.json.new");
+    // Later than the one before even if the clock was put back since: the migrator skips an older one.
+    journal.entries.push({
+      idx,
+      version: last.version,
+      when: Math.max(Date.now(), last.when + 1),
+      tag,
+      breakpoints: true,
+    });
+    try {
+      writeFileSync(sql, line + changes + statements.join("--> statement-breakpoint\n"));
+      writeFileSync(shape, JSON.stringify(snapshot, null, 2));
+      writeFileSync(beside, JSON.stringify(journal, null, 2));
+      renameSync(beside, join(meta, "_journal.json"));
+    } catch (error) {
+      for (const path of [sql, shape, beside]) rmSync(path, { force: true });
+      throw error;
+    }
     return true;
-  } catch {
+  } catch (error) {
+    say.err(
+      `The migration could not be made here (${reason(error)}); drizzle-kit's own command is run instead.\n`,
+    );
     return undefined;
   }
+}
+
+/** What a migration run says when the applied history is not the journal's, and what to do. */
+const RECOVERY =
+  "Pause schema changes, keep the project and its database together, and ask for a reviewed recovery on a copy.";
+
+/**
+ * Why the database's applied migrations (in the order applied) cannot go on with the journal's
+ * (what the installed migrator read, in journal order), or undefined when they can. Drizzle applies
+ * a migration only if its time is later than the newest applied one, so a pending entry that is
+ * not is skipped without a word: refused here, with its tag. Applied must be a prefix of the
+ * journal in order (hash and time); a pending tail is fine. With `complete` every entry must be
+ * applied. A ledger longer than the journal (an older build started again on the database a newer
+ * one migrated, which the hosting allows after an additive migration) is refused here, in
+ * development, and allowed with `longerOk`, as the app's startup does: the journal's own entries
+ * must still be its first ones. A list whose end is applied once more has a code of its own, and no
+ * recovery is named for it: there is none but Undo (op-apply.ts says when). Nothing is replayed,
+ * adjusted or edited. The app's startup (templates/src/db/index.ts)
+ * carries the same rule.
+ */
+export function migrationProblem(
+  rows: { hash: string; created_at: number | string }[],
+  files: { hash: string; folderMillis: number; tag: string }[],
+  complete: boolean,
+  longerOk = false,
+): string | undefined {
+  const stop = (tag: string, why: string) =>
+    `Migration ${tag} ${why}; the change is stopped. ${RECOVERY}`;
+  for (const [i, row] of rows.entries()) {
+    const file = files[i];
+    if (!file && longerOk) break;
+    if (file && row.hash === file.hash && Number(row.created_at) === file.folderMillis) continue;
+    const again = repeatedEnd(rows);
+    // Only the refused change's own migration may be waiting, not more of the journal.
+    if (again?.length === i && files.length - i <= 1) {
+      const tags = files.slice(again.from, i).map((f) => f.tag);
+      const what =
+        tags.length > 1 ? `Migrations ${tags.join(", ")} are` : `Migration ${tags[0]} is`;
+      return `${what} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
+    }
+    // Refused either way; the same row again has a plainer name (T5057).
+    const last = rows[i - 1];
+    if (last && row.hash === last.hash && Number(row.created_at) === Number(last.created_at))
+      return stop(files[i - 1]?.tag ?? `#${i - 1}`, "is listed twice as applied");
+    if (!file) return stop(`#${i}`, "is applied in the database but not in the journal");
+    return stop(file.tag, "is not what the database applied at its place in the journal");
+  }
+  const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));
+  for (const file of files.slice(rows.length))
+    if (file.folderMillis <= newest)
+      return stop(file.tag, "is older than one already applied, so it would be skipped");
+  const first = files[rows.length];
+  if (complete && first) return stop(first.tag, "was not applied");
+  return undefined;
 }
 
 /** A drizzle-kit SQLite snapshot, as far as Smithable reads it. */
@@ -231,29 +348,221 @@ interface Snapshot {
  * costs about 2 s in a sandboxed hosted workspace. False if a migration left broken
  * references; undefined if this didn't work here, so the caller falls back to that process.
  */
-export function applyMigrations(dir: string, io: Say): boolean | undefined {
-  let sqlite: { pragma(s: string): unknown; close(): void } | undefined;
+export function applyMigrations(
+  dir: string,
+  io: Say,
+  migration?: MigrationPlan,
+): boolean | undefined {
+  let sqlite: (Ledger & { pragma(s: string): unknown; close(): void }) | undefined;
+  let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
     const load = createRequire(join(resolve(dir), "package.json"));
     const Database = load("better-sqlite3");
-    const { drizzle } = load("drizzle-orm/better-sqlite3");
-    const { migrate } = load("drizzle-orm/better-sqlite3/migrator");
-    const data = join(resolve(dir), process.env.DATA_DIR ?? "data");
+    const data = resolve(dir, process.env.DATA_DIR ?? "data");
     mkdirSync(join(data, "db"), { recursive: true });
     sqlite = new Database(join(data, "db", "app.db"));
     sqlite?.pragma("journal_mode = WAL");
     sqlite?.pragma("foreign_keys = OFF");
-    migrate(drizzle(sqlite), { migrationsFolder: join(resolve(dir), "drizzle") });
-    const broken = sqlite?.pragma("foreign_key_check") as unknown[];
-    if (broken.length > 0) {
-      io.err(`A migration left ${broken.length} broken references.\n`);
+    const folder = join(resolve(dir), "drizzle");
+    const { readMigrationFiles } = load("drizzle-orm/migrator") as {
+      readMigrationFiles(c: { migrationsFolder: string }): MigrationFile[];
+    };
+    const tags = journalTags(folder);
+    const files = () => readMigrationFiles({ migrationsFolder: folder });
+    const check = (complete: boolean) =>
+      checkLedger(sqlite as unknown as Ledger, files(), tags, complete);
+    // The app's server may start in this moment and migrate too: one at a time, as it does itself.
+    const beside = dirname(realpathSync(join(data, "db", "app.db")));
+    turn = new Database(join(beside, "migrating.lock"), { timeout: 60_000 });
+    turn?.exec("BEGIN EXCLUSIVE");
+    // A start that was cut short left the earlier copy under another name: the app's own start puts it
+    // back. It also refuses a migration that opens another database or ends its transaction.
+    const db = sqlite as unknown as Ledger;
+    if (
+      readdirSync(beside).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
+      files()
+        .slice(appliedRows(db).length)
+        .some((f) => f.sql.some(refusedAtStart))
+    )
+      return undefined;
+    // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
+    const before = check(false);
+    if (before) {
+      io.err(`${before}\n`);
       return false;
     }
+    const start = () => {
+      // Again under the lock: it may have come while this waited, and only the app's own start looks.
+      if (addedByHandHere(dir)) throw new ByHand();
+    };
+    const read = files();
+    const changed = migration?.listed && notAsListed(migration.listed, read);
+    if (changed) throw new Refused(changed);
+    applyAll(db, read, tags, migration, start, () => {
+      const after = check(true);
+      if (after) throw new Refused(after);
+      const broken = sqlite?.pragma("foreign_key_check") as unknown[];
+      if (broken.length > 0)
+        throw new Refused(`A migration left ${broken.length} broken references.`);
+    });
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof ByHand) return undefined;
+    if (error instanceof Refused) {
+      io.err(`${error.message}\n`);
+      return false;
+    }
+    // The app's own startup tries next; if it fails too, this is what the database said first.
+    if (sqlite)
+      io.err(
+        `Applying the migrations in this process failed: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
     return undefined;
   } finally {
     sqlite?.pragma("foreign_keys = ON");
+    sqlite?.close();
+    turn?.close();
+  }
+}
+
+interface Ledger {
+  exec(s: string): unknown;
+  prepare(s: string): {
+    all(): { hash: string; created_at: number }[];
+    get(): unknown;
+    run(...values: unknown[]): unknown;
+  };
+  transaction(run: () => void): { immediate(): void };
+}
+
+/** A migration as the installed migrator reads it. */
+interface MigrationFile {
+  sql: string[];
+  hash: string;
+  folderMillis: number;
+}
+
+/** Why a change does not apply its own migrations: they are no longer as they were written. */
+function notAsListed(
+  listed: NonNullable<MigrationPlan["listed"]>,
+  files: { hash: string }[],
+): string | undefined {
+  const same = files.slice(listed.from).map((f) => f.hash);
+  return same.join() === listed.hashes.join()
+    ? undefined
+    : "The change's migration was edited while the change was being made. Nothing was applied; make the change again.";
+}
+
+/** What the migrations left is not right: nothing of them stays, and the app's own start is not tried. */
+class Refused extends Error {}
+/** The database has something made by hand, which these migrations may delete. */
+class ByHand extends Error {}
+
+/**
+ * Applies what is still to come as the app's own start does: in one transaction, which no other
+ * writer gets into, with what `start` looks at before and `check` afterwards. A change and the undo that takes it back, both still to come, are listed as
+ * applied and not run (taken-back.ts); without `tags` everything runs.
+ */
+function applyAll(
+  db: Ledger,
+  files: MigrationFile[],
+  tags: string[],
+  migration: MigrationPlan | undefined,
+  start: () => void,
+  check: () => void,
+): void {
+  const apply = db.transaction(() => {
+    const rows = appliedRows(db);
+    const before = migrationProblem(
+      rows,
+      files.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` })),
+      false,
+    );
+    if (before) throw new Refused(before);
+    if (migration?.listed && rows.length < migration.listed.from) {
+      const hasData = Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> '__drizzle_migrations' LIMIT 1",
+          )
+          .get(),
+      );
+      if (rows.length > 0 || hasData)
+        throw new Refused(
+          "The development database has not applied the migrations before this change. Nothing was applied; make the change again.",
+        );
+    }
+    start();
+    const skipped = migration?.trial
+      ? new Set<number>()
+      : takenBack(
+          files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
+          rows.length,
+        ).skipped;
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
+    );
+    const list = db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
+    for (const [i, file] of files.entries()) {
+      if (i < rows.length) continue;
+      if (!skipped.has(i)) for (const statement of file.sql) db.exec(statement);
+      list.run(file.hash, file.folderMillis);
+    }
+    check();
+  });
+  apply.immediate();
+}
+
+const appliedRows = (db: Ledger) =>
+  db.prepare("select name from sqlite_master where name = '__drizzle_migrations'").get()
+    ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
+    : [];
+
+function journalTags(folder: string): string[] {
+  const journal = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
+    entries: { tag: string }[];
+  };
+  return journal.entries.map((e) => e.tag);
+}
+
+function checkLedger(
+  db: Ledger,
+  read: { hash: string; folderMillis: number }[],
+  tags: string[],
+  complete: boolean,
+): string | undefined {
+  const files = read.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` }));
+  return migrationProblem(appliedRows(db), files, complete);
+}
+
+/**
+ * Whether every journal entry is in the dev database, read only (nothing is applied, adjusted or
+ * created): true when the ledger is the journal exactly, false (with the reason said) when not,
+ * undefined when it could not be read here, which is not a success. The positive check after the
+ * app's own startup ran the migrations in a process of its own.
+ */
+export function verifyMigrations(dir: string, io: Say): boolean | undefined {
+  let sqlite: { close(): void } | undefined;
+  try {
+    const load = createRequire(join(resolve(dir), "package.json"));
+    const Database = load("better-sqlite3");
+    const { readMigrationFiles } = load("drizzle-orm/migrator") as {
+      readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
+    };
+    const folder = join(resolve(dir), "drizzle");
+    const file = join(resolve(dir, process.env.DATA_DIR ?? "data"), "db", "app.db");
+    sqlite = new Database(file, { readonly: true, fileMustExist: true });
+    const problem = checkLedger(
+      sqlite as unknown as Ledger,
+      readMigrationFiles({ migrationsFolder: folder }),
+      journalTags(folder),
+      true,
+    );
+    if (problem) io.err(`${problem}\n`);
+    return !problem;
+  } catch {
+    return undefined;
+  } finally {
     sqlite?.close();
   }
 }

@@ -109,11 +109,67 @@ A page's frame is a presentation choice, in the ux file: `pages.<id>.frame: site
   "Workspace" link to a viewer who may open any app-frame page, and the workspace menu lists the
   site pages under their own heading, so one person sees both views with no role switch and no
   impersonation. There is no `shell.byRole`.
-- The menus come from one `navigation`: the site frame's top menu is the site pages the viewer
-  may open, in `navigation`'s order; the workspace's side menu the app pages. Layout variants
+- The workspace's side menu comes from `navigation`. The site frame's top menu is the site pages
+  the viewer may open, side by side in the pages' order, until `siteNavigation` groups them
+  (below). Layout variants
   within a frame (where the menu is, where the header goes) are words-once.md §4, later.
 - Operation `setFrame <page> site|app|none`; `none` returns the default. Studio's Look tab has
   the control on the page.
+
+### The site's menu in groups
+
+`siteNavigation` is the public menu's own selection and order, in `navigation`'s form: named
+menus, each a heading that opens a short list, and `main` for links that stand alone
+([the spec](../spec/v0.1.md)). It is a key of its own because the two menus answer different
+people: a page is often in both, under another heading, and grouping the site must not move
+anything in the workspace.
+
+- **Nothing is lost or moved by itself.** Without `main`, a site page no group names stands alone.
+  Many links side by side give a note with one group to apply, read from the pages' kinds and
+  models (a record's list, its calendar, the page that orders it), never from names; the maker
+  applies or renames it. Without the key the header is as it always was.
+- **Room.** The site's name and Sign in or Sign out are whole first; then the groups that fit, the
+  rest under More with their headings; where not even More fits beside a long name, the phone's
+  menu. Labels are measured, so a translation is too.
+- **Phone.** The groups fold out in place and the one with the open page starts open. Sign in or
+  Sign out stays in the bar, the list scrolls inside the menu, and on a very narrow screen the
+  buttons take a second row.
+- **Keyboard.** Enter or Space opens a group, Escape closes it and returns to its button, Tab past
+  its last link closes it; one list is open at a time.
+
+| Question (ARCHITECTURE §2.4) | Answer |
+| --- | --- |
+| Common? | Any site with more than a handful of public pages: Ultra has nine, the header has room for four or five. |
+| Deterministic? | The header is drawn from the list; the suggestion is a rule over the spec's shape. |
+| Less AI or ambiguity? | One operation instead of custom header code. |
+| Technology-neutral? | Names and pages only. |
+| Better than text plus custom code? | Access, translations, the phone menu and More come with it. |
+
+### What the top bar shows
+
+`header: { bar, menu, signIn }` in the ux file (T3868), each shown unless it is `false`: a
+restaurant whose photo carries the name needs no bar, and a site whose staff sign in by the
+address needs no Sign in for its guests. It is the site's, not a page's, so a visitor never meets
+a bar on one page and none on the next.
+
+- **Only what is shown changes**: no route, access rule or session. `/sign-in` always works, and
+  Studio gives the owner that address to copy once nothing links to it.
+- **No one is stranded.** Without the bar every page but the start page has the site's name above
+  its title as the way home (the start page's address, not the browser's back: a guest may have
+  come from a QR code) and Home among its footer's pages: first, or where `siteNavigation` puts
+  it. The start page gets no such link to itself, so a site of one page gets no list of one. Someone
+  signed in finds their way to the workspace and Sign out in the footer.
+- **The other two keep their values** while the bar is hidden, and `siteNavigation` its groups.
+- Operation `setSiteHeader bar|menu|signIn show|hide`. Studio has the three in Look, where they
+  stay in reach without a bar to select, and in the top bar's own panel.
+
+| Question (ARCHITECTURE §2.4) | Answer |
+| --- | --- |
+| Common? | One-page sites, menus opened from a QR code, sites whose only accounts are the staff's. |
+| Deterministic? | The frame leaves the part out. |
+| Less AI or ambiguity? | One operation instead of hiding the bar with custom styles, which leaves its room and its tab stops. |
+| Technology-neutral? | Three yes or no values. |
+| Better than text plus custom code? | The way home, the footer's links and Sign out follow by themselves. |
 
 ## 5. The five questions (ARCHITECTURE §2.4)
 

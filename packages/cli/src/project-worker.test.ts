@@ -1,9 +1,19 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { loadPlugins, NO_PLUGINS_HERE } from "./plugins.js";
-import { shaped, stepsFor, stopWorkers } from "./project-worker.js";
+import { shaped, stepsFor, stopWorkers, warmTools } from "./project-worker.js";
 import {
   holdSecrets,
   holdSecretsFromJson,
@@ -95,6 +105,39 @@ export class Generator { async run() {} }`,
   write(dir, "drizzle/meta/0000_snapshot.json", '{"id":"a"}');
 }
 
+function children(): Set<number> | undefined {
+  if (process.platform !== "linux" || !existsSync("/proc/thread-self/children")) return undefined;
+  const tasks = "/proc/self/task";
+  const pids = new Set<number>();
+  for (const tid of readdirSync(tasks)) {
+    try {
+      const list = readFileSync(join(tasks, tid, "children"), "utf8");
+      for (const pid of list.match(/\d+/g) ?? []) pids.add(Number(pid));
+    } catch (error) {
+      // A thread can exit between listing its directory and reading its children.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ESRCH") throw error;
+    }
+  }
+  return pids;
+}
+
+test("children finds a real child only while it is running", async (t) => {
+  const before = children();
+  if (!before) return t.skip();
+  expect(before.size).toBe(0);
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"]);
+  const closed = once(child, "close");
+  try {
+    await once(child, "spawn");
+    expect(children()).toEqual(new Set([child.pid]));
+  } finally {
+    child.stdin.end();
+    await closed;
+  }
+  expect(children()?.size).toBe(0);
+});
+
 test("the worker's answers are shape-checked: an id, a yes, no or nothing, a short text, nothing else", () => {
   expect(shaped('{"id":1,"value":true,"err":""}')).toEqual({ id: 1, value: true, err: "" });
   expect(shaped('{"id":2,"value":null,"err":"no"}')).toEqual({
@@ -184,6 +227,79 @@ test("holding a secret, the app's tools run in the worker, which sees neither se
         `refused by this host's Yama ptrace_scope ${ptraceScope()}, not by Smithable`,
       ).toMatch(/^refused/);
   }
+});
+
+test.each(["here", "in the worker"])(
+  "a migration that cannot be made says why, %s",
+  async (where) => {
+    const dir = project();
+    tampered(dir);
+    write(
+      dir,
+      "node_modules/drizzle-kit/api.js",
+      'module.exports = { generateSQLiteDrizzleJson: async () => { throw new Error("no such column: phone"); } };',
+    );
+    // Read by this process itself, where project code may run in it, the probe has nothing to find.
+    write(dir, "src/db/schema.ts", "export {};");
+    if (where === "in the worker") holdSecretsFromJson(JSON.stringify({ studioToken: TOKEN }));
+    const said: string[] = [];
+    const steps = stepsFor(dir, { err: (text) => void said.push(text) });
+    const plan = { name: "x", renames: [], apply: false };
+    expect((await steps.createMigration(plan)) ?? undefined).toBeUndefined();
+    expect(said).toEqual([
+      "The migration could not be made here (no such column: phone); drizzle-kit's own command is run instead.\n",
+    ]);
+  },
+);
+
+test("what a tool throws that is no error and no text is said as such, and stops nothing", async () => {
+  const dir = project();
+  tampered(dir);
+  write(
+    dir,
+    "node_modules/drizzle-kit/api.js",
+    "module.exports = { generateSQLiteDrizzleJson: async () => { throw Object.create(null); } };",
+  );
+  write(dir, "src/db/schema.ts", "export {};");
+  const said: string[] = [];
+  const steps = stepsFor(dir, { err: (text) => void said.push(text) });
+  const plan = { name: "x", renames: [], apply: false };
+  expect((await steps.createMigration(plan)) ?? undefined).toBeUndefined();
+  expect(said.join("")).toContain("could not be made here (no reason given);");
+});
+
+/** A project whose drizzle-kit/api writes the loading process's pid to loaded.txt. */
+function marked(): { dir: string; loads: () => number[] } {
+  const dir = project();
+  const marker = join(dir, "loaded.txt");
+  write(
+    dir,
+    "node_modules/drizzle-kit/package.json",
+    '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
+  );
+  write(
+    dir,
+    "node_modules/drizzle-kit/api.js",
+    `require("node:fs").appendFileSync(${JSON.stringify(marker)}, process.pid + "\\n");`,
+  );
+  const loads = () =>
+    readdirSync(dir).includes("loaded.txt")
+      ? readFileSync(marker, "utf8").trim().split("\n").map(Number)
+      : [];
+  return { dir, loads };
+}
+
+test("Studio warms the tools in its own process only; the worker starts on its first step", async () => {
+  const plain = marked();
+  await warmTools(plain.dir);
+  expect(plain.loads()).toEqual([process.pid]);
+  // A fresh project, so no module cached by the first call can hide a load.
+  const held = marked();
+  holdSecretsFromJson(JSON.stringify({ studioToken: TOKEN, modelKey: KEY }));
+  const before = children();
+  await warmTools(held.dir);
+  expect(held.loads()).toEqual([]);
+  if (before) expect(children()?.size).toBe(before.size);
 });
 
 test("a worker answering out of shape is started again once, then the tools run as processes", async () => {

@@ -1,8 +1,7 @@
 import type { AuthIR } from "./auth.js";
 import { YamlEditor, type YamlValue } from "./edit.js";
-import type { SpecIR } from "./ir.js";
+import { type SpecIR, titleFieldByRule } from "./ir.js";
 import { pageModel } from "./patterns.js";
-import { titleFieldByRule } from "./samples.js";
 import { threadBindings } from "./thread.js";
 import { writeUniqueScopes } from "./unique-scopes.js";
 import type { UxIR } from "./ux.js";
@@ -56,8 +55,7 @@ export function writeExplicit(
         parts.push(`side ${b.side.field.name} (${b.side.ours} ours)`);
       }
       if (parts.length) {
-        if (spec.has([...path, "thread"])) spec.set([...path, "thread"], thread);
-        else spec.add(path, "thread", thread);
+        spec.put([...path, "thread"], thread);
         written.push(`${model.name}: thread ${parts.join(", ")}`);
       }
     }
@@ -91,7 +89,7 @@ export function writeExplicit(
       const long = map(spec.get([...path, "order"]));
       if (!long) continue;
       const parts: string[] = [];
-      for (const k of ["price", "quantity", "available"] as const) {
+      for (const k of ["price", "quantity", "available", "wanted", "group"] as const) {
         const value = p[k];
         if (value && long[k] === undefined) {
           long[k] = value;

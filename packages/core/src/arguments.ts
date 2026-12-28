@@ -31,6 +31,11 @@ export function namesFor(
         m,
         humanize(m),
       ]);
+    case "siteMenu":
+      return [...new Set(["main", ...(ir.siteNavigation ?? []).map((m) => m.name)])].map((m) => [
+        m,
+        humanize(m),
+      ]);
     case "role":
       return roles.map((r) => [r, r]);
     case "grantNames": {

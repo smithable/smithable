@@ -1,0 +1,8 @@
+id: times-until-loaded
+title: In an app that names no time zone, a page with a date and time was drawn twice, with an error in the browser's log, for a reader in another zone than the server.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/AppShell.tsx, src/kit/InlineRows.tsx, src/kit/ModelForm.tsx, src/kit/ModelTable.tsx, src/kit/RecordPayments.tsx, src/kit/RecordSummary.tsx, src/kit/SentDocuments.tsx, src/kit/Thread.tsx]
+migration: none

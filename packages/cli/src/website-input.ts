@@ -38,6 +38,8 @@ export interface WebsiteGenerationOptions {
   interpretText?: boolean;
   ownerDescription?: boolean;
   contentMode?: WebsiteContentMode;
+  maxCalls?: number;
+  maxTokens?: number;
 }
 export interface SourceCorpus {
   version: 1;
@@ -107,7 +109,14 @@ export function rasterType(bytes: Uint8Array): OriginalType | undefined {
   return undefined;
 }
 export function parseWebsiteGenerationOptions(value: unknown): WebsiteGenerationOptions {
-  const options = object(value, ["input", "interpretText", "ownerDescription", "contentMode"]);
+  const options = object(value, [
+    "input",
+    "interpretText",
+    "ownerDescription",
+    "contentMode",
+    "maxCalls",
+    "maxTokens",
+  ]);
   const input = object(options.input, ["version", "sha256"]);
   if (
     input.version !== 1 ||
@@ -118,6 +127,15 @@ export function parseWebsiteGenerationOptions(value: unknown): WebsiteGeneration
       !["sample", "full"].includes(options.contentMode as string))
   )
     throw new Error("The website input reference is invalid.");
+  const limit = (key: "maxCalls" | "maxTokens"): number | undefined => {
+    const amount = options[key];
+    if (amount === undefined) return undefined;
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 1)
+      throw new Error(`Website generation ${key} must be a positive integer.`);
+    return amount;
+  };
+  const maxCalls = limit("maxCalls");
+  const maxTokens = limit("maxTokens");
   return {
     input: { version: 1, sha256: input.sha256 },
     ...(options.contentMode === undefined
@@ -127,6 +145,8 @@ export function parseWebsiteGenerationOptions(value: unknown): WebsiteGeneration
       ? {}
       : { ownerDescription: options.ownerDescription }),
     ...(options.interpretText === undefined ? {} : { interpretText: options.interpretText }),
+    ...(maxCalls === undefined ? {} : { maxCalls }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
   };
 }
 export function parseWebsiteInput(value: unknown): WebsiteGenerationInput {

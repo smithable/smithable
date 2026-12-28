@@ -8,11 +8,10 @@
 // minutes (an hour unless said), or on Ctrl+C.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { providersFor } from "./ask.js";
-import { generate } from "./generate.js";
-import { type Io, tool } from "./io.js";
+import { prepareDevApp } from "./dev.js";
+import { sayAsApp } from "./dev-server.js";
+import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
 import { childOptions } from "./secrets.js";
@@ -49,10 +48,7 @@ export async function preview(
   io: Io,
   options: { live: boolean; fast: boolean; everything?: boolean; minutes: number; port: number },
 ): Promise<number> {
-  const code = await generate(dir, io, {
-    tools: !existsSync(join(dir, "node_modules")),
-    force: false,
-  });
+  const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
   const base = `http://localhost:${options.port}`;
   const secret = doorSecret(process.env);
@@ -60,20 +56,32 @@ export async function preview(
     io.err("SMITHABLE_DOOR_SECRET is not a secret: give 32 or more letters, digits, _ or -.\n");
     return 2;
   }
-  const server = spawn(
-    ...tool(dir, "vite", ["dev", "--port", String(options.port), "--strictPort"]),
-    {
-      cwd: dir,
-      ...childOptions({ ...process.env, DEV_DOOR_SECRET: secret, BETTER_AUTH_URL: base }),
-      // With sample users acting, the server's own lines (a line per request) would bury theirs.
-      stdio: ["ignore", options.live ? "ignore" : "inherit", "inherit"],
-      detached: true,
-    },
-  );
+  if (await answersOnIpv6(options.port)) {
+    io.err(portTaken(options.port));
+    return 1;
+  }
+  const server = spawn(...devServer(dir, options.port), {
+    cwd: dir,
+    ...childOptions({
+      ...process.env,
+      DEV_DOOR_SECRET: secret,
+      BETTER_AUTH_URL: base,
+      // Its lines pass through here, in the colours they would have had on the terminal itself.
+      ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+    }),
+    // With sample users acting, the server's own lines (a line per request) would bury theirs.
+    stdio: ["ignore", options.live ? "ignore" : "pipe", "inherit"],
+    detached: true,
+  });
+  void sayAsApp(server.stdout, io.out);
+  // Whether the server ends because this command stops it, or by itself.
+  let stopping = false;
   const exited = new Promise<number>((resolve) =>
-    server.on("exit", (status) => resolve(status ?? 0)),
+    // No status: a signal ended it, which is well only when the signal was ours.
+    server.on("exit", (status) => resolve(status ?? (stopping ? 0 : 1))),
   );
   const stopServer = () => {
+    stopping = true;
     try {
       if (server.pid) process.kill(-server.pid);
     } catch {}
@@ -119,7 +127,7 @@ export async function preview(
   const runner = sampleRunner({
     door: doorAt(base, secret),
     load: projectPeople(dir),
-    providers: () => (options.fast || options.everything ? [] : providersFor()),
+    providers: () => (options.fast || options.everything ? [] : providersFor(process.env, dir)),
     changed: (state) => {
       // Only the lines not printed yet (the feed keeps its last two hundred).
       for (const line of state.feed) if (line.n >= printed) io.out(feedText(line));
@@ -146,13 +154,26 @@ export async function preview(
   runner.start(options.fast, options.everything ? "everything" : "sensible");
   // Nobody uses Studio here: the run lasts as long as it was asked to.
   const keep = setInterval(() => runner.touch(), 60_000);
-  await new Promise<void>((resolve) => {
-    const end = setTimeout(resolve, options.minutes * 60_000);
+  // It ends with the server too: without one the sample users have no app to use.
+  const first = await new Promise<boolean>((resolve) => {
+    const end = setTimeout(() => resolve(false), options.minutes * 60_000);
     finish = interrupted = () => {
       clearTimeout(end);
-      resolve();
+      resolve(false);
     };
+    void exited.then(() => {
+      clearTimeout(end);
+      resolve(!stopping);
+    });
   });
+  // The sample users can notice a dead server before its exit is told: a moment for that.
+  const alone =
+    first ||
+    (!stopping &&
+      (await Promise.race([
+        exited.then(() => !stopping),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1000)),
+      ])));
   clearInterval(keep);
   runner.pause();
   const { moves, cost, currency, coverage } = runner.state();
@@ -165,6 +186,10 @@ export async function preview(
     // From the log, which keeps the whole run (the feed only its last lines).
     for (const e of runner.log().filter((e) => e.outcome === "finding"))
       io.out(`  turn ${e.turn}, ${e.id}: ${e.move ?? "no move"}: ${e.message ?? ""}\n`);
+  }
+  if (alone) {
+    io.err("The app's server stopped, so the run ended early.\n");
+    return 1;
   }
   stopServer();
   await exited;

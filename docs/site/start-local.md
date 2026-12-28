@@ -4,12 +4,14 @@ Everything here runs on your own machine, with no account. To start in the brows
 
 ## Install
 
-You need Node 24. Then install the command line from npm:
+You need Node 26. Then install the command line from npm, with pnpm, which installs an app's packages:
 
 ```sh
-npm install -g smithable
+npm install -g pnpm smithable
 smithable --version       # the version, and the spec it reads
 ```
+
+If you change Node version later, run `pnpm rebuild better-sqlite3` in each app made before: its database driver is built for one Node version.
 
 Or run any command once without installing, as `npx smithable@latest new my-crm`. `smithable --help` lists every command, and so does the [command reference](commands.md).
 
@@ -21,11 +23,11 @@ cd my-crm
 smithable studio          # the app and its editor in the browser
 ```
 
-`--starter <name>` picks another of the [thirteen starters](starters.md).
+`--starter <name>` picks another of the [fifteen starters](starters.md).
 
-`smithable studio` opens the editor in the browser: Smith, its assistant, beside a preview of the app. The first time you open an app, Smith presents it part by part, asks about anything a drafted app had to assume, and then shows you round; **Guide** in the top bar shows the tour again. Tell him what to change: he shows the change in plain words and makes it when you confirm; a request no wording rule reads needs a model ([AI setup](../ai.md)). Or change the app by hand: **No code** in the top bar opens a window with it in plain words and forms (**Behavior**, **Look**, **Who can**, **Content**), and a **Code** tab beside **No code** with the spec files themselves, with suggestions as you type. Smith stays beside you either way. Every change is an operation, so Undo (Ctrl+Z) takes it back.
+`smithable studio` opens the editor in the browser: Smith, its assistant, beside a preview of the app. The first time you open an app, Smith presents it in a few sentences, asks about anything a drafted app had to assume, and then shows you round; **Help** in the top bar (the question mark) offers the tour again, as **Tour Studio**. Tell him what to change: he shows the change in plain words and makes it when you confirm; a request no wording rule reads needs a model ([AI setup](../ai.md)). Or change the app by hand: open **All settings** in the top bar (the sliders icon). Its **No code** window has the app in plain words and forms (**Behavior**, **Look**, **Who can**, **Content**), and a **Code** tab beside **No code** has the spec files themselves, with suggestions as you type. Smith stays beside you either way. Every change is an operation, so Undo (Ctrl+Z) takes it back.
 
-`smithable new` also takes `--describe "a site to show my dogs"`: it asks up to three questions, then drafts the app. Or `--from https://example.com`: the app is drafted from that page's text, menu and forms instead, and `--with-pictures` takes its pictures as sample pictures, after asking whether you may use them. Both need a model; see [AI setup](../ai.md).
+`smithable new` also takes `--describe "a site to show my dogs"`: it asks up to three questions, then drafts the app. Or `--from https://example.com`: the app is drafted from that page's text, menu and forms instead, and `--with-pictures` takes its pictures as sample pictures, after asking whether you may use them. Both need a model; see [AI setup](../ai.md). To see what you would get before anything is built, `smithable content "a site to show my dogs" my-app` (or `content --from <url> my-app`) drafts the files, the sample records and the pictures and stops: `my-app/.smithable/content/preview.html` shows each picture with the words that chose it and what nothing fitted. `--style <style>` puts the pictures in another library style, and `smithable new --from-draft my-app` builds the draft as `new` would have.
 
 A project is a folder with `smithable.yml` (what the app does), its companion files (sign-in and roles, visible text, presentation) and the generated app. The [spec reference](../spec/v0.1.md) describes the files.
 
@@ -74,10 +76,11 @@ Release checks first:
   ✓ Dependencies, at their source (the packages' advisory lists)
   ✓ Secrets (Gitleaks)
   ✓ Code (Semgrep)
+      Smithable's own rules look for text put on a page as HTML, text run as code, … other faults, and these written another way, are not seen.
   ✓ Smoke tests (pnpm test:smoke)
   ✓ Container image (Trivy)
   ✓ Running app (OWASP ZAP)
-All checks passed.
+All checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.
 Deployed: http://localhost:3000 (data in the Docker volume torget-data).
 ```
 
@@ -104,7 +107,7 @@ Every change goes through an operation, which checks it, regenerates the code, m
 
 ## With an AI agent
 
-`smithable mcp` offers the same operations as tools to Claude Code, Cursor and other MCP clients. Every generated app has an `.mcp.json` that registers it, and an `AGENTS.md` that tells an agent how to work on the app.
+`smithable mcp` offers the same operations as tools to Claude Code, Cursor and other MCP clients. Every generated app has an `.mcp.json` that registers it, and an `AGENTS.md` that tells an agent how to work on the app. A change or an undo that would lose something waits for your word: the agent is told what goes and brings you the question, and its yes counts only for exactly what it was shown.
 
 ## In your editor
 

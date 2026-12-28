@@ -1,14 +1,32 @@
-import { chmodSync, existsSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { checkOf, setCheck, unverified } from "@smithable/core";
-import { expect, test } from "vitest";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { delimiter, join } from "node:path";
+import { STACK_PROFILE } from "@smithable/adapter-tanstack";
+import { checkOf, setCheck, unverified, type Verification } from "@smithable/core";
+import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { browserFromReport, dataCheck, keep, keptPath, readKept, verify } from "./verify.js";
+import {
+  browserFromReport,
+  dataCheck,
+  environment,
+  keep,
+  keptPath,
+  readKept,
+  verify,
+  writeRules,
+} from "./verify.js";
 
-const env = { where: "local" as const, engine: "test" };
+const env = environment("local");
 
 /** A project with a spec, an auth file and one commit. */
 function project(): string {
@@ -53,11 +71,31 @@ test("the data check: counts held pass, a lost value fails, a confirmed loss is 
     new Set(),
   );
   expect(renamed.state).toBe("passed");
+  // A field that shared the app's own column gives up the name; the values stay where they are.
+  const left = { kind: "rename-field", model: "Item", from: "deletedAt", to: "binned" } as const;
+  const [was, is] = [
+    { Item: 3, "Item.deletedAt": 1 },
+    { Item: 3, "Item.binned": 0 },
+  ];
+  expect(dataCheck(was, is, [{ ...left, storage: "none" }], new Set())).toEqual({
+    state: "passed",
+    says: "3 items kept their values.",
+  });
+  expect(dataCheck(was, is, [{ ...left, storage: "value" }], new Set()).state).toBe("failed");
   expect(dataCheck(undefined, undefined, [], new Set()).says).toContain("no records to keep");
   expect(
     dataCheck({ Item: 0, "Item.name": 0 }, { Item: 0, "Item.name": 0 }, [], new Set()),
   ).toEqual({ state: "passed", says: "No records to keep." });
   expect(dataCheck({ Item: null }, { Item: 3 }, [], new Set()).state).toBe("inconclusive");
+  // Counted before and not to be found after is a loss, also after one that never could be counted.
+  expect(
+    dataCheck(
+      { Item: 3, "Item.new": null, "Item.name": 3 },
+      { Item: 3, "Item.new": 0, "Item.name": null },
+      [],
+      new Set(["Item"]),
+    ),
+  ).toMatchObject({ state: "failed", says: "Values were lost: Item.name 3 → not found." });
   // A model the spec no longer has is named once with its count, never "no records to keep".
   expect(dataCheck({ Item: 12, "Item.name": 12 }, {}, [], new Set()).says).toBe(
     "Removed with the spec's change: Item (12).",
@@ -168,6 +206,113 @@ test("verify --out writes the result elsewhere, for a project mounted read-only"
   expect(existsSync(join(dir, "data"))).toBe(false);
 });
 
+test.each(["missing dependencies", "linked dependencies", "type errors"] as const)(
+  "verify distinguishes %s",
+  (scenario) => {
+    const dir = project();
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        packageManager: STACK_PROFILE.packageManager,
+        scripts: { typecheck: "tsc" },
+        devDependencies: { unavailable: "file:./unavailable" },
+      }),
+    );
+    writeFileSync(join(dir, "pnpm-workspace.yaml"), "verifyDepsBeforeRun: install\n");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\nran\n");
+    const linked = scenario !== "missing dependencies";
+    const compilerExit = scenario === "type errors" ? 9 : 0;
+    const linkCompiler = () => {
+      const shared = tempDir("smithable-linked-deps-");
+      const bin = join(shared, ".bin");
+      mkdirSync(bin);
+      if (process.platform === "win32")
+        writeFileSync(join(bin, "tsc.cmd"), `@type nul > ran\n@exit /b ${compilerExit}\n`);
+      else
+        writeFileSync(join(bin, "tsc"), `#!/bin/sh\ntouch ran\nexit ${compilerExit}\n`, {
+          mode: 0o755,
+        });
+      symlinkSync(shared, join(dir, "node_modules"), "junction");
+    };
+    if (linked) linkCompiler();
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: a type check and its dependencies"]);
+
+    const io = captureIo();
+    expect(verify(dir, io, { depth: "tests", json: true })).toBe(
+      scenario === "linked dependencies" ? 0 : 1,
+    );
+    const v = JSON.parse(io.stdout);
+    expect(existsSync(join(dir, "ran"))).toBe(linked);
+    expect(existsSync(join(dir, "pnpm-lock.yaml"))).toBe(false);
+    if (linked) {
+      expect(checkOf(v, "dependencies").state).toBe("passed");
+      if (compilerExit)
+        expect(checkOf(v, "typecheck")).toMatchObject({ state: "failed", reason: "type errors" });
+      else expect(checkOf(v, "typecheck").state).toBe("passed");
+    } else {
+      expect(checkOf(v, "dependencies")).toMatchObject({
+        state: "failed",
+        says: expect.stringMatching(/dependency setup failed \(exit \d+\)/),
+      });
+      expect(checkOf(v, "typecheck")).toMatchObject({
+        state: "not-run",
+        reason: "blocked by dependencies",
+      });
+      expect(checkOf(v, "tests").state).toBe("not-run");
+      linkCompiler();
+      const retry = captureIo();
+      expect(verify(dir, retry, { depth: "browser", json: true })).toBe(0);
+      const recovered = JSON.parse(retry.stdout);
+      expect(checkOf(recovered, "typecheck").state).toBe("passed");
+      expect(checkOf(recovered, "browser").reason).toContain("sampleusers");
+      expect(existsSync(join(dir, "pnpm-lock.yaml"))).toBe(false);
+    }
+  },
+);
+
+test("verify's dependency setup: a frozen install is asked for no publication time, a lock-less one keeps the rule (T4151)", () => {
+  const RELAX = "pnpm_config_minimum_release_age_ignore_missing_time";
+  for (const locked of [true, false]) {
+    const dir = project();
+    const bin = tempDir("smithable-verify-bin-");
+    const log = join(bin, "installs.log");
+    writeFileSync(
+      join(bin, "pnpm"),
+      `#!${process.execPath}\nconst fs = require('node:fs');\nif (process.argv[2] === 'install') {\n  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(3), Object.keys(process.env)]) + '\\n');\n  fs.mkdirSync('node_modules/.bin', { recursive: true });\n  fs.writeFileSync('node_modules/.bin/tsc', '#!/bin/sh\\nexit 0\\n', { mode: 0o755 });\n}\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        packageManager: STACK_PROFILE.packageManager,
+        scripts: { typecheck: "tsc" },
+        devDependencies: { demo: "1.0.0" },
+      }),
+    );
+    if (locked) writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: a type check and its dependencies"]);
+    try {
+      verify(dir, captureIo(), { depth: "tests", json: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const installs = readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as [string[], string[]]);
+    expect(installs.map(([args]) => args)).toEqual([
+      [locked ? "--frozen-lockfile" : "--no-lockfile"],
+    ]);
+    expect(installs[0]?.[1].includes(RELAX)).toBe(locked);
+  }
+});
+
 test("--record reuses a kept result's passed type check and tests", () => {
   const dir = project();
   // A type check that would leave a mark, were it run.
@@ -183,6 +328,7 @@ test("--record reuses a kept result's passed type check and tests", () => {
   setCheck(v, "spec", "passed", "ok");
   setCheck(v, "typecheck", "passed", "ok");
   setCheck(v, "tests", "passed", "ok");
+  v.checks = v.checks.filter((check) => check.id !== "dependencies");
   keep(dir, v);
   const report = join(tempDir("smithable-report-"), "report.json");
   writeFileSync(
@@ -195,6 +341,99 @@ test("--record reuses a kept result's passed type check and tests", () => {
   const recorded = JSON.parse(io.stdout);
   expect(checkOf(recorded, "browser").state).toBe("passed");
   expect(checkOf(recorded, "tests").state).toBe("passed");
+
+  // A kept rule that does not hold is said, and keeps no report of the browser out.
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const check = { id: "kept", kind: "unit", state: "failed", says: "It does not hold." } as const;
+  const engine = environment().engine;
+  writeRules(dir, revision, "local", { run: "1", started: Date.now(), ended: true, engine, check });
+  const again = captureIo();
+  expect(verify(dir, again, { json: true, record: report })).toBe(1);
+  const second = JSON.parse(again.stdout) as Verification;
+  expect(checkOf(second, "browser").state).toBe("passed");
+  expect(checkOf(second, "kept").state).toBe("failed");
+});
+
+test("of another engine's result only what the change itself did still counts", () => {
+  const dir = project();
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: a type check"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "tests"), revision };
+  for (const id of ["spec", "data", "dependencies", "typecheck", "tests"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  keep(dir, v);
+  const states = () => {
+    const io = captureIo();
+    verify(dir, io, { json: true });
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(now.environment.engine).toBe(env.engine);
+    return Object.fromEntries(now.checks.map((c) => [c.id, c.state]));
+  };
+  expect(states()).toMatchObject({
+    spec: "passed",
+    data: "passed",
+    typecheck: "not-run",
+    tests: "not-run",
+  });
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+  // Written back as this engine's: a second look does not bring the older answers back.
+  expect(states()).toMatchObject({ data: "passed", typecheck: "not-run", tests: "not-run" });
+});
+
+test("what the change did stands also when this engine refuses the spec", () => {
+  const dir = project();
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\nmodels: 3\n");
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "a spec this engine refuses"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "change"), revision };
+  for (const id of ["spec", "generate", "migrate", "data"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  setCheck(v, "outside", "not-run", "It sends mail.", { reason: "read before Apply" });
+  keep(dir, v);
+  for (let look = 0; look < 2; look++) {
+    const io = captureIo();
+    expect(verify(dir, io, { json: true })).toBe(1);
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(checkOf(now, "spec").state).toBe("failed");
+    expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+    for (const id of ["generate", "migrate", "data", "outside"] as const)
+      expect(checkOf(now, id)).toEqual(checkOf(v, id));
+  }
+  // And a browser report is not recorded, with nothing of the app's run for it.
+  const report = join(tempDir("smithable-report-"), "report.json");
+  writeFileSync(
+    report,
+    JSON.stringify({ revision, status: "passed", steps: [{ status: "passed" }] }),
+  );
+  const io = captureIo();
+  expect(verify(dir, io, { json: true, record: report })).toBe(1);
+  const now = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+  expect(checkOf(now, "browser").state).toBe("not-run");
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+});
+
+test("a browser report another engine made is refused; one that names none is taken", () => {
+  const v = { ...unverified("a", env, "browser"), revision: "a" };
+  const report = { revision: "a", status: "passed", steps: [{ status: "passed" }] };
+  const by = (engine: string) => ({ ...report, environment: { where: "local", engine } });
+  expect(browserFromReport(v, by("0.0.0-older"), "r.json")).toContain("0.0.0-older");
+  expect(checkOf(v, "browser").state).toBe("not-run");
+  expect(browserFromReport(v, by(env.engine), "r.json")).toBeUndefined();
+  expect(browserFromReport(v, report, "r.json")).toBeUndefined();
+  expect(checkOf(v, "browser").state).toBe("passed");
 });
 
 test("op --json prints the operation's result alone on stdout, its words on stderr", async () => {
@@ -220,4 +459,22 @@ test("op --json prints the operation's result alone on stdout, its words on stde
   expect(
     await run(["op", "removeField", "Item", "name", "--verify", "deep", "--dir", dir], bad),
   ).toBe(2);
+});
+
+test("over MCP a report is a file of the project, and a refusal quotes none of the file", () => {
+  const dir = project();
+  const outside = join(tempDir("smithable-outside-"), "token");
+  writeFileSync(outside, "not-json-PRIVATE-TEXT");
+  const io = captureIo();
+  expect(verify(dir, io, { json: true, record: outside, inProject: true })).toBe(1);
+  expect(io.stderr).toContain("not a JSON report among the project's files");
+  expect(io.stderr).not.toContain("PRIVATE");
+  // Inside the project too, a file that is no report is refused without its text.
+  writeFileSync(join(dir, "..notes.json"), "{ PRIVATE-TEXT");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "notes"]);
+  const inside = captureIo();
+  expect(verify(dir, inside, { json: true, record: "..notes.json", inProject: true })).toBe(1);
+  expect(inside.stderr).toContain("not a JSON report among the project's files");
+  expect(inside.stderr).not.toContain("PRIVATE");
 });

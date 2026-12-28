@@ -1,0 +1,8 @@
+id: site-menu-below-bar
+title: An open menu list on a public page started inside the top bar and covered its foot, an open group showed a frame round its button, and the phone menu's sheet sat flush against the bar and cut the text under it; lists now open below the bar with room, an open group is shown by its underline and turned arrow (a thicker underline where the keyboard is), and the phone sheet stands inset and rounded under the bar.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

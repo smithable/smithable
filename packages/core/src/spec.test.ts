@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { LineCounter, parseDocument } from "yaml";
+import { closedLists } from "./closed-lists.js";
 import { validateSpec } from "./spec.js";
 
 const valid = {
@@ -35,6 +37,58 @@ describe("invalid specs report each error on the line marked '# expect: <code>'"
     const actual = result.diagnostics.map((d) => `line ${d.line}: ${d.code}`).sort();
     expect(actual).toEqual(expectedDiagnostics(text));
   });
+});
+
+// Nothing else may speak of a field that is written: not that it is missing, nor that it is no date,
+// nor what follows from that. Every field of the examples in turn, since each is used in other ways.
+describe("a field whose type cannot be read is one error, on its own line", () => {
+  const examples = Object.entries(valid).filter(([path]) => path.includes("/examples/"));
+  test.each(examples)("%s", (path, text) => {
+    const { models = {} } = parseDocument(text).toJS() as {
+      models?: Record<string, { fields: object }>;
+    };
+    const wrong = Object.entries(models).flatMap(([model, { fields }]) =>
+      Object.keys(fields).flatMap((field) => {
+        const at = ["models", model, "fields", field];
+        const doc = parseDocument(text);
+        doc.setIn(at, 7);
+        const edited = doc.toString();
+        const lines = new LineCounter();
+        const value = parseDocument(edited, { lineCounter: lines }).getIn(at, true);
+        const { line } = lines.linePos((value as { range: [number] }).range[0]);
+        const said = validateSpec({ path, text: edited }).diagnostics;
+        const right =
+          said.length === 1 && said[0]?.line === line && said[0].code === "invalid-field";
+        return right ? [] : [{ field: `${model}.${field}`, line, said }];
+      }),
+    );
+    expect(wrong).toEqual([]);
+  });
+});
+
+test("the Booking starter's About page shows the week's sessions as a calendar", () => {
+  const path = "../../../examples/booking/smithable.yml";
+  const { ir } = validateSpec({ path, text: valid[path] as string });
+  const about = ir?.pages.find((page) => page.id === "about");
+  expect(about?.sections.find((section) => section.name === "week")).toEqual({
+    name: "week",
+    kind: "records",
+    model: "Session",
+    view: "calendar",
+    starts: "startsAt",
+  });
+});
+
+test("booking's classType: 7 is said once, though a list, a name, filters and a mail use it", () => {
+  const text = valid["../../../examples/booking/smithable.yml"] as string;
+  const edited = text.replace(/classType: ClassType!/, "classType: 7");
+  expect(edited).not.toBe(text);
+  expect(validateSpec({ path: "smithable.yml", text: edited }).diagnostics).toMatchObject([
+    {
+      message: 'Field "Session.classType" needs a type, like "string" or "int!".',
+      line: edited.split("\n").findIndex((l) => l.includes("classType: 7")) + 1,
+    },
+  ]);
 });
 
 test("diagnostics carry a message, a column and the file path", () => {
@@ -102,6 +156,31 @@ test("an app's time zone is one the runtime knows, with the nearest one suggeste
   expect(app("Nowhere/At-all").diagnostics.map((d) => d.code)).toEqual(["invalid-timezone"]);
 });
 
+test("a time zone that is an offset works, with a warning to name a place", () => {
+  const app = (timezone: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp:\n  name: Shop\n  timezone: "${timezone}"\n`,
+    });
+  for (const offset of ["+03:00", "-05:00", "+0300", "+03"]) {
+    const { ir, diagnostics } = app(offset);
+    expect(ir?.app.timezone).toBe(offset);
+    expect(diagnostics).toMatchObject([
+      {
+        severity: "warning",
+        code: "timezone-offset",
+        line: 4,
+        message: expect.stringContaining(`"${offset}"`),
+        hint: expect.stringContaining("Name a place"),
+      },
+    ]);
+  }
+  for (const zone of ["UTC", "Europe/Kyiv"]) {
+    expect(app(zone).ir?.app.timezone).toBe(zone);
+    expect(app(zone).diagnostics).toEqual([]);
+  }
+});
+
 describe("advice: notes with the operation that does what they say", () => {
   const read = (models: string, pages = "  cases: { crud: SupportCase }\n") =>
     validateSpec({
@@ -144,6 +223,130 @@ describe("advice: notes with the operation that does what they say", () => {
       ["trash-together", 10, { op: "setTrash", args: { model: "Message", trash: true } }],
     ]);
   });
+
+  describe("a record locked by a condition, and the list it sums", () => {
+    const LOCKED = "{ type: string!, locked: { status: approved } }";
+    const weeks = ({
+      title = LOCKED,
+      days = "Day[]",
+      actions = "",
+      sum = "      hours: { type: decimal, formula: SUM(days.hours) }\n",
+      hours = "decimal!",
+      week = "Week!",
+      day = "",
+    } = {}) =>
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1\napp: { name: Hours }\nmodels:\n  Week:\n    fields:\n      title: ${title}\n      status: { type: draft | approved, by: app }\n      approvedAt: { type: datetime, by: app }\n      days: ${days}\n${sum}  Day:\n${day}    fields:\n      week: ${week}\n      hours: ${hours}\n${actions}pages:\n  weeks: { crud: Week, filters: [status] }\n`,
+      });
+    const said = (r: ReturnType<typeof validateSpec>) => {
+      expect(r.ir).toBeDefined();
+      return r.diagnostics.map((d) => [d.severity, d.code, d.line, d.message, d.fix]);
+    };
+    const note = (changes: string) => [
+      [
+        "note",
+        "lock-not-lines",
+        6,
+        `A condition locks title of Week, but not its days: whoever may add, change or delete a Day still can, and that changes ${changes}.`,
+        {
+          op: "setFieldRules",
+          args: { model: "Week", field: "days", locked: { status: "approved" } },
+        },
+      ],
+    ];
+
+    test("the sum may still change: a note, with the operation that closes the list too", () => {
+      expect(said(weeks())).toEqual(note("hours"));
+      // A sum inside a larger formula, and two sums of one list: one note.
+      const sum =
+        "      pay: { type: decimal, formula: 'ROUND(SUM(days.hours) * 2, 1)' }\n      hours: { type: decimal, formula: SUM(days.hours) }\n";
+      expect(said(weeks({ sum }))).toEqual(note("pay and hours"));
+    });
+
+    test("none without the sum, or without a lock by a condition", () => {
+      expect(said(weeks({ sum: "" }))).toEqual([]);
+      expect(said(weeks({ title: "string!" }))).toEqual([]);
+      expect(said(weeks({ title: "{ type: string!, locked: true }" }))).toEqual([]);
+    });
+
+    test("none when the list is closed in the same states; a note when it is in others", () => {
+      const closed = (when: string) => `{ type: "Day[]", locked: { ${when} } }`;
+      const ir = weeks({ days: closed("status: approved") });
+      expect(said(ir)).toEqual([]);
+      expect(ir.ir && closedLists(ir.ir)).toMatchObject([
+        {
+          parent: { name: "Week" },
+          list: { name: "days" },
+          child: { name: "Day" },
+          back: { name: "week" },
+          when: { status: "approved" },
+        },
+      ]);
+      // One value as a list of it is the same state.
+      expect(said(weeks({ days: closed("status: [approved]") }))).toEqual([]);
+      expect(said(weeks({ days: closed("status: draft") }))).toEqual([
+        [
+          "note",
+          "lines-lock-differs",
+          9,
+          "The days of Week are closed while status is draft, but its title is locked while status is approved: in between, only one of them can change.",
+          undefined,
+        ],
+      ]);
+    });
+
+    test("a list closed from the start is refused: it could never be filled", () => {
+      const said = weeks({ days: '{ type: "Day[]", locked: true }' }).diagnostics;
+      expect(said.filter((d) => d.severity === "error").map((d) => [d.line, d.message])).toEqual([
+        [
+          9,
+          'Field "Week.days" would be closed from the start, so nothing could be added to it: write the condition it is closed in, e.g. locked: { status: sent }.',
+        ],
+      ]);
+    });
+
+    test("an action that adds to a closed list is noted, unless its when leaves the state out", () => {
+      const days = '{ type: "Day[]", locked: { status: approved } }';
+      const add = (when: string) =>
+        said(
+          weeks({
+            days,
+            actions: `actions:\n  addDay:\n    on: Week\n${when}    add: { Day: { hours: 1 } }\n`,
+          }),
+        ).filter(([, code]) => code === "action-adds-to-closed");
+      expect(add("")).toMatchObject([
+        [
+          "note",
+          "action-adds-to-closed",
+          16,
+          expect.stringContaining(
+            "addDay adds to the days of Week also while they are closed (status is approved).",
+          ),
+          undefined,
+        ],
+      ]);
+      expect(add("    when: { status: draft }\n")).toEqual([]);
+      expect(add("    when: { status: [draft, approved] }\n")).toHaveLength(1);
+    });
+
+    test("none when the lines are fixed once made and their capacity closes the rest", () => {
+      const capacity = (more = "") =>
+        `    capacity: { per: week, max: 100, closes: week.approvedAt, cancelUntil: week.approvedAt${more} }\n`;
+      const hours = "{ type: decimal!, locked: true }";
+      const day = capacity(", closesChanges: true");
+      const notes = (r: ReturnType<typeof validateSpec>) =>
+        said(r).filter(([, code]) => code === "lock-not-lines");
+      expect(notes(weeks({ hours, day }))).toEqual([]);
+      expect(
+        notes(weeks({ hours, day: capacity(), week: "{ type: Week!, locked: true }" })),
+      ).toEqual([]);
+      // Each alone leaves a way to change the sum.
+      expect(notes(weeks({ hours }))).toEqual(note("hours"));
+      expect(notes(weeks({ day }))).toEqual(note("hours"));
+      expect(notes(weeks({ hours, day: capacity() }))).toEqual(note("hours"));
+    });
+  });
 });
 
 test("an action named with a reserved word or a model's name is refused with one that fits (A 159)", () => {
@@ -172,6 +375,24 @@ test("an action named with a reserved word or a model's name is refused with one
   ).toEqual(['Action name "return" is a word the code reserves: choose another name.']);
   // Any word may name a field: only an action's name becomes code of its own.
   expect(actions("  Tool:\n    fields: { return: string!, default: bool }\n", "")).toEqual([]);
+});
+
+test("a query named with a reserved word is refused with one that fits; any other word may name one", () => {
+  const queries = (...names: string[]) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Post }\nmodels:\n  Parcel:\n    fields: { number: string! }\nqueries:\n${names.map((name) => `  ${name}: { custom: true, returns: "Parcel[]" }\n`).join("")}`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message);
+  expect(queries("delete")).toEqual([
+    'Query name "delete" is a word the code reserves: name the query "deleteParcels".',
+  ]);
+  expect(queries("delete", "deleteParcels")).toEqual([
+    'Query name "delete" is a word the code reserves: choose another name.',
+  ]);
+  // A table's or a model's name is free to a query: the generator keeps the two apart (T6039).
+  expect(queries("parcels", "parcel", "db")).toEqual([]);
 });
 
 test("a custom action's input may be one required list of records: the rows it runs on (A 171)", () => {

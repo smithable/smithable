@@ -11,6 +11,8 @@ import {
   tableNames,
   texts,
 } from "./generate.js";
+import { shownFields } from "./shared.js";
+import { useFile } from "./use.js";
 
 /** Where a concept's code lives in the generated app. */
 export interface GeneratedEntry {
@@ -51,15 +53,25 @@ export function implementationIndex(ir: SpecIR, auth: AuthIR): Record<string, Ge
     file(concept, `${base}.schema.ts`, [n.schema, n.values]);
     file(concept, `${base}.ts`, [n.ui, n.list, n.get, n.create, n.update, n.remove]);
     file(concept, `${base}.server.ts`, [n.access, n.data]);
+    // What own code reads and changes the records with, and the types that name their fields.
+    const used = [n.tableKey, ...["Record", "Values", "Where"].map((type) => model.name + type)];
+    file(concept, useFile(model), [...used, `${model.name}Sort`]);
     file(concept, "src/db/schema.ts", [n.tableKey]);
     entry(concept).tables.push(tableNames(model).sqlTable);
     entry(concept).tests.push({ file: "src/generated/access.test.ts", name: model.name });
     const stored = storedFields(model);
+    const shown = shownFields(model);
     for (const field of model.fields) {
       const fieldConcept = `field:${model.name}.${field.name}`;
       if (stored.includes(field)) {
         file(fieldConcept, "src/db/schema.ts", [`${n.tableKey}.${dataKey(field)}`]);
         entry(fieldConcept).tables.push(`${tableNames(model).sqlTable}.${dataKey(field)}`);
+      }
+      // A record holds a reference's id (donorId); a condition names the reference (donor).
+      const keys = new Set([dataKey(field), field.name]);
+      if (shown.includes(field)) {
+        const symbols = used.flatMap((name) => [...keys].map((key) => `${name}.${key}`));
+        file(fieldConcept, useFile(model), symbols);
       }
       if (field.formula || field.defaultFormula) {
         const holder = field.formula ? formulasName(model) : defaultsName(model);

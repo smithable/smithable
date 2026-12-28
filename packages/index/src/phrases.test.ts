@@ -385,6 +385,29 @@ describe("other wordings", () => {
   });
 });
 
+// The search rule is core's: what the phrases propose, the validator takes.
+test("search: formatted text is searched; a worked-out total is left to a model", () => {
+  const text = `smithable: 0.1
+app: { name: News }
+models:
+  Article:
+    fields:
+      title: string!
+      body: markdown
+      price: money
+      total: { type: money, formula: price * 2 }
+pages:
+  articles: { crud: Article }
+`;
+  const { ir: spec, diagnostics } = validateSpec({ path: "smithable.yml", text }, { roles: ROLES });
+  if (!spec) throw new Error(diagnostics.map((d) => d.message).join("\n"));
+  const found = matchRequest(spec, "Articles should be searchable by body", ROLES)?.operations;
+  expect(found).toEqual([{ op: "setSearch", args: { page: "articles", fields: ["body"] } }]);
+  const [first] = found as PhraseOperation[];
+  expect(applyOperation({ spec: text }, "setSearch", first?.args ?? {}).ok).toBe(true);
+  expect(matchRequest(spec, "Articles should be searchable by total", ROLES)).toBeUndefined();
+});
+
 describe("what it leaves to a model", () => {
   test.each([
     "Make the app feel friendlier",
@@ -735,4 +758,45 @@ test.each(FAVORITES_PARAPHRASES)("a held-out favorites instruction: %s", (reques
   expect(matchRequest(project, request)?.operations).toEqual([
     { op: "setFavorites", args: { page: "customers", mode: "off" } },
   ]);
+});
+
+test("A show window from the phrases the design names, before the field rules (T3117)", () => {
+  const cinema = `smithable: 0.1
+app: { name: Cinema }
+models:
+  Film:
+    fields: { title: string! }
+  Dish:
+    fields: { name: string! }
+  Order:
+    fields: { total: money }
+  Post:
+    window: true
+    fields: { title: string! }
+pages:
+  films: { crud: Film }
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: cinema }).ir;
+  if (!ir) throw new Error("invalid");
+  const asked = (request: string) => matchRequest(ir, request)?.operations;
+  const film = [{ op: "setWindow", args: { model: "Film", window: true } }];
+  expect(asked("Show films from a date")).toEqual(film);
+  expect(asked("Only show films between two dates")).toEqual(film);
+  expect(asked("show films until a certain time")).toEqual(film);
+  expect(asked("Give each film a time to appear and go")).toEqual(film);
+  expect(asked("Only show films between a start date and an end date")).toEqual(film);
+  expect(asked("Give films a time to appear and a time to disappear")).toEqual(film);
+  expect(asked("Let dishes have a day")).toEqual([
+    { op: "setWindow", args: { model: "Dish", window: true } },
+  ]);
+  // A model that has one already is told so; an unknown one is for a model to read.
+  expect(refusalOf(ir, "Show posts from a date")?.refusal).toBe(
+    "Posts have a time to appear and go already.",
+  );
+  expect(asked("Show trailers from a date")).toBeUndefined();
+  // Not a window: a field stays a field, a list's filter is for a model to read.
+  expect(asked("Give each order a due date")?.[0]?.op).toBe("addField");
+  expect(asked("Let dishes have their own day")?.[0]?.op).not.toBe("setWindow");
+  expect(asked("Let dishes have a window")?.[0]?.op).not.toBe("setWindow");
+  expect(asked("Show orders from a specific day")?.[0]?.op).not.toBe("setWindow");
 });

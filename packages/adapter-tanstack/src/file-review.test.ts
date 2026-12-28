@@ -140,3 +140,20 @@ test("a reviewed picture keeps no smaller copies: only what the reviewer saw is 
     'acceptFiles(viewer, "listing", "photo", values.photo, before?.photo, false)',
   );
 });
+
+test("a file still under review is never answered with the shared cache header", () => {
+  const at = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  for (const route of [
+    "src/routes/files/$model.$id.$field.ts",
+    "src/routes/files/$model.$id.$field.$n.ts",
+  ]) {
+    const text = at(route);
+    const everyone = text.slice(
+      text.indexOf("const everyone ="),
+      text.indexOf("return uploadResponse"),
+    );
+    // What a visitor gets is compared with what this viewer gets; an owner's pending file differs.
+    expect(everyone).toContain("entry.data.get(null, id)");
+    expect(everyone).toContain("row?.[entry.key]");
+  }
+});

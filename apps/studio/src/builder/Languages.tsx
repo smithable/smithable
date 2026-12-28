@@ -1,18 +1,36 @@
 // The Languages tab (docs/design/languages.md §1, step 5): the app's other languages, each
 // text a person reads beside its words in the language, the empty ones marked; adding and
 // taking away a language. Each text is saved with setText in the language's file.
-import { type ContentIR, LANGUAGES, textPaths, textsToTranslate } from "@smithable/core";
+
+import {
+  COMPANION_SCHEMAS,
+  type ContentIR,
+  type JsonSchema,
+  LANGUAGES,
+  textPaths,
+  textsToTranslate,
+} from "@smithable/core";
 import { useMemo, useState } from "react";
-import { api } from "../api";
+import { api, type Result } from "../api";
 import type { Spec } from "../engine";
-import { Button, cx, Input, Label, Select } from "../ui";
+import { Button, cx, Label, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { AppLanguage } from "./Look";
 import { usePendingEdit } from "./pending-edit";
+import { schemaAt } from "./spec-schema";
+import { TextBox } from "./TextBox";
 
 /** A language's name in English (the maker's tool stays English): "Swedish". */
 const nameOf = (code: string) =>
   new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+
+/** Whether a text may have several lines (an address, opening hours), also while it has one. */
+const ofLines = (content: ContentIR, path: string) =>
+  schemaAt(
+    COMPANION_SCHEMAS["smithable.content.yml"] as JsonSchema,
+    content,
+    path.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step)),
+  )?.["x-lines"] === true;
 
 export function Languages({ spec, run }: { spec: Spec; run: Run }) {
   const { content, ir } = spec;
@@ -39,7 +57,11 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
     [content, shown],
   );
   if (!content || !ir)
-    return <p className="p-4 text-sm text-quiet">The spec has errors; fix them in Code mode.</p>;
+    return (
+      <p className="p-4 text-sm text-quiet">
+        The app's description has a mistake; ask Smith to fix it.
+      </p>
+    );
   const addable = LANGUAGES.filter((l) => l !== content.language && !others.includes(l));
   const empty = own.filter(([path]) => !said.get(path)?.trim()).length;
   return (
@@ -125,10 +147,12 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
                   setDrafted(undefined);
                   const result = await api
                     .translate(shown)
-                    .catch((error: Error) => ({ ok: false, output: error.message }));
+                    .catch((error: Error): Result => ({ ok: false, output: error.message }));
                   setDrafted({
                     ok: result.ok,
-                    text: result.output.trim().split("\n").at(-1) ?? "",
+                    text: [result.output.trim().split("\n").at(-1), result.recovered]
+                      .filter(Boolean)
+                      .join(" "),
                   });
                   setDrafting(false);
                 }}
@@ -164,6 +188,7 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
                     path={path}
                     text={text}
                     said={said.get(path) ?? ""}
+                    lines={ofLines(content, path)}
                     language={shown}
                     run={run}
                   />
@@ -181,27 +206,17 @@ function Row({
   path,
   text,
   said,
+  lines,
   language,
   run,
 }: {
   path: string;
   text: string;
   said: string;
+  lines: boolean;
   language: string;
   run: Run;
 }) {
-  const [value, setValue] = useState(said);
-  usePendingEdit(value.trim() !== said.trim());
-  // A translation saved (here or elsewhere): shown in place, the row kept (A 121).
-  const [seen, setSeen] = useState(said);
-  if (said !== seen) {
-    setSeen(said);
-    setValue(said);
-  }
-  const save = () => {
-    if (value.trim() !== said.trim())
-      void run("setText", { path: path.split("."), text: value.trim(), language });
-  };
   return (
     <tr className="border-t border-line align-top" data-path={path}>
       <td className="py-1.5 pr-3">
@@ -209,16 +224,24 @@ function Row({
         <code className="text-xs text-quiet">{path}</code>
       </td>
       <td className="py-1.5">
-        <Input
-          aria-label={`${text} in ${nameOf(language)}`}
-          value={value}
+        <TextBox
+          label={`${text} in ${nameOf(language)}`}
+          value={said}
+          numeric={false}
+          lines={lines || text.includes("\n")}
+          rows={Math.max(2, text.split("\n").length)}
           placeholder="Not translated"
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save();
-          }}
           className={cx(!said.trim() && "border-dashed")}
+          onCommit={(next, onRead) =>
+            run(
+              "setText",
+              { path: path.split("."), text: String(next ?? ""), language },
+              undefined,
+              undefined,
+              undefined,
+              { onRead },
+            )
+          }
         />
       </td>
     </tr>

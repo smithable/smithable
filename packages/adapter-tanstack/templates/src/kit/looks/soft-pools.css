@@ -1,0 +1,55 @@
+/* Look plugin soft-pools (a field, on a plain hero): three large, soft pools of colour behind the
+   top of the page, under the header when it is laid over the hero: the primary, and the
+   primary's hue turned 55 degrees each way (a browser without relative colours draws all three
+   in the primary). Each pool is an ellipse of a fixed size in rem, so a phone keeps the size and
+   the colour fills the screen, that fades to nothing at its edge; the layer's own bottom fades
+   out too, so no height of hero shows an edge. The layers composite over the page's surface, so
+   at any point the colour is at most 15% of a tint, the look's envelope in look-plugins.ts: the
+   share core checks the text at. The tints keep the primary's lightness and chroma, so none is
+   brighter or darker than the primary. They do not move. CSS only, no picture, no script. */
+@layer base {
+  [data-field-layer="soft-pools"] {
+    --field-share: 15%;
+    --pool-rx: 28rem;
+    --pool-ry: 24rem;
+    /* The pools stay where they are when the page scrolls off the hero: the layer's own token
+       beats the theme's inherited one (the lively theme's kit-travel, read by styles.css's
+       hero rule whatever the order of the two files), and the other fields keep the travel. */
+    --field-travel: none;
+  }
+  [data-field-layer="soft-pools"]::before {
+    --pool-1: color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface));
+    --pool-2: var(--pool-1);
+    --pool-3: var(--pool-1);
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(
+        var(--pool-rx) var(--pool-ry) at calc(50% - var(--pool-rx) * 0.8) 0,
+        var(--pool-1),
+        transparent
+      ),
+      radial-gradient(var(--pool-rx) var(--pool-ry) at 50% 4rem, var(--pool-2), transparent),
+      radial-gradient(
+        var(--pool-rx) var(--pool-ry) at calc(50% + var(--pool-rx) * 0.8) 0,
+        var(--pool-3),
+        transparent
+      );
+    mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  }
+  @supports (color: oklch(from red l c h)) {
+    [data-field-layer="soft-pools"]::before {
+      --pool-2: color-mix(
+        in oklab,
+        oklch(from var(--field-tint) l c calc(h + 55)) var(--field-share),
+        var(--field-surface)
+      );
+      --pool-3: color-mix(
+        in oklab,
+        oklch(from var(--field-tint) l c calc(h - 55)) var(--field-share),
+        var(--field-surface)
+      );
+    }
+  }
+}

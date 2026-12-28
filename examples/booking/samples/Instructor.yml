@@ -8,7 +8,7 @@
     - Yin on Wednesday and Sunday evenings
 
     Ask her about stiff hips, tired shoulders after a day at a desk, and how to rest without falling asleep.
-  portrait: { file: 0.webp, alt: Emma's class stretching sideways in the bright studio, generated: true }
+  portrait: { file: people-portrait-1-b.webp, alt: "Emma smiling, in a blue denim shirt", generated: true, kind: ai-realistic }
 - name: Oskar Berg
   bio: |
     Oskar came to yoga from distance running, looking for a way to keep his knees. He teaches Vinyasa and Power flow, with a good playlist and a clear count.

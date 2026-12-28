@@ -1,45 +1,100 @@
 // Describe a change in your own words: a model proposes operations, and every proposal is shown
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
-// design); Discard, Change it in the forms, or Refine it in a few more words (ARCHITECTURE §9.4).
+// design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
-import type { Diagnostic } from "@smithable/core";
-import type { Part, SummarySection } from "@smithable/index";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { type Assumption, api, type Proposal, type TraceEntry } from "../api";
-import type { GuideLine } from "../GuideTour";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type AskAround,
+  type Assumption,
+  api,
+  type Project,
+  type Proposal,
+  type StyleProposal,
+  type TraceEntry,
+} from "../api";
+import { boxTakesAsked, nextWaiting } from "../asked";
+import { ChatLog } from "../chat/Chat";
+import { useCloser } from "../closer";
+import { type ReportOf, ReportThis } from "../Feedback";
+import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
+import { asksForIdea } from "../ideas";
 import { usageReceipt } from "../receipt";
+import { plainFailure, plainRefusal } from "../refusal";
+import { afterEdit, type Heard } from "../speech/heard";
+import {
+  afterTypedEdit,
+  heardFinal,
+  heardInterim,
+  type Interim,
+  noInterim,
+} from "../speech/interim";
 import { SpeechControls } from "../speech/SpeechControls";
-import { type Speech, useSpeech } from "../speech/useSpeech";
+import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
-import { Button, cx, Input } from "../ui";
-import { useVerified, Verified } from "../Verified";
-import { PREFILLED, type Prefill } from "./ChangeForms";
+import { Button, cx } from "../ui";
+import type { Ideas } from "../useIdeas";
+import { AiNotice } from "./AiNotice";
+import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
+import { askInOrder } from "./ask-order";
+import {
+  feedbackRequest,
+  followUp,
+  type LookAbout,
+  lookLine,
+  lookRequest,
+  peopleCommand,
+} from "./ask-rules";
+import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
-import { CustomCode, customFile } from "./custom-code";
-import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
+import type { DocsHit } from "./docs-search";
 import { useHistoryFlow } from "./HistoryFlow";
+import { IdeaLine } from "./Ideas";
+import {
+  AssumptionLine,
+  answerFirst,
+  answerOf,
+  asksIn,
+  Greeting,
+  greetingText,
+  PartDots,
+  Presentation,
+  type Showing,
+} from "./Presentation";
+import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
+import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
+import { type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
+export { feedbackRequest, followUp, lookLine, lookRequest, peopleCommand } from "./ask-rules";
+export type { Beta } from "./Beta";
+export {
+  answerFirst,
+  answerOf,
+  asksIn,
+  greetingText,
+  type Showing,
+  usePresentation,
+} from "./Presentation";
+export { ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
+export { PublishState, type Ready } from "./Ready";
+export { threadLines } from "./Thread";
+
 /**
- * Smith's box and thread (docs/design/studio-v3.md §2). `onEdit`, where given, opens a proposed
- * operation in a form with its values filled in. While the
- * app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
+ * Smith's box and thread (docs/design/studio-v3.md §2). While the app is being made (`making`), a request is kept for later instead (`waiting`, in Studio's
  * server); once the app is in place each is taken in turn, as if typed then.
  */
 /** Where the words box keeps a request not yet sent. */
-const DRAFT = "smithable:ask-draft";
-/**
- * A line of the thread the change log does not hold: what was asked, and what came of it.
- * Studio's server keeps them while it runs (A 152), so every tab and a reload show the same.
- */
-interface Said {
-  at: string;
-  request: string;
-  reply: string;
+
+/** One stop of Smith's walk through the preview (T3184): his line, where he is, what comes next. */
+export interface WalkLine {
+  text: string;
+  at: number;
+  count: number;
+  chips: GuideChip[];
 }
 
 export type AudioActivity = Pick<
@@ -47,46 +102,78 @@ export type AudioActivity = Pick<
   "call" | "listening" | "speaking" | "endCall" | "stopListening"
 >;
 
+export interface SpeechInput {
+  /** Words heard and not final yet: they show at the end of the box until the final words (or none) replace them. */
+  interim: (text: string) => void;
+  final: (text: string) => void;
+  end: (heard: boolean) => void;
+}
+
 export function Ask({
   ai,
+  aiUnread,
   aiEu,
   aiPrivacy,
+  onWhichAi,
   assumptions = [],
+  improvements,
   show,
   stage = "window",
   previewRuns = false,
+  previewStuck = false,
   onClose,
   beta,
   guide,
+  walk,
   guiding = false,
+  onSkipGuide,
   onDone,
   onChangeApplied,
   onBeginChange,
   studioQuestion,
   questionVisible = true,
-  onEdit,
   words,
   showMe,
   making = false,
   waiting = [],
   selection,
+  place,
+  onStyle,
+  onLook,
   trace,
   ready,
+  ideas,
   peopleRunning = false,
   onShowChanges,
   onFeedback,
-  speech: speechProviders = [],
-  onAudioActivity,
+  speech = speechOff,
+  speechInput,
+  speechPaused = false,
+  introduced = false,
+  sharedDraft,
+  draftKey,
+  draftFrom,
   helpRequest,
   onApplyingChange,
+  asked,
+  onAsked,
 }: {
+  /** Words offered from outside for the box (asked.ts): put there to read and send, never sent. */
+  asked?: string;
+  /** The offer was answered: put in the box, or not because the person's own words are there. */
+  onAsked?: (put: boolean) => void;
   /** Initial words for Smith inside the reference creation dialog. Uses its own draft. */
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
   onApplyingChange?: (applying: boolean) => void;
-  /** Where Smith may hear and speak, from the host's policy layer (smith-speech.md §3). */
-  speech?: { name: "browser" | "service"; onDeviceOnly?: true }[];
-  onAudioActivity?: (activity: AudioActivity | undefined) => void;
+  /** The controller lives in Studio across the making screen and ready chat. */
+  speech?: Speech;
+  speechInput?: RefObject<SpeechInput | undefined>;
+  speechPaused?: boolean;
+  introduced?: boolean;
+  sharedDraft?: RefObject<AskDraft | undefined>;
+  draftKey?: string;
+  draftFrom?: string;
   /** Opens Leave feedback (A 242), with the words said to Smith when there are some. */
   onFeedback?: (prefill: string) => void;
   /** Opens the Changes window, at a change when one is given (ask-flows.md §8). */
@@ -95,7 +182,10 @@ export function Ask({
   peopleRunning?: boolean;
   /** The guide's stop, said as Smith's line with Next and Skip (smith-first.md §7). */
   guide?: GuideLine;
+  /** The walk's stop, said as Smith's line with what to see next (T3184). */
+  walk?: WalkLine;
   guiding?: boolean;
+  onSkipGuide?: () => void;
   onBeginChange?: () => void;
   studioQuestion?: StudioQuestion;
   questionVisible?: boolean;
@@ -110,22 +200,35 @@ export function Ask({
   stage?: "overlay" | "panel" | "window";
   /** The preview runs: the overlay's last part offers Show me the app. */
   previewRuns?: boolean;
+  /** The preview did not come after its tries: the last part offers Studio without it. */
+  previewStuck?: boolean;
   /** Show me the app: the overlay closes. */
   onClose?: () => void;
   /** What the draft assumed, asked at the part each concerns (smith-first.md §4). */
   assumptions?: Assumption[];
+  /** Made from a website: what got better, said with the app's first part. */
+  improvements?: Project["improvements"];
   /** Where Smith's requests may go, for his AI notice (legal-1.0 U6); empty: no model in use. */
   ai?: string[];
+  /** Why the AI policy cannot be read: the notice says it, and no model is asked. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU (the service says so): the notice says it. */
   aiEu?: true;
   /** The privacy page covering Smith's model (the hosted service's); none self-hosted. */
   aiPrivacy?: string;
+  /** The notice's "Which AI?" box opened or closed. */
+  onWhichAi?: (open: boolean) => void;
   /** The stable spec reference for a part selected in the preview. */
   selection?: string;
+  /** The page and section the preview shows: where a style rule may apply (T3060). */
+  place?: { page?: string; section?: string };
+  /** A style rule placed where the person said: shown over the preview, for Apply or Discard. */
+  onStyle?: (style: StyleProposal, request: string) => void;
+  /** A request about the look that names nothing: Studio opens the look's controls. */
+  onLook?: (about: LookAbout) => void;
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
-  onEdit?: (prefill: Prefill) => void;
   words?: Words;
   /** Opens the page where a change shows, when it shows on one (the receipt's Show me). */
   showMe?: ShowMe;
@@ -141,26 +244,42 @@ export function Ask({
    * a way to each part, the advice notes with their fixes, where the app is published.
    */
   ready?: Ready;
+  /** Smith's ideas for the app, held by Studio so they outlive this panel's moves. */
+  ideas?: Ideas;
 }) {
+  const scope = helpRequest !== undefined ? ("reference-help" as const) : undefined;
   // A request half written stays when the person looks elsewhere (another tab, a mode) and
   // comes back: kept for the browser tab's session.
   const [request, setRequestState] = useState(() => {
     if (helpRequest !== undefined) return helpRequest;
-    try {
-      return sessionStorage.getItem(DRAFT) ?? "";
-    } catch {
-      return "";
-    }
+    if (!draftKey) return "";
+    const draft = sharedDraft?.current;
+    if (draft && (draft.key === draftKey || draft.key === draftFrom)) return draft.text;
+    return readAskDraft(draftFrom ?? draftKey);
   });
+  const requestNow = useRef(request);
+  requestNow.current = request;
   const draftRevision = useRef(0);
-  const setRequest = (text: string) => {
+  // The words heard so far and not final yet, shown at the end of the box (T4350), followed through typed edits.
+  const interimNow = useRef<Interim>(noInterim());
+  // Where the caret was, to put back when the words heard moved it to the end.
+  const caret = useRef<Heard>(undefined);
+  // Which stretches of the box were dictated (T4186), kept with the draft so they follow it to another
+  // Smith on the page; the words are not kept. Moved along by each typed edit and heard words (below);
+  // any other way the box gets its words (a click, a ready prompt, a replacement) leaves none.
+  const heard = useRef<Heard[]>(
+    sharedDraft?.current?.key === draftKey ? (sharedDraft?.current?.heard ?? []) : [],
+  );
+  // The selection when a typed edit began, to tell a replacement from an insertion.
+  const selected = useRef<Heard>(undefined);
+  const setRequest = (text: string, stretches: Heard[] = []) => {
     draftRevision.current++;
+    if (!text) interimNow.current = noInterim();
+    heard.current = stretches;
     setRequestState(text);
-    if (helpRequest !== undefined) return;
-    try {
-      if (text) sessionStorage.setItem(DRAFT, text);
-      else sessionStorage.removeItem(DRAFT);
-    } catch {}
+    if (!draftKey || helpRequest !== undefined) return;
+    if (sharedDraft) sharedDraft.current = { key: draftKey, text, heard: stretches };
+    keepAskDraft(draftKey, text);
   };
   // A pending reply must not erase words typed or dictated after it was sent.
   const clearRequest = (revision: number) => {
@@ -177,39 +296,75 @@ export function Ask({
   // ("yes", "the second one", "also for orders") goes with it; anything else stands alone.
   const last = useRef<{ text: string; at: number; question: boolean }>(undefined);
   const [said, setSaid] = useState<Said[]>([]);
+  const saidRevision = useRef(0);
+  const startedAsking = useRef(false);
   useEffect(() => {
     if (helpRequest !== undefined) return;
+    let active = true;
+    const revision = saidRevision.current;
     void api.said().then(
-      (kept) => setSaid(kept.said),
+      (kept) => {
+        if (active && saidRevision.current === revision) setSaid(kept.said);
+      },
       () => undefined,
     );
+    void api.openQuestion().then(
+      ({ question, request }) => {
+        if (!active || startedAsking.current || !question || request === undefined) return;
+        last.current = { text: request, at: Date.now(), question: true };
+        setProposal(question);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
   }, [helpRequest]);
   const say = (request: string, reply: string) => {
+    const revision = ++saidRevision.current;
     setSaid((list) => [...list, { at: new Date().toISOString(), request, reply }]);
     if (helpRequest !== undefined) return;
     void api.said({ request, reply }).then(
-      (kept) => setSaid(kept.said),
+      (kept) => {
+        if (saidRevision.current === revision) setSaid(kept.said);
+      },
       () => undefined,
     );
   };
+  const dismissQuestion = (id: string) => {
+    if (helpRequest === undefined) void api.dismissQuestion(id).catch(() => undefined);
+  };
   const [busy, setBusy] = useState(false);
+  // The request being read, by a name of its own: "Looking closer…" is said of that one only.
+  const [turn, setTurn] = useState<string>();
+  const closer = useCloser(turn);
   const [output, setOutput] = useState("");
   // The next waiting request, once the app is in place and the box is free: out of the list
   // first, so another page does not take it too.
   const taking = useRef(false);
-  // Only a page someone is looking at takes it, so two open tabs do not both take the first.
-  const next =
-    !guiding && !making && !busy && !proposal && document.visibilityState === "visible"
-      ? waiting[0]
-      : undefined;
+  /** The waiting request that could not be taken: left alone until the person sends something. */
+  const notTaken = useRef<string>(undefined);
   useEffect(() => {
+    // Only a page someone is looking at takes it, so two open tabs do not both take the first.
+    if (guiding || making || busy || proposal || document.visibilityState !== "visible") return;
+    const next = nextWaiting(waiting, requestNow.current, notTaken.current);
     if (next === undefined || taking.current) return;
     taking.current = true;
+    requestNow.current = next;
     setRequest(next);
     const revision = draftRevision.current;
     void api
       .waiting({ remove: 0 })
-      .then(() => propose(next, revision))
+      .then(
+        () => propose(next, revision),
+        (error: Error) => {
+          notTaken.current = next;
+          clearRequest(revision);
+          setOutput(
+            `I could not start on your waiting request "${next}" (${error.message}). I try it again after the next thing you send me, or when you reload the page.`,
+          );
+        },
+      )
       .finally(() => {
         taking.current = false;
       });
@@ -244,7 +399,25 @@ export function Ask({
     window.addEventListener(ASK_SMITH, take);
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
-  const propose = async (text: string, revision = draftRevision.current) => {
+  // `fromBox`: sent from the composer's own box, the only place a request can be dictated.
+  const propose = async (text: string, revision = draftRevision.current, fromBox = false) => {
+    startedAsking.current = true;
+    // Said to the model so it reads words that sound alike by what makes sense: only for the box's
+    // own text while it came from speech, never for a click, a ready prompt or a typed-over box.
+    const dictated = fromBox && heard.current.length > 0;
+    // A change of the look with nothing named to change it to: its controls, with a line, by rule
+    // before any model (Johan, 2026-12-05: never "This changes nothing").
+    const about = onLook && !making ? lookRequest(text) : undefined;
+    if (about && onLook) {
+      onLook(about);
+      if (proposal?.kind === "question") dismissQuestion(proposal.id);
+      setProposal(undefined);
+      setOutput("");
+      if (trace) say(text, lookLine(about));
+      else setOutput(lookLine(about));
+      clearRequest(revision);
+      return;
+    }
     // The sample users are the preview's, not the spec's: "let them run" and "stop" are said
     // to Smith and done at once, with no change to confirm (sample-users.md §5).
     const command = peopleCommand(text, peopleRunning);
@@ -273,36 +446,14 @@ export function Ask({
     setOutput("");
     setLocal(undefined);
     setDocs(undefined);
-    // Smith looks in the docs for every request (studio-v3.md §2, T755): the parts found go with
-    // it so the model answers from them (A 152), and are shown beside the answer to a question.
     // Only the latest question's hits are shown, however the index's loading falls.
     const asked = ++docsAsked.current;
-    const question = asksTheDocs(text);
-    let found: DocsHit[] = [];
-    if (trace) {
-      // A question's search phrases from the cheapest model, asked beside the index (T755).
-      const phrases = question ? api.docsPhrases(text) : Promise.resolve([] as string[]);
-      const searched = Promise.all([docsIndex(), phrases]).then(
-        ([index, words]) => {
-          // A question gets five parts, a change three: its prompt is small (T844 D).
-          const hits = searchDocs(index, text, words, question ? 5 : 3);
-          if (question && asked === docsAsked.current) setDocs(hits);
-          return hits;
-        },
-        () => {
-          if (question && asked === docsAsked.current) setDocs("unreachable");
-          return [];
-        },
-      );
-      // The question waits a moment for the docs, not longer: Smith answers without them then.
-      found = await Promise.race([
-        searched,
-        new Promise<DocsHit[]>((done) => setTimeout(() => done([]), 2500)),
-      ]);
-    }
     try {
-      const next = await api.ask(text, {
-        scope: helpRequest !== undefined ? "reference-help" : undefined,
+      const sent = `${Date.now()}-${Math.random()}`;
+      setTurn(sent);
+      const around: AskAround = {
+        turn: sent,
+        scope,
         conversation: [
           ...(trace
             ? threadLines(trace, said, words)
@@ -311,8 +462,14 @@ export function Ask({
             : []),
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
-        docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
-      });
+        ...(place ? { place } : {}),
+        ...(dictated ? { dictated: true } : {}),
+      };
+      const next = trace
+        ? await askInOrder(text, around, (found) => {
+            if (asked === docsAsked.current) setDocs(found);
+          })
+        : await api.ask(text, { ...around, docs: [] });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
       setProposal(next);
@@ -326,12 +483,14 @@ export function Ask({
           : next.kind === "none"
             ? next.reason
             : next.kind === "failed"
-              ? next.message
+              ? plainFailure(next)
               : next.kind === "paused"
                 ? pausedWords(next.paused)
                 : undefined;
       if (trace && reply) {
         say(text, reply);
+        if (next.kind === "failed" && next.report)
+          setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
         setProposal(undefined);
         clearRequest(revision);
       }
@@ -355,54 +514,84 @@ export function Ask({
   });
   // Right after a request's changes applied, "Undo that" is offered until the next thing is sent.
   const [justApplied, setJustApplied] = useState(false);
+  // What he did not manage last, while its report can be offered: until the next thing is asked.
+  const [unmanaged, setUnmanaged] = useState<ReportOf>();
   // One per Smith on screen: his window and his floating panel can both show the guide's reason.
   const guidingHint = useId();
   // Speech (smith-speech.md, step 1): what is heard goes into the box, and is sent a moment
   // after listening ends during a call unless the box is touched meanwhile.
   const sendLater = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const requestNow = useRef(request);
-  requestNow.current = request;
   const sendNow = useRef<() => void>(() => {});
   const guidingNow = useRef(guiding);
   guidingNow.current = guiding;
+  const speechPausedNow = useRef(speechPaused);
+  speechPausedNow.current = speechPaused;
   const [topicsOpen, setTopicsOpen] = useState(false);
-  const speech = useSpeech(
-    speechProviders,
-    (text) => {
-      if (!text || guidingNow.current) return;
-      clearTimeout(sendLater.current);
-      const next = requestNow.current.trim() ? `${requestNow.current.trim()} ${text}` : text;
-      requestNow.current = next;
-      setRequest(next);
-    },
-    (heard) => {
-      if (!heard || guidingNow.current || speechNow.current.call !== "active") return;
-      clearTimeout(sendLater.current);
-      sendLater.current = setTimeout(() => {
-        if (speechNow.current.call === "active") sendNow.current();
-      }, 1500);
-    },
-    guiding,
-  );
-  useEffect(() => {
-    if (speech.call !== "active") clearTimeout(sendLater.current);
-  }, [speech.call]);
   const speechNow = useRef(speech);
   speechNow.current = speech;
-  const { call, listening, speaking } = speech;
+  const input = useRef<SpeechInput>(undefined);
+  input.current = {
+    interim: (words) => {
+      const current = requestNow.current;
+      const { request: next, state } = heardInterim(
+        current,
+        interimNow.current,
+        speechPaused || guidingNow.current ? "" : words,
+      );
+      interimNow.current = state;
+      if (next === current) return;
+      const at = box.current;
+      if (at && document.activeElement === at && at.selectionStart < current.length)
+        caret.current = [at.selectionStart, at.selectionEnd];
+      draftRevision.current++;
+      requestNow.current = next;
+      setRequestState(next);
+    },
+    final: (text) => {
+      if (!text || speechPaused || guidingNow.current) return;
+      clearTimeout(sendLater.current);
+      const {
+        typed,
+        request: next,
+        state,
+      } = heardFinal(requestNow.current, interimNow.current, text);
+      interimNow.current = state;
+      const [before, trimmed] = [typed, typed.trim()];
+      const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
+      requestNow.current = next;
+      setRequest(next, [...moved, [next.length - text.length, next.length]]);
+    },
+    end: (heard) => {
+      if (!heard || speechPaused || guidingNow.current || speechNow.current.call !== "active")
+        return;
+      clearTimeout(sendLater.current);
+      sendLater.current = setTimeout(() => {
+        if (speechNow.current.call === "active" && !speechPausedNow.current && !guidingNow.current)
+          sendNow.current();
+      }, 1500);
+    },
+  };
+  useLayoutEffect(() => {
+    if (!speechInput) return;
+    const reader: SpeechInput = {
+      interim: (text) => input.current?.interim(text),
+      final: (text) => input.current?.final(text),
+      end: (heard) => input.current?.end(heard),
+    };
+    speechInput.current = reader;
+    return () => {
+      clearTimeout(sendLater.current);
+      if (speechInput.current === reader) speechInput.current = undefined;
+    };
+  }, [speechInput]);
   useEffect(() => {
-    onAudioActivity?.({
-      call,
-      listening,
-      speaking,
-      endCall: () => speechNow.current.endCall(),
-      stopListening: () => speechNow.current.stopListening(),
-    });
-  }, [onAudioActivity, call, listening, speaking]);
-  useEffect(() => () => onAudioActivity?.(undefined), [onAudioActivity]);
+    if (speechPaused || speech.call !== "active") clearTimeout(sendLater.current);
+  }, [speechPaused, speech.call]);
+  const { call } = speech;
+  const askingNow = useRef<string>(undefined);
   // Ctrl+Shift+Space toggles the mic from anywhere in Studio.
   useEffect(() => {
-    if (helpRequest !== undefined) return;
+    if (helpRequest !== undefined || stage === "overlay" || speechPaused || !speechInput) return;
     const down = (e: KeyboardEvent) => {
       if (!(e.ctrlKey && e.shiftKey && e.code === "Space")) return;
       e.preventDefault();
@@ -410,7 +599,7 @@ export function Ask({
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [helpRequest]);
+  }, [helpRequest, stage, speechPaused, speechInput]);
   const apply = async () => {
     if (!proposal) return;
     const revision = proposalRevision.current;
@@ -418,14 +607,11 @@ export function Ask({
     onApplyingChange?.(true);
     setBusy(true);
     try {
-      const result = await api.applyProposal(
-        proposal.id,
-        helpRequest !== undefined ? "reference-help" : undefined,
-      );
+      const result = await api.applyProposal(proposal.id, scope);
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
-        const { verification: _old, ...rest } = proposal;
+        const { verification: _old, warnings: _said, ...rest } = proposal;
         setProposal({
           ...rest,
           ...(result.verification ? { verification: result.verification } : {}),
@@ -440,11 +626,21 @@ export function Ask({
       // The thread already says what was done, from the change log: the reply adds only what
       // it cost, so the change is not told twice.
       setOutput(
-        result.ok && done.length ? `${usageReceipt(proposal.usage, "done")}.` : result.output,
+        result.ok && done.length
+          ? [
+              `${usageReceipt(proposal.usage, "done")}.`,
+              ...((proposal.kind === "change" && proposal.warnings) || []),
+              ...(result.recovered ? [result.recovered] : []),
+            ].join(" ")
+          : result.ok
+            ? result.output
+            : plainRefusal(result),
       );
-      setProposal(undefined);
+      if (result.retry) return;
+      // The part of a plan is in: what is left of it is asked about next, with the request it is of.
+      setProposal(result.rest);
       if (result.ok) {
-        clearRequest(revision);
+        if (!result.rest) clearRequest(revision);
         setJustApplied(true);
         onDone?.();
         if (done.length && !guiding) onChangeApplied?.();
@@ -457,11 +653,61 @@ export function Ask({
     }
   };
 
+  // "Do the part you can": the plan's part takes its place as a change with its own Apply.
+  const takePart = async () => {
+    if (proposal?.kind !== "plan") return;
+    setBusy(true);
+    try {
+      setProposal(await api.partOfPlan(proposal.id, scope));
+    } catch (error) {
+      setOutput((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Build the rest": a coder writes it, all of it or nothing.
+  const [building, setBuilding] = useState(false);
+  const buildRest = async () => {
+    if (proposal?.kind !== "plan") return;
+    const { id } = proposal;
+    const revision = proposalRevision.current;
+    onBeginChange?.();
+    onApplyingChange?.(true);
+    setBusy(true);
+    setBuilding(true);
+    try {
+      const result = await api.buildPlan(id, scope);
+      // Not now, to the question about an interrupted change: the plan stands.
+      if (result.cutOff) {
+        setOutput(result.output);
+        return;
+      }
+      setOutput(
+        result.ok ? [`Done. ${result.output}`, result.recovered].filter(Boolean).join(" ") : "",
+      );
+      setProposal(
+        result.ok
+          ? undefined
+          : { kind: "failed", id, usage: "", message: result.output, report: result.report },
+      );
+      if (result.ok) {
+        clearRequest(revision);
+        setJustApplied(true);
+        onDone?.();
+      }
+    } catch (error) {
+      setOutput((error as Error).message);
+    } finally {
+      setBuilding(false);
+      setBusy(false);
+      onApplyingChange?.(false);
+    }
+  };
+
   // A chat (A 162): the conversation fills the window top down, the greeting first and the
   // newest last, in view; the person's words on the right and Smith's on the left; one box at
   // the foot sends, with the ready prompts under it (Johan, 2026-10-27).
-  const scroller = useRef<HTMLDivElement>(null);
-  const grown = (trace?.length ?? 0) + said.length;
   // Smith's face says what is going on: hammering while he works or the app is made, then
   // how the last request went, and waiting while nothing is asked.
   const left = useMinutesLeft(beta?.until);
@@ -482,106 +728,175 @@ export function Ask({
     void propose(text);
   };
   // The ready prompts rest during the presentation and the guide (smith-first.md §12.6).
-  const quiet = overlay || presenting || guiding || Boolean(guide);
+  const quiet = overlay || presenting || guiding || Boolean(guide) || Boolean(walk);
   const optionalQuestion = !quiet && !busy && !proposal ? studioQuestion : undefined;
   const leftOpen = !quiet && partsSaid >= parts.length ? (show?.leftOpen ?? []) : [];
+  // The box is shown exactly when what is typed or said would be used (T2467, Johan
+  // 2026-12-06). The presentation's open question and one Smith asks again take only one of
+  // their answers: while one waits, the box and the mic are gone, the call stays, and what is
+  // said must answer it, else Smith asks again. Studio's own card (time zone, admins) may stay
+  // unanswered and lets a request through, so the box stays beside it.
+  const shown = presenting ? parts[partsSaid - 1] : undefined;
+  const assumed =
+    (shown &&
+      assumptions.find((a) => asksIn(shown, a, parts[0]) && !show?.settled.has(a.question))) ||
+    reasked;
+  const asking: { line: string; take: (text: string) => boolean } | undefined = assumed
+    ? {
+        line: [assumed.question, ...assumed.options].join(". "),
+        take: (text) => {
+          const option = answerOf(assumed, text);
+          if (option === undefined) return false;
+          if (option !== assumed.chosen) answer(assumed, option);
+          else {
+            show?.settle(assumed, assumed.chosen);
+            setReasked(undefined);
+          }
+          return true;
+        },
+      }
+    : undefined;
   // The preview started to run during the presentation: said with the next part, or at once
   // after the last (smith-first.md §12.1).
   const runsAt = show?.runsAt;
   const runsLine =
     overlay && runsAt !== undefined && (partsSaid > runsAt || runsAt >= parts.length);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: when the conversation grows
-  useEffect(() => {
-    const box = scroller.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [
-    grown,
-    proposal,
-    busy,
-    docs,
-    output,
-    local,
-    waiting.length,
-    guide,
-    partsSaid,
-    optionalQuestion?.id,
-  ]);
+  // The shared log follows what grows in it while it is at its end (chat/Chat.tsx ChatLog).
   const lastPart = overlay && presenting && partsSaid >= parts.length;
-  const mood: Mood = guide
-    ? "pointing"
-    : runsLine && runsAt !== undefined && (partsSaid === runsAt + 1 || runsAt >= parts.length)
-      ? "proud"
-      : lastPart && !previewRuns
-        ? "working"
-        : presenting && parts[partsSaid - 1]
-          ? (parts[partsSaid - 1]?.expression ?? "pointing")
-          : left !== undefined && left <= 15 && !busy && !proposal
-            ? left <= 0
-              ? "sad"
-              : "impatient"
-            : busy || making || history.busy
-              ? "working"
-              : proposal?.kind === "question"
-                ? "confused"
-                : proposal?.kind === "change"
-                  ? "pointing"
-                  : output
-                    ? output.startsWith("Done")
-                      ? "happy"
-                      : "sad"
-                    : docs || local
-                      ? "pointing"
-                      : "waiting";
+  const mood: Mood =
+    guide || walk
+      ? "pointing"
+      : runsLine && runsAt !== undefined && (partsSaid === runsAt + 1 || runsAt >= parts.length)
+        ? "proud"
+        : lastPart && !previewRuns
+          ? "working"
+          : presenting && parts[partsSaid - 1]
+            ? (parts[partsSaid - 1]?.expression ?? "pointing")
+            : left !== undefined && left <= 15 && !busy && !proposal
+              ? left <= 0
+                ? "sad"
+                : "impatient"
+              : busy || making || history.busy
+                ? "working"
+                : proposal?.kind === "question"
+                  ? "confused"
+                  : proposal?.kind === "change" || proposal?.kind === "plan"
+                    ? "pointing"
+                    : output
+                      ? output.startsWith("Done")
+                        ? "happy"
+                        : "sad"
+                      : docs || local
+                        ? "pointing"
+                        : "waiting";
+  // An idea never comes unasked while Smith answers, waits for one, or has something to say first.
+  if (ideas)
+    ideas.smithTaken.current =
+      !questionVisible ||
+      quiet ||
+      busy ||
+      history.busy ||
+      history.waiting ||
+      Boolean(
+        proposal || asking || optionalQuestion || request.trim() || waiting.length || asked,
+      ) ||
+      speech.listening ||
+      speech.call !== "idle";
   const box = useRef<HTMLTextAreaElement>(null);
+  // Offered words wait until the box is shown, takes typing and no waiting request is due.
+  const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
+  useEffect(() => {
+    if (asked === undefined || !boxTakes) return;
+    const free = boxTakesAsked(requestNow.current, asked);
+    if (free) {
+      clearTimeout(sendLater.current);
+      requestNow.current = asked;
+      setRequest(asked);
+    }
+    onAsked?.(free);
+  }, [asked, boxTakes]);
+  // Words heard move the caret to the end of the box; where it was is put back (T4350).
+  useLayoutEffect(() => {
+    const at = box.current;
+    const was = caret.current;
+    caret.current = undefined;
+    if (was && at && document.activeElement === at) at.setSelectionRange(was[0], was[1]);
+  });
   const answerQuestion = (answer: string) => {
     if (busy || proposal?.kind !== "question" || !last.current) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    if (proposal.style) {
+      // Where a style rule applies: placed by the host, shown over the preview (T3060).
+      const asked = last.current.text;
+      setBusy(true);
+      void api
+        .stylePlace(proposal.id, answer)
+        .then(
+          (placed) => {
+            setProposal(undefined);
+            setRequest("");
+            if (placed.kind === "style") {
+              say(
+                asked,
+                `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
+              );
+              onStyle?.(placed, asked);
+            } else {
+              dismissQuestion(proposal.id);
+              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed));
+            }
+          },
+          (error: Error) => setOutput(error.message),
+        )
+        .finally(() => setBusy(false));
+      return;
+    }
     const detailed = `${last.current.text} (${answer})`;
     setRequest(detailed);
     void propose(detailed);
   };
+  // While Smith reads the history the next request waits too, or its answer could come first.
+  const holding = busy || history.busy;
   const send = () => {
-    if (guiding || busy || !request.trim()) return;
+    if (guiding || holding || !request.trim()) return;
+    notTaken.current = undefined;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    ideas?.acted();
+    ideas?.clear();
     if (proposal?.kind === "question") {
       answerQuestion(request.trim());
+      return;
+    }
+    // Smith's question is answered before anything else: words that answer nothing are not
+    // dropped in silence, Smith asks for the answer and puts the question again (T2467).
+    if (asking) {
+      const text = request.trim();
+      setRequest("");
+      if (asking.take(text)) setOutput("");
+      else setOutput(answerFirst(asking.line));
       return;
     }
     if (questionVisible && optionalQuestion?.answer(request.trim())) {
       setRequest("");
       return;
     }
-    // Only a question explicitly reopened for an answer owns the input. Passing presentation
-    // cards remain optional and never consume an unrelated request as they advance.
-    const optional = reasked;
-    if (optional) {
-      const normalized = request
-        .trim()
-        .toLowerCase()
-        .replace(/[.!?]+$/, "");
-      const option = [optional.chosen, ...optional.options].find(
-        (o) => o.toLowerCase() === normalized,
-      );
-      if (normalized === "keep it" || option === optional.chosen) {
-        show?.settle(optional, optional.chosen);
-        setReasked(undefined);
-        setRequest("");
-        return;
-      }
-      if (option) {
-        setRequest("");
-        answer(optional, option);
-        return;
-      }
-    }
     setJustApplied(false);
+    setUnmanaged(undefined);
     // "I want to leave feedback", "feedback: <words>": the feedback panel, by rule (A 242).
     const said = feedbackRequest(request.trim());
     if (said !== undefined && onFeedback) {
       setRequest("");
       onFeedback(said);
+      return;
+    }
+    if (!making && ideas && asksForIdea(request)) {
+      setRequest("");
+      setLocal(undefined);
+      setOutput("");
+      void ideas.ask();
       return;
     }
     if (!making && history.interrupt(request.trim())) {
@@ -600,7 +915,7 @@ export function Ask({
         () => clearRequest(revision),
         (error: Error) => setOutput(error.message),
       );
-    } else void propose(followUp(request.trim(), last.current));
+    } else void propose(followUp(request.trim(), last.current), draftRevision.current, true);
   };
   // Esc stops Smith speaking when the focus is in his panel, and does nothing else then (§2.1).
   const panel = useRef<HTMLDivElement>(null);
@@ -646,23 +961,94 @@ export function Ask({
   const greeted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when a voice is there
   useEffect(() => {
-    if (greeted.current || !speech.canSpeak || !ready || making || !questionVisible) return;
+    if (introduced || greeted.current || !speech.canSpeak || !ready || making || !questionVisible)
+      return;
     greeted.current = true;
     speech.speak(greetingText(ready.appName, partsSaid > 0, true).join(" "));
-  }, [speech.canSpeak, Boolean(ready), making, questionVisible]);
+  }, [introduced, speech.canSpeak, Boolean(ready), making, questionVisible]);
+  // Each part of the presentation aloud as it shows, after the greeting (Johan, 2026-12-05: the
+  // voice does not fall silent midway); the next part waits for it (usePresentation).
+  // Once per part, as soon as there is a voice (after the greeting, which waits for one too); a
+  // voice that has not started within five seconds (blocked, lost) does not hold the next part.
+  const spokenPart = useRef(0);
+  /** The part the voice is now saying, or queued behind what it says: its fall ends that part. */
+  const voicedPart = useRef(0);
+  const late = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const speakingNow = useRef(false);
+  speakingNow.current = speech.speaking;
+  /** The part given to the voice and not yet said. */
+  const waitingPart = useRef(0);
+  const release = (part: number) => {
+    clearTimeout(late.current);
+    voicedPart.current = 0;
+    waitingPart.current = 0;
+    show?.voice(part, true);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new part or a voice is the signal
+  useEffect(() => {
+    if (!presenting) {
+      clearTimeout(late.current);
+      spokenPart.current = 0;
+      voicedPart.current = 0;
+      waitingPart.current = 0;
+      return;
+    }
+    // The voice gone, or the sound turned off, while a part waited for it: the part is not held.
+    if (!speech.sound && waitingPart.current) return release(waitingPart.current);
+    if (!shown || !speech.canSpeak || spokenPart.current === partsSaid) return;
+    const part = partsSaid;
+    spokenPart.current = part;
+    speech.speak(shown.text);
+    if (!speech.sound || speech.blocked) return;
+    // Queued behind a line still being said (the greeting), the voice's next fall is this part's.
+    voicedPart.current = speakingNow.current ? part : 0;
+    waitingPart.current = part;
+    show?.voice(part, false);
+    clearTimeout(late.current);
+    late.current = setTimeout(() => {
+      if (!speakingNow.current && spokenPart.current === part) release(part);
+    }, 5000);
+  }, [presenting, partsSaid, speech.canSpeak, speech.sound]);
+  useEffect(() => () => clearTimeout(late.current), []);
+  // The voice started after the part was given to it, then fell quiet: that part is said.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the voice's state is the signal
+  useEffect(() => {
+    const part = spokenPart.current;
+    if (!presenting || !part) return;
+    if (speech.speaking) voicedPart.current = part;
+    else if (voicedPart.current === part) release(part);
+  }, [speech.speaking]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new proposal is the signal
   useEffect(() => {
     if (proposal?.kind === "change")
       speech.speak(
-        `I propose: ${proposal.operations.map((o) => words?.(o.op, o.args) ?? o.description).join(". ")}.`,
+        `I propose: ${proposal.operations.map((o) => words?.(o.op, o.args, true) ?? o.description).join(". ")}.`,
       );
     else if (proposal?.kind === "question")
       speech.speak([proposal.question, ...proposal.options].join(". "));
-  }, [proposal?.id]);
+    else if (proposal?.kind === "plan")
+      speech.speak(
+        [
+          ...(proposal.can
+            ? [
+                `I can do a part of this: ${proposal.can.operations.map((o) => words?.(o.op, o.args, true) ?? o.description).join(". ")}.`,
+              ]
+            : []),
+          leftOut(proposal),
+          ...(proposal.unsettled ? ["I didn't manage the rest of it."] : []),
+        ].join(" "),
+      );
+  }, [proposal?.id, proposal?.kind]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new answer is the signal
   useEffect(() => {
     if (output) speech.speak(output);
   }, [output]);
+  askingNow.current = asking?.line;
+  // A call started while a question waits: Smith says hi and puts it again, then listens (T2467).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the call's start is the signal
+  useEffect(() => {
+    if (call === "active" && askingNow.current) speech.speak(`Hi. ${askingNow.current}`);
+  }, [call]);
 
   // A new stop replaces the previous one. Re-rendering the same line never queues it again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stop identity, not chip callback identities
@@ -672,6 +1058,14 @@ export function Ask({
     speech.speak(guide.stop.text);
     return () => speech.stopSpeaking();
   }, [guide?.stop.anchor, guide?.stop.text]);
+  // Each stop of the walk is said once; with the voice off it is only shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the stop, not the chips' callbacks
+  useEffect(() => {
+    if (!walk) return;
+    speech.stopSpeaking();
+    speech.speak(walk.text);
+    return () => speech.stopSpeaking();
+  }, [walk?.at, walk?.text]);
   // Optional cards wait until Smith is visible and sound is on; reopening never repeats them.
   // Sound off pauses the player; only leaving the card cancels it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: identity/visibility own cancellation, sound does not
@@ -699,13 +1093,21 @@ export function Ask({
           {beta.invite && <InviteChip href={beta.invite} />}
         </p>
       )}
-      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <ChatLog label="Conversation with Smith">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
-        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} />}
+        {ai && (
+          <AiNotice
+            to={ai}
+            unread={aiUnread}
+            eu={Boolean(aiEu)}
+            privacy={aiPrivacy}
+            onOpenChange={onWhichAi}
+          />
+        )}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
-            it is, part by part"), so a change made before (the starter's theme) comes first. */}
+            it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
-          <Greeting ready={ready} presenting={false} sound={speech.canSpeak} />
+          <Greeting ready={ready} presenting={false} speech={speech} introduced={introduced} />
         )}
         {beta && !making && <BetaLines beta={beta} left={left} />}
         {/* The presentation where it was said: after the lines before it, before the ones since. */}
@@ -713,20 +1115,30 @@ export function Ask({
           <Thread trace={trace} said={said} words={words} showMe={showMe} upTo={show?.startedAt} />
         )}
         {ready && !making && greetsParts && (
-          <Greeting ready={ready} presenting sound={speech.canSpeak} />
+          <Greeting ready={ready} presenting speech={speech} introduced={introduced} />
         )}
         {ready && !making && show && partsSaid > 0 && (
           <Presentation
             parts={parts.slice(0, partsSaid)}
+            improvements={improvements}
             going={presenting}
             last={partsSaid >= parts.length}
             overlay={overlay}
             runsAt={runsLine ? runsAt : undefined}
             previewRuns={previewRuns}
+            previewStuck={previewStuck}
             onNext={show.next}
             onSkip={show.stop}
             onShow={onClose}
-            questions={(part) => assumptions.filter((a) => a.part === part)}
+            questions={(part) =>
+              assumptions.filter((a) =>
+                asksIn(
+                  parts.find((p) => p.part === part),
+                  a,
+                  parts[0],
+                ),
+              )
+            }
             settled={show.settled}
             onKeep={(a) => show.settle(a, a.chosen)}
             onAnswer={answer}
@@ -767,10 +1179,12 @@ export function Ask({
           </ul>
         )}
         {/* What is being asked now, until it is answered and goes into the thread. */}
-        {(busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
+        {proposal?.kind === "question"
+          ? last.current && <p className={MINE}>{last.current.text}</p>
+          : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
         {busy && !proposal && (
-          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden="true">
-            …
+          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden={!closer}>
+            {closer ? "Looking closer…" : "…"}
           </p>
         )}
         {proposal && (
@@ -782,14 +1196,26 @@ export function Ask({
               onApply={apply}
               onCancel={() => {
                 if (proposal.kind === "question") {
+                  dismissQuestion(proposal.id);
                   clearTimeout(sendLater.current);
                   speech.stopSpeaking();
                   last.current = undefined;
                   setRequest("");
-                } else if (trace) say(request.trim(), "Discarded.");
+                } else {
+                  if (trace)
+                    say(
+                      request.trim(),
+                      proposal.kind === "plan" ? leftOut(proposal) : "Discarded.",
+                    );
+                  // The discarded request's own words do not hold up the ones that wait.
+                  if (waiting.length > 0) clearRequest(proposalRevision.current);
+                }
                 setProposal(undefined);
               }}
-              onEdit={onEdit}
+              onPart={() => void takePart()}
+              onBuild={() => void buildRest()}
+              building={building}
+              scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
@@ -797,6 +1223,11 @@ export function Ask({
                 void propose(detailed);
               }}
             />
+          </div>
+        )}
+        {unmanaged && !busy && !proposal && (
+          <div className="mr-8">
+            <ReportThis of={unmanaged} />
           </div>
         )}
         {docs && (
@@ -826,6 +1257,26 @@ export function Ask({
           </section>
         )}
         {output && <p className={SMITHS}>{output}</p>}
+        {walk && (
+          <div key={walk.at} data-walk-card={walk.at} className={cx(SMITHS, "space-y-2")}>
+            <p className="text-xs text-quiet">
+              {walk.at + 1} of {walk.count}
+            </p>
+            <p>{walk.text}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {walk.chips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={chip.act}
+                  className={chip.main ? CHIP_MAIN : CHIP}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {guide && (
           <div
             key={`${guide.stop.anchor}|${guide.stop.text}`}
@@ -855,11 +1306,26 @@ export function Ask({
           <StudioQuestionCard question={optionalQuestion} stopSpeaking={speech.stopSpeaking} />
         )}
         {history.view}
+        {ideas?.view && !making && !quiet && (
+          <IdeaLine
+            view={ideas.view}
+            notes={ready?.notes ?? []}
+            disabled={holding || Boolean(proposal)}
+            onOpen={() => void ideas.open()}
+            onPass={() => void ideas.pass()}
+            onAdd={(answer) => {
+              onBeginChange?.();
+              void ideas.add(answer);
+            }}
+            onNotes={() => setLocal("next")}
+          />
+        )}
         {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
         {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
-      </div>
+      </ChatLog>
       <form
-        className="shrink-0 space-y-2 border-t border-line p-3"
+        data-chat="dock"
+        className="shrink-0 space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           send();
@@ -869,39 +1335,82 @@ export function Ask({
           // Beside the box, not as its placeholder, which a draft in it would hide (T1603): a box
           // that takes no typing must not look broken.
           <p id={guidingHint} className="mb-1 text-xs text-muted">
-            The guide is on: finish or skip it to write to Smith.
+            Finish the guide to write to Smith.
+            {onSkipGuide && (
+              <>
+                {" "}
+                <button type="button" className="underline" onClick={onSkipGuide}>
+                  Skip the guide
+                </button>
+              </>
+            )}
           </p>
         )}
         <div className="flex items-end gap-2">
-          {/* Made anew when the face changes, so it bounces (smith-first.md §12.2). */}
-          <SmithFace key={mood} mood={mood} />
-          <textarea
-            ref={box}
-            aria-label="Describe a change, or ask a question"
-            value={request}
-            disabled={guiding}
-            aria-describedby={guiding ? guidingHint : undefined}
-            onChange={(e) => {
-              // Any touch of the box keeps a spoken message from going by itself.
-              clearTimeout(sendLater.current);
-              setRequest(e.target.value);
-            }}
-            onPointerDown={() => clearTimeout(sendLater.current)}
-            // Enter sends, as in any chat; Shift-Enter starts a new line.
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              if (!busy) send();
-            }}
-            rows={2}
-            className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-          />
-          <Button type="submit" disabled={guiding || busy || !request.trim()}>
-            {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
-          </Button>
+          <SmithFace mood={mood} explaining={Boolean(presenting)} />
+          {overlay ? (
+            // While Smith presents (the overlay), no box, mic, call or chips: they come with the
+            // app, after Show me the app (Johan, 2026-12-05).
+            asking ? (
+              <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
+                Answer Smith's question above to go on.
+              </p>
+            ) : (
+              <span className="flex-1" />
+            )
+          ) : asking ? (
+            <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
+              Answer Smith's question above to go on.
+            </p>
+          ) : (
+            <>
+              <textarea
+                ref={box}
+                aria-label="Describe a change, or ask a question"
+                value={request}
+                disabled={guiding}
+                aria-describedby={guiding ? guidingHint : undefined}
+                onChange={(e) => {
+                  // Any touch of the box keeps a spoken message from going by itself.
+                  clearTimeout(sendLater.current);
+                  interimNow.current = afterTypedEdit(
+                    interimNow.current,
+                    request,
+                    e.target.value,
+                    selected.current,
+                  );
+                  setRequest(
+                    e.target.value,
+                    afterEdit(heard.current, request, e.target.value, selected.current),
+                  );
+                  selected.current = undefined;
+                }}
+                onSelect={(e) => {
+                  selected.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd];
+                }}
+                onPointerDown={() => clearTimeout(sendLater.current)}
+                // Enter sends, as in any chat; Shift-Enter starts a new line.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  send();
+                }}
+                rows={2}
+                className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              />
+              <Button type="submit" disabled={guiding || holding || !request.trim()}>
+                {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
+              </Button>
+            </>
+          )}
         </div>
-        {helpRequest === undefined && (speechProviders.length > 0 || speech.why) ? (
-          <SpeechControls speech={speech} inputDisabled={guiding} />
+        {helpRequest === undefined && (speech.canSpeak || speech.canHear || speech.why) ? (
+          <SpeechControls
+            speech={speech}
+            inputDisabled={guiding || speechPaused}
+            noMic={Boolean(asking)}
+            soundOnly={overlay}
+          />
         ) : null}
         {overlay || presenting
           ? parts.length > 1 && <PartDots at={partsSaid} count={parts.length} />
@@ -924,11 +1433,18 @@ export function Ask({
                   history.take(text);
                 }}
                 // Words in the box are a request of their own: the prompts rest until it is sent.
-                disabled={busy || Boolean(request.trim())}
+                disabled={holding || Boolean(request.trim())}
                 resting={!busy && Boolean(request.trim())}
                 leftOpen={leftOpen}
                 onReask={setReasked}
+                ideas={ideas !== undefined}
                 onPick={(prompt) => {
+                  ideas?.clear();
+                  if (prompt === "idea") {
+                    setLocal(undefined);
+                    void ideas?.ask();
+                    return;
+                  }
                   // The box gets the start of the request and the cursor after it.
                   if (prompt === "add") {
                     setRequest("Help me add ");
@@ -937,6 +1453,14 @@ export function Ask({
                       at?.focus();
                       at?.setSelectionRange(at.value.length, at.value.length);
                     });
+                    return;
+                  }
+                  // Said in the thread, and aloud, as Smith's answer by rule.
+                  if (prompt === "access") {
+                    const words = accessWords(ready.parts);
+                    setLocal(undefined);
+                    if (trace) say("Who can do what?", words);
+                    else setOutput(words);
                     return;
                   }
                   setLocal(prompt);
@@ -949,987 +1473,4 @@ export function Ask({
       )}
     </div>
   );
-}
-
-/**
- * The thread: the change log read as a conversation, oldest first, with what this tab's session
- * asked that left no change. Nothing new is stored but those lines.
- */
-function Thread({
-  trace,
-  said,
-  words,
-  showMe,
-  upTo,
-  since,
-}: {
-  trace: TraceEntry[];
-  said: Said[];
-  words?: Words;
-  showMe?: ShowMe;
-  /** Only the lines up to this time, or after it. */
-  upTo?: string;
-  since?: string;
-}) {
-  const lines = threadLines(trace, said, words).filter(
-    (l) => (!upTo || l.at <= upTo) && (!since || l.at > since),
-  );
-  // What the newest change verified, under Smith's line for it (change-verified.md §5.2).
-  const newest = trace[0] && !trace[0].isUndo && !trace[0].undone ? trace[0].id : "";
-  const [verified, setVerified] = useVerified(newest ? [newest] : []);
-  // Where the newest change shows: opened in the preview only when asked (T1682).
-  const showNewest = newest ? showMe?.(trace[0]?.operation) : undefined;
-  // Nothing yet: the greeting opens the conversation.
-  if (!lines.length) return null;
-  return (
-    <ol aria-label="Thread" className="space-y-3">
-      {lines.map((line) => (
-        // A change's own id: two lines alike in the same second must not share a key, or the
-        // verified line is drawn under the wrong one.
-        <li key={`${"id" in line ? line.id : ""}|${line.at}|${line.reply}`} className="space-y-1">
-          {line.request && <p className={MINE}>{line.request}</p>}
-          <p className={SMITHS}>{line.reply}</p>
-          {"id" in line && line.id === newest && showNewest && (
-            <div className="mr-auto px-3">
-              <Button variant="ghost" onClick={showNewest}>
-                Show me
-              </Button>
-            </div>
-          )}
-          {"id" in line && line.id === newest && verified[newest] && (
-            <div className="mr-auto max-w-[85%] px-3">
-              <Verified
-                verification={verified[newest]}
-                newest
-                onTested={(v) => setVerified(newest, v)}
-              />
-            </div>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** The thread's lines, oldest first: the change log's latest with what left no change. */
-function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
-  return [
-    ...trace.slice(0, 30).map((t) => {
-      const plain = t.operation && words?.(t.operation.op, t.operation.args);
-      const what = plain ?? t.description;
-      return {
-        id: t.id,
-        at: t.at,
-        request: t.request,
-        reply: t.isUndo
-          ? what.startsWith("Undid: ")
-            ? what
-            : `Undid: ${what}`
-          : t.undone
-            ? `${what} (undone)`
-            : `Done: ${what}`,
-      };
-    }),
-    ...said,
-  ].sort((a, b) => a.at.localeCompare(b.at));
-}
-
-/** What Smith answers by himself (studio-v3.md §2), from the app and its checks. */
-export interface Ready {
-  sections: SummarySection[];
-  /** The presentation's parts (smith-first.md §3), from the app by rule. */
-  parts?: Part[];
-  /** The app's name, for the greeting. */
-  appName?: string;
-  /** The validator's notes: advice with its fix. */
-  notes: Diagnostic[];
-  /** Hosted: where the app is published and shared. */
-  home?: string;
-  /** The service's state, said at publishing (legal-1.0 U4), with its Acceptable Use Policy. */
-  data?: "test" | "live";
-  aup?: string;
-
-  /** Applies a note's fix through the operation path, as any change. */
-  apply: (op: string, args: Record<string, unknown>) => void;
-}
-
-/**
- * What a line says to the sample users, when it is that: let them run, or stop them. A bare
- * "stop" is theirs only while they run; otherwise it is said to Smith.
- */
-export function peopleCommand(
-  text: string,
-  running = false,
-): "run" | "everything" | "pause" | undefined {
-  const said = text
-    .toLowerCase()
-    .replace(/^(please|ok|okay|now)[, ]+/, "")
-    .replace(/[\s.!]+$/, "")
-    .replace(/,? please$/, "");
-  const who = "(them|the sample users|the people|sample users|people)";
-  if (
-    new RegExp(
-      `^(let ${who} (run|go|loose)|(start|run) ${who}|show (me )?${who} (using|in use)( it| the app)?)$`,
-    ).test(said)
-  )
-    return "run";
-  // Trying everything (sample-users.md §3a): every move's variants, for faults.
-  if (/^(try|test) everything$/.test(said) || new RegExp(`^let ${who} try everything$`).test(said))
-    return "everything";
-  if (new RegExp(`^(stop|pause) ${who}$`).test(said)) return "pause";
-  if (running && /^(stop|pause)$/.test(said)) return "pause";
-  return undefined;
-}
-
-/**
- * The words that lean on the last request go with it (studio-v3.md §2): a short line ("yes",
- * "the second one") or one that begins with a word that needs what came before, within a
- * minute of it, or within five when Smith had asked a question. A longer line that does not
- * lean stands alone, even after a question. By pattern, no model.
- */
-export function followUp(
-  text: string,
-  last: { text: string; at: number; question: boolean } | undefined,
-): string {
-  if (!last) return text;
-  const short = text.split(/\s+/).length <= 3;
-  const leaning =
-    /^(yes|no|ok|also|and|but|it|that|this|them|those|the (first|second|third|last|other)( one)?)\b/i.test(
-      text,
-    );
-  const age = Date.now() - last.at;
-  const recent = age < 60_000 || (last.question && age < 5 * 60_000);
-  return (short || leaning) && recent ? `${last.text} (${text})` : text;
-}
-
-/** Smith's greeting, by rule, as an assistant opens a chat; no model is asked (Johan, 2026-10-23). */
-/** Smith's first words, which he says aloud too where sound is on (smith-speech.md §2). */
-export function greetingText(appName: string | undefined, presenting: boolean, sound: boolean) {
-  return [
-    presenting
-      ? "Hi! I'm Smith. I build this app with you; here is what it is, part by part."
-      : `Hi! How can I help you with your ${appName ? `${appName} ` : ""}app?`,
-    ...(sound
-      ? ["You hear me as I write: the speaker button turns my voice off and on, and Esc stops me."]
-      : []),
-  ];
-}
-
-function Greeting({
-  ready,
-  presenting,
-  sound,
-}: {
-  ready: Ready;
-  presenting: boolean;
-  sound: boolean;
-}) {
-  return (
-    <div className={cx(SMITHS, "space-y-1")}>
-      {greetingText(ready.appName, presenting, sound).map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Smith's presentation of the app (smith-first.md §3): the parts said so far, each one message,
- * with its questions after it. On the overlay (§12.1) the current part has Next, and the last
- * Show me the app once the preview runs; in the thread, Next and Skip.
- */
-function Presentation({
-  parts,
-  going,
-  last,
-  overlay,
-  runsAt,
-  previewRuns,
-  onNext,
-  onSkip,
-  onShow,
-  questions,
-  settled,
-  onKeep,
-  onAnswer,
-}: {
-  parts: Part[];
-  going: boolean;
-  /** The last part is said. */
-  last: boolean;
-  overlay: boolean;
-  /** How many parts were said when the preview started to run: its line comes after them. */
-  runsAt: number | undefined;
-  previewRuns: boolean;
-  onNext: () => void;
-  onSkip: () => void;
-  onShow?: () => void;
-  /** The draft's assumptions at a part, asked after it. */
-  questions: (part: string) => Assumption[];
-  /** The questions answered, with the answer. */
-  settled: Map<string, string>;
-  onKeep: (a: Assumption) => void;
-  onAnswer: (a: Assumption, option: string) => void;
-}) {
-  const runs = (
-    <li className={SMITHS} data-part="runs">
-      Your app runs behind me.
-    </li>
-  );
-  return (
-    <ol
-      aria-label="What the app is"
-      aria-live={overlay ? "polite" : undefined}
-      className="space-y-3"
-    >
-      {parts.map((p, i) => {
-        const current = going && i === parts.length - 1;
-        const open = questions(p.part).some((a) => !settled.has(a.question));
-        return (
-          <Fragment key={p.part}>
-            {runsAt === i && runs}
-            <li className="space-y-3">
-              <div data-part={p.part} className={cx(SMITHS, "space-y-2")}>
-                <p>{p.text}</p>
-                {current && !overlay && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                      Next
-                    </button>
-                    <button type="button" onClick={onSkip} className={CHIP}>
-                      Skip
-                    </button>
-                  </div>
-                )}
-                {current && overlay && i < parts.length - 1 && !open && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={onNext} className={CHIP_MAIN}>
-                      Next
-                    </button>
-                  </div>
-                )}
-              </div>
-              {questions(p.part).map((a) => (
-                <AssumptionLine
-                  key={a.question}
-                  a={a}
-                  answered={settled.get(a.question)}
-                  onKeep={onKeep}
-                  onAnswer={onAnswer}
-                />
-              ))}
-            </li>
-          </Fragment>
-        );
-      })}
-      {runsAt !== undefined && runsAt >= parts.length && runs}
-      {overlay && going && last && (
-        // The last part said: the way out, once there is an app to show.
-        <li className={cx(SMITHS, "space-y-2")} data-part="last">
-          {previewRuns ? (
-            <button type="button" onClick={onShow} className={CHIP_MAIN}>
-              Show me the app
-            </button>
-          ) : (
-            <p>A moment, the app is still being made.</p>
-          )}
-        </li>
-      )}
-      {!going && (
-        <li className={SMITHS} data-part="end">
-          That is your app. Tell me what to change, or ask me anything about how it works.
-        </li>
-      )}
-    </ol>
-  );
-}
-
-/** Where the presentation is, as dots under the thread ("3 of 5"), filling as the parts come. */
-function PartDots({ at, count }: { at: number; count: number }) {
-  return (
-    <p className="flex items-center justify-center gap-1.5">
-      <span className="sr-only">
-        Part {at} of {count}
-      </span>
-      {Array.from({ length: count }, (_, i) => (
-        <span
-          // biome-ignore lint/suspicious/noArrayIndexKey: the dots are positions
-          key={i}
-          aria-hidden="true"
-          className={cx(
-            "size-1.5 rounded-full transition-colors",
-            i < at ? "bg-accent" : "bg-line-strong",
-          )}
-        />
-      ))}
-    </p>
-  );
-}
-
-/**
- * One of the draft's assumptions, asked (smith-first.md §4): the question, what the draft went
- * with, the other answers as chips, and Keep it. An answer is a change proposed as any other;
- * once answered the other options fold away and the answer stays as a tag (§12.2).
- */
-function AssumptionLine({
-  a,
-  answered,
-  onKeep,
-  onAnswer,
-}: {
-  a: Assumption;
-  answered?: string;
-  onKeep: (a: Assumption) => void;
-  onAnswer: (a: Assumption, option: string) => void;
-}) {
-  if (answered !== undefined)
-    return (
-      <div data-assumption={a.part} data-answered className={cx(SMITHS, "space-y-1.5")}>
-        <p>{a.question}</p>
-        <span className="inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs text-accent">
-          {answered}
-        </span>
-      </div>
-    );
-  return (
-    <div data-assumption={a.part} className={cx(SMITHS, "space-y-2")}>
-      <p>{a.question}</p>
-      <p className="text-muted">
-        I went with: <strong className="font-medium text-fg">{a.chosen}</strong>
-      </p>
-      <div className="grid gap-2">
-        <button
-          type="button"
-          onClick={() => onKeep(a)}
-          className={cx(CHIP_MAIN, "w-full px-4 py-3 text-left whitespace-normal")}
-        >
-          Keep it
-        </button>
-        {a.options
-          .filter((o) => o !== a.chosen)
-          .map((o) => (
-            <button
-              key={o}
-              type="button"
-              onClick={() => onAnswer(a, o)}
-              className={cx(CHIP, "w-full px-4 py-3 text-left whitespace-normal")}
-            >
-              {o}
-            </button>
-          ))}
-      </div>
-    </div>
-  );
-}
-
-/** Smith's presentation as Studio holds it (usePresentation). */
-export interface Showing {
-  parts: Part[];
-  /** How many parts are said. */
-  said: number;
-  /** Whether it is going on: the next part comes by itself after a moment to read. */
-  going: boolean;
-  /** The draft's questions answered, with the answer (Keep it is the draft's own). */
-  settled: Map<string, string>;
-  /** Those nobody answered, once the presentation is over: the ready prompts offer them. */
-  leftOpen: Assumption[];
-  /** How many parts were said when the preview started to run during the overlay. */
-  runsAt?: number;
-  /** When it started: the thread's lines from then on come after it. */
-  startedAt?: string;
-  start: () => void;
-  next: () => void;
-  stop: () => void;
-  settle: (a: Assumption, answer: string) => void;
-  /** The preview started to run: Smith says so with the next part. */
-  markRuns: () => void;
-}
-
-/**
- * The presentation's state, held by Studio so the thread can move between the overlay, the
- * floating panel and the window without losing it (smith-first.md §12.3). A part follows after a
- * moment. Its assumptions already have a chosen answer and may stay unanswered; on the overlay
- * the last part waits for the person's
- * word (`hold`), elsewhere the presentation ends after it.
- */
-export function usePresentation(parts: Part[], assumptions: Assumption[], hold: boolean): Showing {
-  const [said, setSaid] = useState(0);
-  const [going, setGoing] = useState(false);
-  const [settled, setSettled] = useState<Map<string, string>>(() => new Map());
-  const [runsAt, setRunsAt] = useState<number>();
-  const [startedAt, setStartedAt] = useState<string>();
-  const next = () => {
-    if (said < parts.length) setSaid(said + 1);
-    else setGoing(false);
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each part once
-  useEffect(() => {
-    if (!going || (hold && said >= parts.length)) return;
-    const later = setTimeout(next, 4000);
-    return () => clearTimeout(later);
-  }, [going, said, hold]);
-  return {
-    parts,
-    said,
-    going,
-    settled,
-    leftOpen: going ? [] : assumptions.filter((a) => !settled.has(a.question)),
-    ...(runsAt === undefined ? {} : { runsAt }),
-    ...(startedAt ? { startedAt } : {}),
-    start: () => {
-      setStartedAt(new Date().toISOString());
-      setSaid(1);
-      setGoing(true);
-      setRunsAt(undefined);
-    },
-    next,
-    stop: () => setGoing(false),
-    settle: (a, answer) => setSettled((m) => new Map(m).set(a.question, answer)),
-    markRuns: () => setRunsAt((r) => r ?? said),
-  };
-}
-
-/** The hosted beta's facts (smith-first.md §8). */
-export interface Beta {
-  until?: string;
-  invite?: string;
-  guide?: string;
-}
-
-/** Whole minutes until `until`, counted again every half minute; none without it. */
-function useMinutesLeft(until: string | undefined): number | undefined {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!until) return;
-    // Counted from now, not from when the panel opened: the beta file may come later.
-    setNow(Date.now());
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(tick);
-  }, [until]);
-  if (!until || Number.isNaN(Date.parse(until))) return undefined;
-  return Math.max(0, Math.ceil((Date.parse(until) - now) / 60_000));
-}
-
-/** "Ask for an invite": the invite page, the email filled in by the service where it knows it. */
-function InviteChip({ href }: { href: string }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className={CHIP_MAIN}>
-      Ask for an invite
-    </a>
-  );
-}
-
-/**
- * The beta in Smith's words: what it is and the tester guide; in a sandbox how long it lasts and
- * how to keep the app, again at fifteen minutes left, and at its end.
- */
-function BetaLines({ beta, left }: { beta: Beta; left: number | undefined }) {
-  const guide = beta.guide && (
-    <a href={beta.guide} target="_blank" rel="noreferrer" className="text-accent underline">
-      the tester guide
-    </a>
-  );
-  return (
-    <>
-      <div className={cx(SMITHS, "space-y-2")} data-beta="intro">
-        <p>
-          Smithable is in a private beta.{" "}
-          {guide ? <>Everything a tester needs is in {guide}.</> : null}
-          {beta.until && left !== undefined
-            ? ` This is a sandbox, open until ${new Date(beta.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ask for an invite to keep what you make.`
-            : ""}
-        </p>
-        {left !== undefined && beta.invite && <InviteChip href={beta.invite} />}
-      </div>
-      {left !== undefined && left <= 15 && left > 0 && (
-        <p className={SMITHS} data-beta="soon">
-          {left} minutes of the sandbox are left. Copy your description now if you want to keep it,
-          and ask for an invite to keep your apps.
-        </p>
-      )}
-      {left === 0 && (
-        <p className={SMITHS} data-beta="ended">
-          The sandbox has ended and is being removed. Copy your description if you want it; ask for
-          an invite to keep your apps.
-        </p>
-      )}
-    </>
-  );
-}
-
-/** The ready prompts, under the box: resting while words are in it, and saying so. */
-function ReadyChips({
-  open,
-  setOpen,
-  disabled,
-  resting = false,
-  onPick,
-  leftOpen = [],
-  onReask,
-  history = [],
-  onSay,
-  onFeedback,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  /** The chip that opens Leave feedback (A 242). */
-  onFeedback?: () => void;
-  /** The history's chips when a line is still in place (ask-flows.md §8), said as if typed. */
-  history?: string[];
-  onSay?: (text: string) => void;
-  disabled: boolean;
-  /** Off for the words in the box, which the person is told. */
-  resting?: boolean;
-  /** The draft's assumptions nobody answered: offered again ("You left open: …"). */
-  leftOpen?: Assumption[];
-  onReask?: (a: Assumption) => void;
-  onPick: (prompt: "next" | "publish" | "add") => void;
-}) {
-  const chips: ["next" | "publish" | "add", string][] = [
-    ["next", "What should I do next?"],
-    ["add", "Help me add…"],
-    ["publish", "How do I publish?"],
-  ];
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-xs font-medium text-muted">Suggested topics</summary>
-      <fieldset
-        aria-label="Ready prompts"
-        disabled={disabled}
-        className="mt-1.5 flex flex-wrap gap-1.5"
-      >
-        <legend className="sr-only">Ready prompts</legend>
-        {chips.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onPick(id)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            {label}
-          </button>
-        ))}
-        {history.map((text) => (
-          <button
-            key={text}
-            type="button"
-            onClick={() => onSay?.(text)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            {text}
-          </button>
-        ))}
-        {onFeedback && (
-          <button type="button" onClick={onFeedback} className={CHIP}>
-            Leave feedback
-          </button>
-        )}
-        {leftOpen.map((a) => (
-          <button
-            key={a.question}
-            type="button"
-            onClick={() => onReask?.(a)}
-            className={cx(CHIP, "disabled:pointer-events-none disabled:opacity-50")}
-          >
-            You left open: {a.question}
-          </button>
-        ))}
-        {resting && (
-          <p className="w-full text-xs text-quiet">Send or clear the box to use these.</p>
-        )}
-      </fieldset>
-    </details>
-  );
-}
-
-/** The answer to the ready prompt picked, Smith's by rule, shown until another request. */
-function ReadyAnswer({ shown, ready }: { shown: "next" | "publish"; ready: Ready }) {
-  return (
-    <>
-      {shown === "next" && (
-        <section aria-label="What to do next" className={cx(SMITHS, "space-y-1")}>
-          {ready.notes.length === 0 ? (
-            <p>Nothing stands out: the app's checks have no advice. Try it in the preview.</p>
-          ) : (
-            ready.notes.slice(0, 5).map((n) => (
-              <p key={`${n.line}:${n.message}`} className="flex items-baseline gap-2">
-                <span className="flex-1">{n.message}</span>
-                {n.fix && (
-                  <Button
-                    variant="ghost"
-                    className="h-6 shrink-0"
-                    onClick={() => n.fix && ready.apply(n.fix.op, n.fix.args)}
-                  >
-                    Apply
-                  </Button>
-                )}
-              </p>
-            ))
-          )}
-        </section>
-      )}
-      {shown === "publish" && (
-        <section aria-label="How to publish" className={SMITHS}>
-          {ready.home ? (
-            <p>
-              On smithable.ai it is one step:{" "}
-              <a href={ready.home} className="text-accent underline">
-                Publish and share
-              </a>{" "}
-              gives the app its address, with sign-in and backups.
-            </p>
-          ) : null}
-          {ready.home && ready.data && <PublishState data={ready.data} aup={ready.aup} />}
-          {ready.home ? null : (
-            <p>
-              On your own machine an app is published as a container:{" "}
-              <a
-                href="https://docs.smithable.ai/self-host.html"
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline"
-              >
-                Self-hosting
-              </a>{" "}
-              says how, with its Release checks.
-            </p>
-          )}
-        </section>
-      )}
-    </>
-  );
-}
-
-/**
- * That Smith is AI, at the first interaction and on (legal-1.0 U6, the AI Act's Article 50):
- * answers may be wrong, and that what you ask with the app's files may be sent to an AI service;
- * which one and where under "Which AI?". With no model configured Smith answers by rule, and says
- * nothing leaves Studio.
- */
-function AiNotice({
-  to,
-  eu,
-  privacy,
-}: {
-  to: string[];
-  eu: boolean;
-  privacy?: string | undefined;
-}) {
-  const [which, setWhich] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const overlay = useId();
-  const close = () => {
-    setWhich(false);
-    trigger.current?.focus();
-  };
-  if (!to.length)
-    return (
-      <p data-part="ai-notice" className="rounded-md bg-subtle px-3 py-2 text-xs text-muted">
-        No AI model is in use here: Smith answers by rule, and nothing you type leaves Studio.
-      </p>
-    );
-  return (
-    <div
-      data-part="ai-notice"
-      className="relative rounded-md bg-subtle px-3 py-2 text-xs text-muted"
-    >
-      <p>
-        {`AI assistant — answers may be wrong. What you ask, with the app's files and this conversation, may be sent to an AI service${eu ? " and processed in the EU" : ""}. Do not include prohibited sensitive information.`}{" "}
-        <button
-          type="button"
-          ref={trigger}
-          data-part="which-ai"
-          aria-expanded={which}
-          className="cursor-pointer text-accent underline"
-          aria-controls={overlay}
-          onClick={() => setWhich((shown) => !shown)}
-        >
-          Which AI?
-        </button>
-      </p>
-      {which && (
-        <div
-          role="dialog"
-          aria-label="Which AI?"
-          id={overlay}
-          data-part="which-ai-overlay"
-          className="absolute inset-x-0 top-full z-10 mt-1 space-y-1 rounded-md border border-line bg-surface p-3 text-fg shadow-lg"
-          onKeyDown={(e) => {
-            // Escape closes the overlay, not the conversation around it.
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }}
-        >
-          <p>{`Sent to ${to.join(" or ")}.`}</p>
-          <p>
-            What is sent: your question, this conversation, and the app's files the answer needs.
-          </p>
-          {privacy && (
-            <p>
-              <a href={privacy} target="_blank" rel="noreferrer" className="text-accent underline">
-                Privacy
-              </a>
-            </p>
-          )}
-          <button type="button" className="cursor-pointer underline" onClick={close}>
-            Close
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * The service's state at publishing, as it is (legal-1.0 U4): test hosting only while the service
- * refuses real data, or live within the Acceptable Use Policy.
- */
-export function PublishState({ data, aup }: { data: "test" | "live"; aup?: string | undefined }) {
-  const policy = aup ? (
-    <a href={aup} target="_blank" rel="noreferrer" className="text-accent underline">
-      Acceptable Use Policy
-    </a>
-  ) : (
-    "Acceptable Use Policy"
-  );
-  return data === "test" ? (
-    <p data-part="publish-state" data-state="test">
-      Test hosting only. Use fictional data. Do not collect real bookings, customer records or
-      mailbox messages. Public demo visitors may still generate technical logs, which are covered by
-      the stated privacy arrangements.
-    </p>
-  ) : (
-    <p data-part="publish-state" data-state="live">
-      Visitors will be able to use the public pages and forms. Real data is permitted within the{" "}
-      {policy}. Review access rules, your app's privacy notice and any AI features before
-      publishing. This plan has no contractual uptime SLA. Keep an export of important data.
-    </p>
-  );
-}
-
-/** Words an operation the Builder's way, where it can. */
-export type Words = (op: string, args: Record<string, unknown>) => string | undefined;
-export type ShowMe = (operation: TraceEntry["operation"]) => (() => void) | undefined;
-
-export function ProposalView({
-  proposal,
-  words,
-  busy,
-  onApply,
-  onCancel,
-  onEdit,
-  onOption,
-  onRefine,
-}: {
-  proposal: Proposal;
-  words?: Words;
-  busy: boolean;
-  onApply: () => void;
-  onCancel: () => void;
-  onEdit?: (prefill: Prefill) => void;
-  onOption?: (option: string) => void;
-  /** The proposal asked again with a few more words, as the model's question does. */
-  onRefine?: (more: string) => void;
-}) {
-  const [more, setMore] = useState("");
-  const editable =
-    proposal.kind === "change"
-      ? proposal.operations.find((o) => PREFILLED.includes(o.op) && o.args.route === undefined)
-      : undefined;
-  const custom =
-    proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
-  return (
-    <section
-      aria-label="Proposal"
-      aria-live="polite"
-      className="relative space-y-3 rounded-md border border-line p-3"
-    >
-      {proposal.kind === "question" && (
-        <button
-          type="button"
-          aria-label="Cancel this change"
-          disabled={busy}
-          onClick={onCancel}
-          className="absolute top-2 right-2 rounded p-1 text-quiet hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
-      <p data-receipt className="text-xs text-quiet">
-        {usageReceipt(
-          proposal.usage,
-          proposal.kind === "change"
-            ? "proposed"
-            : proposal.kind === "answer"
-              ? "answered"
-              : "nothing",
-        )}
-      </p>
-      {proposal.kind === "change" && (
-        <>
-          <p className="text-sm font-medium">Proposed change</p>
-          {proposal.note && (
-            <p data-proposal-note className="text-sm text-muted">
-              {proposal.note}
-            </p>
-          )}
-          <ol className="list-decimal space-y-1 pl-5 text-sm">
-            {proposal.operations.map((o) => (
-              <li key={o.description}>
-                {words?.(o.op, o.args) ?? o.description}
-                {o.destructive && <span className="text-red-700"> (loses data)</span>}
-                {onEdit && PREFILLED.includes(o.op) && o.args.route === undefined && (
-                  <button
-                    type="button"
-                    className="ml-2 text-xs text-accent underline"
-                    onClick={() => onEdit({ op: o.op, args: o.args })}
-                  >
-                    Edit in a form
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-          {custom.length > 0 && <CustomCode files={custom} />}
-          {(proposal.verification?.consequences.length ?? 0) > 0 && (
-            // What it will do to what is there now (change-verified.md §5.2), above Apply.
-            <section aria-label="What it will do" className="space-y-1 text-sm">
-              <p className="font-medium">What it will do</p>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {proposal.verification?.consequences.map((c) => (
-                  <li key={`${c.about}:${c.says}`}>
-                    {c.says}
-                    {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onApply} disabled={busy}>
-              Apply
-            </Button>
-            <Button variant="ghost" onClick={onCancel} disabled={busy}>
-              Discard
-            </Button>
-            {onEdit && editable && (
-              <Button
-                variant="ghost"
-                onClick={() => onEdit({ op: editable.op, args: editable.args })}
-                disabled={busy}
-              >
-                Change it
-              </Button>
-            )}
-          </div>
-          {onRefine && (
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (more.trim()) onRefine(more.trim());
-              }}
-            >
-              <Input
-                aria-label="Refine the proposal"
-                placeholder="Say more, e.g. only for enterprise customers"
-                value={more}
-                onChange={(e) => setMore(e.target.value)}
-                className="flex-1"
-              />
-              <Button type="submit" variant="ghost" disabled={busy || !more.trim()}>
-                Refine
-              </Button>
-            </form>
-          )}
-        </>
-      )}
-      {proposal.kind === "question" && (
-        <>
-          <p className="pr-6 text-sm">{proposal.question}</p>
-          <div className="grid gap-2">
-            {proposal.options.map((option) => (
-              <Button
-                key={option}
-                variant="ghost"
-                className="h-auto min-h-12 w-full justify-start border border-line px-4 py-3 text-left whitespace-normal"
-                disabled={busy || !onOption}
-                onClick={() => onOption?.(option)}
-              >
-                {option}
-              </Button>
-            ))}
-          </div>
-        </>
-      )}
-      {proposal.kind === "answer" && (
-        <p className="text-sm" role="status">
-          {proposal.text}
-        </p>
-      )}
-      {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
-      {proposal.kind === "failed" && <p className="text-sm text-red-700">{proposal.message}</p>}
-      {proposal.kind === "paused" && (
-        <p className="text-sm" role="status" data-paused={proposal.paused.reason}>
-          {pausedWords({ ...proposal.paused, invite: undefined })}
-          {proposal.paused.invite && (
-            <>
-              {" "}
-              <a
-                href={proposal.paused.invite}
-                target="_blank"
-                rel="noreferrer"
-                className="underline"
-              >
-                Invite someone
-              </a>
-            </>
-          )}
-        </p>
-      )}
-    </section>
-  );
-}
-
-/**
- * Free building paused (T746), said in Smith's place, not as an error: what happened, when it
- * continues in the person's own time, and that changes made by rule still work.
- */
-export function pausedWords(paused: {
-  reason: "day" | "month" | "shared";
-  until: string;
-  invite?: string;
-}): string {
-  // The date in full: a month's pause may lift weeks away.
-  const until = new Date(paused.until).toLocaleString([], {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const why =
-    paused.reason === "shared"
-      ? "Free building with a model is paused for everyone for a while"
-      : `You have used this ${paused.reason}'s free building with a model`;
-  return `${why}. It continues ${until}. Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
-}
-
-/**
- * A request to leave feedback, read by rule (A 242): the words to start the panel with (empty for
- * "I want to leave feedback"), or undefined when it is not one.
- */
-export function feedbackRequest(text: string): string | undefined {
-  // "palaute:" is feedback in Finnish (T731); Swedish says feedback too.
-  const words = /^(?:feedback|palaute)\s*:\s*([\s\S]+)$/i.exec(text);
-  if (words) return (words[1] ?? "").trim();
-  if (
-    /^(?:i(?:'d| would)? (?:want|like) to |can i |let me |i want to |please )?(?:leave|give|send) (?:you |some |my )?feedback[.!?]*$/i.test(
-      text,
-    )
-  )
-    return "";
-  return undefined;
 }

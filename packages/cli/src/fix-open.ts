@@ -2,10 +2,11 @@
 // migrations, on the project's one dev database. So opening it keeps a snapshot of that database,
 // and leaving the branch puts it back: the held version's migrations never stay on today's dev
 // data (T240, Fable M433; the full copy, with edits brought back, is an open design question).
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { restoreDatabase, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
+import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
+import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
 const record = (dir: string) => join(dir, "data", ".smithable", "fix-open.json");
@@ -13,7 +14,7 @@ const record = (dir: string) => join(dir, "data", ".smithable", "fix-open.json")
 /** The fix whose dev data is kept, and the snapshot it is in, if any. */
 function keptFor(dir: string): { branch: string; snapshot: string } | undefined {
   try {
-    return JSON.parse(readFileSync(record(dir), "utf8")) as { branch: string; snapshot: string };
+    return JSON.parse(treeText(record(dir))) as { branch: string; snapshot: string };
   } catch {
     return undefined;
   }
@@ -37,12 +38,29 @@ export function rememberBeforeFix(dir: string, branch: string): void {
  * Once the project is on another branch than the fix's, the database kept before it goes back.
  * Returns whether it did.
  */
-export function backFromFix(dir: string): boolean {
+export function backFromFix(dir: string, warn?: (line: string) => void): boolean {
+  if (!keptFor(dir)) return false;
+  try {
+    return withProjectMutationSync(dir, (root) => backFromFixLocked(root, warn));
+  } catch (error) {
+    // Keep serving project reads. The next one can restore once the writer has finished.
+    if (error instanceof ProjectBusyError) return false;
+    throw error;
+  }
+}
+
+function backFromFixLocked(dir: string, warn?: (line: string) => void): boolean {
   const kept = keptFor(dir);
   if (!kept) return false;
   const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
   if (now === kept.branch) return false;
-  const restored = restoreDatabase(dir, kept.snapshot);
+  let restored: boolean;
+  try {
+    restored = restoreDatabase(dir, kept.snapshot, undefined, warn);
+  } catch {
+    // Something held the database all along: the next read of the project tries again.
+    return false;
+  }
   changeTree([{ path: record(dir), data: null }]);
   return restored;
 }

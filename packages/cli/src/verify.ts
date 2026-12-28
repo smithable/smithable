@@ -4,11 +4,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { hostname } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
   type Check,
@@ -20,6 +22,8 @@ import {
   type Depth,
   deepen,
   type Effect,
+  KEPT_PATH,
+  noKeptRule,
   type SpecIR,
   setCheck,
   storageOf,
@@ -28,15 +32,17 @@ import {
   type Verification,
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
+import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
 import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
-import { exec, type Io, tool } from "./io.js";
+import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { childOptions, treeText } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
+import { installing } from "./vite-cache.js";
 
 /** Where results are kept: one file per revision and place (change-verified.md §3.2). */
 const KEPT = "data/.smithable/verified";
@@ -75,10 +81,172 @@ export function keep(dir: string, v: Verification, out?: string): void {
 export function readKept(dir: string, revision: string, where: Where): Verification | undefined {
   try {
     const v = JSON.parse(treeText(keptPath(dir, revision, where))) as Verification;
-    return v.revision === revision && v.environment?.where === where ? v : undefined;
+    if (v.revision !== revision || v.environment?.where !== where) return undefined;
+    // A result kept from before one of these checks was there has it as not run.
+    for (const [id, next] of [
+      ["dependencies", "typecheck"],
+      ["surface", "dependencies"],
+    ] as const) {
+      if (checkOf(v, id)) continue;
+      const position = v.checks.findIndex((check) => check.id === next);
+      v.checks.splice(position, 0, checkOf(unverified(v.base, v.environment, v.depth), id));
+    }
+    const at = v.checks.findIndex((check) => check.id === "kept");
+    v.checks.splice(
+      at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
+      at < 0 ? 0 : 1,
+      rulesCheck(dir, revision, where, v.checks[at]),
+    );
+    return v;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What the run of the kept rules (kept-run.ts) said of a revision, in a file only that run writes:
+ * whatever else is verified meanwhile neither waits for it nor puts an older answer back.
+ */
+export interface RulesFile {
+  /** The run that started last has the word. */
+  run: string;
+  /** When it started; a run that never ended is told from one that is going on. */
+  started: number;
+  ended?: boolean;
+  /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
+  by?: number;
+  /** Where `by` is a process (processPlace): its number says nothing in another place. */
+  on?: string;
+  engine: string;
+  check: Check;
+}
+const CUT_OFF = "The check was cut off before it ended.";
+const rulesPath = (dir: string, revision: string, where: Where) =>
+  join(dir, KEPT, `${revision}-${where}.rules.json`);
+export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
+  try {
+    const file = JSON.parse(treeText(rulesPath(dir, revision, where))) as RulesFile;
+    return file.check?.id === "kept" ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
+  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+}
+/** The longest a run may take; one that has not ended well after it was cut off. */
+export const RULES_MOST = 3 * 60_000;
+
+/** Whether a process is there, another user's too. */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Where this process's number means something: the machine, and in Linux the container's own numbers. */
+export function processPlace(): string {
+  try {
+    return `${hostname()} ${readlinkSync("/proc/self/ns/pid")}`;
+  } catch {
+    return hostname();
+  }
+}
+
+/** Whether a run has ended or still may: within its time, its process not known to be gone. */
+const holds = (file: RulesFile): boolean =>
+  file.ended === true ||
+  (Date.now() - file.started < 2 * RULES_MOST &&
+    (file.by === undefined || file.on !== processPlace() || alive(file.by)));
+
+/**
+ * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
+ * as the revision's other result has it: whether there was a rule then.
+ */
+function rulesCheck(dir: string, revision: string, where: Where, noted?: Check): Check {
+  const check = (state: Check["state"], says: string, reason?: string): Check => ({
+    id: "kept",
+    kind: "unit",
+    state,
+    says,
+    ...(reason ? { reason } : {}),
+  });
+  const again = "Run smithable verify --kept.";
+  let file = readRules(dir, revision, where);
+  let good = file !== undefined && holds(file);
+  // Its process may have ended the run, and itself, since the file was read.
+  if (file && !good) {
+    file = readRules(dir, revision, where);
+    good = file !== undefined && holds(file);
+  }
+  // A rule holds for the engine it ran on.
+  if (file?.engine === VERSION) return good ? file.check : check("inconclusive", CUT_OFF, again);
+  const had = noted
+    ? noted.state !== "not-configured"
+    : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
+  if (!had) return check("not-configured", "The app has no rule you asked to keep checked.");
+  return where === "hosted"
+    ? check("not-run", "Rules are not checked on the hosted service yet.")
+    : check("not-run", "Not checked since your last change.", again);
+}
+
+/**
+ * What the kept rules say of the app as it is now, for the release review (keep-checking.md §5):
+ * nothing of edits not committed, and no answer of this computer's for the hosted service.
+ */
+export function keptNow(dir: string, hosted = false): Check {
+  const where = hosted ? "hosted" : environment("studio").where;
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const now = rulesCheck(dir, revision, where);
+  if (where === "hosted" || now.state === "not-configured") return now;
+  if (uncommittedRefusal(dir, "since a rule is checked on a committed revision"))
+    return {
+      id: "kept",
+      kind: "unit",
+      state: "not-run",
+      says: "Not checked: the app has edits that are not committed.",
+    };
+  // The command that a cut-off check names writes its answer as this computer's own.
+  return now.state === "not-run" || now.says === CUT_OFF ? rulesCheck(dir, revision, "local") : now;
+}
+
+/** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
+export function resultFor(
+  dir: string,
+  revision: string,
+  env: Verification["environment"],
+  depth: Depth,
+  kept = readKept(dir, revision, env.where),
+): Verification {
+  if (kept) return ofThisEngine(kept, env, depth);
+  const v = { ...unverified(projectRevision(dir), env, depth), revision };
+  const rules = rulesCheck(dir, revision, env.where);
+  v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
+  return v;
+}
+
+/**
+ * A kept result as this engine may go on from (change-verified.md §3.2). What the change did
+ * happened once and stands: generated, migrated, its data kept. What can be run again counts only
+ * for the engine that ran it, so of another's it is not run, and neither is what such a check
+ * blocked there.
+ */
+function ofThisEngine(
+  v: Verification,
+  env: Verification["environment"],
+  depth: Depth,
+): Verification {
+  if (v.environment.engine === env.engine) return v;
+  const once: readonly CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const checks = unverified(v.base, env, depth).checks.map((c) =>
+    once.includes(c.id) && !checkOf(v, c.id).reason?.startsWith("blocked by")
+      ? checkOf(v, c.id)
+      : c,
+  );
+  return { ...v, environment: env, depth, checks };
 }
 
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
@@ -152,19 +320,33 @@ export function countConsequences(
 }
 
 /**
+ * The counts said of a change that is made: it may have emptied some of those counted (T5800). Only
+ * then: a question or a refusal hands the same consequences on with nothing changed.
+ */
+export function countsSaidAfter(consequences: Consequence[]): void {
+  for (const c of consequences)
+    if (c.about === "records") c.says = c.says.replace(/ have a value\.$/, " had a value before.");
+}
+
+/**
  * The data check (§3.1): the values per touched column, counted before and after, equal apart
  * from what the change set out to remove: a column the spec no longer has is not compared, and
  * `mayLose` are those a confirmed change may empty (a type conversion, a choice value emptied,
  * the trash).
  */
 export function dataCheck(
-  before: Counts | undefined,
+  counted: Counts | undefined,
   after: Counts | undefined,
   effects: Effect[],
   mayLose: Set<string>,
 ): Pick<Check, "state" | "says" | "reason"> {
-  if (!before)
+  if (!counted)
     return { state: "passed", says: "There was no development database: no records to keep." };
+  // A renamed field that leaves its column behind (the app's own, core's names.ts) moved no values.
+  const left = effects.flatMap((e) =>
+    e.kind === "rename-field" && e.storage === "none" ? [`${e.model}.${e.from}`] : [],
+  );
+  const before = Object.fromEntries(Object.entries(counted).filter(([key]) => !left.includes(key)));
   if (Object.keys(before).length === 0)
     return { state: "passed", says: "No stored values were touched." };
   if (!after)
@@ -192,15 +374,19 @@ export function dataCheck(
     [key, now(key), modelOf(key), modelOf(now(key))].some((k) => mayLose.has(k));
   const lost: string[] = [];
   const confirmed: string[] = [];
+  let uncounted: string | undefined;
   for (const key of keys) {
     const was = before[key];
     const is = after[now(key)];
-    if (was === null || was === undefined || is === null || is === undefined)
-      return {
-        state: "inconclusive",
-        says: `${key} could not be counted before and after the change.`,
-        reason: "not counted",
-      };
+    // There before and not to be found after: never a success.
+    if (was !== null && was !== undefined && (is === null || is === undefined)) {
+      lost.push(`${key} ${was} → not found`);
+      continue;
+    }
+    if (was === null || was === undefined || is === null || is === undefined) {
+      uncounted ??= key;
+      continue;
+    }
     if (is >= was) continue;
     (may(key) ? confirmed : lost).push(`${key} ${was} → ${is}`);
   }
@@ -211,6 +397,12 @@ export function dataCheck(
       state: "failed",
       says: `Values were lost: ${lost.join(", ")}.`,
       reason: "counts dropped",
+    };
+  if (uncounted)
+    return {
+      state: "inconclusive",
+      says: `${uncounted} could not be counted before and after the change.`,
+      reason: "not counted",
     };
   const gone = removed.length ? ` Removed with the spec's change: ${removed.join(", ")}.` : "";
   if (records === 0) return { state: "passed", says: gone ? gone.trim() : "No records to keep." };
@@ -241,9 +433,10 @@ function testFiles(dir: string): string[] {
  * name what changed (all of them when nothing names a change, as `smithable verify` on edits).
  */
 export function runDeeper(dir: string, v: Verification, typecheck = true, out?: string): void {
-  if (typecheck) typecheckCheck(dir, v);
-  if (checkOf(v, "typecheck").state === "failed") return;
   const all = testFiles(dir);
+  surfaceCheck(dir, v);
+  if (typecheck && !typecheckCheck(dir, v, all.length > 0)) return;
+  if (checkOf(v, "typecheck").state === "failed") return;
   const concepts = [
     ...v.changed.models.map((m) => `model:${m}`),
     ...v.changed.fields.map((f) => `field:${f}`),
@@ -279,7 +472,7 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
       file,
       ...(named === all ? [] : named),
     ]);
-    const spawned = spawnSync(command, args, {
+    const spawned = spawnSync(command, command === "pnpm" ? verifyPnpmArgs(dir, args) : args, {
       ...childOptions(),
       cwd: dir,
       stdio: "ignore",
@@ -314,19 +507,122 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
   });
 }
 
-/** The app's own type check (`pnpm typecheck`), its output on stderr. */
-export function typecheckCheck(dir: string, v: Verification): boolean {
-  let scripts: Record<string, string> = {};
+// Preparation has its own result, and verification of a committed tree must not create a lockfile.
+function verifyPnpmArgs(dir: string, args: string[]): string[] {
+  const config = ["--config.verify-deps-before-run=false"];
+  if (!existsSync(join(dir, "pnpm-lock.yaml"))) config.push("--config.lockfile=false");
+  return [...config, ...args];
+}
+
+function hasTool(dir: string, name: string): boolean {
+  const bin = process.platform === "win32" ? `${name}.cmd` : name;
+  return existsSync(join(dir, "node_modules", ".bin", bin));
+}
+
+/** The app's own code against the approved surface: what is new and not on it fails, and blocks nothing. */
+export function surfaceCheck(dir: string, v: Verification): void {
+  const { ir, auth, content, ux } = loadSpec(dir, quiet);
+  if (!ir || !auth) return;
+  const found = customNew(dir, { ir, auth, content, ux });
+  if (!found) {
+    setCheck(
+      v,
+      "surface",
+      "not-configured",
+      "What the app's own code already uses is written down with its next change; from then on it is checked.",
+      { reason: "nothing written down yet" },
+    );
+    return;
+  }
+  const own = ownFiles(dir);
+  const before = Object.keys(outsideBefore(dir) ?? {}).filter((f) => !own.includes(f)).length;
+  const chosen = ownText(own);
+  setCheck(
+    v,
+    "surface",
+    found.length ? "failed" : "passed",
+    found.length
+      ? [...outsideLines(found), ...(chosen ? [chosen] : [])].join("\n")
+      : `The app's own code uses what it may${before ? `, apart from what ${before === 1 ? "1 file" : `${before} files`} used before there was a check` : ""}.${chosen && ` ${chosen}`}`,
+    found.length ? { reason: "outside the approved surface" } : {},
+  );
+}
+
+/** Prepares dependencies and runs the app's own type check, if configured. */
+export function typecheckCheck(
+  dir: string,
+  v: Verification,
+  hasTests = testFiles(dir).length > 0,
+): boolean {
+  let pkg: {
+    scripts?: Record<string, string>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  } = {};
   try {
-    scripts = JSON.parse(treeText(join(dir, "package.json"))).scripts ?? {};
+    pkg = JSON.parse(treeText(join(dir, "package.json"))) ?? {};
   } catch {}
-  if (!scripts.typecheck) {
+  const script = pkg.scripts?.typecheck;
+  const needsTsc = Boolean(script && /^tsc(?:\s|$)/.test(script));
+  const declaresDependencies =
+    Object.keys(pkg.dependencies ?? {}).length + Object.keys(pkg.devDependencies ?? {}).length > 0;
+  if (needsTsc || hasTests || (script && declaresDependencies)) {
+    const requiredTools = [...(needsTsc ? ["tsc"] : []), ...(hasTests ? ["vitest"] : [])];
+    const needsInstall =
+      requiredTools.some((name) => !hasTool(dir, name)) || !existsSync(join(dir, "node_modules"));
+    if (needsInstall) {
+      const lockMode = existsSync(join(dir, "pnpm-lock.yaml"))
+        ? "--frozen-lockfile"
+        : "--no-lockfile";
+      // A frozen install chooses no version: no publication time is asked for (T4151).
+      const code = installing(dir, () =>
+        lockMode === "--frozen-lockfile"
+          ? execQuietWith("pnpm", ["install", lockMode], dir, {
+              pnpm_config_minimum_release_age_ignore_missing_time: "true",
+            })
+          : execQuiet("pnpm", ["install", lockMode], dir),
+      );
+      if (code !== 0) {
+        setCheck(v, "dependencies", "failed", `The app's dependency setup failed (exit ${code}).`, {
+          reason: "dependency setup failed",
+        });
+        return false;
+      }
+      const missing = requiredTools.filter((name) => !hasTool(dir, name));
+      if (missing.length) {
+        setCheck(
+          v,
+          "dependencies",
+          "failed",
+          `Dependency setup did not provide ${missing.join(", ")}.`,
+          {
+            reason: "missing tools after dependency setup",
+          },
+        );
+        return false;
+      }
+    }
+    setCheck(
+      v,
+      "dependencies",
+      "passed",
+      needsInstall
+        ? "The app's dependencies were prepared."
+        : "The app's dependencies were already available.",
+    );
+  } else {
+    setCheck(v, "dependencies", "not-configured", "No dependencies are needed for verification.");
+  }
+  for (const check of v.checks) {
+    if (check.reason === "blocked by dependencies") delete check.reason;
+  }
+  if (!script) {
     setCheck(v, "typecheck", "not-configured", "The app has no typecheck script.", {
       reason: "no typecheck script",
     });
     return true;
   }
-  const code = exec("pnpm", ["typecheck"], dir);
+  const code = exec("pnpm", verifyPnpmArgs(dir, ["run", "typecheck"]), dir);
   setCheck(
     v,
     "typecheck",
@@ -352,11 +648,17 @@ const LABEL: Record<CheckId, string> = {
   generate: "Generate",
   migrate: "Migration",
   data: "Data",
+  surface: "Your own code",
+  dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
+  kept: "Rules you keep",
   browser: "Browser flow",
   outside: "Outside the app",
 };
+
+/** An app without a kept rule: nothing is said of the check. */
+const nothingKept = (c: Check) => c.id === "kept" && c.state === "not-configured";
 
 /** After a change: a line per check that did not pass, the ones beyond its depth in one. */
 export function notPassedLines(v: Verification): string {
@@ -364,6 +666,7 @@ export function notPassedLines(v: Verification): string {
   const beyond: string[] = [];
   for (const c of v.checks) {
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
+    if (nothingKept(c)) continue;
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;
@@ -381,17 +684,27 @@ export function notPassedLines(v: Verification): string {
 }
 
 /** Every check, for `smithable verify`. */
+/** With more than one kept rule, a line for each. */
+const rulesLines = (c: Check) =>
+  (c.evidence?.rules?.length ?? 0) > 1
+    ? c.evidence?.rules
+        ?.map((r) => `    “${r.asked}” ${r.state.replace("-", " ")}: ${r.says}\n`)
+        .join("")
+    : "";
+
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
+    .filter((c) => !nothingKept(c))
     .map(
       (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n`,
+        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
     )
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }
 
 /**
- * A sampleusers report as the browser check (§5.4): refused for another revision; passed is
+ * A sampleusers report as the browser check (§5.4): refused for another revision, place or (when
+ * it names one) engine; passed is
  * passed, failed failed, blocked not run with the blocking step as reason, anything else
  * inconclusive.
  */
@@ -399,7 +712,7 @@ export function browserFromReport(
   v: Verification,
   report: {
     revision?: string;
-    environment?: { where?: string };
+    environment?: { where?: string; engine?: string };
     target?: { revision?: string; where?: string };
     status?: string;
     summary?: string;
@@ -414,6 +727,9 @@ export function browserFromReport(
   const where = report.environment?.where ?? report.target?.where;
   if (where && where !== v.environment.where)
     return `The report is for the ${where} environment, not ${v.environment.where}.`;
+  const engine = report.environment?.engine;
+  if (engine && engine !== v.environment.engine)
+    return `The report was made with Smithable ${engine}, not ${v.environment.engine}.`;
   const steps = report.steps ?? [];
   const failed = steps.filter((s) => s.status === "failed").length;
   const blocking = steps.find((s) => s.status === "blocked" || s.status === "failed");
@@ -454,6 +770,8 @@ export function verify(
     depth?: string;
     json?: boolean;
     record?: string;
+    /** The report is a file of the project, read as its files are (MCP: the caller is not this process's user). */
+    inProject?: boolean;
     where?: Where;
     /** Where the result and the test run's report are written; the project's data/ when unsaid. */
     out?: string;
@@ -479,6 +797,7 @@ export function verify(
   if (refused) {
     io.err(refused);
     const v = unverified("", env, depth);
+    if (!existsSync(join(dir, KEPT_PATH))) noKeptRule(v);
     for (const c of v.checks) c.reason = "uncommitted edits: nothing was verified";
     if (flags.json) return print(v, 1);
     flags.onResult?.(v);
@@ -486,8 +805,11 @@ export function verify(
   }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
-  const v = kept ?? { ...unverified(projectRevision(dir), env, depth), revision };
-  if (!kept) {
+  const v = resultFor(dir, revision, env, depth, kept);
+  if (v !== kept) {
+    // The rules have a run of their own, and what the change did was told when it did it: both
+    // stand, whatever the spec's check says now.
+    const stands = v.checks.filter((c) => c.id === "kept" || kept?.checks.includes(c));
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -500,19 +822,23 @@ export function verify(
         setCheck(v, id, "not-run", "Not run.", {
           reason: "It runs with a change (smithable op); this revision has no result from one.",
         });
+    v.checks = v.checks.map((c) => stands.find((s) => s.id === c.id) ?? c);
   }
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);
   if (flags.record) {
     // The lower checks of a kept result for this revision are reused when they passed (or had
-    // nothing to run); otherwise they run first.
+    // nothing to run); otherwise they run first, unless the spec has errors.
     if (
+      checkOf(v, "spec").state !== "failed" &&
       !(["typecheck", "tests"] as const).every((id) =>
         ["passed", "not-configured"].includes(checkOf(v, id).state),
       )
     )
       runDeeper(dir, v, true, flags.out);
-    const failed = v.checks.find((c) => c.id !== "browser" && c.state === "failed");
+    const failed = v.checks.find(
+      (c) => c.id !== "browser" && c.id !== "kept" && c.state === "failed",
+    );
     if (failed) {
       io.err(
         `The browser report is not recorded: the ${LABEL[failed.id].toLowerCase()} check failed.\n`,
@@ -522,9 +848,19 @@ export function verify(
     }
     let report: Parameters<typeof browserFromReport>[1];
     try {
-      report = JSON.parse(readFileSync(flags.record, "utf8"));
+      if (flags.inProject) {
+        const at = resolve(dir, flags.record);
+        const rel = relative(dir, at);
+        if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+          throw new Error("it is not a file of the project");
+        report = JSON.parse(treeText(at));
+      } else report = JSON.parse(readFileSync(flags.record, "utf8"));
     } catch (error) {
-      io.err(`Could not read the report ${flags.record}: ${(error as Error).message}\n`);
+      // Over MCP the reason says nothing of the file's text: a parse error quotes its start.
+      const why = flags.inProject
+        ? "it is not a JSON report among the project's files"
+        : (error as Error).message;
+      io.err(`Could not read the report ${flags.record}: ${why}\n`);
       keep(dir, v, flags.out);
       return print(v, 1);
     }

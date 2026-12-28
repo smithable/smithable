@@ -49,6 +49,7 @@ models:
       max: session.capacity
       closes: session.startsAt          # booking until the class starts
       cancelUntil: session.startsAt     # and cancelling (e.g. "2 hours before session.startsAt")
+      closesChanges: true               # from then on a member cannot move it to another class either
 
   Post:
     description: News and articles on the studio's blog.
@@ -64,9 +65,10 @@ models:
   Message:
     description: A question a visitor sends from the contact form on the home page.
     fields:
-      name: string!
-      email: email!
-      message: text!
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      message: { type: text!, locked: true }
 
 actions:
   publish:
@@ -116,12 +118,18 @@ outgoing:
     to: mail
     recipient: admin                 # the owner sees who comes today
     list: { model: Booking, when: session.startsAt, within: today, columns: [session, attendee] }
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
 
 pages:
   home:
     route: /
     landing:
       hero: { button: schedule, secondButton: blog }
+      coming: { records: Session, limit: 6 }
       classes: { records: ClassType }
       estimate:                         # does a monthly pass pay off? Worked out as you type
         calculator:
@@ -135,6 +143,7 @@ pages:
             - input: { classesPerMonth: 8, dropIn: 16, pass: 99 }
               expected: { withoutPass: 128, saved: 29 }
       gallery:
+      testimonials:
       faq:
       callToAction: { button: schedule }
       news: { records: Post }
@@ -162,8 +171,13 @@ pages:
       story:
         mediaText:
         button: schedule
+      week:
+        records: Session
+        view: calendar
+        starts: startsAt
       team: { records: Instructor }
       faq:
+      callToAction: { button: { page: home, section: contact } }
   privacy:
     route: /privacy
     legal: privacy                      # written from the app: who runs it, what it stores, cookies, mail
@@ -178,6 +192,8 @@ pages:
     crud: Booking
     filters: [session.startsAt, session.classType]
     defaultFilter: { session.startsAt: today }
+  team:                               # who works here: the owner gives reception the staff role
+    users: manage
   admin:
     data: all                      # every model, for administrators
 
@@ -188,4 +204,4 @@ navigation:
   messages: [messages]
   studioSetup: [class-types, instructors]
   website: [blog, about, posts, home]
-  admin: [admin]
+  admin: [team, admin]

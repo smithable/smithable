@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { newId } from "./once";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -29,7 +30,7 @@ export function ContactOwner({
 }: {
   /** Who receives it, as the block names them, e.g. "seller" or "owner". */
   recipient: string;
-  /** The app's own words (smithable.content.yml), else the kit's. */
+  /** The app's own words (the content file), else the kit's. */
   title?: string;
   text?: string;
   button?: string;
@@ -39,16 +40,18 @@ export function ContactOwner({
 } & (
   | {
       /** Resolves to whether the message stayed in the outbox (the preview sends no mail). */
-      onSend: (values: ContactValues) => Promise<{ kept?: boolean } | undefined>;
+      onSend: (values: ContactValues, once: string) => Promise<{ kept?: boolean } | undefined>;
       form?: never;
     }
   | {
       /** The kept model's form instead of name, email and message; it calls `sent` once sent. */
-      form: (sent: (kept?: boolean) => void, button: string) => React.ReactNode;
+      form: (sent: (kept?: boolean) => void, button: string, once: string) => React.ReactNode;
       onSend?: never;
     }
 )) {
   const id = useId();
+  // One for each form: once sent, the form is gone.
+  const [once] = useState(newId);
   const [values, setValues] = useState<ContactValues>({
     name: viewer?.name ?? "",
     email: viewer?.email ?? "",
@@ -61,7 +64,7 @@ export function ContactOwner({
     setState("sending");
     setFailure(undefined);
     try {
-      setState((await onSend?.(values))?.kept ? "kept" : "sent");
+      setState((await onSend?.(values, once))?.kept ? "kept" : "sent");
     } catch (error) {
       setFailure(refusalText(error, w.messageNotSent));
       setState("idle");
@@ -69,7 +72,7 @@ export function ContactOwner({
   }
   return (
     <Card data-kit="contact-owner" className="mt-10 max-w-3xl p-card">
-      <h2 id={`${id}-title`} className="text-lg font-semibold">
+      <h2 id={`${id}-title`} className="text-lg">
         {title ?? w.contactThe(recipient)}
       </h2>
       {text && <p className="mt-2 whitespace-pre-line text-muted-foreground">{text}</p>}
@@ -79,20 +82,26 @@ export function ContactOwner({
         </p>
       ) : form ? (
         <div className="mt-4">
-          {form((kept) => setState(kept ? "kept" : "sent"), button ?? w.send)}
+          {form((kept) => setState(kept ? "kept" : "sent"), button ?? w.send, once)}
         </div>
       ) : (
-        <form onSubmit={send} aria-labelledby={`${id}-title`} className="mt-4 space-y-4">
+        <form
+          method="post"
+          onSubmit={send}
+          aria-labelledby={`${id}-title`}
+          className="mt-4 space-y-4"
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor={`${id}-name`}>{w.yourName}</Label>
               <Input
                 id={`${id}-name`}
+                autoComplete="name"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}
                 value={values.name}
-                onChange={(e) => setValues({ ...values, name: e.target.value })}
+                onChange={(e) => setValues((now) => ({ ...now, name: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
@@ -100,11 +109,12 @@ export function ContactOwner({
               <Input
                 id={`${id}-email`}
                 type="email"
+                autoComplete="email"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}
                 value={values.email}
-                onChange={(e) => setValues({ ...values, email: e.target.value })}
+                onChange={(e) => setValues((now) => ({ ...now, email: e.target.value }))}
               />
             </div>
           </div>
@@ -116,7 +126,7 @@ export function ContactOwner({
               maxLength={2000}
               rows={4}
               value={values.message}
-              onChange={(e) => setValues({ ...values, message: e.target.value })}
+              onChange={(e) => setValues((now) => ({ ...now, message: e.target.value }))}
               className="w-full rounded-md border border-input bg-card px-3 py-2"
             />
           </div>

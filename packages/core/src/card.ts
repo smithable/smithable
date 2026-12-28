@@ -6,7 +6,14 @@
 // in the browser too: the host passes the files' texts and, apart, what only the project's folder
 // knows (CardProject).
 import { parseDocument } from "yaml";
-import { modelAccess, pageAccess, reviewRoles, uniqueScope } from "./access.js";
+import {
+  modelAccess,
+  pageAccess,
+  readAccess,
+  readingRoles,
+  reviewRoles,
+  uniqueScope,
+} from "./access.js";
 import { type AuthIR, apiOffers } from "./auth.js";
 import { conditionText } from "./condition.js";
 import type { ContentIR, Language } from "./content.js";
@@ -26,7 +33,7 @@ import {
 } from "./ir.js";
 import { humanize, plural } from "./naming.js";
 import { incomingText } from "./sections/incoming.js";
-import { outgoingText } from "./sections/outgoing.js";
+import { carriedBeside, carriedBy, outgoingText } from "./sections/outgoing.js";
 import { timerText } from "./sections/timers.js";
 import { type SensitiveKind, sensitiveKind } from "./sensitive.js";
 
@@ -73,6 +80,8 @@ export interface CardModel {
   ownedBy?: string;
   /** Deleted records go to a trash first. */
   trash?: true;
+  /** Each record may have a time to appear and a time to go (show-window.md). */
+  window?: true;
   rules?: string[];
 }
 
@@ -124,8 +133,8 @@ export interface CardSent {
   name: string;
   /** "mail", or the call's target. */
   to: string;
-  /** The fields that go, by label; "none" for the text alone; "all" for the record page's; "list" for a list mail's columns (in `text`). */
-  fields: string[] | "none" | "all" | "list";
+  /** The fields that go, by label; "none" for the text alone; "action" for what a custom action was given and returned; "list" for a list mail's columns (in `text`). */
+  fields: string[] | "none" | "action" | "list";
   /** The entry in words, as `smithable` says it elsewhere. */
   text: string;
 }
@@ -333,6 +342,7 @@ export function appCard(input: CardInput): CardFacts {
     })),
     ...(m.ownedBy ? { ownedBy: fieldLabel(m.name, m.ownedBy) } : {}),
     ...(m.trash ? { trash: true as const } : {}),
+    ...(m.window ? { window: true as const } : {}),
     ...rules(m.rules),
   }));
   const pages: CardPage[] = ir.pages.map((p) => {
@@ -383,6 +393,7 @@ export function appCard(input: CardInput): CardFacts {
     const personal = personalFields(m);
     if (!personal.length) return [];
     const read = modelAccess(m, auth).read;
+    const reading = readingRoles(m, ir.models, auth);
     return [
       {
         model: pluralLabel(m.name),
@@ -390,10 +401,10 @@ export function appCard(input: CardInput): CardFacts {
         readers:
           read.public && !read.where
             ? ("visitors" as const)
-            : everyone.length && read.roles.length >= everyone.length
+            : everyone.length && reading.length >= everyone.length
               ? ("everyone" as const)
-              : read.roles,
-        owner: !(read.public && !read.where) && read.owner && read.roles.length < everyone.length,
+              : reading,
+        owner: !(read.public && !read.where) && read.owner && reading.length < everyone.length,
         ...(read.public && read.where ? { visitorsWhere: conditionText(read.where) } : {}),
       },
     ];
@@ -409,14 +420,14 @@ export function appCard(input: CardInput): CardFacts {
   const row = (role?: string): CardRow => {
     const signed = role !== undefined;
     const access = ir.models.map((m) => {
-      const a = modelAccess(m, auth);
+      const a = { ...modelAccess(m, auth), read: readAccess(m, ir.models, auth) };
       const has = (op: keyof typeof a) => signed && a[op].roles.includes(role);
       return {
         model: m.name,
         read: cell(
           has("read") || (a.read.public && !a.read.where),
           signed && a.read.owner,
-          a.read.public ? a.read.where : undefined,
+          (a.read.public ? a.read.where : undefined) ?? (signed ? a.read.through : undefined),
         ),
         add: cell(has("create") || a.create.public, false),
         change: cell(has("write"), signed && a.write.owner),
@@ -468,18 +479,26 @@ export function appCard(input: CardInput): CardFacts {
     ai?: { policy?: CardFacts["outside"]["aiPolicy"] };
   } | null;
   const analytics = Object.keys(ctx?.analytics ?? {})[0];
-  const sent = (o: SpecIR["outgoing"][number]): CardSent => ({
-    name: o.name,
-    to: o.to,
-    fields: o.list
-      ? "list"
-      : o.show === "none"
-        ? "none"
-        : o.show
-          ? o.show.map((f) => ("model" in o.when ? fieldLabel(o.when.model, f) : humanize(f)))
-          : "all",
-    text: outgoingText(o, lower, ir.timers),
-  });
+  const sent = (o: SpecIR["outgoing"][number]): CardSent => {
+    const carried = carriedBy(o, ir.models);
+    const beside = carriedBeside(o);
+    return {
+      name: o.name,
+      to: o.to,
+      fields: !carried
+        ? "action"
+        : o.list
+          ? "list"
+          : carried.fields.length || beside.length
+            ? [
+                ...(beside.length ? ["ID"] : []),
+                ...carried.fields.map((f) => fieldLabel(carried.model, f)),
+                ...beside.filter((key) => key !== "id").map(humanize),
+              ]
+            : "none",
+      text: outgoingText(o, lower, ir.timers),
+    };
+  };
 
   const customPages = ir.pages.flatMap((p) =>
     p.pattern.kind === "custom" ? [{ id: p.id, component: p.pattern.component }] : [],

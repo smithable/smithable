@@ -1,0 +1,8 @@
+id: media-button-label
+title: A button under a picture and text that was given no words showed a line of code instead of the page's name.
+severity: fix
+exposure: none
+introduced: 69925e72e
+affects:
+  features: [page:landing, page:sections]
+migration: none

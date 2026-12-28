@@ -1,0 +1,8 @@
+id: kit-mail-files-invitations
+title: A file under review could be answered with the shared cache header, a reply found by its mail id could change its record from an address the record did not know, and a user's open invitations stayed valid after the user was removed or given another role.
+severity: security
+exposure: A file not yet approved could have been kept by a shared cache; a mail answering an earlier one could have changed a record without coming from its sender; an invitation sent by someone no longer allowed to invite could still have been accepted.
+introduced: unknown
+affects:
+  features: [any]
+migration: none

@@ -1,12 +1,27 @@
 // Bounded presentation capabilities shared by operation schemas and contextual editors.
 // Keep this module free of registry/parser imports: themes may consult it during initialization.
+import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
+
 export const NAVIGATIONS = ["sidebar", "topbar", "topbar-centered"] as const;
 export const CHROMES = ["light", "dark"] as const;
+/**
+ * Where the menu's links sit (T4299): the context's own (auto, explicit, above anything inherited),
+ * a bar across the top, a sidebar, or not drawn (the bar or sidebar and the account stay).
+ */
+export const MENU_PLACEMENTS = ["auto", "top", "side", "none"] as const;
+/** The menu's background: as the header, the page's plain surface, a soft tint of it, or inverse. */
+export const MENU_TONES = ["match", "plain", "soft", "contrast"] as const;
 export const ACTIVES = ["filled", "subtle", "underline"] as const;
 export const LANDING_WIDTHS = ["contained", "wide", "full"] as const;
 export const HEADER_LOOKS: Record<string, readonly string[]> = {
   position: ["sticky", "scrolling"],
   over: ["none", "hero"],
+  // Scroll: past the first screen's top the bar draws in to a smaller card, in the same space.
+  compact: ["none", "scroll"],
+  // Its material (look-plugins.ts): its own surface (none), a bar of glass the page shows
+  // through, across the top (translucent, translucent-own) or inset from the edges, rounded
+  // (floating-glass), or an opaque one (own-design, seamless-line, flat-tint, flat-contrast).
+  look: HEADER_MATERIALS,
 };
 
 export interface UxCapability {
@@ -66,6 +81,58 @@ export const UX_CAPABILITIES = {
     structural: true,
     themeDefault: true,
   },
+  menuPlacement: {
+    label: "Menu placement",
+    operation: "setMenuPlacement",
+    argument: "placement",
+    scope: "app",
+    values: MENU_PLACEMENTS,
+    reset: "inherit",
+    fallback: "auto",
+    path: ["menu", "placement"],
+    rawPath: ["menu", "placement"],
+    structural: true,
+    themeDefault: true,
+  },
+  menuTone: {
+    label: "Menu background",
+    operation: "setMenuTone",
+    argument: "tone",
+    scope: "app",
+    values: MENU_TONES,
+    reset: "inherit",
+    fallback: "match",
+    path: ["menu", "tone"],
+    rawPath: ["menu", "tone"],
+    structural: false,
+    themeDefault: true,
+  },
+  pageMenuPlacement: {
+    label: "Menu placement",
+    operation: "setMenuPlacement",
+    argument: "placement",
+    scope: "page",
+    values: MENU_PLACEMENTS,
+    reset: "inherit",
+    fallback: "auto",
+    path: ["menu", "placement"],
+    rawPath: ["menu", "placement"],
+    structural: true,
+    themeDefault: false,
+  },
+  pageMenuTone: {
+    label: "Menu background",
+    operation: "setMenuTone",
+    argument: "tone",
+    scope: "page",
+    values: MENU_TONES,
+    reset: "inherit",
+    fallback: "match",
+    path: ["menu", "tone"],
+    rawPath: ["menu", "tone"],
+    structural: false,
+    themeDefault: false,
+  },
   width: {
     label: "Page width",
     operation: "setLandingWidth",
@@ -107,6 +174,51 @@ export const UX_CAPABILITIES = {
     fallback: "none",
     path: ["header", "over"],
     rawPath: ["header", "over"],
+    structural: true,
+    themeDefault: true,
+  },
+  headerCompact: {
+    label: "Header on scroll",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "header", key: "compact" },
+    scope: "page",
+    kinds: ["landing"],
+    values: HEADER_LOOKS.compact ?? [],
+    reset: "inherit",
+    fallback: "none",
+    path: ["header", "compact"],
+    rawPath: ["header", "compact"],
+    structural: true,
+    themeDefault: false,
+  },
+  pageCards: {
+    label: "Cards",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "page", key: "cards" },
+    scope: "page",
+    kinds: ["landing"],
+    values: CARDS_LOOKS,
+    reset: "inherit",
+    fallback: "none",
+    path: ["cards"],
+    rawPath: ["cards"],
+    structural: true,
+    themeDefault: false,
+  },
+  headerLook: {
+    label: "Header material",
+    operation: "setSectionLook",
+    argument: "value",
+    fixed: { section: "header", key: "look" },
+    scope: "page",
+    kinds: ["landing"],
+    values: HEADER_LOOKS.look ?? [],
+    reset: "inherit",
+    fallback: "none",
+    path: ["header", "look"],
+    rawPath: ["header", "look"],
     structural: true,
     themeDefault: true,
   },
@@ -268,16 +380,27 @@ export interface UxChoiceContext {
   hasSummary?: boolean;
   summaryReason?: string;
   headerOverHero?: boolean;
+  /** The page is in the public site's frame (a landing or articles page, or frame: site). */
+  siteFrame?: boolean;
+  /** The header's position, compact and material as they are: for the pairs refused. */
+  header?: { position?: string; compact?: string; look?: string };
 }
 /** Explanations shared by controls and inherited-default compatibility checks. Core validation
  * remains authoritative when an operation applies the requested value. */
+/** The header's choices that make the refused pairs, by capability, as the key each sets. */
+const HEADER_PAIR_KEYS: Partial<Record<string, "position" | "compact" | "look">> = {
+  headerPosition: "position",
+  headerCompact: "compact",
+  headerLook: "look",
+};
+
 export function uxChoiceProblem(
   id: UxCapabilityId,
   value: string,
   context: UxChoiceContext,
 ): string | undefined {
   const cap: UxCapability = UX_CAPABILITIES[id];
-  if (cap.scope === "page" && context.kind && !cap.kinds?.includes(context.kind))
+  if (cap.scope === "page" && context.kind && cap.kinds && !cap.kinds.includes(context.kind))
     return `This choice is for ${cap.kinds?.join(" or ")} pages.`;
   if (
     ((id === "mark" && value === "picture") || (id === "recordPictures" && value !== "none")) &&
@@ -290,7 +413,18 @@ export function uxChoiceProblem(
     return "This page has no filters.";
   if ((id === "recordHeader" || id === "formAside") && value === "summary" && !context.hasSummary)
     return context.summaryReason ?? "This model has no status, amount or date fields to summarize.";
+  if (id === "pageMenuPlacement" && value === "side" && context.siteFrame)
+    return "The public site has a top bar: Side is for the workspace.";
   if (id === "headerOver" && value === "hero" && !context.headerOverHero)
     return "A header can float over a cover or photo hero.";
+  // The pairs the ux check refuses (readHeaderLook), from either side: only the header's own
+  // choices are laid over what it has, so another capability's last key never trips them.
+  const key = HEADER_PAIR_KEYS[id];
+  if (!key || !context.header) return undefined;
+  const h = { ...context.header, [key]: value };
+  if ((h.look === "translucent" || h.look === "translucent-own") && h.position === "scrolling")
+    return "A translucent header shows the page scrolling under it: keep it sticky.";
+  if (h.look === "floating-glass" && h.compact === "scroll")
+    return "A floating header is a card already: it does not draw in on scroll.";
   return undefined;
 }

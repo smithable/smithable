@@ -2,8 +2,16 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { AppName } from "./AppName";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
-import { checksPassed, needsLook, reviewSections } from "./release-review";
-import { Button, Tabs } from "./ui";
+import {
+  type BrokenRule,
+  checksPassed,
+  needsLook,
+  type OpenItem,
+  publishLabel,
+  reviewNextLabel,
+  reviewSections,
+} from "./release-review";
+import { Button, Tabs, WindowCloseButton } from "./ui";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
 export function useReleaseReview(project: Project | undefined, enabled: boolean) {
@@ -53,6 +61,7 @@ export function ReleaseReview({
   publishHint,
   summary,
   map,
+  onContinue,
   onClose,
 }: {
   review?: Review;
@@ -64,6 +73,8 @@ export function ReleaseReview({
   publishHint?: ReactNode;
   summary: ReactNode;
   map: ReactNode;
+  /** On the hosted service: on to publishing, open items or not. */
+  onContinue?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -97,6 +108,63 @@ export function ReleaseReview({
         {review.warnings?.map((line) => (
           <li key={line}>{line}</li>
         ))}
+      </ul>
+    ),
+    "own-code": (
+      <>
+        <p>
+          A part of the app written in code uses what such code may not. The app cannot be published
+          until it is changed. Ask Smith to put it right, or change the file.
+          {!hosted && (
+            <>
+              {" "}
+              Or take the file as your own, in a terminal: <code>smithable own &lt;file&gt;</code>.
+            </>
+          )}
+        </p>
+        <ul className="list-disc space-y-1 pl-5 break-words" data-review-own-code>
+          {review.ownCode?.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </>
+    ),
+    "own-files": (
+      <>
+        <p>
+          These may use the database directly, so what they show and change is yours to check. Smith
+          does not write in them.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 break-words" data-review-own-files>
+          {review.ownFiles?.map((file) => (
+            <li key={file}>{file}</li>
+          ))}
+        </ul>
+      </>
+    ),
+    "left-names": (
+      <>
+        <p>
+          What the app keeps beside the records from before a rename (activity, reviews, mail
+          threads, number series) stays under the old name, because that name has stood for
+          something else too. The records themselves are complete, and there is nothing you need to
+          do.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 break-words" data-review-left-names>
+          {review.leftNames?.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      </>
+    ),
+    kept: (
+      <ul className="list-disc space-y-1 pl-5" data-review-kept={review.kept?.state}>
+        {(review.kept?.evidence?.rules ?? []).map((rule) => (
+          <li key={rule.rule}>
+            “{rule.asked}” {rule.says}
+          </li>
+        ))}
+        {!review.kept?.evidence?.rules?.length && <li>{review.kept?.says}</li>}
       </ul>
     ),
     pictures: (
@@ -206,8 +274,11 @@ export function ReleaseReview({
       </>
     ),
     migrations:
-      review.comparison !== "available" ? (
-        <p>Migration comparison unavailable. Review the generated migrations manually.</p>
+      review.comparison !== "available" && !review.migrations.length ? (
+        <p>
+          This version cannot be compared with the published one. Before publishing, check what you
+          removed or changed: a removed field or kind of record can lose saved values.
+        </p>
       ) : review.migrations.length ? (
         <ul className="list-disc pl-5">
           {review.migrations.map((line) => (
@@ -216,8 +287,8 @@ export function ReleaseReview({
         </ul>
       ) : (
         <p>
-          No field changes detected. Review generated migrations and model constraints before
-          release.
+          No change to your kinds of record or their fields. Try the new version on a copy before
+          publishing.
         </p>
       ),
     checks: (
@@ -245,8 +316,8 @@ export function ReleaseReview({
           </>
         )}
         <p className="text-sm text-muted">
-          These records cover Git-visible source files. Runtime settings, ignored files and hosting
-          checks need separate verification.
+          These checks cover the files saved in your project's history. Server settings, other files
+          and your host need checks of their own.
         </p>
       </>
     ),
@@ -254,27 +325,33 @@ export function ReleaseReview({
       <>
         <p>{review.maintenance.status}.</p>
         <p>
-          Generated engine: {review.maintenance.generatedEngine ?? "unknown"}; this tool:{" "}
-          {review.maintenance.currentEngine}.
-        </p>
-        <p>
-          Generated stack profile: {review.maintenance.generatedProfile ?? "unknown"}; this tool:{" "}
-          {review.maintenance.currentProfile}.
-        </p>
-        <p>Recorded template kit: {review.maintenance.generatedKit ?? "unknown"}.</p>
-        <p>
-          Last recorded tested upgrade:{" "}
-          {review.maintenance.upgrade
-            ? `${review.maintenance.upgrade.from} to ${review.maintenance.upgrade.to} (${review.maintenance.upgrade.commit.slice(0, 12)})`
-            : "none recorded"}
-          .
-        </p>
-        <p>
-          Deployed apps keep their generated code until updated and released. Test upgrades on a
-          staged copy; metadata does not verify the running deployment.
+          A published app keeps running the version it was built with until you publish again. Try
+          an upgrade on a copy first.
         </p>
         <details>
-          <summary>Declared dependency versions</summary>
+          <summary>Technical details</summary>
+          <p>
+            Generated engine: {review.maintenance.generatedEngine ?? "unknown"}; this tool:{" "}
+            {review.maintenance.currentEngine}.
+          </p>
+          <p>
+            Generated stack profile: {review.maintenance.generatedProfile ?? "unknown"}; this tool:{" "}
+            {review.maintenance.currentProfile}.
+          </p>
+          <p>Recorded template kit: {review.maintenance.generatedKit ?? "unknown"}.</p>
+          {review.maintenance.pinsNotice ? (
+            <p>{review.maintenance.pinsNotice}</p>
+          ) : !review.maintenance.generatedPins ? (
+            <p>Recorded stack pins are unknown.</p>
+          ) : null}
+          <p>
+            Last recorded tested upgrade:{" "}
+            {review.maintenance.upgrade
+              ? `${review.maintenance.upgrade.from} to ${review.maintenance.upgrade.to} (${review.maintenance.upgrade.commit.slice(0, 12)})`
+              : "none recorded"}
+            .
+          </p>
+          <p>Declared dependency versions:</p>
           <ul className="list-disc pl-5">
             {Object.entries(review.maintenance.dependencies).map(([name, version]) => (
               <li key={name}>
@@ -320,14 +397,12 @@ export function ReleaseReview({
       onClose={onClose}
       className={reviewDialog}
     >
-      <div className="flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
         <h2 id="studio-review-title" className="text-lg font-semibold">
           Review
         </h2>
-        <Button variant="ghost" aria-label="Close Review" onClick={() => dialog.current?.close()}>
-          ×
-        </Button>
-      </div>
+        <WindowCloseButton label="Close Review" onClose={() => dialog.current?.close()} />
+      </header>
       <Tabs
         tabs={[
           ["items", openItems ? `Items · ${openItems}` : "Items"],
@@ -379,7 +454,9 @@ export function ReleaseReview({
               <p className="text-sm text-muted" data-review-count>
                 {openItems === 0
                   ? "Review complete · 0 open items"
-                  : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
+                  : hosted
+                    ? `${openItems} open ${openItems === 1 ? "item" : "items"} to look through. Publishing does not wait for ${openItems === 1 ? "it" : "them"}.`
+                    : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
               </p>
               {review.baselineState === "none" && !hosted && (
                 <p data-first-release className="text-sm">
@@ -405,6 +482,11 @@ export function ReleaseReview({
                   <div className="mt-3 space-y-2 text-sm">{content?.[part.id]}</div>
                 </details>
               ))}
+              {onContinue && (
+                <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
+                  {reviewNextLabel(openItems ?? 0)}
+                </Button>
+              )}
               {!hosted && (
                 <a
                   href={selfHostPublishing}
@@ -434,21 +516,32 @@ export function PublishConfirmation({
   testHosting,
   busy,
   progress,
+  open,
   publishHint,
+  broken = [],
   onConfirm,
   onClose,
 }: {
   project: string;
+  /** The review's open items, listed here so that none is passed unseen. */
+  open: OpenItem[];
+  /** The kept rules that do not hold: publishing them takes one more yes (keep-checking.md §8). */
+  broken?: BrokenRule[];
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
   busy: boolean;
   progress?: string;
   publishHint?: ReactNode;
-  onConfirm: () => void;
+  /** With the broken rules the yes was about. */
+  onConfirm: (agreed: BrokenRule[]) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // A yes is to the rules it was shown with, and to no other that is found broken meanwhile.
+  const asked = JSON.stringify(broken);
+  const [agreed, setAgreed] = useState<string>();
+  const anyway = agreed === asked;
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
@@ -458,13 +551,35 @@ export function PublishConfirmation({
       onClose={onClose}
       className={`${reviewDialog} md:w-96`}
     >
-      <h2 id="studio-publish-title" className="mb-3 text-lg font-semibold">
-        Publish {project}?
-      </h2>
+      <header className="sticky top-0 z-10 -mx-4 -mt-4 mb-3 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
+        <h2 id="studio-publish-title" className="text-lg font-semibold">
+          Publish {project}?
+        </h2>
+        <WindowCloseButton
+          label="Close publish confirmation"
+          onClose={() => dialog.current?.close()}
+        />
+      </header>
       <div data-studio-hint-anchor>
-        <p className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
-          Review complete · 0 open items
-        </p>
+        <div className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
+          {open.length === 0 ? (
+            "Review complete · 0 open items"
+          ) : (
+            <div data-open-items>
+              <p>{`${open.length} open ${open.length === 1 ? "item" : "items"} in Review`}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {open.map((item) => (
+                  <li key={item.title}>
+                    <span className="font-semibold">{item.title}:</span> {item.summary}
+                    {item.lines.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
         {publishHint}
       </div>
       {hosted && <AppName />}
@@ -474,13 +589,31 @@ export function PublishConfirmation({
           records, and mailbox messages out of the test app.
         </p>
       )}
+      {broken.length > 0 && (
+        <div role="note" data-publish-kept className="my-3 space-y-2 text-sm">
+          <p className="font-medium">A rule you asked to keep does not hold in this version:</p>
+          <ul className="list-disc pl-5">
+            {broken.map(({ rule, line }) => (
+              <li key={rule}>{line}</li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={anyway}
+              onChange={(e) => setAgreed(e.target.checked ? asked : undefined)}
+            />
+            Publish it all the same
+          </label>
+        </div>
+      )}
       <p className="my-3 text-sm">{progress ?? "Continue to publishing for this version."}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={() => dialog.current?.close()}>
           Cancel
         </Button>
-        <Button disabled={busy} onClick={onConfirm}>
-          {busy ? "Checking review…" : "Continue to publishing"}
+        <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={() => onConfirm(broken)}>
+          {busy ? "Checking review…" : publishLabel(open.length)}
         </Button>
       </div>
     </dialog>

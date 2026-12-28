@@ -1,0 +1,8 @@
+id: live-stream-address
+title: An app with a page called events and mail about a record could not be built for production, and showed no live notices.
+severity: fix
+exposure: none
+introduced: 73bb34b23
+affects:
+  kit: [src/kit/Live.tsx]
+migration: none

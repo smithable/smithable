@@ -2,7 +2,7 @@
   "name": "@smithable/studio",
   "private": true,
   "type": "module",
-  "description": "Smithable Studio: one web app with Builder and Studio modes (ARCHITECTURE §10.1).",
+  "description": "Smithable Studio: one web app with the No code and Code views (ARCHITECTURE §10.1).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build"
@@ -34,6 +34,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
+    "jsdom": "31.3.0",
     "tailwindcss": "4.3.3",
     "vite": "8.3.1"
   }

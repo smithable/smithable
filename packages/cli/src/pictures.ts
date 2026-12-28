@@ -16,6 +16,7 @@ import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/
 import { type ContentIR, kebab, type SpecIR, YamlEditor } from "@smithable/core";
 import type { Io } from "./io.js";
 import {
+  creditLine,
   creditsText,
   type LibraryVersion,
   libraryVersion,
@@ -30,6 +31,9 @@ import { treeText } from "./secrets.js";
 const LIBRARY = "https://docs.smithable.ai/images";
 /** The styles a new app's pictures are in; drawn styles are chosen afterwards (first-look §4). */
 const CREATION_STYLES = new Set(["photographs", "lifelike"]);
+export const creationStyle = (entry: Pick<VersionEntry, "style">) =>
+  !entry.style || CREATION_STYLES.has(entry.style);
+
 /**
  * Where the library is: SMITHABLE_IMAGE_LIBRARY, else docs.smithable.ai/images. A hosted
  * workspace has no internet, so the service serves the library to it at its own address.
@@ -101,9 +105,13 @@ export interface PlacedPicture {
   credit?: PictureCredit;
   /** The model whose sample records name it (samples/<model>-<n>.webp). */
   model?: string;
+  /** The library entry's tags that the app's words said: why it was picked (a content run shows it). */
+  why?: string[];
   sourceUrl?: string;
   /** Which library entry of which version it is, for public/images/pictures.json (first-look §4.2). */
   record?: Omit<PictureRecord, "generated">;
+  /** The version's own entry, to prove which words about the picture are the library's (T3692). */
+  entry?: VersionEntry;
 }
 
 /** Whether an index entry was made by an image model: an index from before photographs says nothing. */
@@ -148,8 +156,19 @@ export async function addLibraryPictures(options: {
   fetchFn?: Fetch;
   index?: PictureEntry[];
   cacheDir?: string;
-  /** A business import uses library illustrations without replacing its identity. */
+  /**
+   * A business import uses library illustrations without replacing its identity. Its hero is a
+   * picture the library's own tags say shows the subject, or none (T3205), as for any app since
+   * T3238.
+   */
   website?: boolean;
+  /** Only the records' pictures: a site's start, whose hero and mark are its own (T2340). */
+  samplesOnly?: boolean;
+  /** Told what was picked and what nothing fitted, before anything is fetched. */
+  onPicked?: (picked: ReturnType<typeof pickPictures>) => void;
+  heroSubject?: string;
+  /** A reload's number (pickPictures): the content view's next picture for a slot. */
+  seed?: number;
   /** The library version already read (libraryVersion), so it is read once. */
   version?: LibraryVersion | string;
 }): Promise<PlacedPicture[]> {
@@ -160,7 +179,7 @@ export async function addLibraryPictures(options: {
   const versioned = typeof version === "object" ? version : undefined;
   const index =
     options.index ??
-    versioned?.entries.filter((e) => !e.style || CREATION_STYLES.has(e.style)) ??
+    versioned?.entries.filter(creationStyle) ??
     (await libraryIndex(fetchFn, options.cacheDir));
   if (!index) {
     options.io.out("No pictures: the Smithable image library could not be reached.\n");
@@ -170,11 +189,18 @@ export async function addLibraryPictures(options: {
     description: options.description,
     ir: options.ir,
     ...(options.content ? { content: options.content } : {}),
+    ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
+    ...(options.seed ? { seed: options.seed } : {}),
   });
   if (options.website) {
     picked.logo = undefined;
     picked.models = {};
     picked.misses = { ...picked.misses, logo: false, models: [] };
+  }
+  if (options.samplesOnly) {
+    picked.hero = undefined;
+    picked.logo = undefined;
+    picked.misses = { ...picked.misses, hero: false, logo: false };
   }
   logMisses(options.description, options.ir, picked.misses);
   const written: PlacedPicture[] = [];
@@ -184,9 +210,11 @@ export async function addLibraryPictures(options: {
     return {
       generated: madeByAi(entry),
       sourceUrl: entry.url,
+      ...(picked.why?.[entry.id] ? { why: picked.why[entry.id] } : {}),
       ...(entry.credit ? { credit: entry.credit } : {}),
       ...(versioned && hash
         ? {
+            entry: entry as VersionEntry,
             record: {
               version: versioned.version,
               entry: entry.id,
@@ -232,7 +260,10 @@ export async function addLibraryPictures(options: {
     n += 1;
   }
   const pictured = Object.values(picked.models).some((entries) => entries.length > 0);
-  const landing = options.ir.pages.find((p) => p.pattern.kind === "landing");
+  const landing =
+    (options.website
+      ? options.ir.pages.find((p) => p.route === "/" && p.pattern.kind === "landing")
+      : undefined) ?? options.ir.pages.find((p) => p.pattern.kind === "landing");
   const hero =
     landing?.pattern.kind === "landing"
       ? landing.pattern.sections.find((s) => s.kind === "hero")
@@ -252,7 +283,7 @@ export async function addLibraryPictures(options: {
       // A landing section's texts are under the page by the section's name (pages.home.hero).
       const at = ["pages", landing.id, hero.name];
       if (!editor.has([...at, "image"])) {
-        const sizes = await heroCopies(picked.hero, fetchFn, written);
+        const sizes = options.website ? undefined : await heroCopies(picked.hero, fetchFn, written);
         // Said either way, so a photograph's `generated: false` is in the file, never left out.
         const image = {
           src: "images/hero.webp",
@@ -291,13 +322,33 @@ export async function addLibraryPictures(options: {
       options.files["smithable.content.yml"] = editor.text;
     }
   }
+  // What was picked, with a slot whose file could not be fetched counted as missed too.
+  const placed = new Set(written.map((w) => w.model ?? w.file));
+  options.onPicked?.({
+    ...picked,
+    misses: {
+      hero:
+        picked.misses.hero || Boolean(picked.hero && landing && hero && !placed.has("hero.webp")),
+      logo: picked.misses.logo || Boolean(picked.logo && !placed.has("logo.webp")),
+      models: [
+        ...picked.misses.models,
+        ...Object.entries(picked.models)
+          .filter(([m, e]) => drafted.has(m) && e.length && !placed.has(m))
+          .map(([m]) => m),
+      ],
+    },
+  });
   const wanted = pictured || (picked.hero && landing && hero) || picked.logo;
   options.io.out(
     written.length
       ? `Pictures from the Smithable image library: ${written.map((w) => w.file).join(", ")}.\n`
       : wanted
         ? "No pictures: none of the library's files could be fetched.\n"
-        : "No pictures: the app has no picture fields and no landing page with a hero.\n",
+        : picked.misses.hero && landing && hero
+          ? `No pictures: the Smithable image library has none that shows this ${options.website ? "site" : "app"}'s subject.\n`
+          : picked.misses.models.length
+            ? `No pictures: the Smithable image library has none that fits this app's ${picked.misses.models.join(", ")} records.\n`
+            : "No pictures: the app has no picture fields and no landing page with a hero.\n",
   );
   return written;
 }
@@ -415,10 +466,7 @@ function writeCredits(
       "",
       "The photographs in this folder, from the Smithable image library. Written by Smithable from the library's index.",
       "",
-      ...credited.map(({ file, credit: c }) => {
-        const licence = c?.licenceUrl ? `[${c.licence}](${c.licenceUrl})` : c?.licence;
-        return `- ${file}: ${c?.author}, ${licence}, from ${c?.page} (fetched ${c?.fetched})`;
-      }),
+      ...credited.map(({ file, credit }) => creditLine(file, credit as PictureCredit)),
       "",
     ].join("\n"),
   );

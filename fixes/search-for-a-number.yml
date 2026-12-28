@@ -1,0 +1,8 @@
+id: search-for-a-number
+title: A search for a number, from the front page's search box or a link, showed the whole list with an empty box, and a link with a filter that is a number or a yes or no was not filtered.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/params.ts]
+migration: none

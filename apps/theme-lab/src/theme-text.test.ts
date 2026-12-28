@@ -1,5 +1,5 @@
 import {
-  BUILT_IN_THEMES,
+  builtInThemes,
   hexOf,
   parseTheme,
   type ThemeIR,
@@ -10,7 +10,7 @@ import { expect, test } from "vitest";
 import { getField, resetColors, setField, themeText } from "./theme-text";
 
 test("every built-in theme, written as a file to start from, reads back as itself", () => {
-  for (const theme of BUILT_IN_THEMES) {
+  for (const theme of builtInThemes()) {
     const { theme: read, diagnostics } = parseTheme({
       path: `themes/${theme.name}.yml`,
       text: themeText(theme),
@@ -56,7 +56,7 @@ test("a field is set where the file says it: the body font as font or fonts.body
 
 test("a field reads back as the file has it, also one the checks would refuse", () => {
   const text = setField(
-    themeText(BUILT_IN_THEMES.find((t) => t.name === "modern") as ThemeIR),
+    themeText(builtInThemes().find((t) => t.name === "modern") as ThemeIR),
     ["dark", "primary"],
     "#151a28",
   );
@@ -66,14 +66,14 @@ test("a field reads back as the file has it, also one the checks would refuse", 
 });
 
 test("corporate exceptions survive an unrelated edit; derived colours still follow primary", () => {
-  const theme = BUILT_IN_THEMES.find((t) => t.name === "corporate") as ThemeIR;
+  const theme = builtInThemes().find((t) => t.name === "corporate") as ThemeIR;
   const text = setField(themeText(theme), ["radius"], "18px");
   const read = parseTheme({ path: "corporate.yml", text }).theme as ThemeIR;
   expect(hexOf(read.light.sidebar)).toBe("#102e42");
   for (const mode of ["light", "dark"] as const)
     for (const token of TOKEN_NAMES)
       expect(hexOf(read[mode][token]), `${mode}.${token}`).toBe(hexOf(theme[mode][token]));
-  const modern = themeText(BUILT_IN_THEMES.find((t) => t.name === "modern") as ThemeIR);
+  const modern = themeText(builtInThemes().find((t) => t.name === "modern") as ThemeIR);
   expect(getField(modern, ["light", "chart-1"])).toBeUndefined();
   const edited = parseTheme({
     path: "modern.yml",
@@ -83,7 +83,7 @@ test("corporate exceptions survive an unrelated edit; derived colours still foll
 });
 
 test("source edits preserve comments and explicit colours until reset is requested", () => {
-  const source = `${themeText(BUILT_IN_THEMES.find((t) => t.name === "modern") as ThemeIR)}# my palette\n`;
+  const source = `${themeText(builtInThemes().find((t) => t.name === "modern") as ThemeIR)}# my palette\n`;
   const custom = setField(
     setField(source, ["light", "sidebar"], "#102e42"),
     ["light", "chart-2"],
@@ -103,7 +103,7 @@ test("source edits preserve comments and explicit colours until reset is request
 });
 
 test("app background overrides produce the same valid tokens before and after theme serialization", () => {
-  for (const theme of BUILT_IN_THEMES) {
+  for (const theme of builtInThemes()) {
     const parsed = parseTheme({ path: "draft.yml", text: themeText(theme) }).theme;
     if (!parsed) throw new Error(theme.name);
     for (const background of ["#f5efe6", "#e11d48"]) {
@@ -128,7 +128,7 @@ test("app background overrides produce the same valid tokens before and after th
 
 test("theme defaults survive serialization, an unrelated field edit, and reopening", () => {
   const theme: ThemeIR = {
-    ...(BUILT_IN_THEMES.find((t) => t.name === "modern") as ThemeIR),
+    ...(builtInThemes().find((t) => t.name === "modern") as ThemeIR),
     name: "direction",
     source: "project",
     defaults: {

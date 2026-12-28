@@ -5,9 +5,7 @@
 // refused in the app's words, naming what exists, when it names a field or value that does not.
 import {
   and,
-  asc,
   type Column,
-  desc,
   eq,
   gt,
   gte,
@@ -19,8 +17,11 @@ import {
   sql,
   type Table,
 } from "drizzle-orm";
+import { emptyIsNo } from "./condition";
 import { BadInput } from "./refusal";
-import { relatedContains } from "./search";
+import { contains, relatedContains } from "./search";
+
+export { sortOf } from "./condition";
 
 /**
  * A value no record has (a choice's value that does not exist, a reference by a name nothing
@@ -111,7 +112,8 @@ export function whereOf(
     } else if (field.kind === "bool") {
       if (![true, false, "true", "false"].includes(v as never))
         throw new BadInput(`"${name}" is true or false.`);
-      parts.push(eq(field.column, v === true || v === "true"));
+      const wanted = v === true || v === "true";
+      parts.push(emptyIsNo(field.column, [wanted], eq(field.column, wanted)));
     } else if (field.kind === "reference") {
       // "me" is the caller, for a reference to a user.
       if (v === "me") {
@@ -145,12 +147,9 @@ export function whereOf(
         ),
       );
     } else if (field.kind === "text") {
-      // A name as people write it: part of it, whatever the case ("Nordic Timber" finds
-      // "Nordic Timber Oy"); the rows found show what was matched.
-      const pattern = `%${String(v)
-        .toLowerCase()
-        .replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      parts.push(sql`lower(${field.column}) like ${pattern} escape '\\'`);
+      // A name as people write it: part of it, whatever the case of any letter, as the search box
+      // finds it ("Nordic Timber" finds "Nordic Timber Oy"); the rows found show what was matched.
+      parts.push(contains([field.column], String(v)));
     } else if (v && typeof v === "object" && !Array.isArray(v)) {
       const { from, to, over, under } = v as Record<string, unknown>;
       const given = (x: unknown) => x !== undefined && x !== "";
@@ -184,19 +183,6 @@ export function whereFromQuery(
     } else where[key] = value;
   }
   return where;
-}
-
-/** "field" from low to high, "-field" from high to low, among the columns that can be sorted. */
-export function sortOf(columns: Record<string, Column>, sort: string | undefined): SQL | undefined {
-  if (!sort) return undefined;
-  const column = Object.hasOwn(columns, sort.replace(/^-/, ""))
-    ? columns[sort.replace(/^-/, "")]
-    : undefined;
-  if (!column)
-    throw new BadInput(
-      `There is no field "${sort.replace(/^-/, "")}" to sort by. Fields: ${Object.keys(columns).join(", ")}.`,
-    );
-  return sort.startsWith("-") ? desc(column) : asc(column);
 }
 
 /** The words of a search: letters and digits, so "ship lamp" finds "ship's lamp". */

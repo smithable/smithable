@@ -5,10 +5,13 @@
 // PICTURE_MAX_BYTES; the file name is made here from the content.
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -184,7 +187,7 @@ export function dropCopies(
 export const pictureTag = (picture: Picture) => `"${picture.file.slice(-29, -5)}"`;
 
 /**
- * What the image library said of each picture Smithable placed (public/images/pictures.json):
+ * What the image library said of each picture the app came with (public/images/pictures.json):
  * whether an image model made it, and its kind. Absent in an app from before photographs.
  */
 type Placed = Record<string, { generated?: boolean; kind?: Picture["kind"] }>;
@@ -241,6 +244,8 @@ export interface StoredFile {
   name: string;
   type: string;
   size: number;
+  /** A sound a person said an AI made. */
+  generated?: true;
 }
 
 export const FILE_MAX_BYTES = 10_000_000;
@@ -266,6 +271,55 @@ const KINDS: Record<string, { type: string; is: (bytes: Uint8Array, text: string
   gif: { type: "image/gif", is: (_, t) => t.startsWith("GIF8") },
   webp: { type: "image/webp", is: (b) => webpSize(b) !== undefined },
 };
+
+/** The kinds a sound may be (a `sound` field takes these alone, and a document's field none). */
+const SOUNDS: typeof KINDS = {
+  mp3: { type: "audio/mpeg", is: mp3 },
+  m4a: { type: "audio/mp4", is: m4a },
+  ogg: { type: "audio/ogg", is: ogg },
+};
+/** Other names a kind goes by. */
+const SAME: Record<string, string> = { jpeg: "jpg", oga: "ogg", opus: "ogg" };
+
+/** MP3: after any ID3 tags, a frame of Layer III whose version, bit rate and sample rate exist. */
+function mp3(b: Uint8Array, text: string): boolean {
+  let at = 0;
+  while (text.startsWith("ID3", at)) {
+    const size = [6, 7, 8, 9].map((i) => b[at + i] ?? 0x80);
+    if (size.some((n) => n > 0x7f)) return false;
+    // The tag's own head, and its foot when it says it has one.
+    at += 10 + size.reduce((sum, n) => sum * 128 + n, 0) + ((b[at + 5] ?? 0) & 0x10 ? 10 : 0);
+  }
+  const [first = 0, second = 0, third = 0] = b.subarray(at, at + 3);
+  const version = (second >> 3) & 3;
+  const rate = third >> 4;
+  return (
+    first === 0xff &&
+    second >> 5 === 7 &&
+    version !== 1 &&
+    ((second >> 1) & 3) === 1 &&
+    rate > 0 &&
+    rate < 15 &&
+    ((third >> 2) & 3) !== 3
+  );
+}
+
+/** M4A: an MP4 file whose first box names "M4A " among its brands. */
+function m4a(b: Uint8Array, text: string): boolean {
+  const size = Buffer.from(b.subarray(0, 4)).reduce((sum, n) => sum * 256 + n, 0);
+  if (!text.startsWith("ftyp", 4) || size < 16 || size > Math.min(b.length, 1024)) return false;
+  // The main brand, its version (4 bytes, no brand), and the others it goes with.
+  if (text.startsWith("M4A ", 8)) return true;
+  for (let at = 16; at + 4 <= size; at += 4) if (text.startsWith("M4A ", at)) return true;
+  return false;
+}
+
+/** Ogg: a first page that starts a Vorbis or an Opus stream. */
+function ogg(b: Uint8Array, text: string): boolean {
+  if (!text.startsWith("OggS\0") || ((b[5] ?? 0) & 2) === 0) return false;
+  const start = 27 + (b[26] ?? 0);
+  return text.startsWith("\x01vorbis", start) || text.startsWith("OpusHead", start);
+}
 
 const u16 = (b: Uint8Array, at: number) => (b[at] ?? 0) | ((b[at + 1] ?? 0) << 8);
 const u32 = (b: Uint8Array, at: number) => (u16(b, at) | (u16(b, at + 2) << 16)) >>> 0;
@@ -312,14 +366,16 @@ function plainText(bytes: Uint8Array): boolean {
   }
 }
 
-/** A document's kind: its name's extension, if its own first bytes are that kind. */
+/** A document's kind, or a sound's: its name's extension, if its own first bytes are that kind. */
 export function fileKind(
   bytes: Uint8Array,
   name: string,
+  sound = false,
 ): { ext: string; type: string } | undefined {
   const raw = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  const ext = raw === "jpeg" ? "jpg" : raw;
-  const kind = ext ? KINDS[ext] : undefined;
+  const ext = raw && Object.hasOwn(SAME, raw) ? SAME[raw] : raw;
+  const kinds = sound ? SOUNDS : KINDS;
+  const kind = ext && Object.hasOwn(kinds, ext) ? kinds[ext] : undefined;
   const text = Buffer.from(bytes).toString("latin1");
   return ext && kind?.is(bytes, text) ? { ext, type: kind.type } : undefined;
 }
@@ -401,7 +457,7 @@ function scanBytes(dir: string): Promise<number> {
           },
         );
         let result: unknown;
-        let failure: Error | undefined;
+        let failure: unknown;
         let timedOut = false;
         const timer = setTimeout(() => {
           timedOut = true;
@@ -549,23 +605,25 @@ function store(path: string, bytes: Uint8Array, reservation?: UploadReservation)
   }
 }
 
-/** Stores a document sent by a browser under `model/`, and returns what the record keeps of it. */
+/** Stores a document (or a sound, for its field) sent by a browser under `model/`, and returns what the record keeps of it. */
 export function saveFile(
   model: string,
   bytes: Uint8Array,
   name: string,
   held?: UploadReservation,
+  sound = false,
 ): StoredFile {
   if (bytes.length > FILE_MAX_BYTES) throw new BadFile(w.fileTooLarge);
-  const kind = fileKind(bytes, name);
-  if (!kind || bytes.length === 0) throw new BadFile(w.fileKinds);
+  const kind = fileKind(bytes, name, sound);
+  if (!kind || bytes.length === 0) throw new BadFile(sound ? w.soundKinds : w.fileKinds);
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
   const file = `${model}/${hash}.${kind.ext}`;
   mkdirSync(join(uploadsDir(), model), { recursive: true });
   const path = join(uploadsDir(), file);
   store(path, bytes, held);
   // The name as the person knew it, without a path, at most 200 characters.
-  const shown = (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `document.${kind.ext}`;
+  const shown =
+    (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `${sound ? "sound" : "document"}.${kind.ext}`;
   return { file, name: shown, type: kind.type, size: bytes.length };
 }
 
@@ -622,7 +680,8 @@ export const fileTag = (stored: StoredFile) => `"${stored.file.split("/")[1]?.sp
  * first bytes. The type a record keeps is only shown: it came with the record from a browser.
  */
 export function fileType(stored: StoredFile): string {
-  return KINDS[stored.file.split(".").at(-1) ?? ""]?.type ?? "application/octet-stream";
+  const ext = stored.file.split(".").at(-1) ?? "";
+  return (KINDS[ext] ?? SOUNDS[ext])?.type ?? "application/octet-stream";
 }
 
 /**
@@ -651,50 +710,125 @@ export function cacheControl(
   tag: string,
   everyone: boolean,
   shared: boolean,
+  windowed = false,
 ): string {
+  // A record on show only between two times: kept by nobody, so after "until" it is asked for
+  // again and refused (docs/design/show-window.md §4).
+  if (windowed) return "private, no-store";
   return everyone && shared && `"${new URL(request.url).searchParams.get("v")}"` === tag
     ? "public, max-age=86400, immutable"
     : "private, no-cache";
+}
+
+/** How many bytes a stored picture or document has; undefined when it is gone or is no such name. */
+function sizeOf(kind: "picture" | "file", file: string): number | undefined {
+  if (!(kind === "picture" ? PICTURE_FILE : STORED_FILE).test(file)) return undefined;
+  return statSync(storedPath(file), { throwIfNoEntry: false })?.size;
+}
+
+/** The bytes of a file from `from` up to `to` (not with it), or undefined when it is gone. */
+function readPart(path: string, from: number, to: number): Uint8Array<ArrayBuffer> | undefined {
+  let file: number;
+  try {
+    file = openSync(path, "r");
+  } catch {
+    return undefined;
+  }
+  try {
+    const part = new Uint8Array(to - from);
+    for (let at = 0; at < part.length; ) {
+      const read = readSync(file, part, at, part.length - at, from + at);
+      if (!read) return undefined;
+      at += read;
+    }
+    return part;
+  } finally {
+    closeSync(file);
+  }
+}
+
+/**
+ * The part of a file of `size` bytes a request asks for: from where up to where. The whole file
+ * (undefined) for no range, several, one that cannot be read, or one of another version
+ * (If-Range); "none" when the file has no such bytes.
+ */
+export function askedPart(
+  request: Request,
+  size: number,
+  tag: string,
+): { from: number; to: number } | "none" | undefined {
+  const asked = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get("range")?.trim() ?? "");
+  const known = request.headers.get("if-range");
+  if (request.method !== "GET" || !asked || (known !== null && known !== tag)) return undefined;
+  const [, first, last] = asked as unknown as [string, string, string];
+  if (!first && !last) return undefined;
+  // "-500" is the last 500 bytes.
+  if (!first)
+    return Number(last) && size ? { from: Math.max(0, size - Number(last)), to: size } : "none";
+  if (last && Number(last) < Number(first)) return undefined;
+  if (Number(first) >= size) return "none";
+  return { from: Number(first), to: last ? Math.min(size, Number(last) + 1) : size };
 }
 
 /**
  * A record's stored picture or document as the file routes send it, or "Not found": kept for a
  * day when anyone may read the model and the address carries the content's tag; otherwise asked
  * again each time (no-cache, with its ETag: a short 304 when it has not changed), so a replaced or
- * removed file, or one after a sign-out or access taken away, is no longer shown.
+ * removed file, or one after a sign-out or access taken away, is no longer shown. A part of it
+ * (Range) is sent alone, so a sound can be jumped in and a broken download taken up again: the
+ * route has looked the record up for this viewer first, for a part as for the whole.
  */
 export function uploadResponse(
   request: Request,
   kind: "picture" | "file",
   stored: unknown,
   everyone: boolean,
+  windowed = false,
 ): Response {
   let found = stored as (Picture & StoredFile) | null | undefined;
   // ?w= asks for a smaller copy: only one of PICTURE_WIDTHS, and only one the picture lists; the
   // picture itself where it has none (an older picture, a copy gone missing).
   const width = new URL(request.url).searchParams.get("w");
-  let copyBytes: Buffer | undefined;
   if (width !== null) {
     if (kind !== "picture" || !PICTURE_WIDTHS.some((n) => String(n) === width))
       return new Response("No such width", { status: 400 });
     const copy = found?.smaller?.find((s) => String(s.width) === width);
-    copyBytes =
-      found && typeof copy?.file === "string"
-        ? readPicture({ ...found, file: copy.file })
-        : undefined;
-    if (found && copy && copyBytes) found = { ...found, file: copy.file };
+    if (found && typeof copy?.file === "string" && sizeOf(kind, copy.file) !== undefined)
+      found = { ...found, file: copy.file };
   }
-  const bytes = copyBytes ?? (found && (kind === "picture" ? readPicture(found) : readFile(found)));
-  if (!found || !bytes) return new Response("Not found", { status: 404 });
+  const size = found ? sizeOf(kind, found.file) : undefined;
+  // A windowed record out of its window reads as no record: that answer is kept by nobody either, so
+  // the file shows as soon as its window opens.
+  const missing = () =>
+    new Response("Not found", {
+      status: 404,
+      ...(windowed ? { headers: { "Cache-Control": "private, no-store" } } : {}),
+    });
+  if (!found || size === undefined) return missing();
   const tag = kind === "picture" ? pictureTag(found) : fileTag(found);
   const headers = {
     ...(kind === "picture"
       ? { "Content-Type": "image/webp", "X-Content-Type-Options": "nosniff" }
       : fileHeaders(found)),
-    "Cache-Control": cacheControl(request, tag, everyone, ownDataDir() === dataDir),
+    "Cache-Control": cacheControl(request, tag, everyone, ownDataDir() === dataDir, windowed),
     ETag: tag,
+    "Accept-Ranges": "bytes",
   };
   if (request.headers.get("if-none-match") === tag)
     return new Response(null, { status: 304, headers });
-  return new Response(new Uint8Array(bytes), { headers });
+  const part = askedPart(request, size, tag);
+  if (part === "none")
+    return new Response("No such part", {
+      status: 416,
+      headers: { "Content-Range": `bytes */${size}`, "Cache-Control": "private, no-store" },
+    });
+  const { from, to } = part ?? { from: 0, to: size };
+  const sent = {
+    ...headers,
+    "Content-Length": String(to - from),
+    ...(part ? { "Content-Range": `bytes ${from}-${to - 1}/${size}` } : {}),
+  };
+  if (request.method === "HEAD") return new Response(null, { headers: sent });
+  const bytes = readPart(storedPath(found.file), from, to);
+  return bytes ? new Response(bytes, { status: part ? 206 : 200, headers: sent }) : missing();
 }

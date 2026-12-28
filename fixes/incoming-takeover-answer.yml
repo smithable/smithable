@@ -1,0 +1,8 @@
+id: incoming-takeover-answer
+title: An incoming call taken over by a later retry, or a mail reply whose thread changed meanwhile, was refused with 422 instead of being asked to come back.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none

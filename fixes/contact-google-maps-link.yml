@@ -1,0 +1,9 @@
+id: contact-google-maps-link
+title: The contact section's address link did not say it opens Google Maps, and went away when a map was shown.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx, src/kit/words/en.ts, src/kit/words/sv.ts]
+  features: [section:contact]
+migration: none

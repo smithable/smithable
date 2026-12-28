@@ -1,13 +1,26 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Provider } from "@smithable/ai";
+import {
+  CutOffAnswerError,
+  DeclinedAnswerError,
+  draftProjectByOperations,
+  FailedAnswerError,
+  PausedError,
+  type Provider,
+  pickPictures,
+  type Usage,
+} from "@smithable/ai";
 import { type SpecIR, YamlEditor } from "@smithable/core";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { cardFiles } from "./card.js";
+import { generationBudget } from "./generation-budget.js";
 import { extractImageContexts } from "./image-context.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { tempDir } from "./test-dir.js";
+import { repairWebsiteCopy } from "./website-copy.js";
 import { prepareWebsiteContext, websitePictures } from "./website-generation.js";
 import { digest, parseWebsiteInput } from "./website-input.js";
 
@@ -104,9 +117,33 @@ test("website pictures remove unprovenanced logos and use an explicit neutral pl
     factualPhotoReview: false,
     concept: false,
   });
-  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]);
+  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]) as {
+    pages: { home: { hero: Record<string, unknown>; gallery: { items: unknown[] } } };
+  };
   expect(JSON.stringify(text)).not.toContain("invented");
-  expect(JSON.stringify(text)).toContain("Image placeholder");
+  // The gallery is nothing without a picture and takes the placeholder; the hero is its text.
+  expect(JSON.stringify(text.pages.home.gallery)).toContain("Image placeholder");
+  expect(text.pages.home.hero).toEqual({
+    title: "Harbour",
+    eyebrow: "People and contact details are samples",
+  });
+});
+test("a hero with no picture of the business or of its subject stays plain: no placeholder, its text and the sample notice kept (T3205)", async () => {
+  const context = await prepareWebsiteContext(input(), false, [], () => {}),
+    content = files();
+  const heroOnly = {
+    pages: [
+      { id: "home", pattern: { kind: "landing", sections: [{ kind: "hero", name: "hero" }] } },
+    ],
+  } as SpecIR;
+  const selected = await websitePictures({ context, files: content, ir: heroOnly, io });
+  expect(selected).toEqual({ pictures: [], assets: [] });
+  const text = new YamlEditor(content["smithable.content.yml"] ?? "").get([]);
+  expect(text).toEqual({
+    pages: {
+      home: { hero: { title: "Harbour", eyebrow: "People and contact details are samples" } },
+    },
+  });
 });
 test("a CC0 library photograph remains a visibly labelled concept requiring factual review", async () => {
   library.pictures = [
@@ -266,6 +303,24 @@ test("every model boundary replaces known source identifiers in keys, repairs an
   expect(JSON.stringify(content)).not.toContain("maps.google");
   expect(files["smithable.website.json"]).toContain("sampleFields");
   expect(files["smithable.website.json"]).not.toContain("Jane Doe");
+  const footer = replaceWebsitePersonalFiles(
+    {
+      "smithable.content.yml":
+        "pages:\n  home:\n    footer:\n      items:\n        - title: Write to us\n          link: mailto:a@example.test\n        - title: Call\n          link: tel:+3581812345\n        - title: About\n          link: /about\n",
+    },
+    context,
+  );
+  // A scrubbed contact link would be a bare "#", which the content refuses: the item keeps its
+  // text and loses the link (T2629).
+  expect(new YamlEditor(footer["smithable.content.yml"] ?? "").get([])).toEqual({
+    pages: {
+      home: {
+        footer: {
+          items: [{ title: "Write to us" }, { title: "Call" }, { title: "About", link: "/about" }],
+        },
+      },
+    },
+  });
 });
 
 test("fallback instructions are sanitized and full mode actually includes instructed source prose", async () => {
@@ -470,6 +525,111 @@ test("pure compiler provenance rejects identity injected into compiler, custom a
     'export const person="Jane Doe";',
   );
   injected("public/person.html", "<p>A page</p>", "<p>Jane Doe</p>");
+});
+
+test("exact compiler output: the engine's own words pass, a lone name in a label stops (T3660)", async () => {
+  const {
+    programHasPersonalText,
+    replaceWebsitePersonalArtifacts,
+    replaceWebsitePersonalFiles,
+    withoutFixedWords,
+  } = await import("./website-generation.js");
+  const { personalReplacer } = await import("./website-personal-files.js");
+  const { loadSpec } = await import("./validate.js");
+  const { generateApp } = await import("@smithable/adapter-tanstack");
+  // "Test" as a person's name, as a site's menu word became one: the engine's package.json says
+  // "playwright test". Torvald is a person the app may be about.
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"Torvald Lindgren"},{"@type":"Person","name":"Theory Test"}]</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  for (const name of ["Torvald Lindgren", "Theory Test"])
+    expect(context.personalMap.entries.some((entry) => entry.original === name)).toBe(true);
+  const plain = {
+    model: "Service",
+    field: "note",
+    choice: "open",
+    page: "services",
+    role: "helper",
+    action: "finish",
+    description: "A shop.",
+  };
+  const check = (change: Partial<typeof plain>, added = "") => {
+    const v = { ...plain, ...change };
+    const dir = tempDir("website-exact-");
+    mkdirSync(join(dir, "public"));
+    const cleaned = replaceWebsitePersonalFiles(
+      {
+        "smithable.yml": `smithable: 0.1
+app: { name: Shop, description: ${v.description} }
+models:
+  ${v.model}:
+    fields: { name: string!, ${v.field}: string, state: ${v.choice} | closed }
+actions:
+  ${v.action}: { on: ${v.model}, set: { state: closed } }
+pages:
+  ${v.page}: { crud: ${v.model} }
+`,
+        "smithable.auth.yml": `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+admins: [boss@example.com]
+roles:
+  ${v.role}: { pages: [${v.page}] }
+`,
+      },
+      context,
+    );
+    const write = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    for (const [file, text] of Object.entries(cleaned)) write(file, text);
+    const { ir, auth, content, ux } = loadSpec(dir, io);
+    if (!ir || !auth) throw new Error("fixture spec invalid");
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    const files = generateApp(ir, {
+      ...engineRecord,
+      auth,
+      cardFiles: cardFiles(dir, content ?? {}),
+      ...(content ? { content } : {}),
+      ...(ux ? { ux } : {}),
+    });
+    for (const file of files)
+      write(file.path, file.path === "package.json" ? file.content + added : file.content);
+    const source = readFileSync(join(dir, "package.json"), "utf8");
+    if (!added) expect(source).toContain("playwright test");
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    return cleaned["smithable.yml"];
+  };
+  expect(() => check({})).not.toThrow();
+  // Full names and contact details stop even where no input holds a word of them.
+  const replace = personalReplacer(context.personalMap);
+  const fixed = withoutFixedWords("shop service", context.personalMap);
+  const stops = (text: string) =>
+    programHasPersonalText(`export const a = ${JSON.stringify(text)};`, "src/a.ts", replace, fixed);
+  for (const text of ["playwright test", "Torvald"]) expect(stops(text), text).toBe(false);
+  for (const text of ["Ask Torvald Lindgren", "Theory Test", "a@example.test", "+3581812345"])
+    expect(stops(text), text).toBe(true);
+  // The same words in a file that is not the compiler's, byte for byte, are read strictly.
+  expect(() => check({}, "\n")).toThrow("source contact details (package.json)");
+  // Visible text loses the name before anything is compiled.
+  expect(check({ description: "Ask Torvald for help." })).not.toContain("Torvald");
+  for (const label of [
+    { model: "Torvald" },
+    { field: "torvald" },
+    { choice: "torvald" },
+    { page: "torvald" },
+    { role: "torvald" },
+    { action: "torvald" },
+  ])
+    expect(() => check(label), JSON.stringify(label)).toThrow("source contact details");
+  // The engine's word stops too once the app uses it: which of the two a string holds is not known.
+  expect(() => check({ page: "test" })).toThrow("source contact details");
 });
 
 test("JSON sample records remain valid JSON and all embedded contact actions are inert", async () => {
@@ -971,10 +1131,119 @@ test("new picture content can populate a comment-only YAML document", async () =
   await websitePictures({ context, files: content, ir, io, allowLibrary: false });
   const editor = new YamlEditor(content["smithable.content.yml"]);
   expect(editor.get(["smithableContent"])).toBe(0.1);
-  expect(editor.get(["pages", "home", "hero", "image", "src"])).toMatch(
-    /^images\/library\/.+\.png$/,
-  );
+  // The placeholder fills the gallery; the hero takes none (T3205).
+  const home = editor.get(["pages", "home"]) as {
+    hero?: { image?: unknown };
+    gallery: { items: { image: { src: string } }[] };
+  };
+  expect(home.gallery.items[0]?.image.src).toMatch(/^images\/library\/.+\.png$/);
+  expect(home.hero?.image).toBeUndefined();
   expect(content["smithable.content.yml"]).toContain("# Content will be added here");
+});
+
+const until = "2026-12-25T00:00:00Z";
+const cutOffAnswer = {
+  text: '{"operations": [{"op": "setText", "args": {"text": "Jane Doe',
+  model: "fixture",
+  inputTokens: 20,
+  outputTokens: 30,
+  cost: { amount: 0.5, currency: "USD" as const },
+};
+
+test.each([
+  {
+    failure: "a cut-off answer",
+    error: () => new CutOffAnswerError(cutOffAnswer),
+    calls: 2,
+    counted: [50, 50],
+    said: "cut off",
+  },
+  {
+    failure: "a pause",
+    error: () => new PausedError({ reason: "day", until }),
+    calls: 1,
+    counted: [],
+    said: `paused (day) until ${until}`,
+  },
+])(
+  "$failure is retried, counted and said the same with personal details held back",
+  async ({ error, calls, counted, said }) => {
+    const context = await prepareWebsiteContext(input(), false, [], () => {});
+    const { websitePrivateProviders } = await import("./website-generation.js");
+    const draft = async (heldBack: boolean) => {
+      const complete = vi.fn<Provider["complete"]>().mockImplementation(async () => {
+        throw error();
+      });
+      const provider: Provider = {
+        name: "fixture",
+        tier: "local",
+        location: "local",
+        price: { input: 0, output: 0 },
+        complete,
+      };
+      const onCall = vi.fn();
+      const used: number[] = [];
+      const { providers } = generationBudget(
+        heldBack ? websitePrivateProviders([provider], context.personalMap) : [provider],
+        { onCall, onUsage: (usage) => used.push(usage.inputTokens + usage.outputTokens) },
+      );
+      const result = await draftProjectByOperations({ description: "A small shop", providers });
+      return {
+        result,
+        asked: complete.mock.calls.length,
+        attempts: onCall.mock.calls.length,
+        used,
+      };
+    };
+    const heldBack = await draft(true);
+    expect(heldBack).toEqual(await draft(false));
+    expect(heldBack).toMatchObject({ asked: calls, attempts: calls, used: counted });
+    expect(heldBack.result).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining(said),
+    });
+  },
+);
+
+test("a cut-off answer and a pause pass on their numbers and time, never their text", async () => {
+  const context = await prepareWebsiteContext(
+    input('<meta property="og:site_name" content="Jane Doe">'),
+    false,
+    [],
+    () => {},
+  );
+  const { websitePrivateProviders } = await import("./website-generation.js");
+  const thrownFor = async (error: Error) => {
+    const provider: Provider = {
+      name: "fixture",
+      tier: "local",
+      location: "local",
+      price: { input: 0, output: 0 },
+      complete: async () => {
+        throw Object.assign(error, { cause: "Jane Doe" });
+      },
+    };
+    const wrapped = websitePrivateProviders([provider], context.personalMap)[0];
+    if (!wrapped) throw new Error("fixture provider missing");
+    const thrown = await wrapped
+      .complete({ system: "Return JSON", user: "Use samples", schema: {} })
+      .catch((error) => error);
+    expect(thrown).not.toBe(error);
+    expect(thrown.cause).toBeUndefined();
+    expect(`${thrown.stack} ${JSON.stringify(thrown)}`).not.toContain("Jane");
+    return thrown;
+  };
+
+  const cutOff = await thrownFor(new CutOffAnswerError(cutOffAnswer));
+  expect(cutOff).toBeInstanceOf(CutOffAnswerError);
+  expect(cutOff.completion).toEqual({ ...cutOffAnswer, text: "" });
+
+  const paused = await thrownFor(
+    new PausedError({ reason: "month", until: "25 Dec 2026 00:00 GMT (Jane Doe)" }),
+  );
+  expect(paused).toBeInstanceOf(PausedError);
+  expect(paused.paused.reason).toBe("month");
+  expect(Date.parse(paused.paused.until)).toBe(Date.parse(until));
 });
 
 test("provider error codes cannot retain detected source values", async () => {
@@ -1264,4 +1533,342 @@ test("UX reference arrays are schema-anchored rather than matching page ids or n
   expect(value.get(["pages", "status", "table", "columns", "0"])).toBe("Anna");
   expect(value.get(["pages", "status", "form", "sections", "0", "fields", "0"])).toBe("Anna");
   expect(value.get(["pages", "orders", "record", "detail", "0"])).toBe("Anna");
+});
+
+test("a migration snapshot's built-in index names are names, not people (T2561)", async () => {
+  // The sign-in tables' index names are fixed literals (table_column_idx); a source person whose
+  // name is one of their words must not stop the build. A contact value there still does.
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Verification Holt"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  expect(context.personalMap.entries.some((e) => e.original === "Verification Holt")).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-snapshot-");
+  mkdirSync(join(dir, "drizzle/meta"), { recursive: true });
+  const snapshot = (index: string) =>
+    `${JSON.stringify({ tables: { verification: { indexes: { [index]: { name: index } } } } })}\n`;
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    snapshot("verification_identifier_idx"),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  // Each detail alone in a value under a neutral key still stops it.
+  for (const value of ["a@example.test", "Verification Holt", "Holt", "holt", "+3581812345"]) {
+    writeFileSync(
+      join(dir, "drizzle/meta/0000_snapshot.json"),
+      `${JSON.stringify({ tables: { t: { comment: value } } })}\n`,
+    );
+    expect(() => replaceWebsitePersonalArtifacts(dir, context), value).toThrow(
+      "source contact details",
+    );
+  }
+  // A column named for the word is code; the same word under name inside its default is text.
+  const column = (extra: object) =>
+    `${JSON.stringify({ tables: { holt: { name: "holt", columns: { holt: { name: "holt", type: "text", ...extra } } } } })}\n`;
+  writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), column({}));
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    column({ default: { name: "holt" } }),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+  // Names by the kind of object: a check's name is code, its expression text; an index has no
+  // tableTo, so the word there is text.
+  const under = (kind: string, fields: object) =>
+    `${JSON.stringify({ tables: { t: { [kind]: { x: fields } } } })}\n`;
+  writeFileSync(
+    join(dir, "drizzle/meta/0000_snapshot.json"),
+    under("checkConstraints", { name: "holt" }),
+  );
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  for (const [kind, fields] of [
+    ["checkConstraints", { value: "holt" }],
+    ["indexes", { tableTo: "holt" }],
+  ] as const) {
+    writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), under(kind, fields));
+    expect(() => replaceWebsitePersonalArtifacts(dir, context), kind).toThrow(
+      "source contact details",
+    );
+  }
+  // Only Drizzle's own snapshots hold identifiers: another JSON file under drizzle/ is text.
+  rmSync(join(dir, "drizzle/meta/0000_snapshot.json"));
+  writeFileSync(join(dir, "drizzle/notes.json"), `${JSON.stringify({ name: "holt" })}\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});
+
+test("an engine template written as it is holds no source person (T2561)", async () => {
+  // server.mjs is the kit's own fixed text: a source person whose name is one of its words
+  // (here a header's) must not stop the build. The same name in an app's own file still does.
+  const { kitSources } = await import("@smithable/adapter-tanstack");
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Webp Content"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  expect(context.personalMap.entries.some((e) => e.original === "Webp Content")).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-template-");
+  const server = kitSources["server.mjs"] as string;
+  writeFileSync(join(dir, "server.mjs"), server);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  // An edited kit file is read whole again, its header too: it stops the build.
+  writeFileSync(join(dir, "server.mjs"), `${server}const owner = "nobody";\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+  // An app's own file stops on the name alone, and passes without it.
+  writeFileSync(join(dir, "server.mjs"), server);
+  writeFileSync(join(dir, "owner.mjs"), 'export const owner = "nobody";\n');
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "owner.mjs"), 'export const owner = "Webp Content";\n');
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});
+
+test("a starter in src/custom/ written as Smithable wrote it holds no source person (T2561)", async () => {
+  // The hooks stub's example (an Order, sales@example.com) is the engine's fixed text, the same
+  // in every app; once edited it is the project's own and is read whole.
+  const { starterSources } = await import("@smithable/adapter-tanstack");
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Order Sales","email":"sales@example.com"}</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  const dir = tempDir("website-starter-");
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  const stub = starterSources()["src/custom/hooks.ts"] as string;
+  writeFileSync(join(dir, "src/custom/hooks.ts"), stub);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).not.toThrow();
+  writeFileSync(join(dir, "src/custom/hooks.ts"), `${stub}// edited\n`);
+  expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
+});
+
+test("a missed trade picture is reported, and a second landing can still show its media block", async () => {
+  const context = await prepareWebsiteContext(input(), false, [], () => {});
+  const content = files();
+  const messages: string[] = [];
+  const pages = {
+    pages: [
+      ir.pages[0],
+      {
+        id: "work",
+        pattern: { kind: "landing", sections: [{ kind: "mediaText", name: "story" }] },
+      },
+    ],
+  } as SpecIR;
+  await websitePictures({
+    context,
+    files: content,
+    ir: pages,
+    io: { ...io, out: (text) => messages.push(text) },
+  });
+  expect(messages.join("")).toContain("no usable hero picture");
+  const editor = new YamlEditor(content["smithable.content.yml"] ?? "");
+  expect(editor.get(["pages", "work", "story", "image", "src"])).toMatch(/^images\/library\//);
+});
+
+test("observed trades choose a subject and ties leave it open", async () => {
+  const { tradeSubject } = await import("./website-pictures.js");
+  const context = await prepareWebsiteContext(input(), false, [], () => {});
+  const fact = (value: string) => ({
+    value,
+    kind: "service" as const,
+    basis: "observed" as const,
+    evidence: { page: "p1", element: "h2", text: value },
+  });
+  context.input.facts.fields = [fact("Plumbing")];
+  expect(tradeSubject(context)).toContain("plumber");
+  context.input.facts.fields.push(fact("Carpentry"));
+  expect(tradeSubject(context)).toBeUndefined();
+});
+
+test("navigation can identify an offering without a service list, while Home cannot pick an interior", async () => {
+  const site = input(
+    '<meta property="og:site_name" content="First Light"><nav><a href="/">Home</a><a href="/beans">Coffee</a></nav>',
+  );
+  const context = await prepareWebsiteContext(site, false, [], () => {});
+  expect(context.heroSubject).toBe("Coffee");
+  const entries = ["home", "coffee"].map((tag) => ({
+    id: tag,
+    kind: "hero",
+    alt: tag,
+    url: `https://pictures.example/${tag}`,
+    tags: [tag],
+  }));
+  expect(
+    pickPictures(entries, { description: "home", heroSubject: context.heroSubject }).hero?.id,
+  ).toBe("coffee");
+  expect(
+    (
+      await prepareWebsiteContext(
+        { ...site, options: { contentMode: "full" } },
+        false,
+        [],
+        () => {},
+      )
+    ).heroSubject,
+  ).toBeUndefined();
+});
+
+test("an explicit offering takes precedence over incidental navigation", async () => {
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="First Light"><nav><a href="/blog">Garden</a></nav><section><h2>Services</h2><h3>Bicycle repair</h3></section>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  expect(context.heroSubject).toBe("Bicycle repair");
+  const { tradeSubject } = await import("./website-pictures.js");
+  expect(tradeSubject(context)).toBe("Bicycle repair");
+});
+
+test("a drafted app's own names are checked before the paid steps; text, content and the app's name are left to later (T3679)", async () => {
+  const { draftedIdentityProblem, replaceWebsitePersonalFiles } = await import(
+    "./website-generation.js"
+  );
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"Torvald Lindgren"}]</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  const drafted = (model: string, more: { description?: string; content?: string } = {}) =>
+    replaceWebsitePersonalFiles(
+      {
+        "smithable.yml": `smithable: 0.1
+app: { name: Jane Doe, description: ${more.description ?? "A shop."} }
+models:
+  ${model}:
+    fields: { name: string!, note: string }
+pages:
+  services: { crud: ${model} }
+`,
+        "smithable.auth.yml":
+          "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [a@example.test]\n",
+        ...(more.content ? { "smithable.content.yml": more.content } : {}),
+      },
+      context,
+    );
+  const said = draftedIdentityProblem(drafted("Torvald"), context);
+  expect(said).toMatch(/^The drafted app names a kind of record/);
+  // Nothing of the source is in what is said.
+  expect(said).not.toMatch(/Torvald|Lindgren|Jane|example\.test/i);
+  // What the steps after the draft add (a label for the record in the content, example records)
+  // hides none of it: the build's last check stops the whole app too.
+  const whole = tempDir("website-draft-whole-");
+  mkdirSync(join(whole, "public"));
+  const later = {
+    ...drafted("Torvald"),
+    "smithable.content.yml":
+      "smithableContent: 0.1\nmodels: { Torvald: { label: Booking, pluralLabel: Bookings } }\n",
+    "samples/Torvald.json": JSON.stringify([{ name: "Frame order" }]),
+  };
+  for (const [file, text] of Object.entries(later)) {
+    mkdirSync(dirname(join(whole, file)), { recursive: true });
+    writeFileSync(join(whole, file), text);
+  }
+  const { loadSpec } = await import("./validate.js");
+  const { generateApp } = await import("@smithable/adapter-tanstack");
+  const loaded = loadSpec(whole, io);
+  if (!loaded.ir || !loaded.auth || !loaded.content) throw new Error("fixture spec invalid");
+  const written: string[] = [];
+  for (const file of generateApp(loaded.ir, {
+    ...engineRecord,
+    auth: loaded.auth,
+    cardFiles: cardFiles(whole, loaded.content),
+    content: loaded.content,
+    ...(loaded.samples ? { samples: loaded.samples } : {}),
+  })) {
+    mkdirSync(dirname(join(whole, file.path)), { recursive: true });
+    writeFileSync(join(whole, file.path), file.content);
+    written.push(file.content);
+  }
+  // The label is in the app, and the model's own name is still in its code.
+  expect(written.some((text) => text.includes("Bookings"))).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  expect(() => replaceWebsitePersonalArtifacts(whole, context, true)).toThrow(
+    "source contact details",
+  );
+  // The same app under an ordinary name goes on; so does the person's name in its visible text,
+  // which the draft's own pass replaced, its typed name, and its administrator's address, which a
+  // later step sets.
+  expect(draftedIdentityProblem(drafted("Service"), context)).toBeUndefined();
+  expect(
+    draftedIdentityProblem(drafted("Service", { description: "Ask Torvald for help." }), context),
+  ).toBeUndefined();
+  // Content is rewritten after (copy repair, pictures): the build's last check reads it.
+  expect(
+    draftedIdentityProblem(
+      drafted("Service", { content: "smithableContent: 0.1\napp: { tagline: Torvald }\n" }),
+      context,
+    ),
+  ).toBeUndefined();
+  // A draft that does not load, and a full import, are the other checks' to say.
+  expect(draftedIdentityProblem({ "smithable.yml": "smithable: 0.1\nmodels: [" }, context)).toBe(
+    undefined,
+  );
+  expect(
+    draftedIdentityProblem(drafted("Torvald"), { ...context, contentMode: "full" }),
+  ).toBeUndefined();
+});
+
+test.each([
+  ["an answer", undefined],
+  ["a cut-off answer", new CutOffAnswerError(cutOffAnswer)],
+  ["a failed run", new FailedAnswerError("Jane Doe", "Jane Doe", cutOffAnswer, true)],
+  ["a refusal", new DeclinedAnswerError(cutOffAnswer)],
+])("%s to a website's own calls is in the receipt, without its text", async (_, error) => {
+  const provider: Provider = {
+    name: "fixture",
+    tier: "local",
+    location: "local",
+    complete: async () => {
+      if (error) throw error;
+      return { ...cutOffAnswer, text: "{}" };
+    },
+  };
+  const { websitePrivateProviders } = await import("./website-generation.js");
+  const receipt: Usage[] = [];
+  const { personalMap } = await prepareWebsiteContext(input(), false, [], () => {});
+  const { providers } = generationBudget(websitePrivateProviders([provider], personalMap), {
+    onUsage: (used) => receipt.push(used),
+  });
+  const used = { model: "fixture", inputTokens: 20, outputTokens: 30, cost: 0.5, currency: "USD" };
+
+  const context: Usage[] = [];
+  await prepareWebsiteContext(input(), true, providers, () => {}, "", false, [], context);
+  expect(context).toMatchObject([used]);
+  expect(receipt).toEqual(context);
+
+  const copied = "These ten very familiar words are copied from our website.";
+  const copy: Usage[] = [];
+  await repairWebsiteCopy(
+    { "smithable.content.yml": JSON.stringify({ pages: { home: { body: copied } } }) },
+    { version: 1, pages: [{ id: "p1", text: copied, sha256: digest(copied) }] },
+    "Facts",
+    providers,
+    () => {},
+    copy,
+  );
+  expect(copy).toMatchObject([used]);
+  expect(receipt).toEqual([...context, ...copy]);
+  if (!error) return;
+  const thrown = await providers[0]
+    ?.complete({ system: "", user: "", schema: {} })
+    .catch((said) => said);
+  expect(thrown).toBeInstanceOf(error.constructor);
+  expect(`${thrown.stack} ${JSON.stringify(thrown)}`).not.toContain("Jane");
 });

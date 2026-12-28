@@ -1,0 +1,8 @@
+id: own-checks-pass
+title: A correct app could fail its own type check or access tests, and one without sign-in and trash did not build when its list merges records or runs a custom action on them.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:actions, field:reference]
+migration: none

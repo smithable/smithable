@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { receipt } from "./receipt.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
 
 export function stubPictureCatalogue(context) {
@@ -20,11 +21,17 @@ function operations(page) {
   return sent;
 }
 
+/** These cases exercise the presentation-first order for browsers that completed welcome. */
+export async function skipVoiceWelcome(target) {
+  await target.addInitScript(() => localStorage.setItem("smithable:voice-welcome", "previous app"));
+}
+
 /**
  * The app as made, whatever ran on it before (T1163): Studio reads it from the project, so the
  * picker opens as for a new app. For checks on a project that earlier checks have changed.
  */
 export async function asNewApp(target) {
+  await skipVoiceWelcome(target);
   await target.route("**/api/project", async (route) => {
     // A request still in flight when Studio stops (the checks' end) is reset: that page is done
     // with, and an uncaught rejection here would end the whole check. The page then sees only
@@ -54,12 +61,28 @@ export async function asNewApp(target) {
 }
 
 /**
+ * A new app opens on Smith's overlay, and the first look picker comes once it is closed
+ * (T2465). For a check about the picker alone: skip the overlay when it comes first.
+ */
+export async function pastOverlay(page) {
+  const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+  const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
+  await overlay.or(picker).first().waitFor();
+  if (await overlay.count()) {
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
+  }
+}
+
+/**
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
-async function checkPickerAlone(browser, base) {
+async function checkPickerAlone(browser, base, shot, phone = false) {
   // Docked Smith, and No code as a third window.
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const viewport = phone ? { width: 390, height: 700 } : { width: 1366, height: 900 };
+  const context = await browser.newContext({ viewport });
   await stubPictureCatalogue(context);
   await asNewApp(context);
   await context.addInitScript(() =>
@@ -73,11 +96,37 @@ async function checkPickerAlone(browser, base) {
     page.locator("[data-window]:visible").evaluateAll((all) => all.map((w) => w.dataset.window));
   try {
     await page.goto(base);
+    await pastOverlay(page);
     const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
     await page.locator("[data-guide-view]").waitFor();
-    assert.deepEqual(await windows(), [], "windows beside the open picker");
+    if (phone) {
+      // The swipe row keeps the other windows mounted offscreen. Wait for the preview's slot
+      // and rule out any visible pixels from another window.
+      await page.waitForFunction(() => {
+        const preview = document.querySelector("[data-guide-view]");
+        if (!preview) return false;
+        const windows = document.querySelectorAll("[data-window]");
+        return new Promise((resolve) => {
+          const observer = new IntersectionObserver((entries) => {
+            observer.disconnect();
+            // Use the browser's clipped rectangle and compare on the device pixel grid.
+            // The translated row can leave a floating-point sliver at the viewport edge.
+            const pixel = (coordinate) => Math.round(coordinate * window.devicePixelRatio);
+            const visible = entries.filter(
+              ({ intersectionRect: box }) =>
+                pixel(box.right) > pixel(box.left) && pixel(box.bottom) > pixel(box.top),
+            );
+            resolve(visible.length === 1 && visible[0].target === preview);
+          });
+          observer.observe(preview);
+          for (const panel of windows) observer.observe(panel);
+        });
+      });
+    } else {
+      assert.deepEqual(await windows(), [], "windows beside the open picker");
+    }
     const sent = operations(page);
     const tried = page.frameLocator('iframe[title="App preview"]').locator("#sm-theme");
     // By its name: a locator on aria-pressed="false" would move to another card after the click.
@@ -90,20 +139,53 @@ async function checkPickerAlone(browser, base) {
     await other.click();
     assert.equal(await other.getAttribute("aria-pressed"), "true", "the card shows chosen at once");
     await tried.waitFor({ state: "attached" });
-    await page.keyboard.press("Escape");
+    if (phone) await picker.getByRole("button", { name: "Close first look", exact: true }).click();
+    else await page.keyboard.press("Escape");
     await picker.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(sent, [], "a tried or cancelled theme wrote something");
+    if (phone) return;
     await page.locator("[data-window='manual']").waitFor();
     assert.deepEqual((await windows()).sort(), ["manual", "smith"], "windows after the picker");
+    // A change of the look with nothing named opens Look with Smith's line, by rule and with no
+    // model, never "This changes nothing" (T2347).
+    // The guide off: a guide that has started takes no typing.
+    await page.goto(`${base}/?guide=off`);
+    const box = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
+    await box.fill("Change the font");
+    await box.press("Enter");
+    // Smith's line first: it says the request was read as one for the look.
+    await page
+      .getByText("Here is the look: pick a font under Font, or tell me which one.")
+      .first()
+      .waitFor()
+      .catch(async (error) => {
+        const said = await page
+          .locator('[data-window="smith"]')
+          .innerText()
+          .catch(() => "");
+        throw new Error(
+          `no look line after "Change the font"; Smith's window ends: ${said.slice(-400)}`,
+          { cause: error },
+        );
+      });
+    // Look opens: its panel, or the look editor for an app without a look file of its own.
+    await page.locator(".look-panel, dialog.look-editor-dialog[open]").first().waitFor();
+    assert.deepEqual(sent, [], "a look request wrote something");
+  } catch (error) {
+    if (shot) await page.screenshot({ path: shot }).catch(() => {});
+    throw error;
   } finally {
     await context.close();
   }
 }
 
-export async function checkFirstLook(browser, base) {
-  await checkPickerAlone(browser, base);
+/** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
+export async function checkFirstLook(browser, base, shot) {
+  await checkPickerAlone(browser, base, shot);
+  await checkPickerAlone(browser, base, shot, true);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await skipVoiceWelcome(context);
   const page = await context.newPage();
   await stubPictureCatalogue(context);
   const project = () =>
@@ -122,13 +204,14 @@ export async function checkFirstLook(browser, base) {
     );
   const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
   const panel = page.getByRole("complementary", { name: "Look", exact: true });
-  const waitChoice = async (button, settled = ".first-look") => {
-    const response = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/op" && response.request().method() === "POST",
+  // Only the choice's own operation, not another one Studio sends meanwhile.
+  const waitChoice = async (button, settled = ".first-look", name = "setTheme") => {
+    const { body: result } = await receipt(
+      page,
+      "/api/op",
+      () => button.click(),
+      (sent) => sent?.name === name,
     );
-    await button.click();
-    const result = await (await response).json();
     assert.ok(result.ok, result.output);
     assert.match(result.change, /^[a-f0-9]{40}$/);
     assert.match(result.revision, /^[a-f0-9]{64}$/);
@@ -172,7 +255,35 @@ export async function checkFirstLook(browser, base) {
       await asNewApp(context);
       await page.goto(base);
     }
+    // Smith presents the new app first; the picker waits until the overlay is closed (T2465).
+    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+    await overlay.waitFor();
+    const openedOn = (await project()).revision;
+    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
+    // While Smith presents there is nothing to type or say: no box, mic or call; they come with
+    // the app (T2347).
+    assert.equal(
+      await page.getByRole("textbox", { name: "Describe a change, or ask a question" }).count(),
+      0,
+      "the box shows while Smith presents",
+    );
+    assert.equal(
+      await page.getByRole("button", { name: /^(Start call|Mic: )/ }).count(),
+      0,
+      "the mic or the call shows while Smith presents",
+    );
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
+    // A change while the picker is open (as the build's own later writes, pictures and starter
+    // content, made in T2465's case) moves the revision the page opened on.
+    // Studio reads the project again on the change's event, as it does for any change.
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/project" && r.request().method() === "GET",
+    );
+    const moved = await write("setApp", { timezone: "Europe/Mariehamn" });
+    assert.ok(moved.ok, moved.output);
+    await reread;
     await picker.getByText("Hi, I’m Smith. Let’s give your app a look.", { exact: true }).waitFor();
     await picker.getByRole("heading", { name: "Which look feels right?", exact: true }).waitFor();
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
@@ -187,11 +298,68 @@ export async function checkFirstLook(browser, base) {
     await alternative.click();
     await picker.getByRole("button", { name: alternativeName, pressed: true }).waitFor();
     assert.deepEqual(sent, [], "a tried theme wrote something");
-    await picker.getByRole("button", { name: "Keep this look", exact: true }).click();
+    // The app changed while the picker waited, so the revision moved: Keep
+    // sends the moved one, never the one the page opened on, and is accepted (T2465's 409).
+    const now = (await project()).revision;
+    assert.notEqual(now, openedOn, "the change did not move the revision: nothing is proved");
+    await tried.waitFor({ state: "attached" });
+    await page.evaluate(() => {
+      const current = document.querySelector('iframe[title="App preview"]');
+      const status = "Updating the preview…";
+      window.keepPreview = { current, dimmed: false, updating: false };
+      const observer = new MutationObserver(() => {
+        const previous = document.querySelector('iframe[title="Previous preview"]');
+        const updating = [...document.querySelectorAll('[role="status"]')].some(
+          (node) => node.textContent === status,
+        );
+        window.keepPreview.dimmed ||= previous?.classList.contains("opacity-60") === true;
+        window.keepPreview.updating ||= updating;
+      });
+      observer.observe(document.querySelector('[data-guide="preview"]'), {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+    });
+    let keptRevision;
+    const { status: keptStatus, body: keptResult } = await receipt(
+      page,
+      "/api/op",
+      () => picker.getByRole("button", { name: "Keep this look", exact: true }).click(),
+      (body) => {
+        if (body?.name !== "setTheme") return false;
+        keptRevision = body.expectedRevision;
+        return true;
+      },
+    );
+    assert.equal(keptRevision, now, "Keep sent a revision older than the app's");
+    assert.equal(keptStatus, 200, `Keep was refused: ${JSON.stringify(keptResult).slice(0, 200)}`);
+    assert.ok(keptResult.ok, keptResult.output);
     await picker.waitFor({ state: "detached" });
+    await page.waitForFunction(
+      () => {
+        const current = document.querySelector('iframe[title="App preview"]');
+        return (
+          current &&
+          current !== window.keepPreview.current &&
+          !document.querySelector('iframe[title="Previous preview"]')
+        );
+      },
+      undefined,
+      { timeout: 45000 },
+    );
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const { dimmed, updating } = window.keepPreview;
+        return { dimmed, updating };
+      }),
+      { dimmed: false, updating: false },
+      "Keep dimmed the preview or displayed a second waiting state",
+    );
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
-    await page.getByRole("dialog", { name: /^Smith presents / }).waitFor();
+    // Keep applied (one setTheme, accepted above): the overlay does not come back after it.
+    assert.equal(await overlay.count(), 0, "Smith's overlay came back after the picker");
     // Look in the toolbar opens the panel beside the preview, independent of the presentation.
     await page.goto(`${base}/?guide=off`);
     const look = page.getByRole("button", { name: "Look", exact: true });
@@ -212,9 +380,36 @@ export async function checkFirstLook(browser, base) {
       "the Look panel covers the preview",
     );
     await applyCard(current);
+    // A density and a font are only tried on, as a theme is (T4161): nothing is sent or written
+    // until Apply, which keeps both in one setTheme (a batch when a setting is put back to the theme's own), one Undo step.
+    const settingOps = operations(page);
+    const beforeSettings = (await project()).files.ux;
     await panel.getByLabel("Density", { exact: true }).selectOption("compact");
+    const fontSelect = panel.getByLabel("Font", { exact: true });
+    const fontChoice = await fontSelect.locator("option").nth(1).getAttribute("value");
+    assert.ok(fontChoice, "Look lists no font to try");
+    await fontSelect.selectOption(fontChoice);
+    await tried.waitFor({ state: "attached" });
+    await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();
+    assert.equal(
+      (await project()).files.ux,
+      beforeSettings,
+      "a tried density or font wrote something",
+    );
+    assert.deepEqual(settingOps, [], "a tried density or font sent an operation");
+    // A color picked and Apply pressed at once still keeps the color (the draft takes it at once).
+    await panel.getByLabel("Brand color", { exact: true }).fill("#336699");
+    await panel.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.match((await project()).files.ux, /density: compact/);
+    const appliedSettings = (await project()).files.ux;
+    assert.match(appliedSettings, /#336699/i, "Apply pressed at once dropped the color");
+    assert.match(appliedSettings, /density: compact/);
+    assert.ok(appliedSettings.includes(fontChoice), "Apply did not keep the font tried on");
+    assert.deepEqual(
+      settingOps,
+      ["setTheme"],
+      "Apply of a density and a font was not one setTheme",
+    );
     // Cancel undoes both, newest first, back to the exact opening bytes.
     await panel.getByRole("button", { name: "Cancel", exact: true }).click();
     await panel.waitFor({ state: "detached" });
@@ -227,7 +422,7 @@ export async function checkFirstLook(browser, base) {
     await look.click();
     await applyCard(current);
     const chosen = await project();
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     assert.equal((await project()).files.ux, chosen.files.ux, "Close did not keep the change");
     // A theme only tried on is applied by Close, one setTheme (one Undo away), and comes off.
@@ -235,7 +430,8 @@ export async function checkFirstLook(browser, base) {
     await panel.getByRole("button", { name: alternativeName, exact: true }).click();
     await tried.waitFor({ state: "attached" });
     const closing = operations(page);
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByText("Closing keeps changes.", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(closing, ["setTheme"], "Close made other changes than one setTheme");
@@ -277,11 +473,16 @@ export async function checkFirstLook(browser, base) {
     await sheet.waitFor();
     const box = await sheet.boundingBox();
     assert.ok(box && box.y > 250 && box.height < 550, "phone Look is not a lower sheet");
-    // Customize starts the lab from the tried theme; Cancel there undoes Look's changes too.
+    // Customize starts the lab from the tried theme and settings, written by nothing until Save; Cancel there undoes Look's changes too.
     const beforeCustomize = await project();
+    const labOps = operations(page);
     await panel.getByLabel("Density", { exact: true }).selectOption("comfortable");
-    await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.notEqual((await project()).files.ux, beforeCustomize.files.ux);
+    await tried.waitFor({ state: "attached" });
+    assert.equal(
+      (await project()).files.ux,
+      beforeCustomize.files.ux,
+      "a tried density wrote something",
+    );
     await panel
       .getByRole("list", { name: "Themes", exact: true })
       .locator('button[aria-pressed="false"]')
@@ -291,7 +492,26 @@ export async function checkFirstLook(browser, base) {
     await panel.getByRole("button", { name: "Apply", exact: true }).waitFor();
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
-    await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
+    await lab.getByRole("button", { name: "Back to Look", exact: true }).waitFor();
+    // Customize writes nothing: the density tried on waits in the lab as "not saved yet", with the
+    // theme, and the lab's one Apply keeps both as one operation.
+    await lab.getByText(/^Not saved yet: .*density/).waitFor();
+    assert.equal(
+      (await project()).files.ux,
+      beforeCustomize.files.ux,
+      "Customize wrote the density tried on",
+    );
+    assert.equal(
+      (await project()).revision,
+      beforeCustomize.revision,
+      "Customize moved the revision",
+    );
+    assert.deepEqual(labOps, [], "Customize sent an operation");
+    assert.equal(await lab.getByRole("button", { name: "Save them", exact: true }).count(), 0);
+    await lab.getByRole("button", { name: "Apply look", exact: true }).click();
+    await lab.getByText(/^Not saved yet/).waitFor({ state: "detached" });
+    assert.deepEqual(labOps, ["applyTheme"], "the lab's Apply was not one operation");
+    assert.match((await project()).files.ux, /density: comfortable/, "Apply dropped the density");
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     await lab.getByRole("button", { name: "Cancel", exact: true }).click();
     await lab.waitFor({ state: "detached" });

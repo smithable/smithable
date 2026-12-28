@@ -1,0 +1,8 @@
+id: band-error-red
+title: The red of a required mark, an error message or a delete button was the page's, and could not be read on an inverse or a primary band; those bands now have a red of their own.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

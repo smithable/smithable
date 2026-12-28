@@ -17,10 +17,11 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "../ir.js";
-import { capitalize, kebab } from "../naming.js";
+import { article, capitalize, kebab, listed } from "../naming.js";
+import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
+import { called, missingIn, plainly, plainMissingIn } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { checkDocuments, documentSchema, type PendingFrom, readDocument } from "./document.js";
 import {
   checkDefaultFilter,
@@ -44,6 +45,28 @@ const RESERVED_ROUTES = [
   /^\/files(?:\/|$)/,
   /^\/app-card$/,
 ];
+
+/**
+ * The addresses an app has only with a part of the spec in use, each with what stands there. Others
+ * hold them (a link in a mail, a payer on the way back, a service that calls), so ours stay and the
+ * page moves. The one for assistants, /mcp, is the auth file's and checked there.
+ */
+function routesInUse(pages: PageIR[], parsed: Partial<SpecIR>): Map<string, string> {
+  const pays = Boolean(parsed.payments?.length);
+  return new Map([
+    ...(pays
+      ? ([
+          ["/payments", "the list of payments"],
+          ["/payments/fake", "trying out a payment"],
+          ["/p", "the payment links in mails"],
+        ] as const)
+      : []),
+    ...(pages.some((p) => p.document) ? ([["/d", "the documents sent by mail"]] as const) : []),
+    ...(parsed.incoming ?? []).map(
+      ({ name }) => [`/incoming/${name}`, `the incoming call "${name}"`] as const,
+    ),
+  ]);
+}
 
 /** The page kinds proper: `sections` is every page's, and a page of sections alone. */
 const KINDS = PATTERN_KINDS.filter((k) => k !== "sections");
@@ -83,10 +106,12 @@ export const pagesSection: SpecSection<"pages"> = {
     ...pageOperations,
     ...PATTERN_KINDS.flatMap((k) => PAGE_PATTERNS[k].operations ?? []),
   ],
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
     // Each page follows through its pattern: a search, a tile, an onboarding step.
     const notes: string[] = [];
-    for (const page of ir.pages) {
+    for (const page of written.pages) {
+      // The page that has just been removed has nothing left to follow with.
+      if (effect.kind === "remove-page" && page.id === effect.page) continue;
       const followed = patternInfo(page).follow(spec, effect, ir);
       if (followed && "refusal" in followed) return followed;
       if (followed) notes.push(followed.note);
@@ -95,7 +120,7 @@ export const pagesSection: SpecSection<"pages"> = {
   },
   schema: {
     type: "object",
-    description: `The application's pages. Each page has one kind (${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}), sections beside it, or sections alone.`,
+    description: `The application's pages. Each page has one kind (${listed(KINDS, "or")}), sections beside it, or sections alone.`,
     propertyNames: { pattern: NAME_PATTERN.source },
     additionalProperties: {
       type: "object",
@@ -108,7 +133,7 @@ export const pagesSection: SpecSection<"pages"> = {
         route: {
           type: "string",
           pattern: ROUTE_PATTERN.source,
-          description: "Defaults to / plus the page name.",
+          description: "Defaults to / plus the page name in kebab-case.",
         },
         ...Object.fromEntries(PATTERN_KINDS.map((k) => [k, PAGE_PATTERNS[k].schema])),
         actions: {
@@ -157,7 +182,7 @@ export const pagesSection: SpecSection<"pages"> = {
         export: {
           const: false,
           description:
-            "false: the list offers no Export CSV, for a page whose records are to stay in the app. Unsaid, it does.",
+            "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, a list shown as a table has one; one shown as cards never has.",
         },
         import: {
           type: "boolean",
@@ -169,10 +194,14 @@ export const pagesSection: SpecSection<"pages"> = {
             { type: "string" },
             {
               type: "object",
-              required: ["to"],
+              minProperties: 1,
               additionalProperties: false,
               properties: {
-                to: { type: "string", description: "owner, or a user field of the model." },
+                to: {
+                  type: "string",
+                  description:
+                    "owner, or a user field of the model. Unsaid, with keep: the message is only kept, and an outgoing entry tells whom it says.",
+                },
                 keep: {
                   type: "string",
                   description: "A model a copy of each message is stored in.",
@@ -181,7 +210,7 @@ export const pagesSection: SpecSection<"pages"> = {
             },
           ],
           description:
-            "A contact block on the record page that mails the record's owner (or the user a field names): owner, a field, or { to, keep }.",
+            "A contact block on the record page that mails the record's owner (or the user a field names) or keeps the message: owner, a field, { to, keep } or { keep }.",
         },
         document: documentSchema,
         ...textSchema,
@@ -217,6 +246,20 @@ export const pagesSection: SpecSection<"pages"> = {
       }
       pages.push(page);
     }
+    const inUse = routesInUse(pages, parsed);
+    for (const page of pages)
+      for (const route of [page.route, ...patternInfo(page).routes(page.route)]) {
+        const what = inUse.get(route);
+        if (what)
+          ctx.error(
+            keyNodes.get(page.id) ?? node,
+            "reserved-route",
+            `Page "${page.id}" would use the route ${route}, which this app uses itself for ${what}.`,
+            `Give it another "route".`,
+          );
+      }
+    checkForms(ctx, pages, parsed.models ?? []);
+    checkButtonSections(ctx, pages);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);
     // Files that wait for review with no page to approve them would wait for ever.
     const listed = new Set(
@@ -294,7 +337,7 @@ function readPage(
   let offersImport: boolean | undefined;
   let periodNode: ParsedNode | undefined;
   let mine = false;
-  let contact: { to: string; keep?: string; toAt: At; keepAt?: At } | undefined;
+  let contact: ContactRead | undefined;
   for (const { key, value } of known) {
     if (key === "route") {
       const r = readString(ctx, value, `The route of ${where}`);
@@ -313,10 +356,18 @@ function readPage(
     } else if (key === "actions") {
       const listed = readNameList(ctx, value, `the actions of ${where}`);
       for (const { name, at } of listed) {
+        if (actionNodes.has(name)) {
+          ctx.error(
+            at,
+            "duplicate-action",
+            `"${name}" is listed twice in the actions of ${where}.`,
+          );
+          continue;
+        }
         ctx.reference("action", name, at);
         actionNodes.set(name, at);
       }
-      actions = listed.map(({ name }) => name);
+      actions = [...actionNodes.keys()];
     } else if (key === "search") {
       search = readNameList(ctx, value, `the search of ${where}`);
     } else if (key === "filters") {
@@ -346,6 +397,7 @@ function readPage(
       sortable = readNameList(ctx, value, `the sortable fields of ${where}`);
     } else if (key === "import") {
       offersImport = readBoolean(ctx, value, `"import" in ${where}`);
+      if (value) ctx.mark(`import:${id}`, value);
     } else if (key === "mine") {
       const v = readBoolean(ctx, value, `"mine" in ${where}`);
       if (v) mine = true;
@@ -367,7 +419,7 @@ function readPage(
         ctx.error(
           value,
           "invalid-value",
-          `"export" in ${where} can only be false: a list offers Export CSV unless it says so.`,
+          `"export" in ${where} can only be false: a list shown as a table offers Export CSV unless it says so.`,
         );
     } else if (key === "contact") {
       if (isScalar(value) && typeof value.value === "string") {
@@ -380,21 +432,24 @@ function readPage(
         const to = options.find((o) => o.key === "to");
         const keep = options.find((o) => o.key === "keep");
         const toValue = to ? readString(ctx, to.value, `"to" in ${where}`) : undefined;
-        if (!to)
-          ctx.error(value, "missing-key", `${cw} needs "to": owner, or a user field of the model.`);
-        else if (toValue !== undefined) {
-          const keepValue = keep ? readString(ctx, keep.value, `"keep" in ${where}`) : undefined;
+        const keepValue = keep ? readString(ctx, keep.value, `"keep" in ${where}`) : undefined;
+        if (!to && !keep)
+          ctx.error(
+            value,
+            "missing-key",
+            `${cw} needs "to" (owner, or a user field of the model) or "keep" (a model the message is kept in).`,
+          );
+        else if (to ? toValue !== undefined : keepValue !== undefined)
           contact = {
-            to: toValue,
-            toAt: to.value,
+            ...(toValue !== undefined ? { to: toValue } : {}),
+            toAt: (to ?? keep)?.value ?? value,
             ...(keepValue !== undefined ? { keep: keepValue, keepAt: keep?.value } : {}),
           };
-        }
       } else {
         ctx.error(
           value,
           "invalid-value",
-          `"contact" in ${where} is owner, a user field of the model, or { to, keep }.`,
+          `"contact" in ${where} is owner, a user field of the model, { to, keep } or { keep }.`,
         );
       }
     } else if (key === "sections") {
@@ -421,7 +476,7 @@ function readPage(
       ctx.error(
         keyNode,
         "missing-pattern",
-        `${capitalize(where)} needs a kind: ${examples.slice(0, -1).join(", ")} or ${examples.at(-1)}; or "sections" alone.`,
+        `${capitalize(where)} needs a kind: ${listed(examples, "or")}; or "sections" alone.`,
       );
     }
     return undefined;
@@ -454,6 +509,14 @@ function readPage(
         "duplicate-name",
         `${capitalize(where)} already has a part named "${section.name}" (a ${pattern.kind === "dashboard" ? "tile" : "step"}); give the section another name.`,
       );
+    // Beside a kind's own page a part loads nothing of its own (page-sections.md §2).
+    if (pattern.kind !== "sections")
+      for (const section of added.filter((s) => s.kind === "chart"))
+        ctx.error(
+          sectionsNode.keyNode,
+          "invalid-value",
+          `"${section.name}" of ${where} is a chart: charts go on a page of sections or a landing page; beside a ${pattern.kind} page, add the chart to a dashboard.`,
+        );
     if (pattern.kind === "sections" && sections.length === 0)
       ctx.error(
         sectionsNode.keyNode,
@@ -487,7 +550,7 @@ function readPage(
       ctx.error(
         at,
         "invalid-action",
-        `The action "${action.name}" changes a ${action.on}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
+        `The action "${action.name}" changes ${article(action.on)}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
       );
   }
   if (!known.some((e) => e.key === "route") && RESERVED_ROUTES.some((r) => r.test(route))) {
@@ -612,7 +675,9 @@ function checkSearch(
         at,
         "unknown-field",
         `${model} has no field named "${name}" to search ${where} by.`,
-        didYouMean(
+        ...missingIn(
+          model,
+          "field",
           name,
           target.fields.map((f) => f.name),
         ),
@@ -647,17 +712,24 @@ function checkSearch(
 /** What a contact block's mail is made of: the sender's name and address, and the text. */
 const SENT = ["name", "email", "message"];
 
+interface ContactRead {
+  to?: string;
+  keep?: string;
+  toAt: At;
+  keepAt?: At;
+}
+
 /** A page's contact block: who it mails (the owner, or a user field of the model) and where a copy may be kept. */
 function checkContact(
   ctx: ParseContext,
-  contact: { to: string; keep?: string; toAt: At; keepAt?: At },
+  contact: ContactRead,
   model: string,
   parsed: Partial<SpecIR>,
   where: string,
 ): { contact?: PageIR["contact"] } {
   const target = parsed.models?.find((m) => m.name === model);
   if (!target) return {}; // reported as an unknown model
-  if (contact.to !== "owner") {
+  if (contact.to !== undefined && contact.to !== "owner") {
     const field = target.fields.find((f) => f.name === contact.to);
     const toUser =
       field?.type.kind === "relation" && !field.type.many && field.type.model === USER_MODEL;
@@ -668,6 +740,17 @@ function checkContact(
         field
           ? `"${contact.to}" is not a user field of ${model}: a contact block mails the owner, or the user a field like "seller: User" names.`
           : `${model} has no field "${contact.to}": a contact block mails the owner, or the user a field like "seller: User" names.`,
+        undefined,
+        plainly(
+          field
+            ? `${called(field.name)} names no person to write to. Choose the owner, or a field that links to a user.`
+            : plainMissingIn(
+                model,
+                "field",
+                contact.to,
+                target.fields.map((f) => f.name),
+              ),
+        ),
       );
       return {};
     }
@@ -691,7 +774,8 @@ function checkContact(
       );
       return {};
     }
-    // Fields of its own make the block ask the kept model's form; the mail still needs these.
+    // Fields of its own make the block ask the kept model's form; the mail still needs these. With
+    // nobody mailed the kept record is all there is: what it has no field for would be lost.
     const own = kept.fields.some(
       (f) =>
         !f.formula &&
@@ -702,11 +786,13 @@ function checkContact(
         !SENT.includes(f.name),
     );
     const missing = SENT.filter((name) => !kept.fields.some((f) => f.name === name));
-    if (own && missing.length) {
+    if ((own || contact.to === undefined) && missing.length) {
       ctx.error(
         contact.keepAt ?? contact.toAt,
         "invalid-value",
-        `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
+        contact.to === undefined
+          ? `The block mails nobody, so ${contact.keep} is all that keeps the message, and it has no ${missing.join(", ")}: what the sender writes there would be lost.`
+          : `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
         `Add ${missing.map((m) => `"${m}"`).join(", ")} to ${contact.keep}.`,
       );
       return {};
@@ -732,7 +818,7 @@ function checkContact(
     }
     return {
       contact: {
-        to: contact.to,
+        ...(contact.to !== undefined ? { to: contact.to } : {}),
         keep: contact.keep,
         ...(link.length === 1 && link[0] ? { link: link[0].name } : {}),
       },

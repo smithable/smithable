@@ -3,6 +3,9 @@ smithableUx: 0.1
 theme:
   preset: restaurant
 
+# The photo carries the name and the way to the menu; staff sign in at /sign-in.
+header: { bar: false }
+
 pages:
   home:
     sections:
@@ -12,6 +15,6 @@ pages:
   menus:
     table: { columns: [name, kind, startsOn, endsOn, status] }
   dishes:
-    table: { columns: [name, menu, service, section, price, smallPrice] }
+    table: { columns: [name, menu, service, section, price, smallPrice], text: description }
   service-hours:
     table: { columns: [weekday, service, hours] }

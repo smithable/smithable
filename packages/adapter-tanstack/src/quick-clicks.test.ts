@@ -14,6 +14,9 @@ vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" 
 vi.mock("lucide-react", () => ({
   ChevronLeft: "i",
   ChevronRight: "i",
+  ArrowDownWideNarrow: "i",
+  Calendar: "i",
+  ChevronDown: "i",
   SlidersHorizontal: "i",
   X: "i",
 }));
@@ -98,12 +101,15 @@ test("two quick clicks on chips of one filter both count, over the page's defaul
       address = { ...address, ...change(address) };
     },
   });
-  // The chips are drawn by a component of their own inside the filters.
-  const field = found(
-    drawn,
-    (e) => (e.props?.filter as Props | undefined)?.name === "level",
-  )[0] as Element;
-  const chips = found((field.type as Component)(field.props), (e) => e.type === "button");
+  // The chips are drawn by a component of their own, inside the panel of the filter's button.
+  const drawnFrom = (node: unknown) => {
+    const of = found(
+      node,
+      (e) => (e.props?.filter as Props | undefined)?.name === "level",
+    )[0] as Element;
+    return (of.type as Component)(of.props);
+  };
+  const chips = found(drawnFrom(drawnFrom(drawn)), (e) => e.type === "button");
   const click = (at: number) => ((chips[at] as Element).props.onClick as () => void)();
   click(1);
   click(2);

@@ -56,7 +56,8 @@ export type FieldUse =
   | "search"
   | "filter"
   | "sort"
-  | "group";
+  | "group"
+  | "series";
 
 type OneHopUse =
   | "name"
@@ -207,6 +208,15 @@ function eligible(field: FieldIR, use: FieldUse, model: ModelIR, ir: SpecIR): bo
       return sortableBy(field);
     case "group":
       return !field.formula && (field.type.kind === "choice" || scalar(field, "date", "datetime"));
+    case "series":
+      // A chart's second group: a stored choice of the model itself, five values at most; none
+      // is the word that takes a series away, never a field's name there.
+      return (
+        !field.formula &&
+        field.type.kind === "choice" &&
+        field.type.values.length <= 5 &&
+        field.name !== "none"
+      );
     case "name":
       return "part" in readNamePart(field.name, model, ir.models);
   }

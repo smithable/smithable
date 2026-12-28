@@ -3,9 +3,20 @@
 // project's own live in themes/<name>.yml and are checked like the built-ins: every pair of
 // text and background the kit puts together must read. A theme never ships CSS or code.
 import { isScalar, LineCounter, parseDocument } from "yaml";
-import { clamp, contrast, gamutMap, hexOf, hexToRgb, rgbToOklch } from "./color.js";
+import {
+  clamp,
+  contrast,
+  gamutMap,
+  hexOf,
+  hexToRgb,
+  over,
+  type Rgb,
+  rgbToHex,
+  rgbToOklch,
+} from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
+import { glassOpacity, type SurfaceEnvelope } from "./look-plugins.js";
 import { didYouMean } from "./suggest.js";
 import { readThemeDefaults, type ThemeUxDefaults } from "./theme-default-schema.js";
 import { THEME_LIBRARY } from "./theme-library.js";
@@ -155,12 +166,12 @@ const FOUNDATIONS: Record<
 
 /** A theme by name among the built-ins and the project's; the project's wins a clash. */
 export function themeNamed(name: string, themes: readonly ThemeIR[] = []): ThemeIR | undefined {
-  return themes.find((t) => t.name === name) ?? BUILT_IN_THEMES.find((t) => t.name === name);
+  return themes.find((t) => t.name === name) ?? builtInTheme(name);
 }
 
 /** The names a ux file may use, for checks and suggestions. */
 export function themeNames(themes: readonly ThemeIR[] = []): string[] {
-  return [...new Set([...BUILT_IN_THEMES.map((t) => t.name), ...themes.map((t) => t.name)])];
+  return [...new Set([...BUILT_IN_NAMES, ...themes.map((t) => t.name)])];
 }
 
 const COLOR = /^(?:#[0-9a-f]{6}|oklch\([\d.]+ [\d.]+ [\d.]+\))$/i;
@@ -182,9 +193,13 @@ export function parseTheme(
   diagnostics: Diagnostic[];
 } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   if (doc.errors.length) return { diagnostics: ctx.diagnostics };
   const root = doc.contents;
   const entries = mapEntries(ctx, root, "the theme") ?? [];
@@ -338,24 +353,17 @@ export function parseTheme(
         else ctx.warning(node, "theme-contrast", problem);
       // Text on a glass card is read on the card's tint at the kit's least opacity over what is
       // behind it: the page, a soft band (muted) or a strong one (a step further from the page).
-      if (style.surfaces.cards === "glass") {
-        const t = modes[mode];
-        const behind = [
-          t.background,
-          t.muted,
-          ...(style.surfaces.bands === "strong" ? [towards(t.muted, t.foreground, 0.12)] : []),
-        ];
-        for (const text of ["card-foreground", "muted-foreground"] as const) {
-          const worst = Math.min(
-            ...behind.map((b) => contrast(t[text], towards(b, t.card, GLASS_OPACITY))),
-          );
-          if (worst < 4.5) {
-            const problem = `In ${mode} mode, ${text === "card-foreground" ? "the text" : "the muted text"} on a glass card may be hard to read (${worst.toFixed(1)}:1 at its worst; 4.5:1 is the floor).`;
-            if (options.contrast === "error") ctx.error(node, "theme-contrast", problem);
-            else ctx.warning(node, "theme-contrast", problem);
-          }
+      if (style.surfaces.cards === "glass")
+        for (const { text, got } of cardsLowContrast(
+          modes[mode],
+          "none",
+          GLASS_OPACITY,
+          style.surfaces.bands === "strong",
+        )) {
+          const problem = `In ${mode} mode, ${text === "card-foreground" ? "the text" : "the muted text"} on a glass card may be hard to read (${got.toFixed(1)}:1 at its worst; 4.5:1 is the floor).`;
+          if (options.contrast === "error") ctx.error(node, "theme-contrast", problem);
+          else ctx.warning(node, "theme-contrast", problem);
         }
-      }
     }
   }
   // One mode by design: the other is the same colours, so every reader finds both.
@@ -382,8 +390,8 @@ export function parseTheme(
   };
 }
 
-/** The least opaque a glass card gets in the kit: what its text is checked against. */
-const GLASS_OPACITY = 0.65;
+/** A theme's glass is the cards look glass-frosted: its text is checked at that look's opacity. */
+const GLASS_OPACITY = glassOpacity("glass-frosted") ?? 0.65;
 
 /**
  * A color moved towards another by a share of the way (0 stays, 1 arrives), mixed in OKLab, so a
@@ -391,9 +399,12 @@ const GLASS_OPACITY = 0.65;
  * apart took the ink's hue whenever the paper's chroma was low, and cream towards a green ink
  * came out a cool grey that read lilac beside the cream (the barbers' band, 2026-11-01).
  */
-function towards(from: string, to: string, share: number): string {
+export function towards(from: string, to: string, share: number, turn = 0): string {
   const [l1, c1, h1] = rgbToOklch(hexToRgb(hexOf(from)));
-  const [l2, c2, h2] = rgbToOklch(hexToRgb(hexOf(to)));
+  const [l2, c2, h2Own] = rgbToOklch(hexToRgb(hexOf(to)));
+  // A turned tint keeps the colour's lightness and chroma and is not mapped into the gamut before
+  // the mix, as CSS's relative colour (oklch(from ... calc(h + turn))) is not.
+  const h2 = h2Own + turn;
   const ab = (c: number, h: number) =>
     [c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)] as const;
   const [a1, b1] = ab(c1, h1);
@@ -604,6 +615,7 @@ const PAIRS: [text: TokenName, on: TokenName, ratio: number][] = [
   ["primary-foreground", "primary", 4.5],
   ["secondary-foreground", "secondary", 4.5],
   ["muted-foreground", "muted", 4.5],
+  ["muted-foreground", "card", 4.5],
   ["accent-foreground", "accent", 4.5],
   ["sidebar-foreground", "sidebar", 4.5],
   ["destructive-foreground", "destructive", 4.5],
@@ -672,6 +684,241 @@ const BAND_PAIRS: Record<string, [text: TokenName, on: TokenName][]> = {
   primary: [["primary-foreground", "primary"]],
 };
 
+/**
+ * A field's text that would not read where its wash is strongest (under 4.5:1): the primary mixed
+ * into the surface the text stands on at the look's envelope share (look-plugins.ts), the page's
+ * own on the light tone (a plain hero, a call to action; the kit draws muted and primary text in
+ * it as the page's text), an inverse band's on the dark one (its text the background's color).
+ * Buttons keep their own surface on a field, so their labels are the theme's own pair, not
+ * checked here.
+ */
+export function fieldLowContrast(
+  tokens: Tokens,
+  tone: "light" | "dark",
+  share: number,
+  /** A look that turns the primary's hue (soft-pools): each turned tint is checked as well. */
+  turns: readonly number[] = [],
+): { text: TokenName; got: number }[] {
+  const surface = hexOf(tone === "light" ? tokens.background : tokens.foreground);
+  const pools = [0, ...turns].map((turn) => towards(surface, tokens.primary, share, turn));
+  // Pools that overlap, and that fade out into the surface, mix in sRGB: every pair of the
+  // surface and the pools at a quarter, a half and three quarters, and the pools' middle, is
+  // checked as well (a mix of colours of the same lightness can be darker or lighter than each).
+  const mix = (a: string, b: string, t: number) =>
+    rgbToHex(hexToRgb(a).map((v, i) => v + ((hexToRgb(b)[i] ?? 0) - v) * t) as Rgb);
+  const colors = [...pools];
+  if (turns.length) {
+    const all = [surface, ...pools];
+    for (const [i, a] of all.entries())
+      for (const b of all.slice(i + 1))
+        for (const t of [0.25, 0.5, 0.75]) colors.push(mix(a, b, t));
+    const rgbs = pools.map((p) => hexToRgb(p));
+    colors.push(
+      rgbToHex(
+        [0, 1, 2].map((i) => rgbs.reduce((sum, p) => sum + (p[i] ?? 0), 0) / rgbs.length) as Rgb,
+      ),
+    );
+  }
+  const texts: TokenName[] = tone === "light" ? ["foreground"] : ["background"];
+  return texts.flatMap((text) => {
+    const got = Math.min(...colors.map((c) => contrast(hexOf(tokens[text]), c)));
+    return got < 4.5 ? [{ text, got }] : [];
+  });
+}
+
+/**
+ * The colours of a washed field (look-plugins.ts): its surface and the text on it. Light mode, the
+ * primary and its own text colour (a cover hero's brand wash); dark mode, 35% of the primary over
+ * the page's background (the primary is a light one there) and the page's own text. The kit's
+ * hero-shapes.css says the same.
+ */
+export function washColors(
+  tokens: Tokens,
+  mode: "light" | "dark",
+): { field: string; text: string } {
+  return mode === "light"
+    ? { field: hexOf(tokens.primary), text: hexOf(tokens["primary-foreground"]) }
+    : {
+        field: towards(hexOf(tokens.background), hexOf(tokens.primary), 0.35),
+        text: hexOf(tokens.foreground),
+      };
+}
+
+/**
+ * A washed field's text that would not read (under 4.5:1) where its shapes come closest to it: the
+ * field mixed towards the text colour by the look's envelope share, the most any shape tint is
+ * under the text's last edge (the shapes begin past it, and are masked to that share below it).
+ */
+export function washLowContrast(
+  tokens: Tokens,
+  mode: "light" | "dark",
+  share: number,
+): { text: TokenName; got: number }[] {
+  const { field, text } = washColors(tokens, mode);
+  const got = Math.min(contrast(text, field), contrast(text, towards(field, text, share)));
+  return got < 4.5 ? [{ text: mode === "light" ? "primary-foreground" : "foreground", got }] : [];
+}
+
+/** The share of the primary the brand wash keeps; the rest is the color opposite the text's (the kit's styles.css, [data-wash="brand"], says the same). */
+export const BRAND_WASH_KEEP = 0.4;
+
+/**
+ * A cover or photo hero's brand wash (the kit's styles.css [data-wash="brand"]; T4206): the primary
+ * (in dark mode 35% of it over the page's background) moved away from the text's color, the
+ * primary's own in light mode and the page's in dark mode, by the share it does not keep, so that
+ * the text reads on it whatever picture lies under it.
+ */
+export function brandWashColor(
+  tokens: Tokens,
+  mode: "light" | "dark",
+): { wash: string; text: string } {
+  const { field, text } = washColors(tokens, mode);
+  const opposite = gamutMap([1 - rgbToOklch(hexToRgb(text))[0], 0, 0]);
+  return { wash: towards(opposite, field, BRAND_WASH_KEEP), text };
+}
+
+/**
+ * How strong the brand wash (brandWashColor) must be under the text for the text to read at 4.5:1,
+ * with a little to spare, over the worst picture: a white one and a black one. The weakest such
+ * strength in steps of 0.02, never under a half (a wash that shows) and one at most.
+ */
+export function brandWashStrength(tokens: Tokens, mode: "light" | "dark"): number {
+  const { wash, text } = brandWashColor(tokens, mode);
+  const reads = (strength: number) =>
+    ["#ffffff", "#000000"].every(
+      (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
+    );
+  for (let strength = 0.5; strength < 1; strength += 0.02)
+    if (reads(strength)) return Math.round(strength * 100) / 100;
+  return 1;
+}
+
+/**
+ * How strong a hero's paper wash (the kit's styles.css, [data-wash="paper"]) must be: the page's
+ * background under the page's text, which reads at 4.5:1, with a little to spare, over a white and
+ * a black picture. Never under 0.92: weaker, the picture shows as a ghost behind the words.
+ */
+export function paperWashStrength(tokens: Tokens): number {
+  const [wash, text] = [hexOf(tokens.background), hexOf(tokens.foreground)];
+  const reads = (strength: number) =>
+    ["#ffffff", "#000000"].every(
+      (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
+    );
+  for (let strength = 0.92; strength < 1; strength += 0.02)
+    if (reads(strength)) return Math.round(strength * 100) / 100;
+  return 1;
+}
+
+/**
+ * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
+ * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface
+ * and, in a theme of strong bands, a step further; on an inverse or primary band, its surface, with
+ * the band's card (8% of its text) and its text, as the kit draws them.
+ */
+export function cardsLowContrast(
+  tokens: Tokens,
+  band: string,
+  opacity: number,
+  strongBands = false,
+): { text: string; got: number }[] {
+  const surface =
+    band === "inverse" ? tokens.foreground : band === "primary" ? tokens.primary : undefined;
+  const ink =
+    band === "inverse"
+      ? tokens.background
+      : band === "primary"
+        ? tokens["primary-foreground"]
+        : undefined;
+  const behind =
+    surface !== undefined
+      ? [surface]
+      : [
+          tokens.background,
+          tokens.muted,
+          ...(strongBands ? [towards(tokens.muted, tokens.foreground, 0.12)] : []),
+        ];
+  const card = surface && ink ? towards(surface, ink, 0.08) : hexOf(tokens.card);
+  const texts: [string, string][] = ink
+    ? [["band text", ink]]
+    : [
+        ["card-foreground", tokens["card-foreground"]],
+        ["muted-foreground", tokens["muted-foreground"]],
+      ];
+  return texts.flatMap(([text, color]) => {
+    const got = Math.min(
+      ...behind.map((b) => contrast(hexOf(color), over(hexOf(card), hexOf(b), opacity))),
+      // The opaque card that stands in for the glass under reduced transparency.
+      contrast(hexOf(color), hexOf(card)),
+    );
+    return got < 4.5 ? [{ text, got }] : [];
+  });
+}
+
+/**
+ * The header's text on its glass bar (the card's colour at the look's opacity) over black and
+ * white, under 4.5:1: the page's text and a floating bar's card text. On glass the current menu
+ * link is drawn in the bar's text colour, underlined (bar.css), since no primary reads over both.
+ */
+export function barLowContrast(
+  tokens: Tokens,
+  shape: number | SurfaceEnvelope,
+): { text: string; got: number }[] {
+  const envelope = typeof shape === "number" ? { opacity: shape } : shape;
+  const pairs = envelope.pairs ?? [
+    ["card", "foreground"],
+    ["card", "card-foreground"],
+  ];
+  const named = tokens as Record<string, string>;
+  return pairs.flatMap(([surface, text]) => {
+    const color = hexOf(named[text] ?? "");
+    const base = hexOf(named[surface] ?? "");
+    const grounds = [
+      ...(envelope.opacity >= 1
+        ? []
+        : ["#000000", "#ffffff"].map((b) => over(base, b, envelope.opacity))),
+      // The opaque bar under reduced transparency, or the bar itself when it is opaque.
+      base,
+    ];
+    // A wash of the primary, of the accent, and of both where they meet, at their strongest.
+    const washed = envelope.wash
+      ? grounds.flatMap((g) => {
+          const p = towards(g, tokens.primary, envelope.wash ?? 0);
+          return [
+            g,
+            p,
+            towards(g, tokens.accent, envelope.wash ?? 0),
+            towards(p, tokens.accent, envelope.wash ?? 0),
+          ];
+        })
+      : grounds;
+    const got = Math.min(...washed.map((ground) => contrast(color, ground)));
+    return got < 4.5 ? [{ text: text as string, got }] : [];
+  });
+}
+
+/**
+ * The workspace menu's text on its tone's surface (T4299), in a mode, under 4.5:1: plain is the
+ * page, soft the page with 8% of the primary, contrast the text colour as the surface (in dark
+ * mode a step below the page). The same formulas as the kit's CSS (themes.ts).
+ */
+export function menuToneLowContrast(tokens: Tokens, tone: string, mode: Mode): number | undefined {
+  // match draws nothing of its own: it is the menu as the theme has it.
+  if (tone === "match") return undefined;
+  const ink = hexOf(tokens.foreground);
+  const page = hexOf(tokens.background);
+  const surface =
+    tone === "soft"
+      ? hexOf(towards(page, tokens.primary, 0.08))
+      : tone === "contrast"
+        ? mode === "light"
+          ? ink
+          : hexOf(towards(page, "#000000", 0.4))
+        : page;
+  const text = tone === "contrast" && mode === "light" ? page : ink;
+  const got = contrast(text, surface);
+  return got < 4.5 ? got : undefined;
+}
+
 /** A band's text that would not read on its surface (under 4.5:1), as lowContrast says it. */
 export function bandLowContrast(
   tokens: Tokens,
@@ -728,31 +975,48 @@ export function tokensOf(theme: ThemeIR, mode: Mode, over: Partial<Tokens> = {})
 }
 
 /**
- * The themes Smithable ships: the four from the design delivery's tokens, then the nine of the
- * theme library, read with the parser and the checks a project's own theme gets. (At the end
- * of the module: the parser's constants must exist before it runs.)
+ * The themes Smithable ships: the four from the design delivery's tokens, then the theme
+ * library's, read with the parser and the checks a project's own theme gets. Each is parsed
+ * when first asked for: parsing them all costs tens of milliseconds on every import of core.
  */
 const galleryRank = new Map<string, number>(PICKED_THEME_NAMES.map((name, i) => [name, i]));
-export const BUILT_IN_THEMES: readonly ThemeIR[] = [
-  ...(Object.keys(PRESET_TOKENS) as (keyof typeof PRESET_TOKENS)[]).map(
-    (name): ThemeIR => ({
+const BUILT_IN_NAMES: readonly string[] = [
+  ...Object.keys(PRESET_TOKENS),
+  ...Object.keys(THEME_LIBRARY),
+].sort(
+  (a, b) => (galleryRank.get(a) ?? galleryRank.size) - (galleryRank.get(b) ?? galleryRank.size),
+);
+const parsedBuiltIns = new Map<string, ThemeIR>();
+
+function builtInTheme(name: string): ThemeIR | undefined {
+  const known = parsedBuiltIns.get(name);
+  if (known) return known;
+  let theme: ThemeIR;
+  if (Object.hasOwn(PRESET_TOKENS, name)) {
+    const preset = name as keyof typeof PRESET_TOKENS;
+    theme = {
       name,
       source: "built-in",
-      ...FOUNDATIONS[name],
+      ...FOUNDATIONS[preset],
       modes: "both",
-      light: { ...PRESET_TOKENS[name].light },
-      dark: { ...PRESET_TOKENS[name].dark },
-    }),
-  ),
-  ...Object.entries(THEME_LIBRARY).map(([name, text]): ThemeIR => {
-    const { theme, diagnostics } = parseTheme({ path: `themes/${name}.yml`, text });
-    if (!theme)
+      light: { ...PRESET_TOKENS[preset].light },
+      dark: { ...PRESET_TOKENS[preset].dark },
+    };
+  } else if (Object.hasOwn(THEME_LIBRARY, name)) {
+    const parsed = parseTheme({ path: `themes/${name}.yml`, text: THEME_LIBRARY[name] as string });
+    if (!parsed.theme)
       throw new Error(
-        `The built-in theme "${name}" is not valid: ${diagnostics.map((d) => d.message).join(" ")}`,
+        `The built-in theme "${name}" is not valid: ${parsed.diagnostics.map((d) => d.message).join(" ")}`,
       );
-    return { ...theme, source: "built-in" };
-  }),
-].sort(
-  (a, b) =>
-    (galleryRank.get(a.name) ?? galleryRank.size) - (galleryRank.get(b.name) ?? galleryRank.size),
-);
+    theme = { ...parsed.theme, source: "built-in" };
+  } else return undefined;
+  parsedBuiltIns.set(name, theme);
+  return theme;
+}
+
+let allBuiltIns: readonly ThemeIR[] | undefined;
+/** Every built-in theme, in the gallery's order. */
+export function builtInThemes(): readonly ThemeIR[] {
+  allBuiltIns ??= BUILT_IN_NAMES.map((name) => builtInTheme(name) as ThemeIR);
+  return allBuiltIns;
+}

@@ -19,19 +19,30 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
+import { BETA } from "./beta.js";
+import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
+import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
+import { MAKING } from "./making-mark.js";
+import { SPEC_FILES } from "./managed.js";
+import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
+  answeredWith,
   create,
+  describedStarter,
   knownZone,
   named,
   withoutSampleDomains,
   withTimeZone,
 } from "./new.js";
-import { ownFolder, readTree, treeText } from "./secrets.js";
-import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
+import { publicExports } from "./new-access.js";
+import { ProjectWrites } from "./project-writes.js";
+import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
+import { removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -43,19 +54,35 @@ export interface Replacement {
   instructions?: string;
   starter?: string;
   answers?: string;
+  /** Who sends the forms the description names, as the questions step read it. */
+  teamSendsForm?: boolean;
   /** The app's name as the person typed it, and their address as its administrator. */
   name?: string;
   admin?: string;
   /** The zone of the person who asked (their browser's): the app's, as with `new --timezone`. */
   timezone?: string;
+  /** Drafting was cut off too often (T4956): the closest starter, with no model asked. */
+  interrupted?: boolean;
 }
 
-const SPEC_FILES = [
-  "smithable.yml",
-  "smithable.auth.yml",
-  "smithable.content.yml",
-  "smithable.ux.yml",
-];
+/** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
+export function starterNotice(dir: string, text: string): string {
+  const read = (name: string) => {
+    const path = join(dir, name);
+    return existsSync(path) ? treeText(path) : undefined;
+  };
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"].map((f) => [f, read(f)]),
+  );
+  const said = publicExports(files)?.said;
+  return `${text}${said ? ` ${said}` : ""}\n`;
+}
+
+/**
+ * The spec files the person's name, address and zone are written into: all but the context file,
+ * which none of them touches and which is left as it came, not written again.
+ */
+const NAMED_FILES = Object.values(SPEC_FILES).filter((f) => f !== SPEC_FILES.context);
 
 /**
  * Where the making of an app is, for whoever watches it (docs/design/while-it-is-made.md):
@@ -70,6 +97,8 @@ export type Progress = (
   draft?: Record<string, string>,
   /** The draft's choices where the description left the shape open (smith-first.md §4). */
   assumptions?: Assumption[],
+  /** The description could not be used: why, and which starter is made instead. */
+  instead?: string,
 ) => void;
 
 /**
@@ -78,6 +107,25 @@ export type Progress = (
  */
 export function stoppedLine(stage: "starting" | "preparing" | "drafting" | "building"): string {
   return `The description's draft stopped while ${stage}.\n`;
+}
+
+/** What a build says when no model is set up, with the starter it came as (new.ts). */
+const UNCHANGED = /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/;
+
+/** The person's own words, kept beside the notice when a starter came instead of their app. */
+export const DESCRIBED = join("data", ".smithable", "described.txt");
+
+/**
+ * Why a description's draft failed, in words for the person: only what is certain, read from the
+ * fixed sentences of the policy, the allowance and the time limit, never from a guess.
+ */
+export function draftFailure(said: string): string {
+  if (said.includes("No model is available")) return "no AI model is available";
+  if (/allowance( \([^)\n]*\))? is used up|allowance cannot admit this call/i.test(said))
+    return "the AI allowance is used up";
+  if (/\) (sent nothing for|did not finish its answer within) \d/.test(said))
+    return "the AI model did not answer in time";
+  return "the AI model did not produce a working app from it";
 }
 
 /** What decides the install: the same in both means the packages installed here fit. */
@@ -94,8 +142,16 @@ function installed(dir: string): string {
 
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
+/**
+ * The hosted service's facts, which belong to the workspace too: the service writes them before the
+ * app comes in, and Studio reads from them where to publish and that records stay test data (T5325).
+ */
+const HOST_FACTS = join(BETA);
 const stays = (path: string) =>
-  path === PREVIEW_CONFIG || ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
+  path === PREVIEW_CONFIG ||
+  path === HOST_FACTS ||
+  path === MAKING ||
+  ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
 /** Every file under `root`, as paths from it; what `stays` is left out. Refuses symlinks. */
 function filesOf(root: string, under = ""): string[] {
@@ -133,9 +189,10 @@ export function arrival(paths: Iterable<string>): string[] {
  * one, never half of the new.
  */
 /** Writes `from` over `dir`: only what differs, each file by a rename over it; what `from` lacks goes. */
-function syncHere(from: string, dir: string): void {
+function syncHere(from: string, dir: string): string[] {
   const wanted = new Set(filesOf(from));
   const before = filesOf(dir);
+  const changed: string[] = [];
   // The new app's files are written first and the old app's own files removed after: the
   // preview's dev server serves whichever route tree is on disk, and a page rendered while the
   // files move must find every module that tree names. With the removals first, the old tree
@@ -161,12 +218,14 @@ function syncHere(from: string, dir: string): void {
       rmSync(target, { recursive: true, force: true });
     writeFileSync(`${target}.incoming`, source, { mode: statSync(join(from, path)).mode });
     renameSync(`${target}.incoming`, target);
+    changed.push(path);
   }
   for (const path of before) {
+    if (wanted.has(path)) continue;
     const target = join(dir, path);
     // Still a file: one the writes turned into a folder is the new app's now.
-    if (!wanted.has(path) && existsSync(target) && statSync(target).isFile())
-      rmSync(target, { force: true });
+    if (existsSync(target) && statSync(target).isFile()) rmSync(target, { force: true });
+    changed.push(path);
   }
   // Folders that are left empty go too (a page's folder under src/routes would still be a route).
   const prune = (under: string): boolean => {
@@ -180,17 +239,10 @@ function syncHere(from: string, dir: string): void {
     return empty;
   };
   prune("");
+  return changed.map((path) => path.split(sep).join("/"));
 }
 
-/**
- * Has a running preview open the database again: its file was replaced, and the server side
- * still holds the old one. The module that opens it is marked as changed, so the dev server
- * loads the app's server side anew. The connection it had stays open on the file that is gone
- * until the preview's process ends: one, for a replacement.
- */
-export function reopenDatabase(dir: string): void {
-  markChanged(join(dir, "src", "db", "index.ts"));
-}
+type Arrival = (paths: Set<string>) => Promise<number>;
 
 /**
  * Replaces the project in `dir`. Returns 0 when the new app is in place; otherwise it says why
@@ -206,7 +258,10 @@ export async function replaceProject(
     assumptions?: (assumptions: Assumption[]) => void;
     usage?: (usage: Usage) => void;
     diagnostic?: (message: string) => void;
+    maxCalls?: number;
     maxTokens?: number;
+    onCall?: () => void;
+    onBudget?: (bound: GenerationBound) => void;
     websiteInput?: WebsiteGenerationInput;
     websiteSummary?: (summary: {
       inputDigest?: string;
@@ -219,13 +274,18 @@ export async function replaceProject(
         needsVisualCheck: boolean;
       }[];
     }) => void;
-    beforeArrival: () => void;
+    arrive: (write: Arrival) => Promise<number>;
   },
+  /** Where a local model's call is, while one runs; nothing once it ends. Never a stage (T2913). */
+  watchModel?: (model?: ModelProgress) => void,
+  /** The process is stopping: a draft that fails now was stopped, and nothing takes its place. */
+  stopping?: () => boolean,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
     return 2;
   }
+  const arrive = (write: Arrival) => (control ? control.arrive(write) : write(new Set()));
   if (to.from) {
     const from = resolve(to.from);
     if (!existsSync(join(from, "smithable.yml")) || !existsSync(join(from, "package.json"))) {
@@ -242,32 +302,42 @@ export async function replaceProject(
       );
       return 1;
     }
-    control?.beforeArrival();
-    progress("arriving");
-    // Only what differs is written, and nothing that is the same is touched: the preview's dev
-    // server keeps running and keeps what it has compiled of the files every app shares (the
-    // kit), as after any change. Measured locally, the new app answers in 1 to 3 s this way,
-    // against 3 to 4 s with the server started again; on a hosted workspace, where a start is
-    // 15 s, the difference is the point (docs/design/fast-start.md).
-    sync(from, dir);
-    if (!control) removeTree(join(dir, ".git"));
-    // The person's name for the app and their own way in, as `smithable new` writes them; the
-    // files that follow from the spec are generated again (no tool runs: the tables are the same).
-    if (to.name?.trim() || to.admin?.trim() || to.timezone) {
-      let files: Record<string, string> = Object.fromEntries(
-        SPEC_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [f, treeText(join(dir, f))]),
-      );
-      if (to.name?.trim()) files = named(files, to.name.trim());
-      if (to.admin?.trim()) files = withoutSampleDomains(administered(files, to.admin.trim()), io);
-      if (to.timezone) files = withTimeZone(files, to.timezone);
-      for (const [file, text] of Object.entries(files)) writeTreeFile(join(dir, file), text);
-      const code = await generate(dir, io, { tools: false, force: false });
-      if (code !== 0) return code;
-    }
-    // A history of its own from here (the starter's was not the person's): a commit to publish.
-    if (!control) ensureRepository(dir);
-    reopenDatabase(dir);
-    return 0;
+    return await arrive(async (paths) => {
+      progress("arriving");
+      // Only what differs is written, and nothing that is the same is touched: the preview's dev
+      // server keeps running and keeps what it has compiled of the files every app shares (the
+      // kit), as after any change. Measured locally, the new app answers in 1 to 3 s this way,
+      // against 3 to 4 s with the server started again; on a hosted workspace, where a start is
+      // 15 s, the difference is the point (docs/design/fast-start.md).
+      for (const path of sync(from, dir)) paths.add(path);
+      if (!control) removeTree(join(dir, ".git"));
+      // The person's name for the app and their own way in, as `smithable new` writes them; the
+      // files that follow from the spec are generated again (no tool runs: the tables are the same).
+      if (to.name?.trim() || to.admin?.trim() || to.timezone) {
+        let files: Record<string, string> = Object.fromEntries(
+          NAMED_FILES.filter((f) => existsSync(join(dir, f))).map((f) => [
+            f,
+            treeText(join(dir, f)),
+          ]),
+        );
+        if (to.name?.trim()) files = named(files, to.name.trim());
+        if (to.admin?.trim())
+          files = withoutSampleDomains(administered(files, to.admin.trim()), io);
+        if (to.timezone) files = withTimeZone(files, to.timezone);
+        for (const [file, text] of Object.entries(files)) {
+          writeTreeFile(join(dir, file), text);
+          paths.add(file);
+        }
+        const writes = control ? new ProjectWrites(dir) : undefined;
+        const code = await generate(dir, io, { tools: false, force: false, writes });
+        if (code !== 0) return code;
+        for (const path of writes?.changedPaths() ?? []) paths.add(path);
+      }
+      // A history of its own from here (the starter's was not the person's): a commit to publish.
+      if (!control) ensureRepository(dir);
+      reopenDatabase(dir);
+      return 0;
+    });
   }
   if (
     to.website &&
@@ -299,7 +369,7 @@ export async function replaceProject(
   const fresh = () => {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });
-    beside = mkdtempSync(join(tmpdir(), "smithable-staged-"));
+    beside = mkdtempSync(join(tmpdir(), scratchPrefix("smithable-staged-")));
     unmark = ownFolder(beside);
     symlinkSync(join(resolve(dir), "node_modules"), join(beside, "node_modules"));
     // The project's lock is the project's file: read as one, never through a link it put there.
@@ -310,10 +380,21 @@ export async function replaceProject(
   let stage: Parameters<typeof stoppedLine>[0] = "starting";
   // What the build said, for the line it gives when no model is set up (T778).
   let told = "";
+  // Said on the building page as soon as it is known, before the starter is built (T4951).
+  let toldInstead = false;
   const kept: Io = {
     out: (text) => {
       told += text;
       io.out(text);
+      const starter = UNCHANGED.exec(told)?.[1];
+      if (!starter || toldInstead || !to.describe) return;
+      toldInstead = true;
+      progress(
+        "building",
+        undefined,
+        undefined,
+        `Your description could not be used this time: no AI model is set up. The ${starter} starter is made instead.`,
+      );
     },
     err: (text) => {
       said += text;
@@ -322,39 +403,56 @@ export async function replaceProject(
   try {
     fresh();
     progress("drafting");
-    let made = await create(beside, kept, to.starter, {
-      ...options,
-      describe: to.describe,
-      answers: to.answers,
-      instructions: to.instructions,
-      ...(control
-        ? {
-            unattended: true,
-            websiteInput: control.websiteInput,
-            interpretSiteImages: to.website?.interpretText === true,
-            websiteOwnerDescription: to.website?.ownerDescription === true,
-            onWebsite: control.websiteSummary,
-            sampleData: false,
-            pictureData: Boolean(control.websiteInput),
-            maxTokens: control.maxTokens ?? 150_000,
-            onStage: (now: "preparing" | "drafting" | "building") => {
-              stage = now;
-              control.stage?.(now);
-            },
-            onAssumptions: control.assumptions,
-            onUsage: control.usage,
-            onDiagnostic: control.diagnostic,
-          }
-        : {
-            onStage: (now: "preparing" | "drafting" | "building") => {
-              stage = now;
-            },
-          }),
-      onDraft: (files, assumptions) => {
-        if (!control) progress("building", files, assumptions);
-      },
-    });
-    if (made !== 0 && control) {
+    const drafted = () =>
+      create(beside, kept, to.starter, {
+        onModelProgress: watchModel,
+        ...options,
+        policyDir: dir,
+        describe: to.describe,
+        answers: to.answers,
+        teamSendsForm: to.teamSendsForm,
+        instructions: to.instructions,
+        ...(control
+          ? {
+              unattended: true,
+              websiteInput: control.websiteInput,
+              interpretSiteImages: to.website?.interpretText === true,
+              websiteOwnerDescription: to.website?.ownerDescription === true,
+              onWebsite: control.websiteSummary,
+              sampleData: false,
+              pictureData: Boolean(control.websiteInput),
+              maxCalls: control.maxCalls,
+              maxTokens: control.maxTokens ?? 150_000,
+              onCall: control.onCall,
+              onBudget: control.onBudget,
+              onStage: (now: "preparing" | "drafting" | "building") => {
+                stage = now;
+                control.stage?.(now);
+              },
+              onAssumptions: control.assumptions,
+              onUsage: control.usage,
+              onDiagnostic: control.diagnostic,
+            }
+          : {
+              onStage: (now: "preparing" | "drafting" | "building") => {
+                stage = now;
+              },
+            }),
+        onDraft: (files, assumptions) => {
+          if (!control) progress("building", files, assumptions);
+        },
+      });
+    // A description always ends in an app: a throw is a failed draft too. A durable job is a
+    // website's build, which never turns into a starter by itself (Johan, 2026-12-23).
+    let made: number;
+    try {
+      made = to.interrupted ? 1 : await drafted();
+    } catch (error) {
+      if (control) throw error;
+      said += `${error instanceof Error ? error.message : String(error)}\n`;
+      made = 1;
+    }
+    if (made !== 0 && (control || stopping?.())) {
       io.err(said);
       return made;
     }
@@ -378,18 +476,20 @@ export async function replaceProject(
         if (said) io.err(said.endsWith("\n") ? said : `${said}\n`);
         io.err(stoppedLine(stopped));
       };
-      const starter = to.starter ?? "crm";
-      const why = /allowance/i.test(said)
-        ? "the AI allowance is used up"
-        : said.includes("No model is available")
-          ? "no AI model is available"
-          : "the AI model did not produce a working app from it";
+      const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
+      const why = to.interrupted ? "making the app was interrupted twice" : draftFailure(said);
+      const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
       try {
         fresh();
-        progress("building");
+        progress("building", undefined, undefined, instead);
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
+          policyDir: dir,
+          // What was closed to visitors is said here too, as with a draft (T4951).
+          onDraft: (files, assumptions) => progress("building", files, assumptions),
+          // What was answered keeps the starter as private as it would the draft (T4951).
+          answers: to.answers,
           ...(to.describe
             ? {
                 describe: to.describe,
@@ -406,24 +506,43 @@ export async function replaceProject(
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
-        `The description could not be used this time: ${why}. This is the ${starter} starter; describe changes to it below.\n`,
+        starterNotice(
+          beside,
+          `The description could not be used this time: ${why}. This is the ${starter} starter; your words are in Smith's box, to send again or change.`,
+        ),
       );
+      if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
-    const unchanged = /No model is set up, so this is the [a-z-]+ starter unchanged[^\n]*/.exec(
-      told,
-    )?.[0];
+    const [unchanged] = UNCHANGED.exec(told) ?? [];
     if (made === 0 && unchanged) {
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
-      writeFileSync(join(beside, "data", ".smithable", "notice.txt"), `${unchanged}\n`);
+      writeFileSync(
+        join(beside, "data", ".smithable", "notice.txt"),
+        starterNotice(
+          beside,
+          to.describe
+            ? `${unchanged} Your words are in Smith's box, to send again or change.`
+            : unchanged,
+        ),
+      );
+      if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
-    control?.beforeArrival();
-    progress("arriving");
-    unmark();
-    sync(beside, dir);
-    if (!control) removeTree(join(dir, ".git"));
-    reopenDatabase(dir);
-    return 0;
+    return await arrive(async (paths) => {
+      progress("arriving");
+      unmark();
+      for (const path of sync(beside, dir)) paths.add(path);
+      // A history of its own from here, as for a finished one above (T2466): without it a reload,
+      // an undo or a publish of the new app is refused as having no history.
+      // Not yet in a hosted workspace (a project user set): the release after #1658 saw a described
+      // app's preview never answer there, cause not found (T2548); the old history still goes.
+      if (!control) {
+        removeTree(join(dir, ".git"));
+        if (!projectUser()) ensureRepository(dir);
+      }
+      reopenDatabase(dir);
+      return 0;
+    });
   } finally {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });

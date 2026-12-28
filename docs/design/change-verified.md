@@ -34,6 +34,8 @@ result with two sides: **before**, what it will do (§4); **after**, what was ch
 2. Nothing is passed by default. No tests in the app: not configured. Tests, none naming what
    changed: inconclusive. Skipped: not run. A lost browser, a timeout, a target's own model
    failing: inconclusive. A check that fails makes every later check not run, with it as reason.
+   The rules an owner keeps (`kept`) stand apart: only a change that was not committed blocks
+   them, and they block nothing.
 3. A result belongs to one revision (the checkpoint's commit) and one environment. A later
    change starts with no check passed; nothing is inherited.
 4. Each check has a kind: **deterministic** (the engine or the compiler read or wrote; none of
@@ -50,13 +52,13 @@ Core fills what it can (pure, in the browser too); the host fills the rest.
 ```ts
 type CheckState = "passed" | "failed" | "not-run" | "inconclusive" | "not-configured";
 interface Check {
-  id: "spec" | "generate" | "migrate" | "data" | "typecheck" | "tests" | "browser" | "outside";
+  id: "spec" | "generate" | "migrate" | "data" | "dependencies" | "typecheck" | "tests" | "kept" | "browser" | "outside";
   kind: "deterministic" | "unit" | "end-to-end";
   state: CheckState;
   says: string;          // one plain sentence: "12 of 12 customers kept a phone"
   reason?: string;       // why not run, inconclusive or failed: "blocked by typecheck"
   at?: string;           // when it ran
-  evidence?: { ran?: number; failed?: number; log?: string };
+  evidence?: { ran?: number; failed?: number; log?: string; rules?: KeptResult[] };  // rules: kept, a state each
 }
 interface Verification {
   revision: string;      // the checkpoint's commit; "" before the change and on a failure
@@ -81,11 +83,15 @@ On `ok: false` the top-level `diagnostics` stay the authority; the failed check 
 | data | deterministic | non-empty values per touched column, counted before and after | equal, apart from what the change set out to remove |
 | typecheck | deterministic | the app's `tsc` | exit 0 |
 | tests | unit | `smithable test`, the tests `findTests` names for `changed` | ran > 0, failed = 0 |
+| kept | unit | the rules in `smithable.kept.yml`, tried in a disposable copy ([keep-checking.md](keep-checking.md) §4) | every confirmed example came out as confirmed, and the spec agrees |
 | browser | end-to-end | a sampleusers report for this revision (§5) | the report passed |
 | outside | deterministic | effects on mail, timers, integrations (§4) | never: not configured when nothing outside is touched, else not run, naming what would fire |
 
 "Data preserved" means the counts held, and the check says so; it does not compare values. A
 table with no rows passes with "no records to keep".
+
+`kept` comes after `tests` in the order. It is not blocked by dependencies, typecheck or tests:
+code that does not compile makes it inconclusive. A consequence can be about `kept` too (§4).
 
 ### 3.2 Revision, environment, failure
 
@@ -94,6 +100,13 @@ The host fills `base` before the change (`projectRevision`, as theme Apply's
 `data/.smithable/verified/<commit>-<where>.json`, local like the rest of `data/`; a deeper run
 on the same revision replaces those checks with their new `at`. A result for another revision
 is shown as "for an earlier version" and nothing of it carries over.
+
+A result names the engine that made it. After Smithable is updated, `smithable verify` on the same
+revision keeps what the change itself did, which happened once (generate, migrate, data, outside).
+What can be run again (spec, dependency setup, type check, tests, browser, the kept rules) counts
+only for the engine that ran it, and is not run until this one has. A browser report that names
+another engine is refused; one that names none, as sampleusers' do today, is taken for this one's
+on the word of whoever records it.
 
 The checks up to the commit (spec, generate, migrate, data, and typecheck when asked) roll the
 change back when they fail, as today; such a result has `revision: ""`, is returned and not
@@ -104,9 +117,11 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 
 ### 3.3 Depth
 
-- `change` (the default everywhere): spec, generate, migrate, data, outside. Today's cost,
-  plus the counts on the columns the effects name.
-- `tests`: adds typecheck and the tests for `changed`. `smithable op … --verify tests`, or
+- `change` (the default everywhere): spec, generate, migrate, data, outside, and `kept`. Today's
+  cost, plus the counts on the columns the effects name. `kept` is the one check filled in after
+  the answer: it runs in the background once the change is committed, and says *not run* until it
+  has.
+- `tests`: adds dependency setup, typecheck and the tests for `changed`. `smithable op … --verify tests`, or
   `smithable verify --depth tests` on the current revision.
 - `browser`: adds a sampleusers run for the changed pages. No scenarios, or no sampleusers
   installed: the browser check is not configured.
@@ -121,7 +136,7 @@ before side and the after side are one object read twice. `consequences` is a li
 
 ```ts
 interface Consequence {
-  about: "records" | "access" | "custom-code" | "outside" | "media";
+  about: "records" | "access" | "custom-code" | "outside" | "media" | "kept";
   says: string;               // "4 of 31 orders lose their discount code"
   undo: "full" | "data-snapshot" | "none";
 }
@@ -131,11 +146,19 @@ interface Consequence {
   records, a choice value moved, a rename (no values lost), a required field over empty values
   (`requiredButEmpty`, still refused). The host counts with the queries `dataImpact` runs.
 - **access**: who gains or loses what, from the access rules before and after (the reading
-  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices".
+  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices". A public
+  condition that changed is said with both conditions, and records that are given a value it names
+  are said by the value they had. A line that lets visitors read records they did not (`asks`)
+  is in the question before the change, as a loss is: on the command line, to an agent and in Studio.
+- **kept**: a rule the owner keeps checked ([keep-checking.md](keep-checking.md) §6) that the
+  change turns an answer of, moves to a moment nobody answered, or can no longer be checked; it
+  names the `rule`.
 - **custom-code**: the files in `src/custom/**` that use what changes (`customUsers`, widened
   from three operations to every effect through the index's `findImplementation`).
 - **outside**: what undo cannot take back: mail or calls that start or stop firing, a timer
-  newly due, an integration's settings; always `undo: none`.
+  newly due, an integration's settings; always `undo: none`. What a mail or a call carries is
+  named when a change alters it, though the entry itself is untouched (a field added, renamed,
+  given another type or removed): "The mail bookingMade to the record's owner will list Note."
 - **media**: each place that loses a stored file (media-storage.md §2), from the operation's
   `lostMedia`: the photo library keeps the file, so `undo: full`.
 
@@ -144,11 +167,12 @@ host adds counts and outside. A destructive change still asks once, now with thi
 
 ### 4.1 A plan is tied to its base
 
-A proposal (Studio's preview, `smithable ask`, the wizard's batch) carries `base` and a hash of
-its operation list. When either moves (another change landed, the person edited a step), the
-consequences are made again and the preview says "The app changed since this plan was made;
-this is what it will do now." Apply sends both; the host refuses when the project moved, as
-theme Apply does, and the person confirms the refreshed plan with one click. The counts are
+A proposal (Studio's preview, `smithable ask`, the wizard's batch) is kept by the host and
+applied by its id, never sent back by the page. When another change has landed since, the host
+refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
+app changed since this plan was made; this is what it will do now." The person confirms the
+refreshed plan with one click. A change from a form that loses something is agreed to by a digest
+of what was shown. The counts are
 made again at Apply in any case (records change without a commit); when a destructive count
 grew, the confirmation is asked again. This is A 232.
 
@@ -159,7 +183,10 @@ grew, the confirmation is asked again. This is A 232.
 2. **Studio.** One line under the preview, in a fixed order: applied or not; data; then a failed
    or inconclusive check if any, else the deepest check not run, leaving `outside` out unless
    something would fire: "Change applied. Data preserved. Browser flow not tested." The line
-   opens the details (each check with state, reason and evidence; the consequences). The
+   opens the details (each check with state, reason and evidence; the consequences). Those are
+   Code mode's words. Without it the same is said to an owner, by what a check finds and never
+   by its name, a file or a command: "Saved. Your records were kept. The app has not been
+   tested after this change.", and "Not checked: whether the app's own tests pass." The
    proposal preview shows the consequences above Apply, and a stale plan as §4.1. "Test it"
    runs the next depth on the same revision.
 3. **MCP.** The same object as the tool result's structured content, the text beside it as now,
@@ -176,7 +203,8 @@ grew, the confirmation is asked again. This is A 232.
 - Adds nothing to the spec: a result, not a construct, so ARCHITECTURE §2.4's five questions do
   not arise.
 - Calls a check passed without evidence, or carries a state across revisions or environments.
-- Runs the deep checks by default, or slows an ordinary operation beyond the counts.
+- Runs the deep checks by default, or slows an ordinary operation beyond the counts. The kept
+  rules run after every change, but after its answer.
 - Holds record values: counts and names, never a customer's data.
 - Replaces `pnpm check`: the gate tests Smithable; this tells a person about their app.
 

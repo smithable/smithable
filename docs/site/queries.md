@@ -44,4 +44,4 @@ pages:
 $ smithable op addQuery churnRisk Customer
 ```
 
-adds the query, after which its code is written as above. The [spec reference](../spec/v0.1.md#queries) has every rule.
+adds the query, after which its code is written as above. `smithable op renameQuery churnRisk atRisk` renames it and moves its code, and `smithable op removeQuery churnRisk` removes it; code you have written goes with it only once you confirm with `--yes`. The [spec reference](../spec/v0.1.md#queries) has every rule.

@@ -11,7 +11,7 @@ import {
   type ModelIR,
   type SpecIR,
 } from "@smithable/core";
-import { formulaCompiler } from "./formulas.js";
+import { emptyAsNone, formulaCompiler } from "./formulas.js";
 import {
   dataKey,
   HEADER,
@@ -19,6 +19,7 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  storedLiteral,
   type Texts,
   tableRef,
 } from "./shared.js";
@@ -40,6 +41,8 @@ export const INCOMING_SEEN_TABLE = `export const incomingSeen = sqliteTable(
     name: text().notNull(),
     key: text().notNull(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** False while the first call is still being handled: a repeat then is asked to come back, not told it is done (T2187). Rows from before were all done. */
+    done: integer({ mode: "boolean" }).notNull().default(true),
   },
   (t) => [uniqueIndex("incoming_seen_key").on(t.name, t.key)],
 );`;
@@ -58,46 +61,52 @@ export const MAIL_THREADS_TABLE = `export const mailThreads = sqliteTable(
     messageId: text().notNull(),
     /** A mail that came in, not one the app sent. */
     received: integer({ mode: "boolean" }).notNull().default(false),
+    /** A received mail's sender, in lower case, kept only when the record knew that sender as the
+     * mail joined (its own address, or an earlier sender kept here): only these count later (T3002). */
+    sender: text(),
     at: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
 );`;
 
+/** What makes a template's text a stored value, by name: a route holds those it uses. */
+const COERCES = {
+  number: "Number(text)",
+  whole: "Math.trunc(Number(text))",
+  cents: "Math.round(Number(text) * 100)",
+  moment: "new Date(text)",
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
-function coerced(field: FieldIR, text: string): string {
-  if (field.type.kind !== "scalar") return text;
+function coerced(field: FieldIR, text: string, used: Set<string>): string {
+  const by = (name: keyof typeof COERCES) => {
+    used.add(name);
+    return `${name}(${text})`;
+  };
+  if (field.type.kind !== "scalar") return emptyAsNone(field, text) ?? text;
   switch (field.type.name) {
     case "int":
-      return `whole(${text})`;
+      return by("whole");
     case "decimal":
-      return `number(${text})`;
+      return by("number");
     case "money":
-      return `cents(${text})`;
+      return by("cents");
     case "bool":
       return `${text} === "true"`;
     case "datetime":
-      return `new Date(${text})`;
+      return by("moment");
     default:
-      return text;
+      return emptyAsNone(field, text) ?? text;
   }
 }
 
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
-function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
-  const compiler = formulaCompiler(model, ir);
+function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR, used: Set<string>): string {
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
-  const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
-    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-  const code =
-    "formula" in v
-      ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-      : "value" in v
-        ? scalar === "money"
-          ? String(Math.round(Number(v.value) * 100))
-          : JSON.stringify(v.value)
-        : "undefined";
-  return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
+    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`, used)},`;
+  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
+  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row", true)},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
@@ -133,6 +142,10 @@ function signedCode(text: string): string {
   return `\`${code}\``;
 }
 
+/** Whether an entry gives a field the app fills (`by: app`), which the form's schema leaves out. */
+const fillsApp = (model: ModelIR, fields: (string | undefined)[]) =>
+  model.fields.some((f) => f.byApp && !f.sequence && fields.includes(f.name));
+
 /**
  * The id a call is known by for a day, as code. A signed call's is what is signed, since the signed
  * text always takes the body: the value `id` names in it, or, where that is missing or not named,
@@ -150,39 +163,25 @@ function dedupeKey(incoming: IncomingIR): string {
 export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): string {
   const model = incoming.create ? modelNamed(ir, incoming.create) : undefined;
   const n = model ? names(model, t) : undefined;
-  const compiler = model ? formulaCompiler(model, ir) : undefined;
-  const value = (v: IncomingValueIR) => {
-    const field = model?.fields.find((f) => f.name === v.field) as FieldIR;
-    const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
-    if ("template" in v)
-      return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-    const code =
-      "formula" in v && compiler
-        ? compiler.stored(field, compiler.compile(v.formula, model as never, "row"))
-        : "value" in v
-          ? scalar === "money"
-            ? String(Math.round(Number(v.value) * 100))
-            : JSON.stringify(v.value)
-          : "undefined";
-    return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
-  };
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
-  const usesNumbers = incoming.set.some((v) => {
-    if (!("template" in v)) return false;
-    const field = model?.fields.find((f) => f.name === v.field);
-    return field?.type.kind === "scalar" && ["int", "decimal", "money"].includes(field.type.name);
-  });
   // A mail's parts go to the fields "fields" names; attachments are saved as uploads are.
   const mailFields = incoming.mail ?? {};
   const attachmentsField = mailFields.attachments
     ? model?.fields.find((f) => f.name === mailFields.attachments)
     : undefined;
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
-  const lines = [...incoming.set.map((v) => value(v)), ...mailLines];
+  const given = [...incoming.set.map((v) => v.field), ...Object.values(mailFields)];
+  const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
+  // The parts a template's text is made a value with (COERCES), in the entry and in a reply.
+  const used = new Set<string>();
+  const lines = [
+    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used)),
+    ...mailLines,
+  ];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
-  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
+  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t, used) : undefined;
   const replyMail = incoming.reply?.mail ?? {};
   const saves = Boolean(attachmentsField || reply?.files);
   const usesFill =
@@ -196,24 +195,26 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   // A formula on the record reads fields of an empty one: only when one does.
   const readsRow = lines.some((l) => /\brow\b/.test(l));
   const usesF = [...lines, ...(reply?.code ? [reply.code] : [])].some((l) => l.includes("F."));
-  return `${HEADER}// Incoming call "${incoming.name}" (smithable.yml incoming): another service calls this address
+  return `${HEADER}// Incoming call "${incoming.name}" (the spec's incoming): another service calls this address
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt } from "drizzle-orm";
+import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
-import { AccessDenied, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";
+import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport { asCaller, type Caller } from "#/kit/caller.server";\nimport { type Claim, claimOf } from "#/kit/together.server";'}${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
+import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 
 const NAME = ${JSON.stringify(incoming.name)};
-const DAY = 86_400_000;${
+const DAY = 86_400_000;
+/** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
+const PENDING = 10 * 60_000;${
     saves
       ? `
 /** At most this many attachments on one mail. */
@@ -227,8 +228,23 @@ const BODY_MAX = 1_000_000;`
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email: "", role: ${JSON.stringify(incoming.as)} };
 
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+/** A repeat while the first call is still being handled: asked to come back, never told it is done. */
+const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
+/** This call's id taken over by a later one (it was pending too long): what this call would write is refused.
+ * A Conflict, so the data layer's refusal passes it on as it is (T2408). */
+class ClaimLost extends Conflict {}
+type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
+    n
+      ? ""
+      : `
+/**
+ * The project's handle, as called: the claim is a third argument a handle written before it may
+ * leave out (T2277). together takes it as it is; a handle from before calls it with its transaction.
+ */
+const handled = handle as (body: unknown, caller: Caller | null, claim: Claim & ((tx: SeenTx) => void)) => Promise<void>;`
+  }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
@@ -259,15 +275,52 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;${
     mailFields.from || replyMail.from
       ? `
-/** "Ada <ada@example.com>" → ada@example.com. */
-const address = (v: unknown) => (/<([^<>]+)>/.exec(text(v))?.[1] ?? text(v)).trim();`
+/**
+ * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none,
+ * and neither does one longer than any address and name are.
+ */
+const address = (v: unknown) => {
+  const from = text(v);
+  if (from.length > 2_000) return "";
+  const plain = from.replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
+  return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
+};`
       : ""
   }${
     mailFields.body || replyMail.body
       ? `
-/** The mail's text, or its HTML without the tags when it has no text. */
-const bodyOf = (mail: Mail) =>
-  text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();`
+/** How much of a mail's HTML is read for its text; what comes after is left out. */
+const HTML_READ = 200_000;
+/** What HTML says, without its tags, scripts and styles: one pass, however it is written. */
+const said = (html: string) => {
+  const read = html.slice(0, HTML_READ);
+  const whole = read.length === html.length;
+  // The kinds of which no more ends are left: not looked for again.
+  const none = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let open = read.indexOf("<"); open >= 0; open = read.indexOf("<", at)) {
+    const close = read.indexOf(">", open);
+    // No tag ends any more: the rest is text, or a tag the limit cut.
+    if (close < 0) return out + read.slice(at, whole ? undefined : open);
+    out += read.slice(at, open) + " ";
+    at = close + 1;
+    const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
+    if (!kind || none.has(kind)) continue;
+    // Its end as a browser reads it: the end tag, with whatever stands before its bracket.
+    const end = kind === "script" ? /<\\/script(?=[\\s/>])/gi : /<\\/style(?=[\\s/>])/gi;
+    end.lastIndex = at;
+    const shut = end.exec(read) ? read.indexOf(">", end.lastIndex) : -1;
+    if (shut >= 0) at = shut + 1;
+    else if (whole) none.add(kind);
+    else return out;
+  }
+  return out + read.slice(at);
+};
+/** The mail's text, or what its HTML says when it has no text. */
+const bodyOf = (mail: Mail) => text(mail.text) || said(text(mail.html)).replace(/\\s+/g, " ").trim();`
       : ""
   }${
     saves
@@ -314,14 +367,13 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
       : ""
   }${reply?.helpers ?? ""}`
     : ""
-}${
-  usesNumbers
-    ? `
-const number = (text: string) => (text.trim() === "" ? null : Number(text));
-const whole = (text: string) => (text.trim() === "" ? null : Math.trunc(Number(text)));
-const cents = (text: string) => (text.trim() === "" ? null : Math.round(Number(text) * 100));`
-    : ""
-}
+}${Object.entries(COERCES)
+  .filter(([name]) => used.has(name))
+  .map(
+    ([name, value]) =>
+      `\nconst ${name} = (text: string) => (text.trim() === "" ? null : ${value});`,
+  )
+  .join("")}
 
 export const Route = createFileRoute("/incoming/${incoming.name}")({
   server: {
@@ -407,11 +459,23 @@ ${
         // moment, finds it taken (the index is unique) and is answered as received; one older than a day is forgotten.
         // The time written is this call's mark on the row: only the call that holds it may give it back.
         const claimedAt = new Date();
+        // Run inside the ${n ? "record's" : "project's write's"} own transaction: the id is marked done in that commit, and only
+        // while this call still holds it, so a stop between the two, or a takeover, cannot make it twice (T2187).
+        const claim = (tx: SeenTx) => {
+          if (key && tx.update(incomingSeen).set({ done: true }).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run().changes === 0) throw new ClaimLost();
+        };
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt }, setWhere: lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)) }).run();
-          if (taken.changes === 0) return answer(200, { received: true, repeat: true });
+          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          if (taken.changes === 0) {
+            // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
+            const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
+            // Gone between the two statements (its call failed and gave it back): not done either.
+            if (!seen?.done) return pending();
+            return answer(200, { received: true, repeat: true });
+          }
         }
         // A call not acted on after all (refused, failed) gives its id back, so the service's retry is not a repeat.
         let acted = false;
@@ -430,7 +494,7 @@ ${reply?.block ?? ""}${
     : ""
 }        `
             : ""
-        }const parsed = ${n.schema}.safeParse({
+        }const parsed = ${checks}.safeParse({
 ${lines.map((l) => `          ${l}`).join("\n")}
         });
         if (!parsed.success) {
@@ -439,22 +503,27 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
         try {
           const made = ${
             reply
-              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.create(caller, parsed.data));`
-              : `await ${n.data}.create(caller, parsed.data);`
+              ? `await fromMail({ messageId: mailId || undefined, quiet: automatic }, () => ${n.data}.createGuarded(caller, parsed.data, claim));`
+              : `await ${n.data}.createGuarded(caller, parsed.data, claim);`
           }
           // The record is made: from here the id is kept whatever else fails.
           acted = true;${reply ? "\n          keep(made.id);" : ""}
           return answer(201, { id: made.id });
         } catch (error) {
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+          // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
+          if (committed(error)) acted = true;
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof ClaimLost) return pending();
+          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
       : `        try {
-          await handle(body, caller);
+          await asCaller(caller, (given) => handled(body, given, claimOf(claim)));
           acted = true;
           return answer(200, { received: true });
         } catch (error) {
+          // Taken over by a later delivery while this one ran: what it wrote with claim(tx) is undone.
+          if (error instanceof ClaimLost) return pending();
           if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not do that." });
           console.error("Incoming call failed:", error);
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
@@ -463,7 +532,16 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
   2,
 )}
         } finally {
-          if (key && !acted) db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt))).run();
+          // Acted on: the id is done${n ? ", marked in the record's own commit" : ""}, and a repeat is answered as received.
+          // Not acted on: the id is given back.
+          const mine = key ? and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key), eq(incomingSeen.at, claimedAt)) : undefined;
+${
+  n
+    ? "          if (mine && !acted) db.delete(incomingSeen).where(mine).run();"
+    : `          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
+          // Unless its claim is saved with what it changed: a hook failed after that, and a retry would do it twice.
+          else if (mine) db.delete(incomingSeen).where(and(mine, eq(incomingSeen.done, false))).run();`
+}
         }
       },
     },
@@ -478,7 +556,7 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
  * referring to it, what `then` changes on it, and the mail's id kept in the thread. An automatic
  * mail joins but tells nobody and changes nothing.
  */
-function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) {
+function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, used: Set<string>) {
   const reply = incoming.reply as NonNullable<IncomingIR["reply"]>;
   const model = modelNamed(ir, reply.create);
   const on = names(owner, t);
@@ -489,10 +567,16 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
     : undefined;
   const lines = [
     `${dataKey(ref)}: thread,`,
-    ...reply.set.map((v) => valueCode(model, ir, v)),
+    ...reply.set.map((v) => valueCode(model, ir, v, used)),
     ...mailLinesOf(reply.mail, model),
   ];
-  const update = reply.update.map((v) => valueCode(owner, ir, v));
+  const update = reply.update.map((v) => valueCode(owner, ir, v, used));
+  const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
+  const joins = fillsApp(model, given) ? rn.settable : rn.schema;
+  const updatesApp = fillsApp(
+    owner,
+    reply.update.map((v) => v.field),
+  );
   const outgoing = ir.outgoing.length > 0;
   const code = [...lines, ...update].join("\n");
   const block = `        // A mail of a record's thread: by the ids it answers, else by the [app #id] tag.
@@ -518,41 +602,78 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
         // record's own address or one already in its thread; from anyone else it is a new one.
         if (thread !== undefined && byTag && !known(address(mail.from), record as Record<string, unknown>, thread))
           thread = undefined;
-        if (thread !== undefined) {
 ${
   files
-    ? `          const files = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
-          if (files instanceof Response) return files;
+    ? `        let replyFiles: StoredFile[] = [];
+        if (thread !== undefined) {
+          const kept = await saved(mail, ${JSON.stringify(kebab(model.name))}, ${JSON.stringify(reply.mail.attachments)}, ${rn.data}.uses);
+          if (kept instanceof Response) return kept;
+          replyFiles = kept;
+          // Saving them was awaited: the thread is checked again on the record as it is now (T2187).
+          const still = await ${on.data}.get(caller, thread);
+          if (!still || (byTag && !known(address(mail.from), still as Record<string, unknown>, thread))) {
+            discardUploads(replyFiles, ${rn.data}.uses);
+            thread = undefined;
+          }
+        }
 `
     : ""
-}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
+}        if (thread !== undefined) {
+${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${joins}.safeParse({
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
           }
           const to = thread;
+          let madeId: number | undefined;
+          // Whether the sender was known before this reply joined: the reply itself would count.
+          let fromKnown = false;
           try {
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              const added = await ${rn.data}.create(caller, joining.data);${
+              // The thread once more inside the reply's own insert: a change to the record since
+              // (its owner, its address) refuses the reply instead of letting it join (T2244).
+              const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+                claim(tx);
+                const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
+                fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
+              });
+              // The reply is made: from here the id is kept whatever else fails (T2187).
+              madeId = added.id;
+              acted = true;${
                 update.length
                   ? `
-              // What a reply changes on its record (then), unless it is an automatic one.
+              // What a reply changes on its record (then), unless it is an automatic one or from an
+              // address the record does not know: a matching Message-ID may have been passed on, so it
+              // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row)
-                await ${on.data}.update(caller, to, ${on.schema}.parse({
-                  ...row,
+              if (row && fromKnown)
+                await ${on.data}.update(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                  ...row,"}
 ${update.map((l) => `                  ${l}`).join("\n")}
                 }));`
                   : ""
               }
               return added;
             });
-            acted = true;
-            keep(to);
+            keep(to, fromKnown ? address(mail.from) : "");
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
-${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
+            // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
+            const kept = committed(error);
+            if (kept) {
+              madeId ??= kept.id as number | undefined;
+              acted = true;
+            }
+            if (acted) {
+              console.error("A reply was kept, but what followed it failed:", error);
+              keep(to, fromKnown ? address(mail.from) : "");
+              return answer(201, { id: madeId, thread: to });
+            }
+${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
+            if (error instanceof ClaimLost) return pending();
+            if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
+            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
             console.error("Incoming call failed:", error);
             return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
           }
@@ -560,12 +681,18 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
 `;
   const ownerFrom = incoming.mail?.from;
   const replyFrom = reply.mail.from;
-  const imports = `${replyFrom ? `\n${SCHEMA_IMPORT}` : ""}
+  const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
+import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
-/** Whether a sender is the record's own address, or one that already wrote in its thread. */
-function known(sender: string, record: Record<string, unknown>, thread: number): boolean {
+/** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
+ * layer's refusal passes it on as it is (T2408). */
+class ThreadMoved extends Conflict {}
+
+/** Whether a sender is the record's own address, or a known sender kept in its thread (a reply
+ * admitted only by its Message-ID makes nobody known, T3002); read
+ * through q, the reply's own transaction when it is checked inside its insert (T2272). */
+function known(sender: string, record: Record<string, unknown>, thread: number, q: Pick<typeof db, "select"> = db): boolean {
   const s = sender.toLowerCase();
   if (!s) return false;${
     ownerFrom
@@ -575,38 +702,56 @@ function known(sender: string, record: Record<string, unknown>, thread: number):
   }${
     replyFrom
       ? `
-  return db
-    .select({ from: ${tableRef(model)}.${replyFrom} })
-    .from(${tableRef(model)})
-    .where(eq(${tableRef(model)}.${dataKey(ref)}, thread))
-    .all()
-    .some((r) => address(r.from).toLowerCase() === s);`
+  return (
+    q
+      .select({ id: mailThreads.id })
+      .from(mailThreads)
+      .where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.recordId, thread), eq(mailThreads.sender, s)))
+      .get() !== undefined
+  );`
       : "\n  return false;"
   }
 }
 
-/** The mail's own id, kept in its record's thread so an answer to it finds the record. */
+/** The mail's own id, kept in its record's thread so an answer to it finds the record, with its
+ * sender when the record knew that sender (T3002; a mail without an id keeps only that). */
 function keeper(mailId: string) {
-  return (record: number) => {
-    if (!mailId) return;
+  return (record: number, sender = "") => {
+    const from = sender.toLowerCase() || null;
+    if (!mailId) {
+      // The sender once for the record is enough: what the reply check reads (T3030).
+      const known = from && db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.recordId, record), eq(mailThreads.sender, from))).get();
+      if (from && !known) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: "", received: true, sender: from }).run();
+      return;
+    }
     const kept = db.select({ id: mailThreads.id }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), eq(mailThreads.messageId, mailId))).get();
-    if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true }).run();
+    if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
-  return { imports, helpers, block, files, code };
+  const checks = update.length ? [updatesApp ? on.settable : on.schema] : [];
+  return { imports, helpers, block, files, code, checks };
 }
 
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */
 export function incomingStub(incoming: IncomingIR): string {
   return `// Incoming call "${incoming.name}" (smithable.yml incoming, custom: true). Smithable checked the caller's
-// secret and that the body is JSON; this decides what happens. Use the generated data functions
-// (#/generated/<model>.server) with \`caller\`, so the access rules hold. Smithable never
+// secret and that the body is JSON; this decides what happens. Use the functions in
+// #/generated/use/<model>.server with \`caller\`, so the access rules hold. Smithable never
 // overwrites this file.
-import type { Viewer } from "#/kit/access";
+//
+// A delivery can come twice. Make the call's changes in \`together\` (#/generated/use/together.server)
+// and pass \`claim\` on: \`await together(caller, (use) => { … }, { claim })\`. The call is then marked
+// done in the same commit, and a later delivery with the same idempotency key is a repeat. Put
+// every change the call needs in it: what runs after it is not done again if it fails. A call sent
+// without an idempotency key is not guarded. Without claim, a call that runs long or is cut off may
+// act twice.
+import type { Caller } from "#/generated/use/caller.server";
+import type { Claim } from "#/generated/use/together.server";
 
-export async function handle(body: unknown, caller: Viewer): Promise<void> {
+export async function handle(body: unknown, caller: Caller, claim?: Claim): Promise<void> {
   void body;
   void caller;
+  void claim;
 }
 `;
 }

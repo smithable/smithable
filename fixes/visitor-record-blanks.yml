@@ -1,0 +1,8 @@
+id: visitor-record-blanks
+title: A visitor's record page showed empty fields as a dash and when the record was last changed.
+severity: fix
+exposure: When a public record was last changed was shown to visitors.
+introduced: unknown
+affects:
+  kit: [src/kit/ModelForm.tsx]
+migration: none

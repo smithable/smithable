@@ -36,24 +36,22 @@ choose another wording rather than a model, whose words would differ between run
 
 ## 2. The cards
 
-Each card is a real screenshot of Studio at 1280×800, cropped to the part that shows the way,
+Each card is a real screenshot of Studio, its window sized to suit the view, cropped to the part that shows the way,
 saved at 2× as WebP, light scheme (the hero sits on the start page's own ground):
 
-- **Edit by prompt:** the Changes tab's prompt box with the sentence typed ("Customers need a
-  website") and the proposal shown under it, before Apply (A 96 shows every proposal
-  first).
-- **Edit without code:** the Change form for a field, filled in (the kind of record, the name,
-  the type), before the button.
-- **Edit by code:** the Code mode editor on smithable.yml, scrolled to the model, the new line
+- **Edit by prompt:** Smith's own window with the sentence sent ("Customers need a website") as
+  its bubble and the proposal under it, before Apply (A 96 shows every proposal first).
+- **Edit without code:** the new field in the No code view's Data list, opened to its form,
+  where the type picker shows the field's type (Studio has no add-field form any more; Fable, 2026-12-01).
+- **Edit by code:** the Code view's editor on smithable.yml, scrolled to the model, the new line
   typed and highlighted, the "Saved" state (the edit saves itself): the editor at its own text
   size (taken in a window under 1024 pixels, where Studio gives the editor the window's width),
   whole lines with the new one near the end. A long line runs off the card's right edge, as in
   an editor; readable text matters more than whole lines (Johan, 2026-10-14).
 
 The three cards are one size, 560×420 (1120×840 at 2×), so they read as a deck: each picture is
-fitted whole into it on white, Studio's own background. The prompt card and the form card cut
-no word: the prompt card from its label "Describe a change, or ask a question" down, with room
-above for the badge; the form card is the field form from the kind of record to its button.
+fitted whole into it on white, Studio's own background. The prompt card and the No code card cut
+no word.
 
 The result is two screenshots of the record's form, whole and from the page's top: before the
 change and after it. They line up at the top, so in the fade the new field is the one thing
@@ -151,11 +149,12 @@ starter, sentence, operation and arguments, the form's values, the lines, the re
 
 1. `new` the starter; start Studio; wait for the preview.
 2. The result "before": the preview's page at the route, from the top to the form's end.
-3. The prompt card: type the sentence, wait for the proposal, crop to the box and the proposal.
-4. The no-code card: open the Change form for the operation, fill the values, crop.
-5. The code card: open Code mode on smithable.yml, go to the model, type the line, wait for
+3. The prompt card: open Smith, send the sentence, wait for the proposal, crop to the bubble and
+   the proposal, then discard it.
+4. The code card: open the Code view on smithable.yml, go to the model, type the line, wait for
    "Saved", crop. (The change is now applied once, by this save.)
-6. The result "after": the same page, from the top to the form's end.
+5. The result "after": the same page, from the top to the form's end.
+6. The no-code card: the No code view's Data list at the new field, crop.
 7. Write the WebP files and the starter's entry in `deck.json`.
 
 Deterministic (the same spec and change give the same pictures but for the day's dates, which

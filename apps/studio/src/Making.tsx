@@ -4,9 +4,11 @@
 // 4: there is no time to read it). Until the app is in place the project's own files are the
 // waiting workspace's placeholder, so nothing of them is shown.
 import { summarize } from "@smithable/index";
+import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Making as MakingState, type Project } from "./api";
 import { Ask } from "./builder/Ask";
+import type { AskDraft } from "./builder/ask-draft";
 import { useSpec } from "./engine";
 import { Button, cx, Input } from "./ui";
 
@@ -18,6 +20,20 @@ const STAGES: Record<MakingState["stage"], string> = {
   arriving: "Starting the preview",
   failed: "It could not be made",
 };
+
+/**
+ * A local model at work (T2913): which, how long so far, and how much of its answer it wrote. On
+ * a laptop it takes minutes, and the bar alone would look stuck.
+ */
+export function modelLine(model: NonNullable<MakingState["model"]>): string {
+  const time =
+    model.seconds < 60
+      ? `${model.seconds}s`
+      : `${Math.floor(model.seconds / 60)}m ${String(model.seconds % 60).padStart(2, "0")}s`;
+  return model.characters
+    ? `The local model (${model.model}) is writing: ${model.characters.toLocaleString("en")} characters in ${time}.`
+    : `The local model (${model.model}) is reading: ${time} so far. A model on this machine can take minutes.`;
+}
 
 /** The usual time a draft takes, when the service has not said. */
 const USUAL = 25_000;
@@ -50,9 +66,18 @@ export function heldProgress(
 export function Making({
   making,
   project,
+  onWhichAi,
+  sharedDraft,
+  draftKey,
 }: {
   making: MakingState;
-  project: Pick<Project, "plugins" | "ownThemes" | "waiting" | "ai" | "aiEu" | "aiPrivacy">;
+  onWhichAi: (open: boolean) => void;
+  sharedDraft: RefObject<AskDraft | undefined>;
+  draftKey: string;
+  project: Pick<
+    Project,
+    "plugins" | "ownThemes" | "waiting" | "ai" | "aiUnread" | "aiEu" | "aiPrivacy"
+  >;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -134,6 +159,9 @@ export function Making({
             <span role="status">{STAGES[making.stage]}…</span>
             {!asking && elapsed > usual && <span>Taking a little longer than usual</span>}
           </div>
+          {making.model && !asking && (
+            <p className="text-xs text-muted">{modelLine(making.model)}</p>
+          )}
           <div
             role="progressbar"
             aria-label="How far it is"
@@ -149,6 +177,11 @@ export function Making({
           </div>
         </div>
       )}
+      {making.instead && !failed && (
+        <p role="status" className="rounded-md border border-line bg-accent-soft p-3 text-sm">
+          {making.instead}
+        </p>
+      )}
       {asking && <Questions questions={making.questions ?? []} />}
       {line && !asking && (
         <section aria-label="What it does" className="space-y-1">
@@ -160,8 +193,12 @@ export function Making({
       <div className="-mx-4 rounded-lg border border-line bg-panel">
         <Ask
           making
+          sharedDraft={sharedDraft}
+          draftKey={draftKey}
+          onWhichAi={onWhichAi}
           waiting={project.waiting}
           {...(project.ai ? { ai: project.ai } : {})}
+          {...(project.aiUnread ? { aiUnread: project.aiUnread } : {})}
           {...(project.aiEu ? { aiEu: true } : {})}
           {...(project.aiPrivacy ? { aiPrivacy: project.aiPrivacy } : {})}
         />

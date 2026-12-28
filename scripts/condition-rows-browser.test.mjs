@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { reveal, shows } from "./open-details.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
+import { leaveField, openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
 
@@ -20,17 +22,10 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.CONDITION_TEST_PORT ?? 5860),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
-  let server,
+  const env = studioEnv(root);
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -38,49 +33,14 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const prepare = async (name, args) => {
-      const response = await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({ name, args }),
-      });
-      const result = await response.json();
-      assert.ok(result.ok, result.output);
-    };
+    studio = await startStudio({ dir, port, env });
     for (const [field, type] of [
       ["active", "bool"],
       ["assignee", "User"],
       ["conditionStarts", "datetime"],
       ["conditionMinutes", "int"],
     ])
-      await prepare("addField", { model: "Order", field, type });
+      await op(base, "addField", { model: "Order", field, type });
     for (const [path, value] of [
       [["models", "Order", "fields", "conditionNote"], { type: "text" }],
       [["models", "Order", "fields", "derivedLabel"], { type: "string", formula: "number" }],
@@ -98,27 +58,27 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         },
       ],
     ])
-      await prepare("editSpec", { file: "smithable.yml", path, value });
-    await prepare("setCapacity", { model: "Order", per: "customer", max: "3" });
-    await prepare("addPayment", {
+      await op(base, "editSpec", { file: "smithable.yml", path, value });
+    await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
+    await op(base, "addPayment", {
       name: "conditionPay",
       on: "Order",
       amount: "total",
       when: "created",
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["payments", "conditionPay", "refund"],
       value: { by: ["admin"], when: { status: "draft" } },
     });
-    await prepare("addOutgoing", {
+    await op(base, "addOutgoing", {
       outgoing: "conditionNotice",
       when: "Order created",
       to: "mail",
       recipient: "owner",
     });
-    await prepare("addTimer", { name: "conditionDaily", every: "day", at: "09:00" });
-    await prepare("editSpec", {
+    await op(base, "addTimer", { name: "conditionDaily", every: "day", at: "09:00" });
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["outgoing", "conditionList"],
       value: {
@@ -128,17 +88,17 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         list: { model: "Order", columns: ["number"], where: { status: "draft" } },
       },
     });
-    await prepare("addLandingPage", {
+    await op(base, "addLandingPage", {
       page: "conditionHome",
       route: "/condition-home",
       public: false,
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["pages", "conditionHome", "landing", "records"],
       value: { records: "Order", where: { status: "draft" } },
     });
-    await prepare("editSpec", {
+    await op(base, "editSpec", {
       file: "smithable.yml",
       path: ["pages", "conditionStats"],
       value: {
@@ -146,7 +106,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         dashboard: { orders: { count: "Order", where: { status: "draft" } } },
       },
     });
-    await prepare("addAction", {
+    await op(base, "addAction", {
       action: "conditionAction",
       on: "Order",
       when: { derivedLabel: "", derivedList: ["a", "b"], active: true },
@@ -156,9 +116,8 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -173,7 +132,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -211,7 +170,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -220,15 +179,6 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -301,7 +251,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .selectOption("condition");
     await locked.getByRole("button", { name: "Add a condition", exact: true }).click();
     await locked.getByRole("checkbox", { name: "Draft", exact: true }).uncheck();
-    assert.ok(await locked.getByRole("button", { name: "Save locked", exact: true }).isDisabled());
+    assert.ok(await locked.getByRole("button", { name: "Save Locked", exact: true }).isDisabled());
     const beforeGuard = operations.length;
     await go("/customers");
     await outside();
@@ -309,7 +259,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     assert.equal(await context(), "orders", "incomplete condition lost its requesting page");
     assert.equal(operations.length, beforeGuard, "incomplete condition wrote an operation");
     await locked.getByRole("checkbox", { name: "Placed", exact: true }).check();
-    await saveDraft(locked, "Save locked", [
+    await saveDraft(locked, "Save Locked", [
       "models",
       "Order",
       "fields",
@@ -340,7 +290,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("condition");
     await required.getByRole("button", { name: "Add a condition", exact: true }).click();
-    await saveDraft(required, "Save required", [
+    await saveDraft(required, "Save Required", [
       "models",
       "Order",
       "fields",
@@ -354,7 +304,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       (response) =>
         new URL(response.url()).pathname === "/api/op" && response.request().method() === "POST",
     );
-    await required.getByRole("button", { name: "Save required", exact: true }).click();
+    await required.getByRole("button", { name: "Save Required", exact: true }).click();
     const refused = await (await refusal).json();
     assert.equal(refused.ok, false);
     assert.match(refused.output, /have no conditionNote/);
@@ -367,18 +317,16 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     await required
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("never");
-    await saveDraft(required, "Save required", ["models", "Order", "fields", "conditionNote"]);
+    await saveDraft(required, "Save Required", ["models", "Order", "fields", "conditionNote"]);
     await waitStored(["models", "Order", "fields", "conditionNote", "required"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expectChoice(
       ["models", "Order", "fields", "conditionNote", "required", "status"],
       ["draft"],
     );
-    required = await key(noteAgain, "required");
-    assert.equal(
-      await required.getByRole("combobox", { name: "required mode", exact: true }).inputValue(),
-      "condition",
-    );
+    required = noteAgain.locator('[data-key="required"]').first();
+    const requiredMode = required.getByRole("combobox", { name: "required mode", exact: true });
+    await shows(required, () => requiredMode.inputValue(), "condition");
     console.log(
       "PASS required mode refusal retains the draft, Cancel restores it and Undo restores a saved condition",
     );
@@ -401,7 +349,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("condition");
     await optionalRequired.getByRole("button", { name: "Add a condition", exact: true }).click();
-    await saveDraft(optionalRequired, "Save required", [
+    await saveDraft(optionalRequired, "Save Required", [
       "models",
       "Order",
       "fields",
@@ -419,18 +367,18 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "Active is", exact: true })
       .selectOption("false");
     assert.equal(
-      await capacity.getByRole("button", { name: "Save where", exact: true }).count(),
+      await capacity.getByRole("button", { name: "Save Where", exact: true }).count(),
       0,
       "condition created a nested Save",
     );
-    await saveDraft(capacity, "Save capacity", ["models", "Order", "capacity"]);
+    await saveDraft(capacity, "Save Capacity", ["models", "Order", "capacity"]);
     assert.equal(await stored(["models", "Order", "capacity", "where", "active"]), false);
     assert.equal(await stored(["models", "Order", "capacity", "per"]), "customer");
     const occupies = await key(order, "occupies");
     const whileRows = await key(occupies, "while");
     await pickField(whileRows, "status", "active");
     await whileRows.getByRole("combobox", { name: "Active is", exact: true }).selectOption("false");
-    await saveDraft(occupies, "Save occupies", ["models", "Order", "occupies"]);
+    await saveDraft(occupies, "Save Takes the time of", ["models", "Order", "occupies"]);
     assert.equal(await stored(["models", "Order", "occupies", "while", "active"]), false);
     console.log("PASS capacity and schedule rows use their own record and one atomic parent Save");
 
@@ -440,7 +388,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "created mode", exact: true })
       .selectOption("condition");
     assert.ok(
-      await pay.getByRole("button", { name: "Save conditionPay", exact: true }).isDisabled(),
+      await pay.getByRole("button", { name: "Save Condition pay", exact: true }).isDisabled(),
     );
     await payWhen.getByRole("button", { name: "Add a condition", exact: true }).click();
     await pickField(payWhen, "customer", "assignee");
@@ -452,7 +400,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       ["none", "any"],
     );
     await assignee.selectOption("none");
-    await saveDraft(pay, "Save conditionPay", ["payments", "conditionPay"]);
+    await saveDraft(pay, "Save Condition pay", ["payments", "conditionPay"]);
     await waitStored(["payments", "conditionPay", "when"], { assignee: "none" });
     const refund = await key(pay, "refund");
     const refundWhen = await key(refund, "when");
@@ -464,7 +412,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         .evaluateAll((options) => options.map((option) => option.value)),
       ["none", "any"],
     );
-    await saveDraft(pay, "Save conditionPay", ["payments", "conditionPay"]);
+    await saveDraft(pay, "Save Condition pay", ["payments", "conditionPay"]);
     await waitStored(["payments", "conditionPay", "refund", "when"], { assignee: "any" });
     console.log(
       "PASS payment modes require a condition and payment/refund references never offer ME",
@@ -482,29 +430,29 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     );
     const beforeParent = operations.length;
     await notice
-      .getByRole("combobox", { name: "when", exact: true })
+      .getByRole("combobox", { name: "What happens", exact: true })
       .selectOption("Customer created");
     assert.ok(
-      await notice.getByRole("button", { name: "Save conditionNotice", exact: true }).isDisabled(),
+      await notice.getByRole("button", { name: "Save Condition notice", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, beforeParent);
     await pickField(where, "status", "segment");
-    await saveDraft(notice, "Save conditionNotice", ["outgoing", "conditionNotice"]);
+    await saveDraft(notice, "Save Condition notice", ["outgoing", "conditionNotice"]);
     assert.equal(await stored(["outgoing", "conditionNotice", "when"]), "Customer created");
     await expectChoice(["outgoing", "conditionNotice", "where", "segment"], ["smb"]);
     const listNotice = await entry("outgoing", "conditionList");
     const listWhere = await key(await key(listNotice, "list"), "where");
     await pickField(listWhere, "status", "active");
     await listWhere.getByRole("combobox", { name: "Active is", exact: true }).selectOption("false");
-    await saveDraft(listNotice, "Save conditionList", ["outgoing", "conditionList"]);
+    await saveDraft(listNotice, "Save Condition list", ["outgoing", "conditionList"]);
     assert.equal(await stored(["outgoing", "conditionList", "list", "where", "active"]), false);
     console.log(
       "PASS outgoing and list conditions follow current parent context and keep booleans typed",
     );
 
-    for (const [name, kind, item] of [
-      ["conditionHome", "landing", "records"],
-      ["conditionStats", "dashboard", "orders"],
+    for (const [name, heading, kind, item] of [
+      ["conditionHome", "Condition home", "landing", "records"],
+      ["conditionStats", "Condition stats", "dashboard", "orders"],
     ]) {
       const pageEntry = await entry("pages", name);
       const child = pageEntry.locator(
@@ -518,7 +466,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       await pageWhere
         .getByRole("combobox", { name: "Active is", exact: true })
         .selectOption("false");
-      await saveDraft(pageEntry, `Save ${name}`, ["pages", name]);
+      await saveDraft(pageEntry, `Save ${heading}`, ["pages", name]);
       assert.equal(await stored(["pages", name, kind, item, "where", "active"]), false);
     }
     console.log("PASS landing sections and dashboard tiles expose the shared condition rows");
@@ -595,21 +543,14 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
     }
-    if (passed) rmSync(root, { recursive: true, force: true });
   }
 });

@@ -31,6 +31,8 @@ export interface Rule {
   where?: Readonly<Record<string, string | boolean | readonly string[]>>;
   /** Only users with one of these roles, whichever way they qualify (a standard action's allow). */
   among?: readonly string[];
+  /** Only a person: the action says who runs it (ME() in the spec), so an API key is refused. */
+  person?: true;
 }
 
 export interface ModelAccess {
@@ -61,6 +63,23 @@ export const isRefusal = (error: unknown): boolean =>
     (error.name === "AccessDenied" ||
       error.message === w.notAllowed ||
       error.message === w.signInFirst));
+
+/** Only known messages belong on the error page, even when a server error has a refusal's name. */
+export function routeError(error: unknown) {
+  if (!isRefusal(error)) return { title: w.errorTitle, hint: w.routeErrorNextStep };
+  const message = error instanceof Error ? error.message : "";
+  return {
+    kind: "denied" as const,
+    title: w.notAllowedTitle,
+    message:
+      message === w.signInFirst || message === w.confirmAddressFirst ? message : w.notAllowed,
+  };
+}
+
+/** For a page that leaves out what its viewer may not read: a refusal is nothing, any other error stands. */
+export const unlessRefused = (error: unknown): undefined => {
+  if (!isRefusal(error)) throw error;
+};
 
 /** A change the database refused, as a code the form turns into words: "taken:<column>" or "in-use". */
 export class Conflict extends Error {}
@@ -100,6 +119,7 @@ export function allows(rule: Rule, viewer: Viewer | null, ownerId?: string | nul
   // that rule lets nobody in here (the scoped queries answer it, readScope).
   if ((rule.public && !rule.where) || viewer?.system) return true;
   if (!viewer) return false;
+  if (noPerson(rule, viewer)) return false;
   if (rule.among && !rule.among.includes(viewer.role)) return false;
   if (rule.roles.includes(viewer.role)) return true;
   // Only a person owns records: a key acts for its role, never as an owner.
@@ -107,8 +127,13 @@ export function allows(rule: Rule, viewer: Viewer | null, ownerId?: string | nul
   return rule.owner && ownerId != null && person !== null && ownerId === person;
 }
 
+/** Whether a person must do it and the viewer, a key, is none (the app itself is let through). */
+const noPerson = (rule: Rule, viewer: Viewer | null): boolean =>
+  !!rule.person && viewer !== null && !viewer.system && personOf(viewer) === null;
+
 export function check(rule: Rule, viewer: Viewer | null, ownerId?: string | null): void {
-  if (!allows(rule, viewer, ownerId)) throw new AccessDenied(viewer !== null);
+  if (!allows(rule, viewer, ownerId))
+    throw new AccessDenied(viewer !== null, noPerson(rule, viewer) ? w.needsPerson : undefined);
 }
 
 /** Which records the viewer may read: all of them, only their own, or none. */

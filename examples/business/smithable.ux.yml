@@ -12,7 +12,16 @@ pages:
     sections:
       hero: { layout: photo }
       gallery: { columns: 3 }
-      team: { layout: grid, columns: 3, band: muted, line: role }
+  about:
+    frame: site                       # the public frame, so the top menu lists it
+    icon: building
+    sections:
+      hero: { layout: photo }
+  services:
+    frame: site
+    icon: briefcase
+    sections:
+      features: { columns: 2 }
   people:
     table: { view: cards, sort: order }
   messages:

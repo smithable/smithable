@@ -64,4 +64,9 @@ test("a filtered page reports its loaded rows while older files remain", () => {
     "Showing 1 of 2",
   );
   expect(libraryResultText(0, all.length, false)).toBe("No matches.");
+  // Beside cut-outs, which it does not count, the line says whose files it counts.
+  const where = " in your library";
+  expect(libraryResultText(1, 1, false, where)).toBe("Showing 1 of 1 in your library");
+  expect(libraryResultText(0, 1, true, where)).toBe("Showing 0 of 1 loaded in your library");
+  expect(libraryResultText(0, 1, false, where)).toBe("No matches in your library.");
 });

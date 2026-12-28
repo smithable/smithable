@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -78,10 +78,46 @@ test("a fix affects an app by its kit files, packages or features, read from the
   expect(affects(barbers, fix({ features: ["section:outgoing"] }))).toMatchObject({
     answer: "yes",
   });
-  expect(affects(crm, fix({ features: ["section:outgoing"] }))).toMatchObject({ answer: "no" });
+  expect(affects(project("records"), fix({ features: ["section:outgoing"] }))).toMatchObject({
+    answer: "no",
+  });
   expect(affects(crm, fix({ features: ["any"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["field:reference"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "yes" });
+  expect(affects(crm, fix({ features: ["auth:none"] }))).toMatchObject({ answer: "no" });
+  expect(affects(project("product"), fix({ features: ["auth:none"] }))).toEqual({
+    answer: "yes",
+    reason: "The app has no sign-in.",
+  });
+  // A custom action only when its contract names what it touches.
+  const touching = fix({ features: ["action:touches"] });
+  expect(affects(crm, touching)).toMatchObject({ answer: "no" });
+  const spec = join(crm, "smithable.yml");
+  const before = readFileSync(spec, "utf8");
+  expect(before).toContain("    custom: true\n");
+  writeFileSync(
+    spec,
+    before.replace("    custom: true\n", "    custom: true\n    touches: { reads: [Customer] }\n"),
+  );
+  expect(affects(crm, touching)).toEqual({
+    answer: "yes",
+    reason: "The app has a custom action with touches.",
+  });
+  // A list only when a condition closes it.
+  const closing = fix({ features: ["list:locked"] });
+  writeFileSync(spec, before);
+  expect(affects(crm, closing)).toMatchObject({ answer: "no" });
+  const list = /^( +)orders: (Order\[\])(?= )/m;
+  expect(before).toMatch(list);
+  writeFileSync(
+    spec,
+    before.replace(list, '$1orders: { type: "$2", locked: { segment: enterprise } }'),
+  );
+  expect(affects(crm, closing)).toEqual({
+    answer: "yes",
+    reason: "The app has a list that is locked by a condition.",
+  });
+  writeFileSync(spec, before);
   mkdirSync(join(crm, "src", "kit"), { recursive: true });
   writeFileSync(join(crm, "src", "kit", "Upload.tsx"), "");
   expect(affects(crm, fix({ kit: ["src/kit/Upload.tsx"] }))).toEqual({
@@ -90,8 +126,73 @@ test("a fix affects an app by its kit files, packages or features, read from the
   });
   // No package.json to read: may be affected.
   expect(affects(crm, fix({ stack: ["better-auth"] }))).toMatchObject({ answer: "unknown" });
+  writeFileSync(join(crm, "package.json"), `{ "packageManager": "pnpm@12.6.0" }`);
+  expect(affects(crm, fix({ stack: ["pnpm"] }))).toEqual({
+    answer: "yes",
+    reason: "The app uses pnpm.",
+  });
+  expect(affects(crm, fix({ stack: ["pn"] }))).toMatchObject({ answer: "no" });
   writeFileSync(join(crm, "smithable.yml"), "app: [\n");
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "unknown" });
+});
+
+/** The barbers example with this ux file, and one theme of its own when `theme` names it. */
+const themed = (ux: string, theme?: string) => {
+  const dir = project("barbers");
+  writeFileSync(join(dir, "smithable.ux.yml"), `smithableUx: 0.1\n${ux}`);
+  if (theme) {
+    mkdirSync(join(dir, "themes"), { recursive: true });
+    const mode = (background: string, foreground: string, primary: string) =>
+      `{ background: "${background}", foreground: "${foreground}", primary: "${primary}" }`;
+    writeFileSync(
+      join(dir, "themes", `${theme}.yml`),
+      `smithableTheme: 0.1\nlight: ${mode("#ffffff", "#111111", "#1d4ed8")}\ndark: ${mode("#111111", "#ffffff", "#93c5fd")}\n`,
+    );
+  }
+  return dir;
+};
+
+test("a theme counts as the app's own or as one page's own, by the name the ux file gives", () => {
+  const arcade = fix({ features: ["theme:arcade"] });
+  const yes = { answer: "yes", reason: "The app has the arcade theme." };
+  const answer = (ux: string, theme?: string) => affects(themed(ux, theme), arcade);
+  expect(answer("theme: { preset: arcade }\n")).toEqual(yes);
+  // The app's own still counts when its landing page has another.
+  expect(
+    answer("theme: { preset: arcade }\npages:\n  home: { theme: { preset: brass } }\n"),
+  ).toEqual(yes);
+  // One page only.
+  expect(
+    answer("theme: { preset: brass }\npages:\n  home: { theme: { preset: arcade } }\n"),
+  ).toEqual(yes);
+  // Neither.
+  expect(
+    answer("theme: { preset: brass }\npages:\n  home: { theme: { preset: modern } }\n"),
+  ).toMatchObject({ answer: "no" });
+  // A page theme that names no preset keeps the app's.
+  const noPreset = "pages:\n  home: { theme: { density: compact } }\n";
+  expect(answer(`theme: { preset: arcade }\n${noPreset}`)).toEqual(yes);
+  expect(answer(`theme: { preset: brass }\n${noPreset}`)).toMatchObject({ answer: "no" });
+  // A project's own theme, the app's or a page's: what its name looks like says nothing.
+  expect(answer("theme: { preset: arcade-night }\n", "arcade-night")).toMatchObject({
+    answer: "no",
+  });
+  expect(
+    answer("pages:\n  home: { theme: { preset: arcade-night } }\n", "arcade-night"),
+  ).toMatchObject({ answer: "no" });
+  // A ux file that cannot be read may hold any theme.
+  expect(answer("pages: [\n")).toMatchObject({ answer: "unknown" });
+});
+
+test("the fix ai-badge-one-mark reaches a project where one page only has arcade", async () => {
+  const dir = themed("theme: { preset: brass }\npages:\n  home: { theme: { preset: arcade } }\n");
+  const io = captureIo();
+  expect(await run(["affected", "ai-badge-one-mark", "--json", "--dir", dir], io)).toBe(0);
+  expect(JSON.parse(io.stdout)).toEqual({
+    fix: "ai-badge-one-mark",
+    answer: "yes",
+    reason: "The app has the arcade theme.",
+  });
 });
 
 test("smithable affected and fixes answer as JSON", async () => {

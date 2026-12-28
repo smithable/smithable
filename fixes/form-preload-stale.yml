@@ -1,0 +1,9 @@
+id: form-preload-stale
+title: A record's page opened from a copy loaded on hover let Save and Delete send that copy while the fresh row was still loading; one clicked then was refused as changed since, with the refusal cleared when the fresh row arrived.
+severity: fix
+exposure: Opening a record that someone had just changed, and at once saving or deleting it, was refused without a word shown.
+introduced: unknown
+affects:
+  kit: [src/kit/ModelForm.tsx]
+  features: [section:pages]
+migration: none

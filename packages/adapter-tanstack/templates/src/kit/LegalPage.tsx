@@ -33,6 +33,10 @@ export interface LegalFacts {
   analytics?: { provider: string; consent: boolean };
   /** Kinds of record something happening to which sends a mail. */
   mailAbout: string[];
+  /** An action of the owner's own code sends a mail about no record, to people of a role. */
+  mailDone?: boolean;
+  /** Contact forms on records' pages: the kind of record, and the kind a copy is kept as. */
+  mailContact?: { about: string; keeps?: string }[];
   /** Kinds of record a browser push is about, for those who turn it on (notifications.md §4). */
   pushAbout?: string[];
   /** Kinds of record a text is about (notifications.md §5). */
@@ -61,11 +65,13 @@ export interface LegalFacts {
 
 /**
  * What only the running app knows (legal-page.md §6.1), read when the page is shown: the AI
- * model's provider and region (null: no model is set up), the SMS provider (null: none set).
+ * model's provider and region (null: no model is set up), the SMS provider (null: none set), the
+ * mail server's public name (null: none set, or one only its own network knows).
  */
 export interface RunningFacts {
   ai?: { provider?: string; region?: string } | null;
   sms?: string | null;
+  mail?: string | null;
 }
 
 export function LegalPage({
@@ -85,7 +91,7 @@ export function LegalPage({
   return (
     <article data-kit="legal" className="mx-auto max-w-3xl space-y-8 px-5 py-12">
       <header className="space-y-3">
-        <h1 className="text-3xl font-bold">{title}</h1>
+        <h1 className="text-3xl">{title}</h1>
         <p className="text-muted-foreground">{w.legalIntro(facts.app)}</p>
       </header>
       <Part title={w.legalOperatorTitle}>
@@ -190,10 +196,13 @@ export function LegalPage({
           </p>
         )}
       </Part>
-      {(facts.signIn || facts.mailAbout.length > 0) && (
+      {(facts.signIn || facts.mailContact || facts.mailDone || facts.mailAbout.length > 0) && (
         <Part title={w.legalMailTitle}>
           {facts.signIn && <p>{w.legalMailSignIn}</p>}
           {facts.mailAbout.length > 0 && <p>{w.legalMailEvents(facts.mailAbout)}</p>}
+          {facts.mailDone && <p>{w.legalMailDone}</p>}
+          {facts.mailContact && <p>{w.legalMailContact(facts.mailContact)}</p>}
+          {running?.mail && <p>{w.legalMailServer(running.mail)}</p>}
         </Part>
       )}
       {facts.payAbout && (
@@ -240,7 +249,7 @@ export function LegalPage({
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-xl font-semibold">{title}</h2>
+      <h2 className="text-xl">{title}</h2>
       {children}
     </section>
   );

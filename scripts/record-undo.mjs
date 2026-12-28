@@ -15,6 +15,10 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { cli, newApp, op } from "./dev-app.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts } = parseArgs({
   options: {
@@ -172,18 +176,14 @@ try {
     .locator('details[data-key="models"]')
     .first();
   if (!(await area.evaluate((d) => d.open))) await area.locator("summary").first().click();
-  const instructor = area
-    .locator("details", { has: page.locator('summary:text-is("Instructor")') })
-    .first();
+  const instructor = area.locator(`details[data-path='["models","Instructor"]']`).first();
   if (!(await instructor.evaluate((d) => d.open)))
-    await instructor.locator('summary:text-is("Instructor")').first().click();
-  const field = instructor
-    .locator("details", { has: page.locator('summary:text-is("phone")') })
-    .first();
+    await instructor.locator(":scope > summary").click();
+  const field = instructor.locator(`details[data-path$='"phone"]']`).first();
   await field.locator("summary").first().click();
   await hold(800);
   moment("a change removes the field", "A change removes the phone field");
-  await field.getByRole("button", { name: "Remove phone" }).click();
+  await field.getByRole("button", { name: "Remove Phone" }).click();
   const apply = page.getByRole("button", { name: "Apply anyway" });
   await apply.waitFor({ timeout: 30000 });
   moment("the warning", "Studio says three numbers go with it");
@@ -196,7 +196,7 @@ try {
     .waitFor({ timeout: 90000 });
   await go("/instructors");
   // The table again, without its phone column.
-  await preview.locator("td", { hasText: "Emma Lindqvist" }).waitFor({ timeout: 60000 });
+  await preview.getByRole("rowheader", { name: "Emma Lindqvist" }).waitFor({ timeout: 60000 });
   await preview
     .locator('td[data-field="phone"]')
     .first()

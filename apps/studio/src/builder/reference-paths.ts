@@ -473,6 +473,25 @@ export function referenceControl(
         };
       if (leaf === "when") return field(tile.list, "date");
       if (leaf === "by") return field(tileModel, "group", false, true);
+      if (leaf === "series") return field(tileModel, "series");
+    }
+    // A chart section's chart: the same pickers as a dashboard's chart.
+    if ((key === "landing" || key === "sections") && path.length === 6 && leaf === "chart") {
+      const chart = object(object(object(own[key])[String(part)]).chart);
+      const chartModel = chart.count ?? text(chart.sum ?? chart.average).split(".")[0];
+      const at = path[5];
+      if (at === "count") return models();
+      if (at === "sum" || at === "average")
+        return {
+          options: ir.models.flatMap((m) =>
+            field(m.name, "measure").options.map((option) => ({
+              value: `${m.name}.${option.value}`,
+              label: `${humanize(m.name)} → ${option.label}`,
+            })),
+          ),
+        };
+      if (at === "by") return field(chartModel, "group", false, true);
+      if (at === "series") return field(chartModel, "series");
     }
     if ((key === "landing" || key === "sections") && path.length === 5) {
       const section = object(object(own[key])[String(part)]);

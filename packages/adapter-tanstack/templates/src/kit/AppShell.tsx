@@ -9,9 +9,13 @@ import { Input, Label } from "#/components/ui/input";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
+import { nameLetters } from "./app-name";
 import { ConsentSettings } from "./Consent";
+import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { MAIN } from "./SkipLink";
+import { useTextApp } from "./text-zone";
 import { type Person, personNow } from "./time-text";
 import { tx, w } from "./words";
 
@@ -22,7 +26,33 @@ export interface MenuUi {
   items: { to: LinkProps["to"]; label: string; page?: string; icon?: LucideIcon; access: Rule }[];
 }
 
+/** One menu choice (the ux file's menu): auto is the context's own, a choice that wins over the app's. */
+export interface MenuRule {
+  placement?: "auto" | "top" | "side" | "none";
+  tone?: "match" | "plain" | "soft" | "contrast";
+}
+
+/**
+ * What the open page's menu is: its own choice, else the app's, key by key, the page found by its
+ * route (a page's record routes, /items/new, belong to it; the longest route wins).
+ */
+function menuOf(
+  rules: { app?: MenuRule; pages?: Record<string, MenuRule> } | undefined,
+  pathname: string,
+): MenuRule {
+  const routes = Object.keys(rules?.pages ?? {}).filter(
+    (r) => pathname === r || (r !== "/" && pathname.startsWith(`${r}/`)),
+  );
+  const page = rules?.pages?.[routes.sort((a, b) => b.length - a.length)[0] ?? ""];
+  return {
+    placement: page?.placement ?? rules?.app?.placement,
+    tone: page?.tone ?? rules?.app?.tone,
+  };
+}
+
 interface ShellProps {
+  /** The menu's placement and background, the app's and each page's (T4299); unsaid, navigation and chrome decide. */
+  menuRules?: { app?: MenuRule; pages?: Record<string, MenuRule> };
   appName: string;
   /** The app's mark, drawn before its name (the name says what it is, so its alt is empty). */
   logo?: string;
@@ -64,7 +94,7 @@ const ACTIVE = {
 
 // Links and buttons on the sidebar's own colors, with 44 px targets.
 const sidebarItem =
-  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 export function AppShell({ children, ...shell }: ShellProps & { children: React.ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null);
@@ -72,20 +102,40 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
   // Sign in, the page they are on, so there is none.
   const anyPage = shell.menus.some((m) => m.items.some((i) => allows(i.access, shell.viewer)));
   const menu = Boolean(shell.viewer) || anyPage;
-  const top = shell.navigation === "topbar" || shell.navigation === "topbar-centered";
-  const centered = shell.navigation === "topbar-centered";
+  const pathname = useDrawnPath();
+  const rule = menuOf(shell.menuRules, pathname);
+  // Top and side change where the links sit; auto and unsaid are the app's navigation. None draws
+  // no links: the bar or sidebar keeps the name and the person's own part.
+  const navigation =
+    rule.placement === "top"
+      ? shell.navigation === "topbar-centered"
+        ? "topbar-centered"
+        : "topbar"
+      : rule.placement === "side"
+        ? "sidebar"
+        : shell.navigation;
+  const bare = rule.placement === "none" ? { ...shell, menus: [] } : shell;
+  const top = navigation === "topbar" || navigation === "topbar-centered";
+  const centered = navigation === "topbar-centered";
   return (
-    <div data-kit="app-shell" className={top ? "min-h-screen" : "min-h-screen lg:flex"}>
+    <div
+      data-kit="app-shell"
+      data-menu-tone={rule.tone && rule.tone !== "match" ? rule.tone : undefined}
+      className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}
+    >
       {/* Desktop: a sidebar, unless the menu sits in the bar across the top. */}
       {!top && (
         <aside
           {...navigationMarker()}
-          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-56 lg:shrink-0 lg:flex-col"
+          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-56 lg:shrink-0 lg:flex-col"
         >
-          <p className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]">
+          <p
+            data-part="app-name"
+            className="px-6 pt-7 pb-6 text-2xl font-bold [overflow-wrap:anywhere]"
+          >
             <AppName {...shell} wrap />
           </p>
-          <Navigation {...shell} />
+          <Navigation {...bare} />
         </aside>
       )}
       {/* Phones and tablets: a header whose menu opens the same navigation as a drawer, over the
@@ -95,13 +145,14 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
       <header
         {...navigationMarker()}
         data-part="header"
-        data-navigation={top ? shell.navigation : "sidebar"}
-        className={`sticky top-0 z-30 flex h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
+        data-navigation={top ? navigation : "sidebar"}
+        className={`sticky top-0 z-30 flex min-h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
       >
         {menu && (
           <button
             type="button"
             aria-label={w.openMenu}
+            data-part="open-menu"
             className={`${sidebarItem} size-11 justify-center px-0 ${top ? "lg:hidden" : ""}`}
             onClick={() => drawer.current?.showModal()}
           >
@@ -111,18 +162,18 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         {top ? (
           // One landmark around the name and the links, however they are laid out.
           <nav aria-label={w.mainMenu} data-kit="nav-top" className="contents">
-            {centered && <TopLinks {...shell} half="start" />}
-            <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+            {centered && <TopLinks {...bare} half="start" />}
+            <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
               <AppName {...shell} />
             </p>
             <TopLinks
-              {...shell}
+              {...bare}
               half={centered ? "end" : undefined}
               onMenu={menu ? () => drawer.current?.showModal() : undefined}
             />
           </nav>
         ) : (
-          <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+          <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} />
           </p>
         )}
@@ -134,7 +185,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         className={`m-0 h-dvh max-h-none w-72 max-w-[85vw] flex-col rounded-r-xl bg-sidebar text-sidebar-foreground backdrop:bg-black/50 open:flex ${top ? "" : "lg:hidden"}`}
       >
         <div className="flex min-h-18 shrink-0 items-center justify-between gap-2 pr-2 pl-5">
-          <p className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
+          <p data-part="app-name" className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} wrap onNavigate={() => drawer.current?.close()} />
           </p>
           <button
@@ -146,16 +197,23 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
             <X aria-hidden className="size-6" />
           </button>
         </div>
-        <Navigation {...shell} onNavigate={() => drawer.current?.close()} />
+        <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
-      <main className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">{children}</main>
+      {/* The header grows with a long name: a whole screen's margin has the skip land at the page's top. */}
+      <main
+        id={MAIN}
+        tabIndex={-1}
+        className="min-w-0 flex-1 scroll-mt-[100dvh] px-5 py-6 lg:px-9 lg:py-8"
+      >
+        {children}
+      </main>
     </div>
   );
 }
 
 // A link in the bar across the top: the page's name, the open one marked under it.
 const topItem =
-  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 /**
  * The menu's pages in a row, for the bar across the top on a wide screen: all of them, or half
@@ -196,12 +254,16 @@ function TopLinks({
               tx(item.label)
             )}
             {(counts?.[String(item.to)] ?? 0) > 0 && (
-              <span
-                data-part="count"
-                className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
-              >
-                {counts?.[String(item.to)]}
-              </span>
+              <>
+                <span
+                  aria-hidden
+                  data-part="count"
+                  className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                >
+                  {counts?.[String(item.to)]}
+                </span>
+                <span className="sr-only">{w.countWaiting(counts?.[String(item.to)] ?? 0)}</span>
+              </>
             )}
           </Link>
         ))}
@@ -210,6 +272,7 @@ function TopLinks({
         <button
           type="button"
           aria-label={w.openMenu}
+          data-part="open-menu"
           className={`${sidebarItem} ml-auto size-11 shrink-0 justify-center px-0`}
           onClick={onMenu}
         >
@@ -247,20 +310,24 @@ function AppName({
         height={24}
         className={`size-6 shrink-0 rounded-[4px] object-contain ${wrap ? "mt-1.5" : ""}`}
       />
-      {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
-      <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
-        <span data-part="wordmark">{appName}</span>
+      {/* A long name wraps, in the sidebar and in the bar. */}
+      <span className="min-w-0">
+        <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
+          {appName}
+        </span>
       </span>
     </span>
   ) : (
-    <span data-part="wordmark">{appName}</span>
+    <span data-part="wordmark" style={wrap ? nameLetters(appName, false) : undefined}>
+      {appName}
+    </span>
   );
   if (!start) return name;
   return (
     <Link
       to={start}
       onClick={onNavigate}
-      className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+      className="rounded-sm underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
     >
       {name}
     </Link>
@@ -283,6 +350,7 @@ function Navigation({
   const routes = menus.flatMap((menu) => menu.items.map((item) => String(item.to)));
   const hasBelow = (to: string) =>
     routes.some((other) => other !== to && other.startsWith(to.endsWith("/") ? to : `${to}/`));
+  const groupId = useId();
   return (
     <>
       <nav
@@ -297,37 +365,50 @@ function Navigation({
             <div key={menu.name} className="flex flex-col gap-1">
               {menu.label && (
                 <p
+                  id={`${groupId}-${menu.name}`}
                   className="px-3 pb-1 text-xs font-semibold label-text"
                   {...textMarker(`menus.${menu.name}.label`)}
                 >
                   {tx(menu.label)}
                 </p>
               )}
-              {items.map((item) => (
-                <Link
-                  key={String(item.to)}
-                  to={item.to}
-                  onClick={onNavigate}
-                  className={sidebarItem}
-                  activeOptions={{ exact: hasBelow(String(item.to)) }}
-                  activeProps={{ className: ACTIVE[active ?? "filled"].side }}
-                >
-                  {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
-                  {import.meta.env.DEV && item.page ? (
-                    <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
-                  ) : (
-                    tx(item.label)
-                  )}
-                  {(counts?.[String(item.to)] ?? 0) > 0 && (
-                    <span
-                      data-part="count"
-                      className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+              <ul
+                aria-labelledby={menu.label ? `${groupId}-${menu.name}` : undefined}
+                className="flex flex-col gap-1"
+              >
+                {items.map((item) => (
+                  <li key={String(item.to)} className="flex flex-col">
+                    <Link
+                      to={item.to}
+                      onClick={onNavigate}
+                      className={sidebarItem}
+                      activeOptions={{ exact: hasBelow(String(item.to)) }}
+                      activeProps={{ className: ACTIVE[active ?? "filled"].side }}
                     >
-                      {counts?.[String(item.to)]}
-                    </span>
-                  )}
-                </Link>
-              ))}
+                      {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
+                      {import.meta.env.DEV && item.page ? (
+                        <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
+                      ) : (
+                        tx(item.label)
+                      )}
+                      {(counts?.[String(item.to)] ?? 0) > 0 && (
+                        <>
+                          <span
+                            aria-hidden
+                            data-part="count"
+                            className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                          >
+                            {counts?.[String(item.to)]}
+                          </span>
+                          <span className="sr-only">
+                            {w.countWaiting(counts?.[String(item.to)] ?? 0)}
+                          </span>
+                        </>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
           );
         })}
@@ -347,9 +428,10 @@ function Navigation({
                   settings={settings}
                 />
               ) : (
-                <p className="truncate font-semibold" title={viewer.email}>
-                  {viewer.name}
-                </p>
+                <>
+                  <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                  <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
+                </>
               )}
               <p className="capitalize">{viewer.role}</p>
               <button
@@ -417,24 +499,24 @@ function YourName({
     <>
       <button
         type="button"
-        title={email}
         onClick={() => {
           setValue(name);
           setTime(personNow());
           setOpened(true);
           dialog.current?.showModal();
         }}
-        className="block min-h-6 max-w-full truncate rounded-sm text-left font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+        className="block min-h-6 max-w-full [overflow-wrap:anywhere] rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
       >
         {name.trim() || w.addYourName}
       </button>
+      <p className="[overflow-wrap:anywhere]">{email}</p>
       <dialog
         ref={dialog}
         aria-label={w.yourName}
         className="m-auto w-[calc(100%-2.5rem)] max-w-md bg-transparent p-0 text-foreground backdrop:bg-black/50"
       >
         <Card className="rounded-xl p-card">
-          <form onSubmit={save} className="space-y-4">
+          <form method="post" onSubmit={save} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor={inputId}>
                 {w.yourName}
@@ -525,7 +607,7 @@ export function Loading() {
     <div
       aria-busy="true"
       aria-label={w.loading}
-      className="max-w-3xl animate-pulse space-y-6"
+      className="max-w-3xl animate-pulse motion-reduce:animate-none space-y-6"
       role="status"
     >
       <div className="h-8 w-1/3 rounded-md bg-muted" />
@@ -543,10 +625,12 @@ export function Loading() {
 export function ErrorNotice({
   title,
   message,
+  hint,
   kind = "error",
 }: {
   title: string;
   message?: string;
+  hint?: string;
   /**
    * What the page is: an error (the preview loads it again while the app updates), a page not
    * found, or a refusal (a page the viewer's role may not open).
@@ -557,11 +641,12 @@ export function ErrorNotice({
     <div data-kit={kind} className="max-w-xl">
       <h1
         data-part="title"
-        className="mb-6 break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+        className="mb-6 break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
       >
         {title}
       </h1>
       {message && <p className="text-muted-foreground">{message}</p>}
+      {hint && <p className="mt-2 text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -572,7 +657,7 @@ export function BackTo({ to, title }: { to: LinkProps["to"]; title: string }) {
     <Link
       to={to}
       data-part="back"
-      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 focus-visible:outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span aria-hidden>←</span>
       {tx(title)}
@@ -582,7 +667,11 @@ export function BackTo({ to, title }: { to: LinkProps["to"]; title: string }) {
 
 /** When a record last changed, and by whom when its history may be read. */
 export function LastChange({ at, who, app }: { at: Date | string; who?: string; app: AppUi }) {
-  const when = formatValue({ name: "at", kind: "datetime", label: "", required: false }, at, app);
+  const when = formatValue(
+    { name: "at", kind: "datetime", label: "", required: false },
+    at,
+    useTextApp(app),
+  );
   return (
     <p data-part="last-change" className="-mt-4 mb-6 text-sm text-muted-foreground">
       {who ? w.changedBy(when, who) : w.changed(when)}
@@ -610,7 +699,7 @@ export function PageHeader({
       <div className="min-w-0">
         <h1
           data-part="title"
-          className="break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+          className="break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
           {...(page ? textMarker(`pages.${page}.title`) : {})}
         >
           {tx(title)}

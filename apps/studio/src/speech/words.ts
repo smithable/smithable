@@ -2,6 +2,10 @@
 // a line is read and in which pieces, which voices the policy allows, and the line that says where
 // the voice goes. The browser provider and the controls build on these.
 
+import type { Browser } from "./browser";
+
+export { type Browser, type BrowserHints, browserOf } from "./browser";
+
 /** What a line says aloud: no code, links or tables; a list read to five items and "and N more". */
 export function spoken(text: string): string {
   const lines = text
@@ -100,17 +104,6 @@ const FEMALE_VOICES = new Set([
   "Tessa",
   "Microsoft Zira - English (United States)",
 ]);
-
-/** Which browser, for the line that says where the voice goes. */
-export type Browser = "chrome" | "edge" | "safari" | "firefox" | "other";
-
-export function browserOf(userAgent: string): Browser {
-  if (/Edg\//.test(userAgent)) return "edge";
-  if (/Firefox\//.test(userAgent)) return "firefox";
-  if (/Chrome\//.test(userAgent)) return "chrome";
-  if (/Safari\//.test(userAgent)) return "safari";
-  return "other";
-}
 
 /** Where the voice goes, in one line, shown when the mic is first turned on and in the voice menu. */
 export function whereLine(

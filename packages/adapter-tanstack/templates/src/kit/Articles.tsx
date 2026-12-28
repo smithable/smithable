@@ -1,6 +1,7 @@
 // Smithable app kit: articles (a blog, news). A list newest first, and an article with its
 // picture, date, author and formatted body, and links to the ones before and after it.
 // To change them, copy this file into src/custom/components/ and edit the copy.
+import { Badge } from "#/components/ui/badge";
 import { Card } from "#/components/ui/card";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { AppLink } from "./AppLink";
@@ -12,6 +13,8 @@ export interface ArticleCard {
   title: string;
   summary?: string;
   date?: string;
+  /** The one badge on the card: an article not on show now, for those who keep it (show-window.md §5). */
+  badge?: string;
   picture?: {
     src: string;
     alt: string;
@@ -59,12 +62,17 @@ export function ArticleList({
               )}
               <div className="space-y-2 p-card">
                 {item.date && <p className="text-sm text-muted-foreground">{item.date}</p>}
-                <h2 className="text-lg font-semibold">
+                {item.badge && (
+                  <Badge variant="warning" data-part="window-mark">
+                    {item.badge}
+                  </Badge>
+                )}
+                <h2 className="text-lg">
                   {/* The whole card opens the article; the link is the title. */}
                   <AppLink
                     data-part="record-link"
                     href={item.href}
-                    className="outline-none after:absolute after:inset-0 focus-visible:underline"
+                    className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
                   >
                     {item.title}
                   </AppLink>
@@ -130,7 +138,7 @@ export function ArticleView({
         </AiMarked>
       )}
       <header className="space-y-2">
-        <h1 data-part="title" className="text-3xl leading-tight font-bold sm:text-4xl">
+        <h1 data-part="title" className="text-3xl leading-tight sm:text-4xl">
           {title}
         </h1>
         {(date || author) && (

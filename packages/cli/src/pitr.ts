@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { dataKey, tableNames, titleField } from "@smithable/adapter-tanstack";
 import { dataDiffSql, type ModelIR, restoreOrder, snake } from "@smithable/core";
+import { ownedChild } from "./child-shutdown.js";
 import { BUSY_MS } from "./database.js";
 import type { Io } from "./io.js";
 import { childOptions, copyBack, scratchDir, sealScratch } from "./secrets.js";
@@ -28,7 +29,7 @@ const databaseOf = (dir: string, data?: string) =>
   join(resolve(data ?? join(dir, "data")), "db", "app.db");
 
 /** `smithable backup --continuous --to <folder|s3://…> [--data <dir>]`: runs until stopped. */
-export function backupContinuous(
+export async function backupContinuous(
   dir: string,
   io: Io,
   options: { to: string; data?: string },
@@ -37,29 +38,45 @@ export function backupContinuous(
     io.err(
       "backup --continuous runs Litestream: install it (https://litestream.io/install) and run this again.\n",
     );
-    return Promise.resolve(1);
+    return 1;
   }
   const db = databaseOf(dir, options.data);
   if (!existsSync(db)) {
     io.err(`There is no database at ${db}: give the app's data folder with --data.\n`);
-    return Promise.resolve(1);
+    return 1;
   }
-  const config = join(scratchDir("smithable-litestream-"), "litestream.yml");
-  writeFileSync(
-    config,
-    `l0-retention: ${WINDOW}\nsnapshot:\n  interval: 24h\n  retention: ${WINDOW}\ndbs:\n  - path: ${JSON.stringify(db)}\n    replica:\n      url: ${JSON.stringify(replicaUrl(options.to))}\n`,
-    { flag: "wx" },
-  );
-  io.out(
-    `Streaming ${db} to ${options.to}: every second of the last 30 days can be restored with restore --at.\n`,
-  );
-  return new Promise((done) => {
-    const child = spawn("litestream", ["replicate", "-config", config], {
-      ...childOptions(),
-      stdio: "inherit",
+  const folder = scratchDir("smithable-litestream-");
+  const config = join(folder, "litestream.yml");
+  try {
+    writeFileSync(
+      config,
+      `l0-retention: ${WINDOW}\nsnapshot:\n  interval: 24h\n  retention: ${WINDOW}\ndbs:\n  - path: ${JSON.stringify(db)}\n    replica:\n      url: ${JSON.stringify(replicaUrl(options.to))}\n`,
+      { flag: "wx" },
+    );
+    io.out(
+      `Streaming ${db} to ${options.to}: every second of the last 30 days can be restored with restore --at.\n`,
+    );
+    return await new Promise((done) => {
+      const { child } = ownedChild((detached) =>
+        spawn("litestream", ["replicate", "-config", config], {
+          ...childOptions(),
+          stdio: "inherit",
+          detached,
+        }),
+      );
+      child.once("error", (error) => {
+        io.err(`Litestream could not be started: ${error.message}\n`);
+        done(1);
+      });
+      // Ended by a signal it has no code, and the stream has stopped all the same.
+      child.once("exit", (code, signal) => {
+        if (signal) io.err(`Litestream was ended by ${signal}: nothing is streamed any more.\n`);
+        done(code ?? 1);
+      });
     });
-    child.on("exit", (code) => done(code ?? 0));
-  });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 interface Table {
@@ -105,6 +122,14 @@ export function restoreAt(
     return 1;
   }
   const spec = ir;
+  const asked = [...new Set([...(options.bringBack ?? []), ...(options.undoChanges ?? [])])];
+  const unknown = asked.filter((name) => !spec.models.some((m) => m.name === name));
+  if (unknown.length) {
+    io.err(
+      `There is no kind of record named ${unknown.join(", ")}. The app has: ${spec.models.map((m) => m.name).join(", ")}. Nothing was written.\n`,
+    );
+    return 2;
+  }
   // The restored copy lives in a folder of its own, gone when this returns.
   const then = join(scratchDir("smithable-restore-", true), "then.db");
   try {
@@ -158,6 +183,13 @@ export function restoreAt(
           ? [{ model, table, title: field ? snake(dataKey(field)) : "id" }]
           : [];
       });
+      const absent = asked.filter((name) => !tables.some((t) => t.model.name === name));
+      if (absent.length) {
+        io.err(
+          `${absent.join(", ")}: there is no table for it both now and at that time, so nothing can be brought back. Nothing was written.\n`,
+        );
+        return 1;
+      }
       io.out(`Since ${at.toISOString().slice(0, 19).replace("T", " ")} UTC:\n`);
       for (const t of tables) {
         const sql = dataDiffSql({ table: t.table, title: t.title });

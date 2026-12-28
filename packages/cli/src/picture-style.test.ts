@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -174,6 +174,25 @@ test("T1877 the wizard's slots: placed section pictures by subject, and licensed
   ]);
 });
 
+test("a licensed cut-out is no photo slot: a style leaves the hero's foreground as it is", () => {
+  const dir = oldApp();
+  const ASSET = "m_01hz8k3q4r5s6t7v8w9x0y1z2a";
+  const content = [
+    "smithableContent: 0.1",
+    "pages:",
+    "  home:",
+    "    hero:",
+    `      image: { asset: ${ASSET}, alt: A cafe jug, kind: photograph, library: { provider: a-source, style: studio, subject: Cafe, cutout: true } }`,
+    "    gallery:",
+    "      items:",
+    `        - image: { asset: ${ASSET}, alt: A cafe, kind: photograph, library: { provider: a-source, style: studio, subject: Cafe } }`,
+    "",
+  ].join("\n");
+  expect(librarySlots(dir, version, content).map((s) => [s.section, s.item])).toEqual([
+    ["gallery", 0],
+  ]);
+});
+
 test("a style is offered only when it has a picture for every library picture the app holds", () => {
   const dir = oldApp();
   expect(offeredStyles(dir, version).map((s) => s.id)).toEqual(["lifelike", "pastel"]);
@@ -278,6 +297,24 @@ test("a new style takes off the hero's widths and kept: they were the old pictur
   expect(text).toContain("alt: The cafe-hero-pastel");
   expect(text).not.toContain("width");
   expect(text).not.toContain("kept");
+});
+
+test("switching styles updates both uses of a hero and leaves gallery art alone", async () => {
+  const dir = oldApp();
+  const file = join(dir, "smithable.content.yml");
+  const hero = "{ src: images/hero.webp, alt: Class, generated: true, kind: ai-drawn }";
+  const gallery =
+    "{ src: images/gallery/class.webp, alt: Custom drawing, generated: true, kind: ai-drawn }";
+  writeFileSync(file, `hero: ${hero}\nstory: ${hero}\ngallery: ${gallery}\n`);
+  const { heroWords } = await import("./picture-style.js");
+  const text = heroWords(dir, { alt: "Studio", generated: false, kind: "photograph" }) ?? "";
+  expect(text.match(/kind: photograph/g)).toHaveLength(2);
+  expect(text.match(/generated: false/g)).toHaveLength(2);
+  expect(text).toContain(gallery);
+  writeFileSync(file, text);
+  const legacy = heroWords(dir, { alt: "Class", generated: true }) ?? "";
+  expect(legacy).not.toContain("kind: photograph");
+  expect(legacy).toContain(gallery);
 });
 
 test("a picture the owner changed stays, and is named", async () => {
@@ -506,4 +543,43 @@ test("the AI badge by the placed pictures' kinds: realistic ones count, drawn on
   expect(badgeExplained(dir, undefined)).toContain("1 placed picture(s) badged, 0 drawn");
   expect(badgeExplained(dir, true)).toContain("on");
   expect(badgeExplained(dir, false)).toContain("off");
+});
+
+test("a reloaded picture's words and provenance follow it, in any YAML form (T2344)", async () => {
+  const { pictureWords } = await import("./picture-style.js");
+  const dir = mkdtempSync(join(tmpdir(), "picture-words-"));
+  try {
+    writeFileSync(
+      join(dir, "Dish.yml"),
+      "- name: Soup\n  photo:\n    file: dish-1.webp\n    alt: A soup\n    generated: true\n    width: 800\n- name: Pie\n  photo: { file: dish-2.webp, alt: A pie }\n",
+    );
+    const sample = pictureWords(join(dir, "Dish.yml"), "file", "dish-1.webp", {
+      alt: "A stew, photographed",
+      generated: false,
+    });
+    expect(sample).toContain("alt: A stew, photographed");
+    expect(sample).toContain("generated: false");
+    expect(sample).not.toContain("width");
+    expect(sample).toContain("{ file: dish-2.webp, alt: A pie }");
+    const second = pictureWords(join(dir, "Dish.yml"), "file", "dish-2.webp", {
+      alt: "A tart",
+      generated: true,
+    });
+    expect(second).toMatch(/file: dish-2\.webp, alt: A tart, generated: true/);
+    writeFileSync(
+      join(dir, "content.yml"),
+      "logo: { src: images/logo.webp, alt: A mark, generated: true }\n",
+    );
+    expect(
+      pictureWords(join(dir, "content.yml"), "src", "images/logo.webp", {
+        alt: "A drawn leaf",
+        generated: false,
+      }),
+    ).toBe("logo: { src: images/logo.webp, alt: A drawn leaf, generated: false }\n");
+    expect(pictureWords(join(dir, "content.yml"), "src", "images/hero.webp", { alt: "x" })).toBe(
+      undefined,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

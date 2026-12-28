@@ -3,8 +3,6 @@ import { applyOperation, type ProjectFiles } from "./apply.js";
 import {
   checkOf,
   deepen,
-  planBase,
-  planMoved,
   setCheck,
   testsCheck,
   unverified,
@@ -59,8 +57,11 @@ test("before Apply, every check is not run and the change says what it touches",
     ["generate", "deterministic", "not-run"],
     ["migrate", "deterministic", "not-run"],
     ["data", "deterministic", "not-run"],
+    ["surface", "deterministic", "not-run"],
+    ["dependencies", "deterministic", "not-run"],
     ["typecheck", "deterministic", "not-run"],
     ["tests", "unit", "not-run"],
+    ["kept", "unit", "not-configured"],
     ["browser", "end-to-end", "not-run"],
     ["outside", "deterministic", "not-configured"],
   ]);
@@ -72,9 +73,14 @@ test("a refused change fails the spec check and blocks every later one", () => {
   const result = applyOperation(files, "removeField", { model: "Customer", field: "nope" });
   const v = verificationBefore(files, result, context);
   expect(checkOf(v, "spec").state).toBe("failed");
-  expect(v.checks.slice(1).map((c) => [c.state, c.reason])).toEqual(
-    Array(7).fill(["not-run", "blocked by spec"]),
+  const later = (of: typeof v) => of.checks.slice(1).filter((c) => c.id !== "kept");
+  expect(later(v).map((c) => [c.state, c.reason])).toEqual(
+    Array(9).fill(["not-run", "blocked by spec"]),
   );
+  // The rules an owner keeps: none here, whatever becomes of the change; with one, blocked too.
+  expect(checkOf(v, "kept").state).toBe("not-configured");
+  const ruled = verificationBefore({ ...files, kept: "smithableKept: 0.1\n" }, result, context);
+  expect(checkOf(ruled, "kept")).toMatchObject({ state: "not-run", reason: "blocked by spec" });
 });
 
 test("the consequences: records lost, access gained or lost, custom code, outside", () => {
@@ -117,6 +123,7 @@ test("the consequences: records lost, access gained or lost, custom code, outsid
   expect(changed.consequences.map((c) => [c.about, c.says, c.undo])).toEqual([
     ["access", "sales can no longer read Customer records.", "full"],
     ["outside", "Outgoing welcome changes what the app sends, answers or runs on a clock.", "none"],
+    ["outside", "The mail welcome to every admin will list Name, Phone and Notes.", "none"],
   ]);
   expect(checkOf(changed, "outside")).toMatchObject({ state: "not-run" });
 });
@@ -149,16 +156,4 @@ test("a deeper depth turns the checks it adds from 'not part of' to 'not run yet
   expect(checkOf(v, "tests").reason).toBe("Not run yet.");
   expect(checkOf(v, "browser").reason).toContain("Not part of depth tests");
   expect(deepen(v, "change").depth).toBe("tests");
-});
-
-test("a plan is tied to its base and its operation list", () => {
-  const steps = [{ op: "addField", args: { model: "Customer", field: "email", type: "email" } }];
-  const plan = planBase("rev-1", steps);
-  const reordered = [
-    { op: "addField", args: { type: "email", field: "email", model: "Customer" } },
-  ];
-  expect(planMoved(plan, { base: "rev-1", steps: reordered })).toBeUndefined();
-  expect(planMoved(plan, { base: "rev-2", steps })).toBe("base");
-  const edited = [{ op: "addField", args: { model: "Customer", field: "mail", type: "email" } }];
-  expect(planMoved(plan, { base: "rev-1", steps: edited })).toBe("operations");
 });

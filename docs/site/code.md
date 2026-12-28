@@ -1,6 +1,6 @@
 # Your own code
 
-Most of an app is generated from its spec and changes with it. When the spec cannot say something, you write code in `src/custom/`. Smithable writes a typed stub there once and never overwrites it, so what you write survives every change to the spec, and the spec still says what the code is for. This page says when to write code and how: a custom action and its test, hooks, custom pages and sections, a custom receiver for incoming calls, and plugins. Its example is the CRM starter's **Merge customers**.
+Most of an app is generated from its spec and changes with it. When the spec cannot say something, you write code in `src/custom/`. Smithable writes a typed stub there once and never overwrites it, so what you write survives every change to the spec, and the spec still says what the code is for. This page says when to write code and how: a custom action and its test, hooks, custom pages and sections, a custom receiver for incoming calls, and plugins. Its example is the CRM starter's **Schedule follow-ups**.
 
 ## Standard or custom action
 
@@ -14,62 +14,73 @@ A button is a standard action when it can be said in the spec, and a custom acti
 | **Who may run it** | Whoever may edit the record, or a role whose `actions` grant names it. | Only the roles whose `actions` grant names it, and administrators. |
 | **Where it is** | In `smithable.yml`, under `actions:`. See [buttons on a record](actions.md). | Declared in `smithable.yml`, written in `src/custom/actions/`. |
 
-## A custom action: Merge customers
+## A custom action: Schedule follow-ups
 
 The CRM starter declares one, offered on the customers page:
 
 ```yaml
 actions:
-  mergeCustomers:
+  scheduleFollowUps:
     custom: true
-    input: { keep: Customer!, duplicate: Customer! }
-    intent: Merge a duplicate customer record into the one we keep.
+    input: { customer: Customer!, count: int!, everyDays: int! }
+    output: { created: int! }
+    intent: Plan a series of follow-up notes for a customer, one every so many days.
     rules:
-      - All orders of the duplicate move to the kept customer.
-      - Empty fields on the kept customer are filled from the duplicate.
-      - The duplicate is deleted afterwards.
+      - The first note is due today; each next one everyDays later.
 
 pages:
   customers:
     crud: Customer
-    actions: [mergeCustomers]
+    actions: [scheduleFollowUps]
 ```
 
-`input` uses the same shorthand as fields (`Customer!` is a required reference to a customer); `output: { moved: int! }` would declare what it returns. `intent` and `rules` say what it is for in words: they go into the stub's comment, into Studio (the visual editor), and to a coder (an AI coding agent such as Claude Code, see [AI setup](../ai.md)) if one writes it. From the command line, typed inputs and no `--on` make an action custom:
+`input` uses the same shorthand as fields (`Customer!` is a required reference to a customer), and `output` declares what it returns. `intent` and `rules` say what it is for in words: they go into the stub's comment, into Studio (the visual editor), and to a coder (an AI coding agent such as Claude Code, see [AI setup](../ai.md)) if one writes it. From the command line, typed inputs and no `--on` make an action custom:
 
 ```console
-$ smithable op addAction mergeCustomers keep=Customer! duplicate=Customer!
+$ smithable op addAction scheduleFollowUps customer=Customer! count=int! everyDays=int!
 ```
 
-Then list it in the customers page's `actions:`. That page gets a **Merge customers** button in its header, opening a form for the input. Smithable generates the form, the server function that checks access and that the person may read every record the input refers to, and a stub in `src/custom/actions/merge-customers.ts`:
+Then list it in the customers page's `actions:`. That page gets a **Schedule follow-ups** button in its header, opening a form for the input. Smithable generates the form, the server function that checks access and that the person may read every record the input refers to, and a stub in `src/custom/actions/schedule-follow-ups.ts`:
 
 ```ts
-export async function mergeCustomers(
-  input: MergeCustomersInput,
-  _viewer: Viewer | null,
-): Promise<MergeCustomersOutput> {
-  throw new Error(`mergeCustomers is not implemented yet (input: ${JSON.stringify(input)}).`);
+export async function scheduleFollowUps(
+  input: ScheduleFollowUpsInput,
+  _viewer: Caller | null,
+): Promise<ScheduleFollowUpsOutput> {
+  throw new Error(`scheduleFollowUps is not implemented yet (input: ${JSON.stringify(input)}).`);
 }
 ```
 
-The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. Past that, the code is trusted: it reads and writes the database directly, so any further rule is the code's to keep. The starter's version imports `db` from `#/db` and the tables from `#/db/schema`, refuses two of the same customer, works out which of the kept customer's empty fields the duplicate can fill (`filled`), and then does the merge in one transaction:
+The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. To read and change records as that person, hand `viewer` on as it is to the functions in `src/generated/use/`: `orders.list(viewer, { where: { status: "open" } })`, and `get`, `create`, `update` and `remove`. They keep the app's access rules, and refuse a viewer your code made up, copied or kept from another request. `create` takes the fields that must have a value; one that may be empty can be left out, so a field added to the spec later breaks no code.
+
+### Several changes, all or none
+
+Half a series of follow-ups is worse than none, so the starter's version makes them together:
 
 ```ts
-export async function mergeCustomers({ keep, duplicate }: MergeCustomersInput, _viewer: Viewer | null) {
-  if (keep === duplicate) throw new Error("Choose two different customers.");
-  // … kept, other and filled: the kept customer's empty fields the duplicate has a value for
-  db.transaction((tx) => {
-  tx.update(orders).set({ customerId: keep }).where(eq(orders.customerId, duplicate)).run();
-  tx.delete(customers).where(eq(customers.id, duplicate)).run();
-  if (Object.keys(filled).length)
-    tx.update(customers).set(filled).where(eq(customers.id, keep)).run();
+import { together } from "#/generated/use/together.server";
+
+export async function scheduleFollowUps(
+  { customer, count, everyDays }: ScheduleFollowUpsInput,
+  viewer: Caller | null,
+): Promise<ScheduleFollowUpsOutput> {
+  if (count < 1 || count > 52) throw new Error("Plan between 1 and 52 follow-ups at a time.");
+  // …
+  await together(viewer, (use) => {
+    for (let i = 0; i < count; i++)
+      use.followUps.create({ customerId: customer, dueOn: daysAfter(today, i * everyDays) });
   });
+  return { created: count };
 }
 ```
 
-The duplicate is deleted before its values move, so a unique value such as its email is never on two customers at once; in one transaction, the person sees all of it or none.
+`use` has `list`, `get`, `create`, `update` and `remove` for each kind of record. They do what the functions of the same names do, for the person given first, and give their answer at once: no `await`, and the function you write is not `async`. A step sees what the steps before it changed. When one is refused, or your function throws, nothing is changed: no record, no line in Activity, no mail queued, and no [hook](#hooks) has run. A refused step cannot be caught and passed over; look first (`use.orders.list(…)`) when a record may be there already. `together` gives back what your function returns.
 
-Who may run it is a grant: `smithable op grant sales actions mergeCustomers` lets the sales role merge (`roles.sales.actions` in `smithable.auth.yml`). The CRM grants it to no one, so only administrators can.
+The hooks run once everything is saved, in the order of the steps. If one throws, the others still run, and then `together` throws that error, though the changes are saved.
+
+A mail or a call to another service cannot be taken back. Send it after `together`, never inside, and not in a function that you call inside: nothing stops that.
+
+Who may run it is a grant: `smithable op grant sales actions scheduleFollowUps` lets the sales role plan them (`roles.sales.actions` in `smithable.auth.yml`). The CRM grants it to no one, so only administrators can.
 
 ### On the rows picked
 
@@ -94,7 +105,7 @@ Offered to programs (`api.actions` in `smithable.auth.yml`), it runs on the ids 
 
 ### Its test
 
-A test is yours to write, next to the code, with Vitest: the CRM's is `src/custom/actions/merge-customers.test.ts`. It makes two customers and two orders on the duplicate, calls `mergeCustomers({ keep: keep.id, duplicate: duplicate.id }, null)`, and checks that the kept customer's own fields stayed, an empty one was filled from the duplicate, the duplicate is gone and both orders moved; a second test checks that merging a customer into itself is refused. The tests call the function directly, so they test the merge, not who may run it; access is the generated server function's, and has generated tests of its own. Run the app's tests with:
+A test is yours to write, next to the code, with Vitest: the CRM's is `src/custom/actions/schedule-follow-ups.test.ts`. `caller("admin")` from `#/kit/testing` is someone new signed in with that role, for the test only. With it the test makes a customer the way the app does, calls `scheduleFollowUps({ customer: id, count: 3, everyDays: 7 }, admin)` and checks the three dates; others check that zero follow-ups are refused and that a visitor plans none. The tests call the function directly, so they test the plan, not who may run the action; access is the generated server function's, and has generated tests of its own. Run the app's tests with:
 
 ```console
 $ pnpm test          # or: smithable test, which also records which rules have a passing test
@@ -104,20 +115,55 @@ Tests run against an empty database of their own (`data/test`), wiped when the r
 
 `smithable code action:mergeCustomers "…"` asks a coder to write the action instead: it writes the code and a test for each rule, the code must type-check, and Smithable runs the tests and undoes everything if one fails ([AI setup](../ai.md)).
 
+## What your code may use
+
+Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
+
+`smithable verify --depth tests` checks it and says the line and what to use instead:
+
+```text
+Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads and changes records through #/generated/use/order.server, which keeps the access rules.
+```
+
+`smithable custom-code` is that check alone. It takes a second, installs nothing, and exits with 1 when there is something to put right, so it fits a commit hook or your own build. With `--no-plugins` it runs none of the project's code, and exits with 2 when the project declares a plugin.
+
+- **Code Smithable writes for you** (`smithable code`, or Smith) is held to the list before any of it reaches your app. If a second try still uses something else, nothing is applied and you are told why.
+- **An agent that works through MCP** cannot change the app while its code uses something new that is not on the list.
+- **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line. Change it, or take the file as your own (below).
+- **Your own edits** are not in the way of your work: `smithable validate` warns, and operations go on.
+
+What your files used before Smithable had this check stays as it is. The first change writes it down in `.smithable/custom-code.json`, which only gets shorter.
+
+### A file of your own
+
+You may take one file outside the list, on your own computer, when it needs the database itself:
+
+```console
+$ smithable own src/custom/merge.ts
+This file may use the database directly. Its access rules are then yours to keep, and an update of Smithable may break it. Smith does not write in it, nor start to use it from another file.
+Make src/custom/merge.ts your own file? [y/N]
+```
+
+It is one change, which `smithable undo` takes back, and `smithable own src/custom/merge.ts --back` holds the file to the list again. Commit your other changes first. The choice stands in `.smithable/custom-code.json`, and `smithable verify --depth tests` and the release review name the file each time. Your other files may use what it exports. Keep it small, give it a test, and let it decide by itself what it lets out: Smith may still change your other files, so take no such decision from them. The restaurant starter has one, `src/custom/sections/todays-menu.server.ts`: it gives visitors the menu that is on today, though they may not read menus that are drafts or still to come.
+
+If you host apps for others and allow no such files, `smithable custom-code --no-own` holds them to the list like any other.
+
+The list guards against mistakes. It is not a sandbox: code that wants to get round it can.
+
 ## Mail and web calls from code
 
 - **Mail:** `sendMail({ to, subject, text })` from `#/kit/mail` (the app kit: the small library every generated app carries in `src/kit/`) sends at once through the app's mail settings (`SMTP_URL`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`; the sender is `MAIL_FROM`). Without them the mail is written to the outbox folder (`data/mail/outbox`), where a test can read it with `outbox()` from the same file.
 - **Web calls:** plain `fetch`. On smithable.ai every call leaves through the service's gateway, which checks where it goes against the app's level and counts it towards the day's limit ([mail and calls out](outgoing.md)).
-- **Through the outbox:** `tell` and `tellMail` from `#/kit/tell.server` give your code what an [outgoing](outgoing.md) entry gives: a queue, retries for a day, a line in Activity and **Send again**. `tell(target, body)` calls one of the targets the spec's outgoing section names (`to:`), with the body as JSON, signed with the target's secret; the target's address and secret stay settings, so where the app may call stays the administrator's. `tellMail(to, subject, text)` mails an address or a role (every user who has it); in a visitor's request it mails a role only, never an address, since the code might pass on what a stranger typed. Use `fetch` when the code needs the answer at once.
+- **Through the outbox:** `tell` and `tellMail` from `#/kit/tell.server` give your code what an [outgoing](outgoing.md) entry gives: a queue, retries for a day, a line in Activity and **Send again**. `tell(target, body)` calls one of the targets the spec's outgoing section names (`to:`), with the body as JSON, signed with the target's secret; the target's address and secret stay settings, so where the app may call stays the administrator's. `tellMail(to, subject, text)` mails an address or a role (every user who has it); in a visitor's request it mails a role only, never an address, since the code might pass on what a stranger typed. A timer or a daily job may mail an address, and Activity names it. Use `fetch` when the code needs the answer at once.
 
   ```ts
   import { tell, tellMail } from "#/kit/tell.server";
 
-  await tell("crmFeed", { customer: keep, merged: duplicate });
-  await tellMail("admin", "Customers merged", `#${keep} kept, #${duplicate} merged into it.`);
+  await tell("crmFeed", { customer, planned: count });
+  await tellMail("admin", "Follow-ups planned", `${count} for customer #${customer}.`);
   ```
 
-- **After the action:** an outgoing entry may also name a custom action in `when` (`customersMerged: { when: mergeCustomers, to: crmFeed }`): it is sent once the function returns without an error, with the action's input and output, since there is no record. Its mail goes to a role, and `where` and `fields` are refused ([mail and calls out](outgoing.md)).
+- **After the action:** an outgoing entry may also name a custom action in `when` (`followUpsPlanned: { when: scheduleFollowUps, to: crmFeed }`): it is sent once the function returns without an error, with the action's input and output, since there is no record. Its mail goes to a role, and `where` and `fields` are refused ([mail and calls out](outgoing.md)).
 
 ## Hooks
 
@@ -133,11 +179,11 @@ export const hooks: Hooks = {
       await sendMail({ to: "sales@example.com", subject: `New order ${order.number}`, text: "…" });
     },
   },
-  daily: [async () => { /* remind about overdue invoices */ }],
+  daily: [async (app) => { /* remind about overdue invoices */ }],
 };
 ```
 
-`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved. Hooks run for changes made through the app (its pages, its API, standard actions); your own code's direct `db` writes, like the merge above, do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
+`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. If the app stops between the save and the hook, that hook is not run later: what must not be lost belongs in an [outgoing](outgoing.md) entry, queued in the same step as the change, or in a [timer](timers.md) that looks for what is still undone. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
 
 ## Custom pages and sections
 
@@ -156,7 +202,31 @@ $ smithable op addCustomPage planner Planner
 $ smithable op addSection home uptime --custom Uptime
 ```
 
-The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. To read records, a component calls a server function that uses the generated data functions with the signed-in person, so access rules hold. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+
+A section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` exports `load`, which is given who is asking:
+
+```ts
+import type { Caller } from "#/generated/use/caller.server";
+import { components } from "#/generated/use/component.server";
+
+export async function load(caller: Caller | null) {
+  return { services: await components.list(caller) };
+}
+```
+
+Run `smithable generate` once after making the file. The page then calls `load` on the server and gives the component what it returns, as `data`:
+
+```tsx
+import type { CustomSectionProps } from "#/generated/custom";
+import type { load } from "./Uptime.load.server";
+
+type Props = CustomSectionProps & { data: Awaited<ReturnType<typeof load>> };
+```
+
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own, or a section that asks again while it is open, calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+
+A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 
 `smithable customize page:<page>` takes a different route: it moves a generated list page into `src/custom/pages/` as yours to change.
 
@@ -168,7 +238,7 @@ An [incoming](incoming.md) entry usually creates or changes a record with `set` 
 $ smithable op addIncoming monitor --custom --as staff
 ```
 
-The stub is `src/custom/incoming/monitor.ts`: `handle(body, caller)` gets the JSON body after the secret or signature was checked, and `caller` is a person with the entry's `as` role, so the data functions apply that role's access. Give it the lowest role that does the job (here staff, not admin); the call is answered `200` when `handle` returns.
+The stub is `src/custom/incoming/monitor.ts`: `handle(body, caller)` gets the JSON body after the secret or signature was checked, and `caller` is a person with the entry's `as` role, so the data functions apply that role's access. Give it the lowest role that does the job (here staff, not admin); the call is answered `200` when `handle` returns. A delivery can come twice: `handle` gets a third argument, `claim`, to pass on with its changes: `await together(caller, (use) => { … }, { claim })`. The call is then marked done in the same commit, and a later delivery with the same idempotency key is answered as a repeat. Put every change that must happen for the call in it: what `handle` does after it is not done again if it fails. `claim` does nothing for a call with no key: none in the `idempotency-key` header and none from the entry's `id` (a signed call's signature gives it one). If a change is refused, the claim is undone with it and the call can be sent again. Without it, a call that runs long or is cut off may act twice. A `handle` written before works as it did, also one that calls `claim` with its own transaction.
 
 ## Plugins
 

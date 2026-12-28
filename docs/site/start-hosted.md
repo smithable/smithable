@@ -14,13 +14,13 @@ The sandbox is yours for two hours from the moment it starts. Then it is removed
 
 ## Change it in the browser
 
-The sandbox opens Studio, the same editor `smithable studio` opens on your own machine. Smith, Studio's assistant, is on the left, with the app's preview beside him. First he presents the app, part by part: what it is for, its pages, who can do what. If you started from your own words rather than an example, the draft had to assume a few things, and he asks about each at its part: keep it, choose another answer, or leave it open; his suggestions offer what you left open again later. Then he shows you round Studio; **Guide** in the top bar shows the tour again.
+The sandbox opens Studio, the same editor `smithable studio` opens on your own machine. Smith, Studio's assistant, is on the left, with the app's preview beside him. First he presents the app in a few sentences: what it is for and who uses it; ask him who can do what for the rest. If you started from your own words rather than an example, the draft had to assume a few things, and he asks about each at its part: keep it, choose another answer, or leave it open; his suggestions offer what you left open again later. Then he shows you round Studio; **Help** in the top bar (the question mark) offers the tour again, as **Tour Studio**.
 
-Tell Smith what to change in your own words, or ask him how the app works. He shows a change in plain words and makes it when you confirm. To change the app by hand, open **No code** in the top bar. Its window has **Behavior**, **Look**, **Who can** and **Content**, in plain words and forms, and a **Code** tab beside **No code** with the app's files themselves (the [spec](../spec/v0.1.md)), to edit by hand. Smith stays on the left either way. Every change is an operation, so **Undo** takes it back.
+Tell Smith what to change in your own words, or ask him how the app works. He shows a change in plain words and makes it when you confirm. To change the app by hand, open **All settings** in the top bar (the sliders icon). The **No code** window has **Behavior**, **Look**, **Who can** and **Content**, in plain words and forms, and a **Code** tab beside **No code** with the app's files themselves (the [spec](../spec/v0.1.md)), to edit by hand. Smith stays on the left either way. Every change is an operation, so **Undo** takes it back.
 
-Here, **Look** and the Coastal theme gave the Booking example's app (Stillwater Yoga) new colors and a new font. The line at the top says what changed, and **Undo this change** is right beside it:
+Here, **Look** (the palette icon) and the Coastal theme gave the Booking example's app (Stillwater Yoga) new colors and a new font. A line at the top says what changed for a few seconds, with **Undo this change** beside it; **Undo** in the top bar takes it back later:
 
-![Studio with Smith on the left, the preview of the yoga studio's app in the Coastal theme's colors, and the Look tab open with Coastal in use](start-hosted/studio.webp)
+![Studio with Smith on the left, the preview of the yoga studio's app in the Coastal theme's colors, and the Look panel open with Coastal in use](start-hosted/studio.webp)
 
 The records in the preview are samples for trying the app. The published app starts empty.
 
@@ -28,14 +28,14 @@ The records in the preview are samples for trying the app. The published app sta
 
 **Publish** in Studio's header (the cloud icon) shows a review first, then opens the app's page. In a sandbox the page says so up front: the sandbox lasts two hours, publishing, sharing, downloading and connecting an AI agent need an invite, and everything goes when the sandbox ends. [Ask for an invite](https://smithable.ai/invite-request) if you want to keep what you build.
 
-![The app's page in a sandbox: Open in Studio, the note that publishing needs an invite, then Publish with Live and Staging](start-hosted/app.webp)
+![The app's page in a sandbox: Open in Studio, the note that publishing needs an invite, then the Publish section, which starts by saying this is test hosting only](start-hosted/app.webp)
 
 An invite comes by mail as a link. Opening it makes your account, with Google or with your name. **Your apps** lists your apps and keeps them until you delete them. **New app** starts another one, from a description or an example, just like the start page.
 
 The app's page has these sections:
 
 - **Publish.** **Review and publish** takes one version through three steps: you review it, it goes to staging for you to try, then it goes live. Each step opens when the one before it is done, and a change in Studio starts again from the review. Staging is a separate copy with its own data, for checking a version or showing it to a client first. Publishing checks the app (type check and tests), builds it and puts it online with backups, at `a-<app id>.smithable.app`. A problem the check finds, such as an administrator address nobody can receive mail at, is listed before you publish.
-- **Your own domain.** Once the app is live, enter the domain and save; the section then shows an A record and a TXT record to add at your domain's provider. The certificate is made at the first visit.
+- **Address and sharing.** Where the app answers. For your own domain, once the app is live, press **Use your own domain**: it shows an A record and a TXT record to add at your domain's provider, and takes the domain. The certificate is made at the first visit. **Hand it over** is here too ([below](#take-it-with-you)).
 - **Mail.** The service sends the published app's mail, its sign-in codes included, so you don't need mail settings. The app's page tells you if mail is paused or addresses bounce.
 - **Sign in with Google.** Under Connections, for a "Continue with Google" button beside the code by email. [Sign in with Google](google-sign-in.md) shows how.
 
@@ -47,12 +47,12 @@ Every app is hosted in Sweden, with its backups in the same region, within the b
 
 <!-- asked as: hand over, give to a developer, take everything with us, export -->
 
-**Hand it over** on the app's page has two ways out:
+**Hand it over**, under **Address and sharing** on the app's page, has two ways out:
 
 - **Download everything (.zip)**: the code with its whole history, the data (also as spreadsheet files), the uploads and a README, ready in under a minute.
 - **Make a transfer link**: a one-time link, valid for seven days, that moves the app, with its published version and its data, to another account.
 
-The download holds the app's code with its whole history (a Git bundle) and its data. Its README has the commands that make it an ordinary Smithable project again, once Node 24, pnpm and the Smithable CLI are [installed](start-local.md) (`stillwater` is any folder name):
+The download holds the app's code with its whole history (a Git bundle) and its data. Its README has the commands that make it an ordinary Smithable project again, once Node 26, pnpm and the Smithable CLI are [installed](start-local.md) (`stillwater` is any folder name):
 
 ```sh
 git clone project.bundle stillwater

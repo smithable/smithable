@@ -3,7 +3,7 @@
 // hashed build files kept a year, pages never); pages also get a Content Security Policy from
 // the root route (src/kit/security.ts).
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { serve } from "srvx";
 import { staticMiddleware } from "srvx/static";
@@ -28,11 +28,23 @@ const TRUST_PROXY = process.env.TRUST_PROXY === "1";
  */
 const VISITOR = process.env.DEMO_VISITORS === "1" ? new AsyncLocalStorage() : undefined;
 if (VISITOR) globalThis[Symbol.for("app.visitor")] = VISITOR;
-const VISITOR_COOKIE = "demo_visitor";
-function visitorOf(request) {
+// Over https the cookie is __Host-: only this host sets it, no neighbour on the same site. Its
+// value carries the server's own signature, so only an id the server gave out names a visitor.
+const VISITOR_KEY = process.env.BETTER_AUTH_SECRET || randomBytes(32).toString("hex");
+const visitorCookie = (https) => (https ? "__Host-demo_visitor" : "demo_visitor");
+const signedVisitor = (id) =>
+  `${id}.${createHmac("sha256", VISITOR_KEY).update(id).digest("base64url")}`;
+function visitorOf(request, https = overHttps(request)) {
   const cookie = request.headers.get("cookie") ?? "";
-  const id = new RegExp(`(?:^|;\\s*)${VISITOR_COOKIE}=([0-9a-f-]{36})(?:;|$)`).exec(cookie)?.[1];
-  return id ? { id, fresh: false } : { id: randomUUID(), fresh: true };
+  const value = new RegExp(
+    `(?:^|;\\s*)${visitorCookie(https)}=([0-9a-f-]{36}\\.[\\w-]+)(?:;|$)`,
+  ).exec(cookie)?.[1];
+  const id = value?.slice(0, 36);
+  const issued =
+    id &&
+    Buffer.from(value).length === Buffer.from(signedVisitor(id)).length &&
+    timingSafeEqual(Buffer.from(value), Buffer.from(signedVisitor(id)));
+  return issued ? { id, fresh: false } : { id: randomUUID(), fresh: true };
 }
 
 /**
@@ -153,12 +165,23 @@ function overHttps(request) {
   );
 }
 
+/**
+ * A request the browser left before its answer (another page, a closed tab) is no fault of the
+ * app's: its error says 499, or the framework prints it with its stack like one without a status.
+ */
+function markLeft({ signal }) {
+  const mark = () => Object.assign(signal.reason, { status: 499 });
+  if (signal.aborted) mark();
+  else signal.addEventListener("abort", mark, { once: true });
+}
+
 serve({
   port: Number(process.env.PORT ?? 3000),
   gracefulShutdown: true,
   fetch: app.fetch,
   middleware: [
     async (request, next) => {
+      markLeft(request);
       if (!allowed(request))
         return new Response("Too many requests; try again in a moment.", {
           status: 429,
@@ -184,7 +207,7 @@ serve({
       if (guest?.fresh)
         response.headers.append(
           "Set-Cookie",
-          `${VISITOR_COOKIE}=${guest.id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${overHttps(request) ? "; Secure" : ""}`,
+          `${visitorCookie(overHttps(request))}=${signedVisitor(guest.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${overHttps(request) ? "; Secure" : ""}`,
         );
       for (const [name, value] of Object.entries(HEADERS))
         if (!response.headers.has(name)) response.headers.set(name, value);
@@ -206,6 +229,10 @@ serve({
           response.headers.set("Cache-Control", "no-store");
       }
 
+      // The static files' types do not know this one.
+      if (response.ok && new URL(request.url).pathname === "/manifest.webmanifest")
+        response.headers.set("Content-Type", "application/manifest+json");
+
       // A picture opened on its own runs nothing: an SVG with a script in it is only a picture.
       const path = new URL(request.url).pathname;
       if (
@@ -226,3 +253,9 @@ serve({
     staticMiddleware({ dir: new URL("./dist/client", import.meta.url).pathname }),
   ],
 });
+
+// The app's clocks (src/generated/clocks.server.ts) start with the server, not with its first
+// visitor: its own health is asked for once.
+Promise.resolve(app.fetch(new Request("http://localhost/health"))).catch((error) =>
+  console.error("The app's clocks did not start:", error),
+);

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { maintenanceInfo } from "./maintenance.js";
-import { projectRevision } from "./release-review.js";
+import { releaseRevision } from "./release-review.js";
 import type { LogEntry } from "./sample-run.js";
 export type ScenarioContext = {
   specRevision: string;
@@ -218,7 +218,7 @@ export function projectScenarioContext(
   dir: string,
   run: Pick<ScenarioContext, "seed" | "snapshot" | "clock" | "actors">,
 ): ScenarioContext {
-  const appRevision = projectRevision(dir);
+  const appRevision = releaseRevision(dir);
   if (!appRevision)
     throw new Error(
       "The project source revision is unknown; scenario compatibility cannot be verified.",

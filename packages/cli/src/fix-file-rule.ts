@@ -21,13 +21,19 @@ export interface Bump {
 
 const PIN = /^\s*"?((?:@[\w.-]+\/)?[\w.-]+)"?:\s*"(\d+\.\d+\.\d+[\w.+-]*)",?\s*$/;
 
+/** pnpm's own pin: its name stands inside the value, packageManager: "pnpm@12.6.0". */
+const MANAGER = /^\s*packageManager:\s*"([\w.-]+)@(\d+\.\d+\.\d+[\w.+-]*)",?\s*$/;
+
+/** A line of the stack profile that is a pin and nothing else: its name and version. */
+const pinOf = (line: string) => PIN.exec(line) ?? MANAGER.exec(line);
+
 /** The pins a diff of the stack profile changes, whatever else it changes: name and old version. */
 export function pinsChanged(diff: string): { name: string; version: string }[] {
   return diff
     .split("\n")
     .filter((l) => l[0] === "-" && !l.startsWith("---"))
     .flatMap((l) => {
-      const pin = PIN.exec(l.slice(1));
+      const pin = pinOf(l.slice(1));
       return pin ? [{ name: pin[1] as string, version: pin[2] as string }] : [];
     });
 }
@@ -41,7 +47,7 @@ export function pinBumps(diff: string): Bump[] | undefined {
     const sign = line[0];
     if (sign !== "-" && sign !== "+") continue;
     if (line.slice(1).trim() === "") continue;
-    const pin = PIN.exec(line.slice(1));
+    const pin = pinOf(line.slice(1));
     if (!pin) return undefined;
     const side = sign === "-" ? from : to;
     // A name pinned twice cannot be told apart in a diff: not a plain bump.

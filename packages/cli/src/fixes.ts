@@ -4,7 +4,7 @@
 // logs or custom code. `smithable affected <id> --json` and `smithable fixes --json`.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCALAR_TYPES, YamlEditor } from "@smithable/core";
+import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
 import { loadSpec } from "./validate.js";
@@ -30,22 +30,6 @@ export interface Fix {
   affects: { kit?: string[]; features?: string[]; stack?: string[] };
   migration: (typeof MIGRATIONS)[number];
 }
-
-/**
- * The features a fix can name, each a predicate on the spec files (§3). One that needs two
- * things together is written here as one predicate, so a fix never needs AND.
- */
-export const FEATURES: Record<string, string> = {
-  any: "every app",
-  "page:<kind>":
-    "a page of that kind (crud, landing, sections, dashboard, settings, onboarding, users, calendar, …)",
-  "field:<type>":
-    "a field of that type (a scalar such as file, files, picture, money, phone; choice; reference; list)",
-  "auth:<provider>": "sign-in with that provider (google, email, …)",
-  "section:<name>":
-    "a non-empty section: incoming, outgoing, timers, queries, actions, or a plugin's",
-  "theme:<preset>": "the app's theme preset",
-};
 
 const KEYS = [
   "id",
@@ -122,7 +106,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (feature === "any") return true;
+  if (["any", "action:touches", "list:locked"].includes(feature)) return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -160,14 +144,23 @@ export function affects(dir: string, fix: Fix): Answer {
   }
   if (stack.length) {
     let pkg:
-      | { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+      | {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+          packageManager?: string;
+        }
       | undefined;
     try {
       pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     } catch {
       unread ??= "The app's package.json could not be read.";
     }
-    const found = stack.find((p) => pkg?.dependencies?.[p] ?? pkg?.devDependencies?.[p]);
+    const found = stack.find(
+      (p) =>
+        pkg?.dependencies?.[p] ??
+        pkg?.devDependencies?.[p] ??
+        pkg?.packageManager?.startsWith(`${p}@`),
+    );
     if (found) return { answer: "yes", reason: `The app uses ${found}.` };
   }
   if (unread) return { answer: "unknown", reason: unread };
@@ -186,12 +179,26 @@ const FEATURE_WORDS = (feature: string) => {
       : kind === "field"
         ? `a ${value} field`
         : kind === "auth"
-          ? `sign-in with ${value}`
+          ? value === "none"
+            ? "no sign-in"
+            : `sign-in with ${value}`
           : kind === "section"
             ? `the ${value} section`
-            : `the ${value} theme`;
+            : kind === "action"
+              ? "a custom action with touches"
+              : kind === "list"
+                ? "a list that is locked by a condition"
+                : `the ${value} theme`;
 };
 
+/**
+ * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
+ * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
+ * section:<name> (non-empty), action:touches (a custom action whose contract names what it
+ * touches), list:locked (a list with a condition in `locked`), theme:<preset> (the app's theme, or a page's own; a page theme
+ * that names no preset keeps the app's). One that needs two things together is written here as
+ * one predicate, so a fix never needs AND.
+ */
 function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
   const { ir, auth, ux } = spec;
   if (!ir || !auth) return false;
@@ -209,7 +216,9 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
       ),
     );
   if (kind === "auth")
-    return auth.signIn !== "none" && auth.signIn.providers.some((p) => p === value);
+    return auth.signIn === "none"
+      ? value === "none"
+      : auth.signIn.providers.some((p) => p === value);
   if (kind === "section") {
     const sections: Record<string, unknown[]> = {
       incoming: ir.incoming,
@@ -227,7 +236,13 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         ? Object.keys(plugin).length > 0
         : plugin !== undefined;
   }
-  if (kind === "theme") return ux?.theme.preset === value;
+  if (kind === "list") return closedLists(ir).length > 0;
+  if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
+  if (kind === "theme")
+    return (
+      ux !== undefined &&
+      [ux, ...Object.values(ux.pages)].some((look) => look.theme?.preset === value)
+    );
   return false;
 }
 
@@ -271,14 +286,17 @@ export function fixesCommand(io: Io, json: boolean): number {
  * `destructive`, which is never applied automatically. Anything not known to be safe counts as
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
-export function migrationKind(sql: string[]): Fix["migration"] {
+export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
   // Comments out first, then every statement on its own, wherever its semicolon is.
   const statements = sql
     .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
     .map((s) => s.trim())
     .filter(Boolean);
   if (statements.length === 0) return "none";
+  // Rows given the names the build before already looks them up by: it runs on them as well.
+  const names = new Set(carried.map((s) => s.replace(/--.*$/gm, "").replace(/;\s*$/, "").trim()));
   const adds = (s: string) =>
+    names.has(s) ||
     /^CREATE TABLE\b/i.test(s) ||
     /^CREATE INDEX\b/i.test(s) ||
     (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&

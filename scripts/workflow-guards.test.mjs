@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { findings } from "./workflow-guards.mjs";
+
+const wf = (jobs, on = "pull_request") => `on: ${on}\njobs:\n${jobs}`;
+
+test("a job without timeout-minutes is named", () => {
+  const out = findings(
+    { "a.yml": wf("  one:\n    runs-on: x\n  two:\n    timeout-minutes: 5\n") },
+    [],
+  );
+  assert.deepEqual(out, ["a.yml: job one has no timeout-minutes"]);
+});
+
+test("a job that calls a reusable workflow needs none", () => {
+  assert.deepEqual(findings({ "a.yml": wf("  one:\n    uses: ./x.yml\n") }, []), []);
+});
+
+test("a required check is the job's name when it has one, else its id", () => {
+  const named = { "a.yml": wf("  one:\n    name: shown\n    timeout-minutes: 1\n") };
+  assert.deepEqual(findings(named, ["shown"]), []);
+  assert.deepEqual(findings(named, ["one"]), ['required check "one" has no job in any workflow']);
+  const plain = { "a.yml": wf("  two:\n    timeout-minutes: 1\n") };
+  assert.deepEqual(findings(plain, ["two"]), []);
+});
+
+test("a workflow that does not run on pull requests supplies no required check", () => {
+  for (const on of ["push", "{ schedule: [{ cron: '1 1 * * *' }] }"]) {
+    const files = { "a.yml": wf("  one:\n    timeout-minutes: 1\n", on) };
+    assert.equal(findings(files, ["one"]).length, 1, on);
+  }
+  const files = {
+    "a.yml": wf("  one:\n    timeout-minutes: 1\n", "{ pull_request: { branches: [main] } }"),
+  };
+  assert.deepEqual(findings(files, ["one"]), []);
+});
+
+test("a name with an expression never stands for a required check", () => {
+  const files = { "a.yml": wf("  one:\n    name: p (${{ matrix.x }})\n    timeout-minutes: 1\n") };
+  assert.equal(findings(files, ["p (${{ matrix.x }})"]).length, 1);
+});
+
+test("this repository's workflows pass", () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  const files = Object.fromEntries(
+    readdirSync(dir).map((f) => [f, readFileSync(new URL(f, dir), "utf8")]),
+  );
+  assert.deepEqual(findings(files), []);
+});

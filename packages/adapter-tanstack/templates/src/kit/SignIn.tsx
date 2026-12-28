@@ -1,9 +1,10 @@
 // Smithable app kit: the sign-in card: an address and then a code by mail, a button per other
 // sign-in provider, and in development signing in as any role without contacting a provider.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 const PROVIDER_LABELS: Record<string, string> = { google: "Google", facebook: "Facebook" };
@@ -51,19 +52,31 @@ export function SignIn({
   const [sentTo, setSentTo] = useState<string>();
   const [address, setAddress] = useState(invitation?.email ?? "");
   const [code, setCode] = useState("");
-  async function run(action: () => Promise<unknown>) {
+  // Back from a provider's page can show this one as it was left, its buttons off.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => e.persisted && setBusy(false);
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+  /**
+   * The buttons are off until the action is over, its way to the next page included; they are on
+   * again after it, for the page can still be here (the session did not hold). An action that
+   * `leaves` for a provider's site is over before the browser has gone: they stay off.
+   */
+  async function run(action: () => Promise<unknown>, leaves = false) {
     setBusy(true);
     setFailure(undefined);
     try {
       await action();
+      if (!leaves) setBusy(false);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.couldNotSignIn);
+      setFailure(refusalText(error, w.couldNotSignIn));
       setBusy(false);
     }
   }
   return (
     <Card data-kit="sign-in" className="mx-auto mt-10 max-w-sm space-y-5 p-card">
-      <h1 className="text-2xl font-bold">{w.signInTo(appName)}</h1>
+      <h1 className="text-2xl">{w.signInTo(appName)}</h1>
       {invitedOnly && !invitation && (
         <p className="text-sm text-muted-foreground">{w.legalInvitedOnly}</p>
       )}
@@ -79,6 +92,7 @@ export function SignIn({
           <p className="text-muted-foreground">{w.noMailYet(appName)}</p>
         ) : sentTo ? (
           <form
+            method="post"
             data-part="code"
             className="space-y-3"
             onSubmit={(e) => {
@@ -130,6 +144,7 @@ export function SignIn({
           </form>
         ) : (
           <form
+            method="post"
             data-part="email"
             className="space-y-3"
             onSubmit={async (e) => {
@@ -140,7 +155,7 @@ export function SignIn({
                 await onSendCode(address.trim());
                 setSentTo(address.trim());
               } catch (error) {
-                setFailure(error instanceof Error ? error.message : w.couldNotSendCode);
+                setFailure(refusalText(error, w.couldNotSendCode));
               }
               setBusy(false);
             }}
@@ -174,7 +189,7 @@ export function SignIn({
             key={provider}
             className="w-full"
             disabled={busy}
-            onClick={() => run(() => onProvider(provider))}
+            onClick={() => run(() => onProvider(provider), true)}
           >
             {w.continueWith(PROVIDER_LABELS[provider] ?? provider)}
           </Button>
@@ -190,7 +205,9 @@ export function SignIn({
         <p className="text-muted-foreground">{w.signInUnavailable(appName)}</p>
       )}
       {failure && (
-        <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{failure}</p>
+        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+          {failure}
+        </p>
       )}
       {devRoles && onDevRole && (
         <div className="space-y-2 border-t pt-4">

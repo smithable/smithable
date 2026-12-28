@@ -5,8 +5,12 @@
 // for links shared elsewhere; a signed-in one the app's shell.
 import { kebab, type PageIR, type PatternOf, pageModel } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
+import { looks } from "../data.js";
+import { siteValue } from "../menu-rules.js";
 import {
+  addressOwned,
   attr,
+  closedToVisitors,
   type GenContext,
   guard,
   HEADER,
@@ -16,6 +20,7 @@ import {
   keyOf,
   modelNamed,
   names,
+  ownerOf,
 } from "../shared.js";
 
 type ArticlesPage = PageIR & { pattern: PatternOf<"articles"> };
@@ -53,6 +58,10 @@ function shared(page: ArticlesPage, ctx: GenContext) {
   if (crud) imports.add("#/generated/pages", "pageAccess");
   if (dateField) imports.add("#/kit/format", dated ? "dayText" : "instantText");
   if (dateField && !dated) imports.add("#/generated/app", "app");
+  // An article not on show now carries one badge, for a person who chose to see it (show-window.md §5).
+  if (model.window) imports.add("#/generated/app", "app").add("#/kit/show-window", "windowMark");
+  const fromWord = model.window ? ctx.t.windowFrom(model, n.ui) : "";
+  if (fromWord) imports.add(n.module, n.ui);
   const picture = p.picture
     ? `row.${p.picture} ? { src: \`/files/${kebab(model.name)}/\${row.id}/${p.picture}?v=\${row.${p.picture}.file.slice(-29, -5)}\`, alt: row.${p.picture}.alt, width: row.${p.picture}.width, height: row.${p.picture}.height, generated: row.${p.picture}.generated, kind: row.${p.picture}.kind } : undefined`
     : "undefined";
@@ -60,13 +69,13 @@ function shared(page: ArticlesPage, ctx: GenContext) {
 // The row type from the model's module: a type of the data function would keep its server
 // import in the page's code.
 type Row = ${model.name}Row;
-
+${
+  p.date
+    ? `
 const dateText = (row: Row) =>
-  ${
-    p.date
-      ? `row.${p.date} ? ${dated ? `dayText(String(row.${p.date}), { month: "long", year: true })` : `instantText(row.${p.date}, app.timeZone, { month: "long", year: true })`} : undefined`
-      : "undefined"
-  };
+  row.${p.date} ? ${dated ? `dayText(String(row.${p.date}), { month: "long", year: true })` : `instantText(row.${p.date}, app.timeZone, { month: "long", year: true })`} : undefined;`
+    : ""
+}
 /** An article's address under the page: its ${p.address ?? "id"}. */
 const addressOf = (row: Row) => ${p.address ? `row.${p.address} || String(row.id)` : "String(row.id)"};
 const hrefOf = (row: Row) => \`${page.route === "/" ? "" : page.route}/\${encodeURIComponent(addressOf(row))}\`;
@@ -81,7 +90,7 @@ const cardOf = (row: Row) => ({
   href: hrefOf(row),
   title: String(row.${p.title} ?? ""),
   summary: summaryOf(row),
-  date: dateText(row),
+  date: ${p.date ? "dateText(row)" : "undefined"},${model.window ? `\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone${fromWord}),` : ""}
   picture: ${picture},
 });
 `;
@@ -102,7 +111,7 @@ const cardOf = (row: Row) => ({
 }
 
 function listRoute(page: ArticlesPage, ctx: GenContext): string {
-  const { imports, code, n, by } = shared(page, ctx);
+  const { imports, code, n, model, by } = shared(page, ctx);
   const framed = publicArticles(page, ctx);
   imports
     .add("@tanstack/react-router", "createFileRoute")
@@ -118,7 +127,7 @@ function listRoute(page: ArticlesPage, ctx: GenContext): string {
       .add("#/generated/app", "app")
       .add("#/generated/site", "site");
   else imports.add("#/kit/AppShell", "PageHeader");
-  const header = `<h1 className="mb-6 text-3xl font-bold">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
+  const header = `<h1 className="mb-6 text-3xl">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
   return `${HEADER}${imports.render()}${code}
 const getArticles = createServerFn()
   .validator(z.number().int().min(1))
@@ -126,7 +135,7 @@ const getArticles = createServerFn()
     // In the handler: the data function is the server's alone.
     const viewer = await currentViewer();
     // One more than a page, to know whether there is another.
-    const rows = await ${n.data}.articleRows(viewer, undefined, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE});
+    const rows = ${framed && looks(ctx.ir) ? `${n.data}.asVisitors(viewer, await ${n.data}.articleRows(viewer, ${n.data}.previewed(viewer)` : `await ${n.data}.articleRows(viewer, undefined`}, true, ${by}${PER_PAGE + 1}, (page - 1) * ${PER_PAGE})${framed && looks(ctx.ir) ? ")" : ""};
     return {
       items: rows.slice(0, ${PER_PAGE}).map(cardOf),
       more: rows.length > ${PER_PAGE},
@@ -135,7 +144,7 @@ const getArticles = createServerFn()
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, model, ctx.auth))}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: ({ deps }) => getArticles({ data: deps.page }),
   component: ArticlesPage,
@@ -154,7 +163,7 @@ function ArticlesPage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="mx-auto max-w-6xl px-5 py-12">
         ${header}
         {list}
@@ -173,7 +182,7 @@ function ArticlesPage() {
 }
 
 function articleRoute(page: ArticlesPage, ctx: GenContext): string {
-  const { imports, code, n, author, crud, by, at } = shared(page, ctx);
+  const { imports, code, n, model, author, crud, by, at } = shared(page, ctx);
   const p = page.pattern;
   const framed = publicArticles(page, ctx);
   imports
@@ -184,13 +193,18 @@ function articleRoute(page: ArticlesPage, ctx: GenContext): string {
   imports.add("#/generated/pages", "pageAccess");
   // The Edit link needs the rules only where there is a page to edit on.
   if (crud) imports.add("#/kit/access", "allows").add(`${n.module}.server`, n.access);
+  if (crud && hasSignIn(ctx.auth) && addressOwned(model) && !looks(ctx.ir))
+    imports.add("#/kit/access", "addressOwner");
   if (framed)
     imports
       .add("#/kit/Landing", "LandingLayout")
       .add("#/generated/app", "app")
       .add("#/generated/site", "site");
+  // A public article looked at another time is previewed as its visitors get it (show-window.md §6).
+  const previewing = framed && looks(ctx.ir);
   // Those who may change it (and open the page records are changed on) get an Edit link.
-  const owner = hasSignIn(ctx.auth) ? ", row.ownerId" : "";
+  // Their right is weighed on the record as kept: a public page's row is as visitors get it.
+  const owner = hasSignIn(ctx.auth) ? `, ${looks(ctx.ir) ? "found.owner" : ownerOf(model, n)}` : "";
   const edit = crud
     ? `allows(${n.access}.write, viewer${owner}) && allows(pageAccess[${JSON.stringify(crud.id)}], viewer) ? \`${crud.route === "/" ? "" : crud.route}/\${row.id}\` : undefined`
     : "undefined";
@@ -201,7 +215,7 @@ const getArticle = createServerFn()
     // In the handler: the data function is the server's alone.
     const viewer = await currentViewer();
     // The article and the ones just newer and older, a row each in the query.
-    const found = await ${n.data}.around(viewer, ${by}${at}address);
+    const found = await ${n.data}.around(viewer, ${by}${at}address${previewing ? ", true" : ""});
     if (!found) return null;
     const { row, newer, older } = found;
     // The site's address, for the picture in links shared elsewhere (og:image).
@@ -263,7 +277,7 @@ function ArticlePage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="px-5 py-12">{view}</div>
     </LandingLayout>
   );`

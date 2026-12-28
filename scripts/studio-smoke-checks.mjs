@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
+import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
+  codeModeOn,
   openFormEntry,
   openPreviewAddress,
   openSettings,
+  openSmith,
   openStudioGuide,
   toolbarAction,
 } from "./studio-form-checks.mjs";
@@ -17,7 +20,7 @@ async function checkBuilder(page, phone) {
   const hint = (name) => page.getByRole("button", { name, exact: true });
   const look = page.getByRole("complementary", { name: "Look", exact: true });
   await (await toolbarAction(page, "Look")).click();
-  await look.getByRole("button", { name: "Close Look", exact: true }).click();
+  await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await look.waitFor({ state: "detached" });
 
   const showPreview = async () => {
@@ -56,12 +59,11 @@ async function checkBuilder(page, phone) {
   await selectionHint.waitFor();
   await select.click();
   await showEditor();
-  const settingsHint = hint("No code changes the app. Code shows its files.");
-  assert.equal(await settingsHint.count(), 0, "the settings hint waits for the selection hint");
-  await selectionHint.click();
+  const settingsHint = hint("Here you change the app, part by part.");
+  await selectionHint.waitFor({ state: "detached" });
   await settingsHint.click();
   await settingsHint.waitFor({ state: "detached" });
-  await tab("No code").click();
+  // Without Code mode the No code view is the only one, with no tab of its own (T2072).
   await tab("Content").click();
   const pages = page
     .getByRole("region", { name: "The texts" })
@@ -69,21 +71,22 @@ async function checkBuilder(page, phone) {
     .first();
   if (!(await pages.evaluate((details) => details.open)))
     await pages.locator("summary").first().click();
-  const start = await openFormEntry(page, pages, "Start");
-  const title = start.getByRole("textbox", { name: "title", exact: true });
+  const start = await openFormEntry(pages, "start");
+  // The page's own title, listed before its sections' (whose heroes have a title too, T2472).
+  const title = start.getByRole("textbox", { name: "Title", exact: true }).first();
   await title.fill("Edited in No code");
   await title.press("Tab");
+  const undoHint = hint("Undo in the top bar puts the app back.");
+  await undoHint.click();
   await showPreview();
   const overview = await openPreviewAddress(page);
   await overview.fill("/");
   await overview.press("Enter");
   await preview("Edited in No code");
-  const undoHint = hint("Undo in the top bar puts the app back.");
-  await undoHint.click();
   await undo();
   await preview("Overview");
 
-  await showEditor();
+  await codeModeOn(page);
   await tab("Code").click();
   const file = "smithable.content.yml";
   await page.getByLabel("File", { exact: true }).selectOption(file);
@@ -139,6 +142,83 @@ async function checkPreviewRange(page) {
   assert.ok(passedArrow, "Shift+Arrow is available to the app outside explicit Select mode");
 }
 
+async function checkMobileAsk(page) {
+  const iframe = page.locator('iframe[title="App preview"]');
+  const src = await iframe.getAttribute("src");
+  assert.ok(src, "The CRM preview needs an address");
+  const customers = new URL("/customers", new URL(src, page.url()));
+  const customerPage = await page.context().newPage();
+  try {
+    await customerPage.setViewportSize({ width: 390, height: 844 });
+    await customerPage.goto(customers.href);
+    const launcher = customerPage.getByRole("button", { name: "Ask", exact: true });
+    await launcher.waitFor();
+    await customerPage.locator("body[data-hydrated=true]").waitFor();
+    const mobileAsk = await launcher.evaluate((button) => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      const box = button.getBoundingClientRect();
+      const list = document.querySelector('[data-kit="model-table"]');
+      const walker = list && document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let lines = 0;
+      const overlaps = [];
+      while (walker?.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.textContent?.trim()) continue;
+        range.selectNodeContents(node);
+        for (const text of range.getClientRects()) {
+          if (!text.width || !text.height || text.bottom <= 0 || text.top >= innerHeight) continue;
+          lines++;
+          if (
+            text.left < box.right &&
+            text.right > box.left &&
+            text.top < box.bottom &&
+            text.bottom > box.top
+          )
+            overlaps.push(node.textContent.trim());
+        }
+      }
+      const hint = button.parentElement?.querySelector('[data-chat="hint"]');
+      return {
+        round: box.width > 0 && box.width === box.height,
+        hintVisible: !!hint?.getClientRects().length,
+        lines,
+        overlaps,
+      };
+    });
+    if (!mobileAsk.round || mobileAsk.hintVisible || !mobileAsk.lines || mobileAsk.overlaps.length)
+      throw new Error(`Ask at the end of the phone's Customers list: ${JSON.stringify(mobileAsk)}`);
+    console.log("  ✓ The round Ask button leaves customer text clear at 390px");
+  } finally {
+    await customerPage.close();
+  }
+}
+
+async function checkChatReload(page, base) {
+  const post = (path, data) => write(`${base}${path}`, { body: JSON.stringify(data) });
+  const kept = await post("/api/said", {
+    request: "What is here?",
+    reply: "Your conversation is still here.",
+  });
+  assert.ok(kept.ok);
+  const asked = await post("/api/ask", { request: "Add a date" });
+  assert.equal((await asked.json()).kind, "question");
+  const question = page.getByText("A date on what?", { exact: true });
+  for (let turn = 0; turn < 2; turn++) {
+    await page.reload();
+    await openSmith(page);
+    await page.getByText("Your conversation is still here.", { exact: true }).waitFor();
+    await page.getByText("Add a date", { exact: true }).waitFor();
+    await question.waitFor();
+    await page.getByRole("button", { name: "Orders", exact: true }).waitFor();
+  }
+  const followUp = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/ask" && request.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  assert.equal((await followUp).postDataJSON().request, "Add a date (Orders)");
+}
+
 export async function checkStudioSmoke(browser, base, evidence, asMade) {
   for (const [phone, choice] of [
     [false, "Keep this look"],
@@ -158,11 +238,14 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
     try {
       console.log(`  ${layout}: fresh browser, ${choice}`);
       await page.goto(base);
+      await page.getByRole("heading", { name: "Hi, I’m Smith.", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
       await look.waitFor();
+      assert.equal(await presentation.count(), 0, "Smith presented before the look was chosen");
       const readUx = () =>
         page.evaluate(async () => (await (await fetch("/api/project")).json()).files.ux);
       const openingUx = await readUx();
-      const alternative = look.getByRole("button", { pressed: false }).first();
+      const alternative = look.locator('button[aria-pressed="false"]').first();
       const theme = await alternative.getAttribute("aria-label");
       assert.ok(theme, "The alternate theme needs an accessible name");
       await alternative.click();
@@ -182,12 +265,58 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       });
       // On a cold runner the guide waits for the preview or its own 20-second fallback.
       await page.locator("[data-guide-card]").waitFor({ timeout: 45000 });
-      await page.getByRole("button", { name: "Skip guide", exact: true }).click();
-      await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+      if (phone) {
+        const hidden = await page.addStyleTag({
+          content: '[data-guide="preview"] { display: none; }',
+        });
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+        assert.equal(
+          await page.evaluate(() =>
+            Object.keys(localStorage).some((key) => key.startsWith("guideDone:")),
+          ),
+          false,
+          "losing the target should leave the guide unfinished",
+        );
+        await hidden.evaluate((style) => style.remove());
+        await openStudioGuide(page);
+        const guide = page.locator('[data-guide-card="preview"]:visible');
+        await guide.getByRole("button", { name: "Skip guide", exact: true }).click();
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+      } else {
+        await openSmith(page);
+        await page.getByRole("button", { name: "Skip the guide", exact: true }).click();
+        await page.locator("[data-guide-card]").waitFor({ state: "detached" });
+      }
       if (choice === "Keep this look") await lookHint.click();
       else assert.equal(await lookHint.count(), 0);
       // Skipping the guide after its fallback can still precede a cold preview's startup.
-      await page.locator('iframe[title="App preview"]').waitFor({ timeout: 60000 });
+      await page
+        .locator('iframe[title="App preview"]')
+        .waitFor({ timeout: 60000 })
+        .catch(async (e) => {
+          // Seen once on CI (T1960): say what the pane showed instead (Starting…, the stuck
+          // notice, only the previous page), with a picture, so a second sighting has a cause.
+          // Each read is guarded, so a closed page never hides the timeout itself.
+          const safe = (p, fallback) => p.catch(() => fallback);
+          const pane = page.locator("[data-preview-width]").first();
+          const panes = await safe(pane.count(), "?");
+          const previous = await safe(
+            page.locator('iframe[title="Previous preview"]').count(),
+            "?",
+          );
+          // The pane's text, else the main area's: one read at a time, each guarded at once.
+          const text =
+            (panes ? await safe(pane.innerText({ timeout: 2000 }), undefined) : undefined) ??
+            (await safe(page.locator("main").first().innerText({ timeout: 2000 }), "?"));
+          const shown = text.replace(/\s+/g, " ").slice(0, 400);
+          console.log(
+            `  ${layout}: no App preview after Skip guide; pane: ${panes}, previous preview: ${previous}, shows: ${shown}`,
+          );
+          await safe(
+            page.screenshot({ path: join(evidence, `${layout}-no-preview.png`), timeout: 3000 }),
+          );
+          throw e;
+        });
 
       console.log(`  ${layout}: returning browser, Look, Summary, No code, Code and preview`);
       await page.reload();
@@ -195,10 +324,13 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       await checkBuilder(page, phone);
       assert.equal(await look.count(), 0);
       assert.equal(await presentation.count(), 0);
+      assert.equal(await page.locator("[data-guide-card]").count(), 0);
       await checkStudioHistory(page, phone, evidence);
-      if (phone) await checkAppOwnsPhoneSwipe(page);
-      else {
-        await openSettings(page);
+      if (phone) {
+        await checkMobileAsk(page);
+        await checkAppOwnsPhoneSwipe(page);
+      } else {
+        await codeModeOn(page);
         await page.getByRole("tab", { name: "Code", exact: true }).click();
         await page.getByRole("region", { name: "Code", exact: true }).waitFor();
         await openStudioGuide(page);
@@ -216,6 +348,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
           if (await hide.isVisible()) await hide.click();
         }
         await checkPreviewRange(page);
+        await checkChatReload(page, base);
       }
     } catch (error) {
       await page

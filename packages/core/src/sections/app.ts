@@ -116,6 +116,15 @@ export const appSection: SpecSection<"app"> = {
           );
         } else if (timezone !== undefined) {
           app.timezone = timezone;
+          // The runtime takes a bare offset as a zone, but only a place has summer time. Apps that
+          // say one go on working.
+          if (/^[+-]/.test(timezone))
+            ctx.warning(
+              value,
+              "timezone-offset",
+              `Time zone "${timezone}" is a fixed offset, so the app's times do not follow summer time.`,
+              `Name a place instead, e.g. "Europe/Mariehamn", or "UTC".`,
+            );
         }
       } else if (key === "clock") {
         const clock = readString(ctx, value, `"app.clock"`);

@@ -7,7 +7,7 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
@@ -189,7 +189,7 @@ test("only the app's own refusals and a used-up allowance are shown in their wor
     },
   });
   expect(JSON.stringify(bodies[1])).not.toContain("SQLITE");
-  // The model's host refusing the key: said by its status, not in its words.
+  // The model's host refusing the key: said in the app's words, not in its own.
   const refused = (status: number) =>
     answer("find orders", {
       offer,
@@ -264,4 +264,80 @@ test("an empty reply from the model is no empty answer: said plainly, with what 
   expect(empty.note).toBe("I don't know that. Here is what I can answer about:");
   // The model is told the app's own name and what it is for.
   expect(system).toContain('This app is called "Acme Orders": "Orders for a small shop."');
+});
+
+test("Ask's dictation reaches the panel only when the app owner switched it on (T4065)", () => {
+  const withUx = (text: string) => {
+    const ux = validateUx({ path: "smithable.ux.yml", text }, ir).ux;
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
+    const file = (p: string) => files.find((f) => f.path === p);
+    return { root: file("src/routes/__root.tsx")?.content ?? "", file };
+  };
+  // Unsaid, or off: no prop, so the kit's default (off) holds and nothing could start.
+  expect(withUx("smithableUx: 0.1\n").root).not.toContain(" dictation");
+  expect(withUx("smithableUx: 0.1\nassistant: { dictation: false }\n").root).not.toContain(
+    " dictation",
+  );
+  // On: the panel is given it, and the kit has what listens (and nothing is sent by it).
+  const on = withUx("smithableUx: 0.1\nassistant: { voice: formal, dictation: true }\n");
+  expect(on.root).toMatch(/<Ask [^\n]* dictation[ />]/);
+  // What was dictated is told to the server, which tells the model (T4186).
+  expect(on.root).toContain("askApp({ data: { question, turns, dictated } })");
+  expect(on.root).toContain("data.turns, data.dictated)");
+  expect(on.file("src/kit/dictation.ts")?.content).toContain("continuous = false");
+  // An app with no Ask has no dictation files, whatever its ux file says.
+  const noAskAuth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const noAsk = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth: noAskAuth,
+    ux: validateUx(
+      { path: "smithable.ux.yml", text: "smithableUx: 0.1\nassistant: { dictation: true }\n" },
+      ir,
+    ).ux,
+  });
+  expect(noAsk.some((f) => f.path === "src/kit/dictation.ts")).toBe(false);
+  expect(noAsk.some((f) => f.path === "src/kit/speech-words.ts")).toBe(false);
+  expect(noAsk.find((f) => f.path === "src/routes/__root.tsx")?.content).not.toContain(
+    " dictation",
+  );
+});
+
+test("a model that refuses or is not there is told in one sentence, and its number is in the log", async () => {
+  const logged: string[] = [];
+  const err = vi.spyOn(process.stderr, "write").mockImplementation((line) => {
+    logged.push(String(line));
+    return true;
+  });
+  const note = async (fetch: () => Promise<Response>) =>
+    (
+      await answer("find orders", {
+        offer: { summary: "Orders.", tools: [] },
+        kinds: [],
+        call: async () => null,
+        model: { url: "http://model.invalid", key: "k", model: "m", person: "p" },
+        fetch,
+      })
+    ).note;
+  const sentence = "The assistant cannot answer right now. Try again in a moment.";
+  try {
+    // With no words from the host, the number is logged all the same.
+    expect(await note(async () => new Response("", { status: 503 }))).toBe(sentence);
+    expect(
+      await note(async () => {
+        throw new TypeError("connect ECONNREFUSED");
+      }),
+    ).toBe(sentence);
+  } finally {
+    err.mockRestore();
+  }
+  expect(logged.map((line) => JSON.parse(line))).toMatchObject([
+    { level: "warn", message: "The assistant's model refused", status: 503 },
+    { level: "warn", error: { message: "connect ECONNREFUSED" } },
+  ]);
 });

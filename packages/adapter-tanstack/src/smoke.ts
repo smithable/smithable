@@ -63,15 +63,17 @@ ${
  */
 async function signIn(page: Page, role: string) {
   for (let attempt = 1; ; attempt++) {
-    await page.goto("/sign-in");
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await page.getByRole("button", { name: \`Sign in as \${role}\` }).click();
+    let clicked = false;
     try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
+      clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
     } catch (error) {
-      // A slow redirect may still land: signed in by then, nothing to try again.
-      if (new URL(page.url()).pathname !== "/sign-in") return;
+      // After the click, a slow redirect may still land: signed in by then, nothing to try again.
+      if (clicked && new URL(page.url()).pathname !== "/sign-in") return;
       if (attempt === 3) throw error;
     }
   }
@@ -146,26 +148,39 @@ function codeFor(address: string): string | undefined {
   const outbox = join("data", "smoke", "mail", "outbox");
   let files: string[] = [];
   try {
-    files = readdirSync(outbox).sort().reverse();
+    // A mail being written is a dot file until it is renamed: never read one.
+    files = readdirSync(outbox)
+      .filter((file) => !file.startsWith("."))
+      .sort()
+      .reverse();
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@${devDomain(auth)}\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });`
     : ""

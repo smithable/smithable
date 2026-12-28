@@ -6,20 +6,44 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 
 // The kit's zoned.ts and params.ts, as the generated apps get them (paths the build does not follow).
 const zonedPath: string = "../templates/src/kit/zoned.ts";
 const paramsPath: string = "../templates/src/kit/params.ts";
+const rangePath: string = "../templates/src/kit/date-range.ts";
+interface Kind {
+  input?: "number" | "date";
+  moments?: boolean;
+}
+interface Ends {
+  from: string;
+  to: string;
+}
+const range = (await import(rangePath)) as {
+  endsOf(value: string | undefined, filter: Kind, timeZone?: string): Ends;
+  rangeOf(ends: Ends, filter: Kind, timeZone?: string): string | undefined;
+  settled(value: string | undefined, filter: Kind, timeZone?: string): string | undefined;
+  datesText(ends: Ends, timeZone?: string): string;
+  openSide(ends: Ends, side: keyof Ends): string | undefined;
+};
 const zoned = (await import(zonedPath)) as {
   relativeDays(value: string, now: Date, timeZone?: string): { from?: string; to?: string };
 };
 const params = (await import(paramsPath)) as {
+  asTyped(value: string): unknown;
+  text(value: unknown, max?: number): string | undefined;
+  listQuery(data: unknown): { q?: string; f?: Record<string, string> };
   withDefaults(
     given: Record<string, string | undefined>,
     defaults: Record<string, string>,
   ): Record<string, string | undefined>;
+  periodSort(
+    filters: string[],
+    values?: Record<string, string | undefined>,
+    defaults?: Record<string, string>,
+  ): string | undefined;
 };
 
 test("a relative date spans the right days in the app's time zone; a week starts on Monday", () => {
@@ -56,6 +80,29 @@ test("a page's defaults fill what the address leaves out, and 'all' clears one",
     q: "yoga",
     status: "open,full",
   });
+});
+
+test("a search or a filter that is a number or a yes or no is kept, as it was typed", () => {
+  const { asTyped, text, listQuery } = params;
+  expect(text(1984)).toBe("1984");
+  expect(text(0)).toBe("0");
+  expect(text(true)).toBe("true");
+  expect(text(false)).toBe("false");
+  expect(text(1984, 3)).toBeUndefined();
+  for (const other of [undefined, null, ["1984"], { q: "1984" }])
+    expect(text(other)).toBeUndefined();
+  expect(listQuery({ q: 1984, f: { year: 1984, listed: false, tags: ["a"] } })).toMatchObject({
+    q: "1984",
+    f: { year: "1984", listed: "false" },
+  });
+  // What would change when read as a number, or be nothing at all, stays as it was typed.
+  for (const typed of ["1e3", "1.50", "-0", "9789100123456789012", "null", "true"])
+    expect(asTyped(typed)).toBe(typed);
+  // The addresses the app's own search box writes, and an object, are read as before.
+  expect(asTyped('"1984"')).toBe("1984");
+  expect(asTyped('{"a":1}')).toEqual({ a: 1 });
+  // Not JSON: the router keeps the text when this throws.
+  expect(() => asTyped("gaudy")).toThrow();
 });
 
 const ir = validateSpec({
@@ -247,4 +294,291 @@ test("what a list mail's day reaches, and the order of dates", async () => {
   expect(earlier("2026-01-01", "2026-01-02")).toBe(-1);
   expect(earlier(new Date("2026-01-02T00:00:00Z"), new Date("2026-01-01T00:00:00Z"))).toBe(1);
   expect(earlier(undefined, "2026-01-01")).toBe(1);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("a period fills the two dates, and dates that are a period's are that period (T3845)", () => {
+  // A Wednesday.
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const day: Kind = { input: "date" };
+  const moment: Kind = { input: "date", moments: true };
+  const periods = {
+    upcoming: ["2026-12-16", ""],
+    today: ["2026-12-16", "2026-12-16"],
+    thisWeek: ["2026-12-14", "2026-12-20"],
+    thisMonth: ["2026-12-01", "2026-12-31"],
+    lastMonth: ["2026-11-01", "2026-11-30"],
+    thisYear: ["2026-01-01", "2026-12-31"],
+  };
+  for (const [period, [from = "", to = ""]] of Object.entries(periods))
+    for (const kind of [day, moment]) {
+      expect(range.endsOf(period, kind, "UTC"), period).toEqual({ from, to });
+      expect(range.settled(period, kind, "UTC"), period).toBe(period);
+      if (period !== "upcoming" || kind === day)
+        expect(range.rangeOf({ from, to }, kind, "UTC"), period).toBe(period);
+    }
+  // A day before today; a moment before now, which today has too.
+  expect(range.endsOf("past", day, "UTC")).toEqual({ from: "", to: "2026-12-15" });
+  expect(range.endsOf("past", moment, "UTC")).toEqual({ from: "", to: "2026-12-16" });
+  expect(range.rangeOf({ from: "", to: "2026-12-15" }, day, "UTC")).toBe("past");
+  // Dates of one's own stay dates, the earlier first; numbers are left as they are.
+  expect(range.rangeOf({ from: "2026-12-20", to: "2026-12-09" }, day, "UTC")).toBe(
+    "2026-12-09..2026-12-20",
+  );
+  expect(range.rangeOf({ from: "50", to: "" }, { input: "number" })).toBe("50..");
+  expect(range.rangeOf({ from: "", to: "" }, day)).toBeUndefined();
+});
+
+test("from today is the whole of today, which upcoming is not where a day has moments (T3845)", () => {
+  // At noon: upcoming leaves out the morning's, and past the evening's; whole days have them all.
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const moment: Kind = { input: "date", moments: true };
+  for (const days of ["2026-12-16..", "..2026-12-16"])
+    expect(range.settled(days, moment, "UTC")).toBe(days);
+  expect(range.datesText(range.endsOf("2026-12-16..", moment), "UTC")).toBe("From 16 Dec");
+  // The period itself stays, though its fields show the same days.
+  for (const period of ["upcoming", "past"])
+    expect(range.settled(period, moment, "UTC")).toBe(period);
+  // Whole days against whole days are the same either way.
+  expect(range.settled("2026-12-16..", { input: "date" }, "UTC")).toBe("upcoming");
+  expect(range.settled("2026-12-16..2026-12-16", moment, "UTC")).toBe("today");
+});
+
+test("a range of one's own is said in dates, the year only when it is not this one (T3845)", () => {
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const said = (from: string, to: string) => range.datesText({ from, to }, "UTC");
+  expect(said("2026-12-09", "2026-12-20")).toBe("9–20 Dec");
+  expect(said("2026-12-09", "")).toBe("From 9 Dec");
+  expect(said("", "2026-12-20")).toBe("Until 20 Dec");
+  expect(said("2026-12-09", "2026-12-09")).toBe("9 Dec");
+  expect(said("2026-11-28", "2026-12-03")).toBe("28 Nov – 3 Dec");
+  expect(said("2025-12-28", "2026-01-03")).toBe("28 Dec 2025 – 3 Jan 2026");
+  expect(said("2025-03-09", "2025-03-20")).toBe("9–20 Mar 2025");
+});
+
+const listRoute = (page: string, rules: Partial<AuthIR> = {}, look?: string) => {
+  const of = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime, endsAt: datetime } }
+pages:
+  sessions: { crud: Session${page} }
+`,
+  });
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth: { ...auth, ...rules },
+    content: emptyContent(),
+    ...(look
+      ? {
+          ux: validateUx(
+            { path: "smithable.ux.yml", text: `smithableUx: 0.1\npages:\n  sessions: ${look}\n` },
+            of.ir as SpecIR,
+          ).ux,
+        }
+      : {}),
+  });
+  return files.find((f) => f.path === "src/routes/sessions/index.tsx")?.content ?? "";
+};
+
+test("the search stands in the filters' row; a list with a search alone has the search alone (T3845)", () => {
+  const inside = /<Filters\s[\s\S]*?>\n\s*<SearchBox\s[\s\S]*?\/>\n\s*<\/Filters>/;
+  expect(listRoute(", search: [title], filters: [startsAt]")).toMatch(inside);
+  expect(listRoute(", search: [title], sortable: [title]")).toMatch(inside);
+  expect(listRoute(", search: [title]")).not.toContain("<Filters");
+  expect(listRoute(", search: [title]")).toContain("<SearchBox");
+  expect(listRoute(", filters: [startsAt]")).not.toContain("<SearchBox");
+});
+
+test("a filter on a field the read rule fixes is drawn only for those who read more (T3845)", () => {
+  const page = ", filters: [listed, startsAt]";
+  const hidden = /name: "listed",[^}]*hidden: !\((.*?)\)(?:,\n| \})/;
+  expect(listRoute(page)).not.toContain("hidden:");
+  // The public reads the listed ones; the roles that read every session, or add their own, choose.
+  const open = {
+    ...auth.public,
+    read: ["Session"],
+    readWhere: { Session: { listed: true } },
+    create: [],
+  };
+  const of = listRoute(page, { public: open });
+  expect(of.match(/hidden:/g)).toHaveLength(1);
+  const rule = hidden.exec(of)?.[1] ?? "";
+  expect(rule).toContain("viewer != null");
+  expect(rule).toContain('"admin"');
+  // With records private, whoever signs in may add one, and have an unlisted one of their own.
+  expect(
+    hidden.exec(
+      listRoute(page, { defaultAccess: "private", public: { ...open, create: ["Session"] } }),
+    )?.[1],
+  ).toBe("viewer != null");
+});
+
+test("an open side of a date range says so; with neither side set both are dates to fill in", () => {
+  const sides = (value: string | undefined) => {
+    const ends = range.endsOf(value, { input: "date" }, "UTC");
+    return [range.openSide(ends, "from"), range.openSide(ends, "to")];
+  };
+  expect(sides("upcoming")).toEqual([undefined, "No end"]);
+  expect(sides("past")).toEqual(["No start", undefined]);
+  expect(sides("2026-12-09..")).toEqual([undefined, "No end"]);
+  expect(sides("thisWeek")).toEqual([undefined, undefined]);
+  expect(sides(undefined)).toEqual([undefined, undefined]);
+});
+
+test("Upcoming orders a list from the soonest and Past from the latest; the first filter decides (T3903)", () => {
+  const { periodSort } = params;
+  expect(periodSort(["startsAt"], { startsAt: "upcoming" })).toBe("startsAt");
+  expect(periodSort(["startsAt"], { startsAt: "past" })).toBe("-startsAt");
+  for (const other of [undefined, "all", "thisWeek", "2026-12-16.."])
+    expect(periodSort(["startsAt"], { startsAt: other })).toBeUndefined();
+  expect(periodSort(["startsAt", "endsAt"], { startsAt: "past", endsAt: "upcoming" })).toBe(
+    "-startsAt",
+  );
+  // The page's default counts, and so does its being cleared.
+  expect(periodSort(["startsAt"], {}, { startsAt: "upcoming" })).toBe("startsAt");
+  expect(periodSort(["startsAt"], { startsAt: "all" }, { startsAt: "upcoming" })).toBeUndefined();
+});
+
+test("a period's order comes after the viewer's own and before the page's (T3903)", () => {
+  const server = (route: string) => /const order = (.*);/.exec(route)?.[1];
+  const byPeriod =
+    'orderOf({ startsAt: schema.sessions.startsAt }, periodSort(["startsAt"], data.f))';
+  const filters = ", filters: [startsAt]";
+  // No sort at all: the period's, else the newest first.
+  expect(server(listRoute(filters))).toBe(byPeriod);
+  // What the viewer sorts by wins, and the sort button is told what applies.
+  const sortable = listRoute(
+    `${filters}, sortable: [title], defaultFilter: { startsAt: upcoming }`,
+  );
+  expect(server(sortable)).toBe(
+    `orderOf({ title: schema.sessions.title }, data.sort) ?? ${byPeriod}`,
+  );
+  expect(sortable).toContain(
+    'const byPeriod = periodSort(["startsAt"], values, { startsAt: "upcoming" });',
+  );
+  expect(sortable).toContain("periodSort={byPeriod}");
+  // The ux file's sort on the same date gives way, in the query and in the page.
+  const same = listRoute(filters, {}, "{ table: { sort: startsAt } }");
+  expect(server(same)).toBe(byPeriod);
+  expect(same).toContain("order ?? asc(schema.sessions.startsAt)");
+  expect(same).toContain('rows={byPeriod ? rows : sortRows(rows, "startsAt")}');
+  // One on another field was set on purpose, and stays.
+  const other = listRoute(filters, {}, "{ table: { sort: title } }");
+  expect(other).not.toContain("periodSort");
+  expect(other).toContain('rows={sortRows(rows, "title")}');
+  // Two dates: the first on the page decides.
+  expect(listRoute(", filters: [endsAt, startsAt]")).toContain(
+    'periodSort(["endsAt", "startsAt"], data.f)',
+  );
+});
+
+// The kit files as text (paths the build does not follow).
+const kitText = async (file: string): Promise<string> =>
+  (
+    (await import(/* @vite-ignore */ "../templates/src/kit/" + file + "?raw")) as {
+      default: string;
+    }
+  ).default;
+
+test("a date filter has no Custom chip or Reset date, one Apply, and an open side shows a dash for everyone but a screen reader", async () => {
+  const filters = await kitText("Filters.tsx");
+  for (const word of ["customDates", "resetDate", "applyDates"]) {
+    expect(filters).not.toContain(word);
+    expect(await kitText("words/en.ts")).not.toContain(word);
+    expect(await kitText("words/sv.ts")).not.toContain(word);
+  }
+  // The open side: a dash on screen, the words (No start, No end) for a screen reader.
+  expect(filters).toContain("<span aria-hidden>-</span>");
+  expect(filters).toContain('<span className="sr-only">{open}</span>');
+  // The filter's name sits on a row of its own above its choices in the phone's sheet.
+  expect(filters).toContain('grouped ? "flex-col"');
+});
+
+test("a yes/no filter's No takes the empty ones on a calendar and one reference away (T5313)", () => {
+  const of = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime, endsAt: datetime } }
+  Seat: { fields: { name: string!, session: Session } }
+pages:
+  seats: { crud: Seat, filters: [session.listed] }
+  week: { calendar: { model: Session, starts: startsAt }, filters: [listed] }
+`,
+  });
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  for (const path of ["src/routes/seats/index.tsx", "src/routes/week/index.tsx"]) {
+    const route = files.find((f) => f.path === path)?.content ?? "";
+    expect(route).toContain(
+      "or(eq(schema.sessions.listed, false), isNull(schema.sessions.listed))",
+    );
+    const drizzle = /import \{ (.*) \} from "drizzle-orm"/.exec(route)?.[1]?.split(", ");
+    expect(drizzle).toEqual(expect.arrayContaining(["eq", "isNull", "or"]));
+  }
+});
+
+test("a list can filter on the person who owns the record, and mine is whose the record is", () => {
+  const of = validateSpec(
+    {
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Service }
+models:
+  Visit: { ownedBy: technician, fields: { title: string!, technician: User! } }
+  Renter: { ownedBy: email, fields: { name: string!, email: email! } }
+  Rental: { ownedBy: renter, fields: { title: string!, renter: Renter! } }
+pages:
+  visits: { crud: Visit, filters: [technician] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
+`,
+    },
+    { roles: ["admin", "member"] },
+  );
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  expect(file("src/routes/visits/index.tsx")).toContain(
+    "technician: visitData.people(viewer) ?? []",
+  );
+  const visits = file("src/generated/visit.server.ts");
+  expect(visits).toContain("people(viewer: Viewer | null) {");
+  expect(visits).toContain('import { userChoices } from "./user-choices.server";');
+  // The page and the Mine filter ask the same: the renter's own, whoever made the rental.
+  expect(file("src/routes/my-rentals/index.tsx")).toContain(
+    "viewer ? rentalData.belongTo(viewer) : sql`false`",
+  );
+  expect(file("src/routes/rentals/index.tsx")).toContain(
+    'data.f?.owner === "mine" && viewer ? rentalData.belongTo(viewer) : undefined',
+  );
+  // No name is imported that the route does not use: the app would not pass its type check.
+  for (const route of ["rentals", "renters", "my-rentals"])
+    expect(file(`src/routes/${route}/index.tsx`)).not.toMatch(
+      /import \{[^}]*\beq\b[^}]*\} from "drizzle-orm"/,
+    );
+  const rentals = file("src/generated/rental.server.ts");
+  expect(rentals).toContain(
+    "return inArray(schema.rentals.renterId, db.select({ id: schema.renters.id }).from(schema.renters).where(renterData.own(viewer)));",
+  );
+  // A reference kept as it was is not asked again.
+  expect(rentals).toContain("values.renterId !== before?.renterId && !renterData.canRead(");
+  expect(rentals).toContain("checkReferences(viewer, updated, before);");
 });

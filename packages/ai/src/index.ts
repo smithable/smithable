@@ -1,3 +1,5 @@
+export { LOSS_NO } from "./access-loss.js";
+export { answerOf } from "./answer-operations.js";
 export type { Clarification, Question } from "./clarify.js";
 export { clarifyProject, describedWith } from "./clarify.js";
 export type { Assumption, Draft, SpecFiles } from "./draft.js";
@@ -8,7 +10,9 @@ export {
   REFERENCE,
   starterScore,
 } from "./draft.js";
+export { openButtons } from "./draft-access.js";
 export {
+  appStages,
   BLANK,
   closeShared,
   type DraftHarness,
@@ -19,6 +23,7 @@ export {
   visitorFlaws,
   websiteDraftProblem,
 } from "./draft-operations.js";
+export { type Gap, type HonestPlan, PLACES, partOf, type Work } from "./honest-plan.js";
 export {
   LANGUAGE_NAMES,
   languageQuestion,
@@ -28,11 +33,20 @@ export {
   textLanguage,
   writtenIn,
 } from "./language.js";
+export { noticeMissing } from "./notice-asked.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
-export { pickPictures } from "./pictures.js";
+export { eligiblePictures, pickPictures } from "./pictures.js";
+export { A_FORM, photosToAdd, textOnlyItems, type Unkept, unkeptPromises } from "./promises.js";
 export type { Proposal, ProposedOperation } from "./propose.js";
-export { plainSchema, proposeChange } from "./propose.js";
+export {
+  type BuildSteps,
+  buildOf,
+  plainSchema,
+  proposeByRule,
+  proposeChange,
+  withoutOperations,
+} from "./propose.js";
 export type {
   Completion,
   CompletionRequest,
@@ -48,24 +62,41 @@ export type {
 } from "./provider.js";
 export {
   allowedBy,
+  BusyError,
   CutOffAnswerError,
   cached,
   completeJson,
+  costOf,
+  counted,
+  DeclinedAnswerError,
+  FailedAnswerError,
+  heldBack,
   listPrice,
+  ModelTimeoutError,
+  modelCall,
   openAICompatible,
   type Paused,
   PausedError,
   parsePolicy,
   pausedOf,
+  promptTokens,
   route,
 } from "./provider.js";
 export {
+  besidesVisitors,
   nameFrom,
+  ownWords,
   type Question as ReadQuestion,
   type Reading,
   readDescription,
+  readSharing,
+  readsBothSharings,
+  visitorsMayLook,
+  visitorsMaySend,
+  visitorsQuestion,
+  visitorsReading,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
 export { type Edit, readEdit, STARTER_TEXTS } from "./starter-descriptions.js";
-export { draftTranslation } from "./translate.js";
+export { draftTranslation, type TranslationDraft, type Untranslated } from "./translate.js";

@@ -5,6 +5,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
@@ -37,6 +38,62 @@ const noSignIn = authOf(
   "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [customers], read: [Customer] }\n",
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
+
+test("phone card options only change the generated list presentation", () => {
+  const path = "../../../examples/crm/smithable.yml";
+  const crm = ir(path, examples[path] as string);
+  const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      phone: { fields: [phone, email], mark: none }
+`,
+    },
+    crm,
+  ).ux;
+  expect(ux?.pages.customers?.phone).toBeDefined();
+  const baseline = generateApp(crm, { ...options, auth });
+  const custom = generateApp(crm, { ...options, auth, ux });
+  const changed = custom.filter((file, i) => file.content !== baseline[i]?.content);
+  expect(changed.map((file) => file.path)).toEqual(["src/routes/customers/index.tsx"]);
+  expect(changed[0]?.content).toContain('phone={{ fields: ["phone", "email"], mark: "none" }}');
+});
+
+test("the error page gives guidance without exposing an unknown message", async () => {
+  const root = generateApp(
+    ir(
+      "smithable.yml",
+      "smithable: 0.1\napp: { name: Sample }\nmodels:\n  Customer: { fields: { name: string! } }\npages:\n  customers: { crud: Customer }\n",
+    ),
+    options,
+  ).find((file) => file.path === "src/routes/__root.tsx")?.content;
+  expect(root).toContain("errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />");
+  const access: string = "../templates/src/kit/access.ts";
+  const words: string = "../templates/src/kit/words.ts";
+  const { routeError, AccessDenied } = await import(access);
+  const { w } = await import(words);
+  const unknown = 'Unexpected {"field":"internalColumn"}';
+  expect(routeError(new Error(unknown))).toEqual({
+    title: w.errorTitle,
+    hint: w.routeErrorNextStep,
+  });
+  expect(routeError(new AccessDenied(true, unknown))).toEqual({
+    kind: "denied",
+    title: w.notAllowedTitle,
+    message: w.notAllowed,
+  });
+  expect(routeError(new AccessDenied(false)).message).toBe(w.signInFirst);
+  expect(routeError(new AccessDenied(true, w.confirmAddressFirst)).message).toBe(
+    w.confirmAddressFirst,
+  );
+  expect(root).toContain(
+    '<ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />',
+  );
+});
 
 describe.each(Object.entries(examples))("%s", (path, text) => {
   const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
@@ -207,10 +264,25 @@ test("whose record it is is chosen only by a role that may change everyone's", (
   expect(file("src/generated/user-choices.server.ts")).toContain(
     "export const userChoices = () =>",
   );
-  // The owner's choices come from it; another User field still lists everyone signed in.
+  // The owner's choices come from it, and another User field's by the same test (T3261): nobody
+  // else gets names from the server, and the open list of everyone is gone.
   expect(file("src/routes/tools/new.tsx")).toContain(
-    "keeperId: await userOptions(), lenderId: await toolOwnerOptions()",
+    "keeperId: await toolUserOptions(), lenderId: await toolOwnerOptions()",
   );
+  expect(file("src/generated/tool.server.ts")).toContain(
+    "return allows(toolAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;",
+  );
+  expect(file("src/generated/tool.ts")).toContain(
+    "export const toolUserOptions = createServerFn().handler(async () => toolData.people(await currentViewer()));",
+  );
+  expect(files.some((f) => f.path === "src/generated/users.ts")).toBe(false);
+});
+
+// With `server.watch` named in the app's vite.config, Studio's preview went on answering Not found
+// for a page whose route was on disk, minutes after the route tree named it (T2741: the Studio walk
+// failed with it and passed without it). The dev server keeps Vite's own watch settings.
+test("the app's dev server keeps Vite's own watch settings", () => {
+  expect(TEMPLATES["vite.config.ts"]).not.toMatch(/\bwatch\s*:/);
 });
 
 describe("custom pages", () => {
@@ -288,7 +360,7 @@ test("an action checks that the viewer may read every record its input names", (
     (f) => f.path === "src/generated/actions/schedule-follow-ups.server.ts",
   )?.content;
   expect(action).toContain("customerData.canRead(viewer, data.customer)");
-  expect(action).toContain("return run(data, viewer);");
+  expect(action).toContain("return asCaller(viewer, (caller) => run(data, caller));");
 });
 
 test("a public catalog at / without a landing page has the site's frame and its kit", () => {
@@ -333,11 +405,11 @@ pages:
   ]);
   const server = files.find((f) => f.path === "src/generated/actions/resolve.server.ts")?.content;
   expect(server).toContain(
-    'if (!resolveFits(row, viewer)) throw new Error("This cannot be done now.");',
+    'if (!resolve_fits(row, viewer)) throw new Error("This cannot be done now.");',
   );
   expect(server).toContain('status: "resolved",');
   const record = files.find((f) => f.path === "src/routes/incidents/$id.tsx")?.content;
-  expect(record).toContain("resolveFits(row, viewer) && (");
+  expect(record).toContain("resolve_fits(row, viewer) && (");
   expect(files.some((f) => f.path === "src/kit/ActionButton.tsx")).toBe(true);
 });
 
@@ -389,6 +461,46 @@ models:
   expect(files.find((f) => f.path === "tests/smoke.spec.ts")?.content).toContain(
     'test("the app starts"',
   );
+});
+
+test("the smoke test of the mailed code opens sign-in again when the page did not come up, three times at most", async () => {
+  const auth = authOf(authFiles["../../../examples/crm/smithable.auth.yml"] as string);
+  const spec = examples["../../../examples/crm/smithable.yml"] as string;
+  const smoke = generateApp(ir("smithable.yml", spec), { ...options, auth }).find(
+    (f) => f.path === "tests/smoke.spec.ts",
+  )?.content;
+  const steps = smoke
+    ?.split('test("signing in with a code from the outbox"')[1]
+    ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
+  expect(steps).toBeDefined();
+  expect(smoke).toContain("test.setTimeout(180_000)");
+  // The generated steps themselves, on a page whose first loads never hydrate.
+  const opened = async (failing: number) => {
+    let opens = 0;
+    const page = {
+      goto: async (url: string) => {
+        expect(url).toBe("/sign-in");
+        opens++;
+      },
+      locator: (selector: string) => ({
+        waitFor: async () => {
+          expect(selector).toBe('body[data-hydrated="true"]');
+          if (opens <= failing) throw new Error("not hydrated");
+        },
+      }),
+    };
+    const run = Function("page", `return (async () => {${steps}})()`) as (
+      p: unknown,
+    ) => Promise<void>;
+    const error = await run(page).then(
+      () => undefined,
+      (e: Error) => e.message,
+    );
+    return { opens, error };
+  };
+  expect(await opened(0)).toEqual({ opens: 1, error: undefined });
+  expect(await opened(1)).toEqual({ opens: 2, error: undefined });
+  expect(await opened(9)).toEqual({ opens: 3, error: "not hydrated" });
 });
 
 /** FNV-1a over the text: enough to notice any change, and runs anywhere. */
@@ -509,8 +621,24 @@ test("in an app of several languages each person's own is kept, and their mails 
   const inside = closed[0] ?? "";
   expect(inside).toContain("queueMail(");
   expect(inside).not.toMatch(/\bcontinue\b/);
+  // Nobody in the role is no language to send in: the line in Activity comes before the loop.
+  expect(opened[0]).toContain("if (!groups.size && entry.role) mailedNobody(");
   // An app in one language is as it was: no column, no switch to keep.
   const one = generateApp(ir(path, examples[path] as string), { ...options, auth });
   expect(one.find((f) => f.path === "src/db/schema.ts")?.content).not.toContain("language: text()");
   expect(one.some((f) => f.path === "src/generated/my-language.ts")).toBe(false);
+});
+
+// T3261: a list's person filter reads the people from the model's data, behind its rule, so the
+// route imports neither the database nor asc for it (they were left unused, and type-check failed).
+test("a list's person filter takes the people from its model, importing nothing for them", () => {
+  const path = "../../../examples/support/smithable.yml";
+  const spec = ir(path, examples[path] as string);
+  const auth = authOf(authFiles["../../../examples/support/smithable.auth.yml"] as string);
+  const route =
+    generateApp(spec, { ...options, auth }).find((f) => f.path === "src/routes/cases/index.tsx")
+      ?.content ?? "";
+  expect(route).toContain("assignee: supportCaseData.people(viewer) ?? []");
+  expect(route).not.toMatch(/import \{ db \} from "#\/db"/);
+  expect(route).not.toMatch(/import \{[^}]*\basc\b[^}]*\} from "drizzle-orm"/);
 });

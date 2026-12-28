@@ -2,7 +2,7 @@
 // change, run as a copy with its own folder, its own data, its own port and an environment that
 // holds nothing with which it could reach outside. Closing it removes all of it. The project's
 // own folder, branch, packages and data are never touched.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   appendFileSync,
@@ -11,18 +11,17 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { tool } from "./io.js";
-import { childOptions } from "./secrets.js";
+import { git, gitRead } from "./git.js";
+import { devServer } from "./io.js";
+import { childOptions, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
 /** Uploads are copied for the old version only up to this size in all; above it, none. */
@@ -66,16 +65,12 @@ const recordPath = (dir: string) => join(dir, "data", ".smithable", "old-version
  */
 const running = new Map<string, { abort: AbortController; children: Set<ChildProcess> }>();
 
-/** Git in the project, with its hooks switched off for the command. */
-const git = (dir: string, args: string[]): string =>
-  execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-    ...childOptions(),
-    cwd: dir,
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 16 * 1024 * 1024,
-  })
-    .toString("utf8")
-    .trim();
+/** A Git read in the project, trimmed; an error with Git's own words when it fails. */
+const read = (dir: string, args: string[]): string => {
+  const r = gitRead(dir, args, 16 * 1024 * 1024);
+  if (!r.ok) throw new Error(`git ${args[0]} failed: ${r.err.trim()}`);
+  return r.out.trim();
+};
 
 /** Studio's own folder for old versions, outside the project: under the user's cache. */
 function base(): string {
@@ -85,11 +80,16 @@ function base(): string {
 /** The snapshot holding the data as it was while `commit` was the newest change, if it is kept. */
 export function snapshotAfter(dir: string, commit: string): string | undefined {
   // The change after it: its snapshot was taken just before it was made.
-  const next = git(dir, ["rev-list", "--reverse", "--ancestry-path", `${commit}..HEAD`]).split(
+  const next = read(dir, ["rev-list", "--reverse", "--ancestry-path", `${commit}..HEAD`]).split(
     "\n",
   )[0];
   if (!next) return undefined;
-  const id = git(dir, ["log", "-1", "--format=%(trailers:key=Smithable-Snapshot,valueonly)", next]);
+  const id = read(dir, [
+    "log",
+    "-1",
+    "--format=%(trailers:key=Smithable-Snapshot,valueonly)",
+    next,
+  ]);
   if (!id || id === "none" || !/^[\w-]+$/.test(id)) return undefined;
   const file = join(dir, "data", ".smithable", "snapshots", `${id}.db`);
   return existsSync(file) ? file : undefined;
@@ -129,6 +129,11 @@ function freePort(): Promise<number> {
  * `store` is the project's package store, so the copy's packages come from it and nothing is
  * downloaded again into a new one under the empty home.
  */
+/** The environment of the old version's frozen install: nothing is chosen, so no publication time is asked for. */
+export function frozenInstallEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, pnpm_config_minimum_release_age_ignore_missing_time: "true" };
+}
+
 export function oldEnvironment(
   from: NodeJS.ProcessEnv,
   own: {
@@ -144,9 +149,11 @@ export function oldEnvironment(
     Object.entries(from).filter(
       ([name]) =>
         ["PATH", "LANG", "LC_ALL", "TZ", "TERM", "TMPDIR"].includes(name) ||
-        // Node's own, and where the machine's package store is.
+        // Node and the local package and package-manager caches.
         (name.startsWith("NODE_") && name !== "NODE_OPTIONS") ||
-        /^(pnpm_config_store_dir|pnpm_config_virtual_store_dir|PNPM_HOME)$/.test(name),
+        /^(pnpm_config_(?:(?:store|virtual_store)_dir|pm_on_fail)|PNPM_HOME|COREPACK_(?:HOME|ENABLE_DOWNLOAD_PROMPT))$/.test(
+          name,
+        ),
     ),
   );
   return {
@@ -230,7 +237,7 @@ export async function openOldVersion(
   const { signal } = abort;
   // Everything from here is undone by closing when it fails, the worktree's making included.
   try {
-    const sha = git(dir, ["rev-parse", "--verify", `${commit}^{commit}`]);
+    const sha = read(dir, ["rev-parse", "--verify", `${commit}^{commit}`]);
     const project = createHash("sha256").update(realpathSync(dir)).digest("hex").slice(0, 12);
     const folder = join(base(), `${project}-${sha.slice(0, 12)}`);
     const home = `${folder}.home`;
@@ -249,7 +256,8 @@ export async function openOldVersion(
     rmSync(folder, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
     mkdirSync(base(), { recursive: true });
-    git(dir, ["worktree", "add", "--detach", folder, sha]);
+    const added = git(dir, ["worktree", "add", "--detach", folder, sha]);
+    if (!added.ok) throw new Error(`git worktree failed: ${added.out}`);
     mkdirSync(home, { recursive: true });
     const url = `http://${OLD_HOST}:${port}`;
     const dataDir = join(folder, "data");
@@ -273,7 +281,9 @@ export async function openOldVersion(
       "pnpm",
       ["install", "--frozen-lockfile", "--prefer-offline"],
       folder,
-      env,
+      // Frozen: the lock's versions, so no publication time is asked for (T4151); the other steps
+      // (seeding, the preview's server) keep the plain environment.
+      frozenInstallEnvironment(env),
       children,
       signal,
     );
@@ -326,10 +336,12 @@ if (typeof window !== "undefined") {
     }
     // The worktree's own vite, started directly so it leads its process group and closing stops
     // it: pnpm exec would start it in a group of its own, out of reach. On the copy's own host.
-    const child = spawn(
-      ...tool(folder, "vite", ["dev", "--host", OLD_HOST, "--port", String(port), "--strictPort"]),
-      { cwd: folder, ...childOptions(env), detached: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const child = spawn(...devServer(folder, port, { host: OLD_HOST }), {
+      cwd: folder,
+      ...childOptions(env),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     children.add(child);
     child.stdout?.on("data", (d) => options.log?.(String(d)));
     child.stderr?.on("data", (d) => options.log?.(String(d)));
@@ -346,7 +358,7 @@ if (typeof window !== "undefined") {
 /** The old version open now, as recorded, if any. */
 export function openVersion(dir: string): OldVersion | undefined {
   try {
-    return JSON.parse(readFileSync(recordPath(dir), "utf8")) as OldVersion;
+    return JSON.parse(treeText(recordPath(dir))) as OldVersion;
   } catch {
     return undefined;
   }
@@ -392,15 +404,11 @@ export function closeOldVersion(dir: string): { unstopped?: { pid: number; port:
     else unstopped = { pid: open.pid, port: open.port };
   }
   if (inside(open.folder)) {
-    try {
-      git(dir, ["worktree", "remove", "--force", open.folder]);
-    } catch {}
+    git(dir, ["worktree", "remove", "--force", open.folder]);
     rmSync(open.folder, { recursive: true, force: true });
   }
   if (inside(open.home)) rmSync(open.home, { recursive: true, force: true });
-  try {
-    git(dir, ["worktree", "prune"]);
-  } catch {}
+  git(dir, ["worktree", "prune"]);
   changeTree([{ path: recordPath(dir), data: null }]);
   return unstopped ? { unstopped } : {};
 }

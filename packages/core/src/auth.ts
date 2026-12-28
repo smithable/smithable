@@ -1,5 +1,14 @@
 import { isMap, isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
-import { adminOnly, listReaderProblem, modelAccess, uniqueScope } from "./access.js";
+import {
+  actionAccess,
+  adminOnly,
+  formForVisitors,
+  listReaderProblem,
+  modelAccess,
+  readAccess,
+  runnerIn,
+  uniqueScope,
+} from "./access.js";
 import { readCondition } from "./condition.js";
 import {
   type At,
@@ -11,17 +20,38 @@ import {
   readBoolean,
   readNameList,
   readString,
+  TAKEN_NAME,
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
-import { type Condition, channelsOf, conditionFits, type SpecIR, USER_MODEL } from "./ir.js";
+import {
+  type Condition,
+  channelsOf,
+  conditionFits,
+  type FieldIR,
+  type ModelIR,
+  type PageIR,
+  type SpecIR,
+  type StandardActionIR,
+  USER_MODEL,
+} from "./ir.js";
+import { missingName } from "./plain.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
 
-import { capitalize, plural } from "./naming.js";
-import { patternInfo } from "./patterns.js";
-import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
+import { article, capitalize, plural } from "./naming.js";
+import { pageModel, patternInfo } from "./patterns.js";
+import { personalNames, personalReads, publicPersonal, takenFromClosed } from "./personal.js";
+import {
+  FIELD_NAME_PATTERN,
+  nameRule,
+  OWN_COLUMNS,
+  ownFieldProblem,
+  ownModelProblem,
+} from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
+import { visitorChoiceReads } from "./visitor-choices.js";
+import { missedRecords } from "./visitor-warnings.js";
 
 /**
  * Who signs in, the roles, the default access and everything public, from
@@ -104,7 +134,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -174,9 +205,6 @@ const RESERVED_DOMAIN = /(^|\.)(example|test|invalid|localhost)$|^example\.(com|
 
 /** A domain nobody has an address at (a starter's sample, like acme.example). */
 export const reservedDomain = (domain: string) => RESERVED_DOMAIN.test(domain);
-
-/** Personal data that should never be readable by anyone on the internet. */
-const PERSONAL_TYPES = ["email", "phone"];
 
 /**
  * Parses smithable.auth.yml. With the IR of smithable.yml, also checks what the public
@@ -353,7 +381,7 @@ export function validateAuth(
         defaultRole.value,
         "unknown-role",
         `There is no role named "${name}".`,
-        didYouMean(name, roleNames),
+        ...missingName("role", name, roleNames),
       );
     } else if (name === "admin") {
       ctx.error(
@@ -434,6 +462,20 @@ export function validateAuth(
     );
   }
   if (auth.signIn !== "none") {
+    // What the app has only with sign-in, or with the assistant, takes a few names of its own.
+    const names = (ir?.models ?? []).map((m) => m.name);
+    for (const model of ir?.models ?? []) {
+      const fields = model.fields.map((f) => f.name);
+      for (const problem of [
+        ownModelProblem(model.name, "signIn", names),
+        ...(auth.assistant ? [ownModelProblem(model.name, "assistant", names)] : []),
+        ...Object.keys(OWN_COLUMNS.owner)
+          .filter((f) => fields.includes(f))
+          .map((f) => ownFieldProblem(f, model, fields, true))
+          .map((p) => p && `${model.name}: ${p}`),
+      ])
+        if (problem) ctx.error(signIn?.keyNode ?? root, TAKEN_NAME, problem);
+    }
     // Invited people and administrators only, and no administrator: nobody could ever sign in.
     if (!auth.signIn.selfSignUp && auth.admins.length === 0)
       ctx.warning(
@@ -482,7 +524,144 @@ export function validateAuth(
   }
   if (ir && apiNodes) checkApi(ctx, auth, ir, apiNodes);
   if (ir) checkExampleRoles(ctx, auth, ir, roles?.keyNode ?? root);
+  if (ir) checkWindows(ctx, auth, ir, roles?.keyNode ?? root);
+  if (ir)
+    checkPeopleToChoose(ctx, auth, ir, (role) => roleNodes.get(role) ?? roles?.keyNode ?? root);
   return done();
+}
+
+/**
+ * A model's show window hides its records only from those who may read them but not change them
+ * (docs/design/show-window.md §3): where nobody is such, visitors included, it hides nothing.
+ */
+function checkWindows(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: ParsedNode | null): void {
+  for (const model of ir.models) {
+    if (!model.window) continue;
+    const access = modelAccess(model, auth);
+    if (access.read.public) continue;
+    if (access.read.roles.some((r) => !access.write.roles.includes(r))) continue;
+    ctx.warning(
+      at,
+      "window-hides-nothing",
+      `${model.name} records have a time to appear and go, but everyone who may read them may also change them: outside their times they would be hidden from nobody.`,
+      `Let visitors or a role read ${model.name} without changing it, or turn the times off (smithable op setWindow ${model.name} false).`,
+    );
+  }
+}
+
+/**
+ * The people a field may hold are given only to a role that may change everyone's records of its
+ * model (docs/design/record-rules.md §6). A role that adds such records, or runs an action that asks
+ * for the person, without that cannot fill the field in: its form is never saved.
+ */
+function checkPeopleToChoose(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  at: (role: string) => At,
+): void {
+  const person = (model: ModelIR | undefined, name: string) =>
+    model?.fields.some(
+      (f) =>
+        f.name === name && f.type.kind === "relation" && !f.type.many && f.type.model === "User",
+    );
+  // A role that opens no page meets no form: a program's, through the API.
+  const opens = (name: string) => {
+    const grants = auth.roles.find((r) => r.name === name)?.grants;
+    return grants === "all" || grants?.pages === "all" || !!grants?.pages?.length;
+  };
+  const say = (roles: string[], model: ModelIR, does: string, fields: string[], or: string) => {
+    const write = modelAccess(model, auth).write.roles;
+    for (const role of roles.filter((r) => !write.includes(r) && opens(r)))
+      ctx.warning(
+        at(role),
+        "person-not-to-choose",
+        `${role} may ${does}, which needs ${fields.join(" and ")}, but may not choose the person: only a role that may change everyone's ${model.name} records is given the people.`,
+        `Grant ${role} "write" on ${model.name}, or ${or}.`,
+      );
+  };
+  for (const model of ir.models) {
+    const needed = model.fields.filter(
+      (f) => f.required && !f.byApp && f.name !== model.ownedBy && person(model, f.name),
+    );
+    if (needed.length)
+      say(
+        modelAccess(model, auth).create.roles,
+        model,
+        `add ${article(model.name)}`,
+        needed.map((f) => f.name),
+        `let the app fill ${needed.length > 1 ? "them" : "it"} ("by: app"), or let it be empty`,
+      );
+  }
+  for (const action of ir.actions) {
+    if (action.custom) continue;
+    const asks = [
+      ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, model: action.on })),
+      ...(action.add ?? []).flatMap((a) => a.values.map((v) => ({ v, model: a.model }))),
+    ].flatMap(({ v, model }) => ("asked" in v ? [{ model, field: v.field }] : []));
+    for (const field of action.asksRequired ?? []) asks.push({ model: action.on, field });
+    for (const { model: name, field } of asks) {
+      const model = ir.models.find((m) => m.name === name);
+      if (model && person(model, field))
+        say(
+          actionAccess(action, auth, ir.models).roles,
+          model,
+          `run "${action.name}"`,
+          [field],
+          "take the action from it",
+        );
+    }
+    checkOwnerToGive(ctx, auth, ir, action, at);
+  }
+}
+
+/**
+ * An action a role is given and can never complete, for whose record it is (docs/design/actions.md,
+ * Whose record it is after): it gives the record another owner by a formula, or asks only for the
+ * address, which only a role that may change everyone's records may choose (a person asked for is
+ * said above); or it runs only on records nobody owns, which the role may not read.
+ */
+function checkOwnerToGive(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  action: StandardActionIR,
+  at: (role: string) => At,
+): void {
+  const { roles } = actionAccess(action, auth, ir.models);
+  const named = [
+    { on: action.on, values: action.set },
+    { on: action.on, values: action.copy ?? [] },
+    ...(action.add ?? []).map((a) => ({ on: a.model, values: a.values })),
+  ];
+  const asked = action.set.filter((v) => "asked" in v).length + (action.asksRequired?.length ?? 0);
+  for (const { on, values } of named) {
+    const model = ir.models.find((m) => m.name === on);
+    const given = values.find((v) => v.field === model?.ownedBy);
+    if (model?.ownerKind !== "address" || !given) continue;
+    // Asked for beside other things, or for a new record, it may be left as it is and the rest is done.
+    const only = values === action.set && !action.add && asked === 1;
+    if (!("formula" in given) && !("asked" in given && only)) continue;
+    const write = modelAccess(model, auth).write.roles;
+    for (const role of roles.filter((r) => !write.includes(r)))
+      ctx.warning(
+        at(role),
+        "owner-not-to-give",
+        `${role} may run "${action.name}", which ${"asked" in given ? "asks" : "works out"} whose the ${model.name} is (${given.field}), but only a role that may change everyone's ${model.name} records may give it to someone else: it is refused.`,
+        `Grant ${role} "write" on ${model.name}, write the address itself in the action, or take the action from it.`,
+      );
+  }
+  const model = ir.models.find((m) => m.name === action.on);
+  if (!model?.ownedBy || action.when?.[model.ownedBy] !== "none") return;
+  const read = readAccess(model, ir.models, auth);
+  if (read.public || read.through) return;
+  for (const role of roles.filter((r) => !read.roles.includes(r)))
+    ctx.warning(
+      at(role),
+      "action-never-fits",
+      `${role} may run "${action.name}" only on a ${model.name} nobody owns (${model.ownedBy}: none), and may not read one: it can never run it.`,
+      `Grant ${role} "read" on ${model.name}, or take the action from it.`,
+    );
 }
 
 /** An example's `as` names a role written here (docs/design/intents.md §6). */
@@ -514,6 +693,7 @@ interface ApiNodes {
   exceptNames: { name: string; at: At }[];
   exceptAt?: At;
   actionNames: { name: string; at: At }[];
+  assistantsAt?: At;
 }
 
 /** "all", or a list of names. */
@@ -568,7 +748,7 @@ function readAssistant(ctx: ParseContext, entry: Entry, auth: AuthIR, roleNames:
           at,
           "unknown-role",
           `There is no role named "${name}".`,
-          didYouMean(name, roleNames),
+          ...missingName("role", name, roleNames),
         );
     if (roles.length === 0) return;
     whom = roles.map((r) => r.name);
@@ -650,6 +830,7 @@ function readApi(ctx: ParseContext, entry: Entry, auth: AuthIR): ApiNodes | unde
   }
   const assistants = byKey.get("assistants");
   if (assistants) {
+    nodes.assistantsAt = assistants.keyNode;
     if (isMap(assistants.value)) {
       const what = `"assistants" in "api"`;
       let del = false;
@@ -679,8 +860,16 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-model",
         `There is no model named "${name}" in smithable.yml.`,
-        didYouMean(name, known),
+        ...missingName("model", name, known),
       );
+  const there = auth.api?.assistants && ir.pages.find((p) => p.route === "/mcp");
+  if (there && nodes.assistantsAt)
+    ctx.error(
+      nodes.assistantsAt,
+      "reserved-route",
+      `"assistants" in "api" needs the route /mcp, where AI assistants connect, and page "${there.id}" uses it.`,
+      `Give the page another "route" in smithable.yml.`,
+    );
   const offered = apiOffers(auth, ir).models;
   for (const { name, at } of nodes.actionNames) {
     const action = ir.actions.find((a) => a.name === name);
@@ -689,7 +878,8 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-action",
         `There is no action named "${name}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "action",
           name,
           ir.actions.map((a) => a.name),
         ),
@@ -710,19 +900,37 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
       ctx.error(
         at,
         "invalid-api",
-        `"${name}" changes a ${action.on}, which "api" does not offer: add ${action.on} to "models".`,
+        `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
+  }
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
+    const says = [
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
+    ];
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
-    const personal = ir.models
-      .find((m) => m.name === name)
-      ?.fields.filter((f) => f.type.kind === "scalar" && PERSONAL_TYPES.includes(f.type.name));
+    const model = ir.models.find((m) => m.name === name);
+    const personal = model && personalReads(model, ir.models);
     if (personal?.length)
       ctx.warning(
         nodes.modelNames.find((m) => m.name === name)?.at ?? nodes.models,
         "api-personal-data",
-        `Anyone holding a key with a role that may read ${name} reads ${personal.map((f) => f.name).join(", ")}.`,
+        `Anyone holding a key with a role that may read ${name} reads ${personalNames(personal)}.`,
       );
   }
 }
@@ -929,7 +1137,7 @@ function checkGrants(
         itemAt,
         `unknown-${kind.replace(" ", "-")}`,
         `There is no ${kind} named "${name}" in smithable.yml.`,
-        didYouMean(name, names),
+        ...missingName(kind, name, names),
       );
     }
     // With private access a role reads only its own records unless granted "read", so "write" or
@@ -958,6 +1166,21 @@ function checkGrants(
       );
   }
   if (auth.signIn === "none") return;
+  // Only the users page gives a person, or a key, a role: without it nobody gets any but the
+  // default one and the admins'. (Closed sign-up without the page is an error of its own, and so is
+  // a default role that is missing or wrong, which leaves "admin" here.)
+  const ungiven = auth.roles
+    .map((r) => r.name)
+    .filter((name) => name !== "admin" && name !== auth.defaultRole);
+  const [first] = ungiven;
+  const known = auth.signIn.selfSignUp && auth.defaultRole !== "admin";
+  if (first && known && !ir.pages.some((p) => p.pattern.kind === "users"))
+    ctx.warning(
+      roleNodes.get(first) ?? at,
+      "role-never-given",
+      `Nobody can be given the role${ungiven.length > 1 ? "s" : ""} ${ungiven.join(", ")}: new users get ${auth.defaultRole}, and no page changes a person's role.`,
+      "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+    );
   const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
   // A role for keys: with an api block, a role granted something on a model the API offers is
   // used through the API (docs/design/integrations.md §2) and needs no page.
@@ -982,6 +1205,43 @@ function checkGrants(
         `${role.name} can open no page: a role opens only the pages its "pages" lists.`,
         `Add "pages: all" (or a list of pages) under roles.${role.name} in smithable.auth.yml.`,
       );
+  }
+}
+
+/**
+ * A short `unique` that is per owner, since some role reads only its own records, while a role
+ * besides admin reads everyone's (docs/design/uniqueness.md): that role sees the same value twice.
+ * Not the reference a capacity counts by: one per person is what `unique` is there for.
+ */
+function uniqueReadByAll(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: At): void {
+  for (const model of ir.models) {
+    if (uniqueScope(true, model, auth) !== "owner") continue;
+    const readers = modelAccess(model, auth).read.roles.filter((r) => r !== "admin");
+    if (!readers.length) continue;
+    const say = (what: string, are: string, same: string, op: string) =>
+      ctx.note(
+        at,
+        "unique-per-owner",
+        `${what} ${are} unique among one owner's records, not in the whole app, though ${readers.join(", ")} may read everyone's: two people can each have ${article(model.name)} with the same ${same}.`,
+        undefined,
+        `Say where outright: ${op} app for the whole app (look for duplicates first), or ${op} owner to keep it as it is.`,
+      );
+    for (const f of model.fields)
+      if (f.unique === true && f.name !== model.capacity?.per)
+        say(
+          `${model.name}.${f.name}`,
+          "is",
+          f.name,
+          `setFieldRules ${model.name} ${f.name} --unique`,
+        );
+    for (const u of model.unique ?? [])
+      if (u.scope === true)
+        say(
+          `${model.name}'s ${u.fields.join(" and ")} together`,
+          "are",
+          u.fields.join(" and "),
+          `setUnique ${model.name} ${u.fields.join(" ")} --scope`,
+        );
   }
 }
 
@@ -1024,6 +1284,14 @@ function checkAgainstSpec(
       `Remove "unique" from ${per.name}, or make the model's records private.`,
     );
   }
+  uniqueReadByAll(ctx, auth, ir, accessAt);
+  for (const { model, field, from, roles } of takenFromClosed(ir.models, auth))
+    ctx.warning(
+      accessAt,
+      "computed-personal-data",
+      `${model}.${field} shows ${from.model}.${from.field} to everyone who may read ${article(model)}, also to ${roles.join(", ")}, who may not read every ${from.model}.`,
+      `Keep it if they should see it. Otherwise take ${from.model}.${from.field} out of the formula of ${field}.`,
+    );
   const known = { pages: ir.pages.map((p) => p.id), read: ir.models.map((m) => m.name) };
   for (const key of ["pages", "read", "create"] as const) {
     const names = key === "pages" ? known.pages : known.read;
@@ -1034,7 +1302,7 @@ function checkAgainstSpec(
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}" in smithable.yml.`,
-          didYouMean(name, names),
+          ...missingName(kind, name, names),
         );
         continue;
       }
@@ -1048,16 +1316,12 @@ function checkAgainstSpec(
               "invalid-where",
               `"where" of ${name}: "${field}" must be a choice field of ${name} with one of its values (or a list of them), or a yes/no field with true or false.`,
             );
-      const personal = model?.fields.filter(
-        (f) =>
-          (f.type.kind === "scalar" && PERSONAL_TYPES.includes(f.type.name)) ||
-          (f.type.kind === "relation" && f.type.model === USER_MODEL),
-      );
+      const personal = model && publicPersonal(model, ir.models);
       if (personal?.length) {
         ctx.warning(
           at,
           "public-personal-data",
-          `Anyone on the internet can read ${name}, including personal data in ${personal.map((f) => f.name).join(", ")}.`,
+          `Anyone on the internet can read ${name}, including personal data in ${personalNames(personal)}.`,
         );
       }
     }
@@ -1083,8 +1347,62 @@ function checkAgainstSpec(
         ctx.warning(
           at,
           "contact-form-closed",
-          `The ${what} on the ${name} page adds a ${form}, but visitors may not add one, so nobody without an account can send it.`,
+          `The ${what} on the ${name} page adds ${article(form)}, but visitors may not add one, so nobody without an account can send it.`,
           `Add ${form} to "create" under "public".`,
+        );
+    }
+  }
+  // A model visitors may add needs a way for them to add it: a public page's form (a contact
+  // section's, an order page's) or its own public page, or the API (T2587). Without one, its
+  // record pages offer visitors no Add button, and nothing else does either.
+  const unreached = unreachedCreates(ir, auth);
+  if (auth.signIn !== "none")
+    for (const { name, at } of publicNodes.create ?? []) {
+      if (unreached.includes(name))
+        ctx.warning(
+          at,
+          "public-create-unreached",
+          `Visitors may add ${article(name)}, but no public page has a form for it, so they have nowhere to add one.`,
+          `Add a contact section with "form: ${name}" or an order page into ${name} to a public page, or take ${name} out of "create".`,
+        );
+    }
+  // What visitors add must reach somebody (T5349): else a customer's message is kept and never read.
+  const unseen = unseenCreates(ir, auth);
+  for (const { name, at } of publicNodes.create ?? []) {
+    if (unseen.includes(name))
+      ctx.warning(
+        at,
+        "public-create-unseen",
+        `Visitors may add ${article(name)}, but the spec has no page that shows them and no message when one is added, so what visitors send may never be read.`,
+        auth.signIn === "none"
+          ? `Without sign-in no page can show them to you alone: turn on sign-in and add an administrators' page ("data: [${name}]"), send each new one to a service of yours with an "outgoing" entry, or give an e-mail address in place of the form.`
+          : `Add a page only administrators open ("data: [${name}]"), or an "outgoing" entry that mails admin "when: ${name} created". Code of your own that shows them is not seen here.`,
+      );
+  }
+  // A choice visitors pick that the app reads (T2459): one that decides what people may do is
+  // the app's to set, one that only sorts lists is named.
+  for (const { name, at } of publicNodes.create ?? []) {
+    for (const [field, how] of visitorChoiceReads(ir, auth, name)) {
+      const first = ir.models
+        .find((m) => m.name === name)
+        ?.fields.find((f) => f.name === field)?.type;
+      const start = first?.kind === "choice" ? first.values[0] : undefined;
+      const hand = `setFieldRules ${name} ${field} --by app and setFieldDefault ${name} ${field} ${start}`;
+      const keep = `setFieldRules ${name} ${field} --by person`;
+      if (how === "decides")
+        ctx.warning(
+          at,
+          "public-create-stage",
+          `Visitors pick ${name}.${field} when they add one, and the app decides by it what people may do (an action, a rule or what visitors may read).`,
+          `Give it to the app, starting at ${start}: ${hand}. If the visitor really picks it: ${keep}.`,
+        );
+      else
+        ctx.note(
+          at,
+          "public-create-choice",
+          `Visitors pick ${name}.${field} when they add one, and lists, tiles or messages sort by it.`,
+          { op: "setFieldRules", args: { model: name, field, by: "person" } },
+          `Fine for a real choice (a topic); Apply keeps it asked and says so. If it is a stage staff move it through: ${hand}.`,
         );
     }
   }
@@ -1096,7 +1414,8 @@ function checkAgainstSpec(
         accessAt,
         "unknown-role",
         `Incoming call "${i.name}" acts as "${i.as}", which is no role in smithable.auth.yml.`,
-        didYouMean(
+        ...missingName(
+          "role",
           i.as,
           auth.roles.map((r) => r.name),
         ),
@@ -1206,13 +1525,11 @@ function checkAgainstSpec(
   // A public page shows a visitor only what visitors may read: records of a model that is not
   // under public.read are simply missing there (an empty catalogue, a landing section with no
   // cards), which looks broken rather than closed.
+  const missed = missedRecords(ir, auth);
   for (const { name, at } of publicNodes.pages ?? []) {
     const page = ir.pages.find((p) => p.id === name);
-    if (!page || page.mine) continue;
-    const closed = [...new Set(patternInfo(page).reads())].filter(
-      (m) => m !== USER_MODEL && !auth.public.read.includes(m),
-    );
-    if (closed.length)
+    const closed = missed.find((m) => m.page === name)?.models ?? [];
+    if (page && closed.length)
       ctx.warning(
         at,
         "public-page-closed-records",
@@ -1221,7 +1538,8 @@ function checkAgainstSpec(
   }
   // A page of the viewer's own records has nothing to show a visitor, who owns nothing.
   for (const { name, at } of publicNodes.pages ?? []) {
-    if (ir.pages.find((p) => p.id === name)?.mine)
+    const page = ir.pages.find((p) => p.id === name);
+    if (page?.mine && !formForVisitors(page, auth))
       ctx.warning(
         at,
         "mine-public",
@@ -1294,4 +1612,100 @@ function checkAgainstSpec(
       `List them under "public: pages", or enable sign-in.`,
     );
   }
+}
+
+/** The models a page puts every new record of on the screen: not a number or a chart of them, nor some that code or a date picks. */
+function recordsShown(page: PageIR, ir: SpecIR): string[] {
+  const p = page.pattern;
+  // A calendar has no place for a record without its date.
+  const dated = (model: string, field: string | undefined) =>
+    ir.models.find((m) => m.name === model)?.fields.some((f) => f.name === field && f.required);
+  const parts = page.sections.flatMap((s) =>
+    s.kind === "records" && s.model && (s.view !== "calendar" || dated(s.model, s.starts))
+      ? [s.model]
+      : [],
+  );
+  switch (p.kind) {
+    case "crud":
+      // What nobody signed in sent is on nobody's own list.
+      return page.mine || page.favorites === "only" ? parts : [...parts, p.model];
+    case "dashboard":
+      return [
+        ...parts,
+        ...p.items.flatMap((i) => (i.kind === "list" && !i.query && !i.when ? [i.model] : [])),
+      ];
+    case "data":
+      return [...parts, ...p.models];
+    case "calendar":
+      return dated(p.model, p.starts) ? [...parts, p.model] : parts;
+    case "articles":
+      return [...parts, p.model];
+    default:
+      return parts;
+  }
+}
+
+/**
+ * The models visitors may add whose records reach nobody, by the spec's shape (T5349): no page
+ * somebody may open shows them, and no message or call tells of a new one. What code of the app's
+ * own does with them is not in the spec, so it is not counted: the warning says what was looked for.
+ */
+export function unseenCreates(ir: SpecIR, auth: AuthIR): string[] {
+  // Without sign-in the pages are the visitors', showing what visitors may read.
+  const open = auth.signIn === "none";
+  const pages = ir.pages.filter((p) => !open || auth.public.pages.includes(p.id));
+  const shown = new Set(pages.flatMap((p) => recordsShown(p, ir)));
+  const seen = (name: string) => {
+    const model = ir.models.find((m) => m.name === name);
+    const blocks = ir.pages.filter((p) => p.contact?.keep === name);
+    // A record page's contact block fills the reference to its record; a form elsewhere, or a
+    // program, may leave an optional one out, and then the record is in no other record's list.
+    const alone =
+      !blocks.length ||
+      auth.api !== undefined ||
+      ir.pages.some(({ contact: _, ...page }) => patternInfo(page).forms().includes(name));
+    const linked = (field: FieldIR | undefined) =>
+      field?.type.kind === "relation" && !field.type.many && (field.required || !alone);
+    if (!open || auth.public.read.includes(name)) {
+      if (shown.has(name)) return true;
+      // A record's own page shows its lists, and a list needs the reference back.
+      for (const { pattern } of pages) {
+        if (pattern.kind !== "crud") continue;
+        const lists = ir.models.find((m) => m.name === pattern.model)?.fields ?? [];
+        if (
+          lists.some(({ type }) => type.kind === "relation" && type.many && type.model === name) &&
+          model?.fields.some(
+            (f) => f.type.kind === "relation" && f.type.model === pattern.model && linked(f),
+          )
+        )
+          return true;
+      }
+    }
+    // The block mails a user, for what is sent by it alone.
+    if (!alone && blocks.every((p) => p.contact?.to !== undefined)) return true;
+    return ir.outgoing.some(({ when, recipient: to }) => {
+      if (!("event" in when) || when.model !== name || when.event !== "created") return false;
+      if (!to || to.kind === "role") return true;
+      // An address on the record is the visitor's own (a receipt), a visitor's record has no
+      // owner and a new one no lists: only a person by a reference that is filled is told.
+      return to.kind === "field" && linked(model?.fields.find((f) => f.name === to.path[0]));
+    });
+  };
+  return auth.public.create.filter((name) => !seen(name));
+}
+
+/** The models visitors may add with no public page, and no API, to add them by. */
+export function unreachedCreates(ir: SpecIR, auth: AuthIR): string[] {
+  if (auth.signIn === "none") return [];
+  const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  // Offered by the API, the model is reached without a key too: a program with none is a visitor,
+  // which adds what public.create allows (api in docs/spec/v0.1.md).
+  const offered = (name: string) =>
+    auth.api !== undefined &&
+    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+  return auth.public.create.filter(
+    (name) =>
+      !offered(name) &&
+      !publicPages.some((p) => patternInfo(p).forms().includes(name) || pageModel(p) === name),
+  );
 }

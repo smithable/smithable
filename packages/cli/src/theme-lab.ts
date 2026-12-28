@@ -7,7 +7,7 @@ import { childOptions, scratchDir } from "./secrets.js";
 // through addTheme into the project (--project, or the current folder when it is one), or as
 // themes/<name>.yml into a current folder that is no project, never over a file there.
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
@@ -19,15 +19,17 @@ import {
   previewPages,
   type SpecIR,
 } from "@smithable/core";
+import { ownedChild, SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import { openBrowser } from "./dev.js";
-import { type Io, tool } from "./io.js";
+import { devServer, type Io, listening, portFault } from "./io.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { create } from "./new.js";
 import { runOperation } from "./op.js";
 import { previewConfig } from "./preview-editor.js";
 import { projectLook } from "./project-look.js";
 import { treeText } from "./secrets.js";
-import { STARTERS } from "./starters.gen.js";
+import { scratchPrefix } from "./stale-work.js";
+import { OFFERED_STARTERS } from "./starters.gen.js";
 import { loadSpec, projectThemeFiles } from "./validate.js";
 
 const PACKAGED = new URL("../theme-lab/", import.meta.url).pathname;
@@ -48,7 +50,7 @@ const quiet = (io: Io): Io => ({ ...io, out: () => {} });
 
 /** The lab's app: a starter's, and for booking a field for each control it has none for. */
 async function labApp(io: Io, starter: string): Promise<string | undefined> {
-  const dir = join(scratchDir("smithable-theme-lab-", true), "app");
+  const dir = join(scratchDir(scratchPrefix("smithable-theme-lab-"), true), "app");
   io.out(
     starter === "booking"
       ? "Making the lab's app (a booking app with every control)…\n"
@@ -117,7 +119,7 @@ export async function themeLab(
   port: number,
   options: { project?: string; app?: string; starter?: string } = {},
 ): Promise<number> {
-  const starters = Object.keys(STARTERS);
+  const starters = Object.keys(OFFERED_STARTERS);
   if (options.starter && !starters.includes(options.starter)) {
     io.err(`There is no starter "${options.starter}": ${starters.join(", ")}.\n`);
     return 2;
@@ -136,22 +138,21 @@ export async function themeLab(
   // The app shown: one given (tests reuse theirs), or the chosen starter's made now; the lab's
   // switch replaces it with another starter's on the same port.
   const previewPort = port + 1;
+  const taken = (await portFault(port)) ?? (await portFault(previewPort));
+  if (taken) {
+    io.err(taken);
+    return 1;
+  }
   const preview = `http://localhost:${previewPort}`;
   let shown:
-    | { starter?: string; app: string; ir: SpecIR; content?: ContentIR; child: ChildProcess }
+    | { starter?: string; app: string; ir: SpecIR; content?: ContentIR; stop: () => Promise<void> }
     | undefined;
   // The app is forgotten only once it is gone, so a Ctrl+C meanwhile still removes its folder.
   const stop = async () => {
     const was = shown;
     if (!was) return;
-    if (was.child.exitCode === null) {
-      // Its port is reused: wait for it to go, and after five seconds make it go.
-      const exited = new Promise((done) => was.child.once("exit", done));
-      was.child.kill();
-      const hard = setTimeout(() => was.child.kill("SIGKILL"), 5000);
-      await exited;
-      clearTimeout(hard);
-    }
+    // Its port is reused: wait for the server to go before showing another app.
+    await was.stop();
     if (!options.app) rmSync(join(was.app, ".."), { recursive: true, force: true });
     if (shown === was) shown = undefined;
   };
@@ -175,16 +176,8 @@ export async function themeLab(
         look: { project: lookProject, parentOrigins: lookOrigins, previewOrigin: preview },
       }),
     );
-    const child: ChildProcess = spawn(
-      ...tool(app, "vite", [
-        "dev",
-        "--config",
-        config,
-        "--port",
-        String(previewPort),
-        "--strictPort",
-      ]),
-      {
+    const { child, stop: stopChild } = ownedChild((detached) =>
+      spawn(...devServer(app, previewPort, { config }), {
         cwd: app,
         ...childOptions({
           ...process.env,
@@ -192,10 +185,17 @@ export async function themeLab(
           BETTER_AUTH_URL: preview,
           NO_COLOR: "1",
         }),
-      },
+        detached,
+      }),
     );
     child.stderr?.on("data", (d) => io.err(String(d)));
-    shown = { ...(options.app ? {} : { starter: starter ?? "booking" }), app, ir, content, child };
+    shown = {
+      ...(options.app ? {} : { starter: starter ?? "booking" }),
+      app,
+      ir,
+      content,
+      stop: stopChild,
+    };
     // Ready once the app answers (its first page compiles on the first request).
     for (let waited = 0; ; waited += 500) {
       const status = await fetch(`${preview}/sign-in`).then(
@@ -203,7 +203,7 @@ export async function themeLab(
         () => 0,
       );
       if (status > 0 && status < 500) return true;
-      if (waited > 120000 || child.exitCode !== null) {
+      if (waited > 120000 || !child.pid || child.exitCode !== null || child.signalCode !== null) {
         io.err(`The lab's app did not start at ${preview}.\n`);
         return false;
       }
@@ -211,12 +211,13 @@ export async function themeLab(
     }
   };
   // The app made for this run goes with it.
-  process.on("exit", () => {
-    shown?.child.kill();
+  const removeApp = () => {
     if (shown && !options.app) rmSync(join(shown.app, ".."), { recursive: true, force: true });
-  });
+  };
+  process.once("exit", removeApp);
   if (!(await show(options.starter))) {
     await stop();
+    process.off("exit", removeApp);
     return 1;
   }
   let switching = false;
@@ -418,19 +419,28 @@ export async function themeLab(
     res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
     res.end(readFileSync(path));
   });
-  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  // Free a moment ago, but the app took its time to start.
+  const fault = await listening(server, port, "127.0.0.1");
+  if (fault) {
+    io.err(fault);
+    await stop();
+    process.off("exit", removeApp);
+    return 1;
+  }
   const lab = `http://localhost:${port}`;
   io.out(
     `The theme lab is at ${lab} (the app at ${preview}). A theme saved goes to ${project ? `the project ${project}, through addTheme` : `${join(target, "themes")}`}. Ctrl+C stops it.\n`,
   );
   if (!process.env.SMITHABLE_NO_OPEN) openBrowser(lab);
   return new Promise<number>((done) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const)
-      process.once(signal, () => {
-        void stop().then(() => {
-          server.close();
-          done(0);
-        });
+    const ending = () => {
+      for (const signal of SHUTDOWN_SIGNALS) process.off(signal, ending);
+      void stop().then(() => {
+        process.off("exit", removeApp);
+        server.close();
+        done(0);
       });
+    };
+    for (const signal of SHUTDOWN_SIGNALS) process.once(signal, ending);
   });
 }

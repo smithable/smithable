@@ -1,23 +1,44 @@
 // The starters' pictures for docs.smithable.ai (docs/site/starters.md): each starter made fresh,
 // served, and photographed at desktop width in light mode, two pictures each, as WebP (encoded by
 // the browser, so no image library is needed) in docs/site/starters/<starter>-<n>.webp, and a copy
-// of the set in --copy for review.
-// Run after `pnpm build`: `node scripts/starter-shots.mjs [starter…] [--copy <dir>]`. Not part of `check`.
+// of the set in --copy for review when it is given. No model is called.
+// Run after `pnpm build`: `node scripts/starter-shots.mjs [starter…] [--copy <dir>]`, or all the
+// public pictures with `pnpm shots`. Not part of `check`.
+// `--2x --copy <dir>` takes a round for review at double sharpness instead, as <starter>-<n>@2x.png in
+// that folder alone: the docs' pictures keep their size and are not written.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { validateSpec } from "../packages/core/dist/index.js";
-import { newApp, open, repo, serveDev, signIn } from "./dev-app.mjs";
+import {
+  appDb,
+  newApp,
+  open,
+  pictureContext,
+  repo,
+  serveDev,
+  signIn,
+  tallViewport,
+  webp,
+} from "./dev-app.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    copy: { type: "string", default: "/mnt/c/Users/johan/Pictures/claude/starters" },
+    copy: { type: "string" },
+    "2x": { type: "boolean", default: false },
     port: { type: "string", default: process.env.STARTER_SHOTS_PORT ?? "8403" },
   },
 });
+
+const twice = opts["2x"];
+if (twice && !opts.copy)
+  throw new Error("--2x takes a round for review: name its folder with --copy.");
 
 // Per starter, its two pictures: [page id, "list", "new" or a record's number, who looks, the whole
 // page, what to do on the page before the picture].
@@ -60,8 +81,7 @@ const SHOTS = {
       "visitor",
       true,
       async (page, dir) => {
-        const Database = createRequire(join(dir, "package.json"))("better-sqlite3");
-        const db = new Database(join(dir, "data/db/app.db"));
+        const db = appDb(dir);
         const tomorrow = Date.now() + 86_400_000;
         const starts = new Date(tomorrow).setUTCHours(10, 0, 0, 0);
         db.prepare(
@@ -101,9 +121,7 @@ const SHOTS = {
       "admin",
       false,
       async (page, dir) => {
-        const db = new (createRequire(join(dir, "package.json"))("better-sqlite3"))(
-          join(dir, "data/db/app.db"),
-        );
+        const db = appDb(dir);
         const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(
           new Date(),
         );
@@ -172,6 +190,11 @@ const SHOTS = {
     ["jobs", 6, "visitor", true],
     ["home", "list", "visitor", true],
   ],
+  // The public sample's landing page, and the sample plan it leads to.
+  product: [
+    ["home", "list", "visitor", true],
+    ["sample", "list", "visitor", true],
+  ],
   api: [
     ["admin", "tasks", "admin"],
     // A key just made: the card with the call to copy and an assistant's lines.
@@ -193,26 +216,8 @@ const starters = positionals.length ? positionals : Object.keys(SHOTS);
 const port = Number(opts.port);
 const base = `http://localhost:${port}`;
 const out = join(repo, "docs/site/starters");
-mkdirSync(out, { recursive: true });
-mkdirSync(opts.copy, { recursive: true });
-
-/** The browser's own WebP encoder, at a quality that keeps a desktop screenshot near 100 KB. */
-async function webp(browser, png) {
-  const page = await browser.newPage();
-  const data = await page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const canvas = Object.assign(document.createElement("canvas"), {
-      width: img.width,
-      height: img.height,
-    });
-    canvas.getContext("2d").drawImage(img, 0, 0);
-    return canvas.toDataURL("image/webp", 0.8).split(",")[1];
-  }, png.toString("base64"));
-  await page.close();
-  return Buffer.from(data, "base64");
-}
+if (!twice) mkdirSync(out, { recursive: true });
+if (opts.copy) mkdirSync(opts.copy, { recursive: true });
 
 const browser = await chromium.launch();
 try {
@@ -229,34 +234,35 @@ try {
         const spec = ir.pages.find((p) => p.id === pageId);
         if (!spec) throw new Error(`${starter} has no page ${pageId}`);
         const path = which === "list" ? spec.route : `${spec.route.replace(/\/$/, "")}/${which}`;
-        const context = await browser.newContext({
+        const context = await pictureContext(browser, {
           viewport: { width: 1280, height: 800 },
+          deviceScaleFactor: twice ? 2 : 1,
           colorScheme: "light",
         });
         const page = await context.newPage();
-        if (who !== "visitor") await signIn(page, base, who);
+        if (who !== "visitor") await signIn(page, base, who, dir);
         await open(page, `${base}${path}`);
         if (before) await before(page, dir);
-        // A whole page reads as it scrolls: the form's Save row in its place, not stuck mid-form.
-        if (fullPage)
+        // A whole page reads as it scrolls: the form's Save row in its place, not stuck mid-form,
+        // and the sidebar as tall as the page.
+        if (fullPage) {
           await page.addStyleTag({
             content:
               '[data-kit="model-form"] [data-part="actions"] { position: static !important }',
           });
+          await tallViewport(page);
+        }
         await page.waitForTimeout(500); // pictures and fonts settle
-        const file = join(out, `${starter}-${n + 1}.webp`);
-        writeFileSync(
-          file,
-          await webp(
-            browser,
-            await page.screenshot({
-              fullPage,
-              animations: "disabled",
-              style: '[data-part="ai-mark"] { visibility: hidden !important }',
-            }),
-          ),
-        );
-        copyFileSync(file, join(opts.copy, `${starter}-${n + 1}.webp`));
+        const png = await page.screenshot({
+          fullPage,
+          animations: "disabled",
+          style: '[data-part="ai-mark"] { visibility: hidden !important }',
+        });
+        const file = twice
+          ? join(opts.copy, `${starter}-${n + 1}@2x.png`)
+          : join(out, `${starter}-${n + 1}.webp`);
+        writeFileSync(file, twice ? png : await webp(browser, png));
+        if (opts.copy && !twice) copyFileSync(file, join(opts.copy, `${starter}-${n + 1}.webp`));
         console.log(`${file}  (${path} as ${who})`);
         await context.close();
       }

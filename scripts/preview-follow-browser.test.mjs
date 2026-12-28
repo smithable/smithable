@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
+import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
+import { leaveField, openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
 
 // A real app and preview runtime: navigation reports are observed, never substituted.
 test("No code follows real preview navigation without losing edits or opening hidden windows", {
@@ -17,17 +18,10 @@ test("No code follows real preview navigation without losing edits or opening hi
     cli = join(repo, "packages/cli/dist/bin.js");
   const port = Number(process.env.FOLLOW_TEST_PORT ?? 5760),
     base = `http://localhost:${port}`;
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
-  env.XDG_CONFIG_HOME = join(root, "config");
-  let server,
+  const env = studioEnv(root);
+  let studio,
     browser,
     page,
-    log = "",
     passed = false;
   try {
     execFileSync(
@@ -35,57 +29,20 @@ test("No code follows real preview navigation without losing edits or opening hi
       [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
       { cwd: repo, env, timeout: 120000, stdio: "pipe" },
     );
-    server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (chunk) => {
-        log = (log + chunk).slice(-15000);
-      });
-    const until = Date.now() + 120000;
-    while (true) {
-      try {
-        if (
-          (await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok &&
-          (
-            await (
-              await fetch(`${base}/api/preview/answers`, { signal: AbortSignal.timeout(5000) })
-            ).json()
-          ).ok
-        )
-          break;
-      } catch {}
-      if (server.exitCode !== null || Date.now() > until)
-        throw Error(`Studio did not start: ${log}`);
-      await new Promise((r) => setTimeout(r, 200));
-    }
+    studio = await startStudio({ dir, port, env });
     // The CRM starter has merge/custom actions; add a standard action for condition-row drafts.
-    const prepared = await (
-      await fetch(`${base}/api/op`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: JSON.stringify({
-          name: "addAction",
-          args: {
-            action: "cancelOrder",
-            on: "Order",
-            when: { status: "draft" },
-            set: { status: "canceled" },
-          },
-        }),
-      })
-    ).json();
-    assert.ok(prepared.ok, prepared.output);
+    await op(base, "addAction", {
+      action: "cancelOrder",
+      on: "Order",
+      when: { status: "draft" },
+      set: { status: "cancelled" },
+    });
     const project = await (await fetch(`${base}/api/project`)).json();
     browser = await chromium.launch();
     page = await browser.newPage({ viewport: { width: 1920, height: 1100 } });
     page.setDefaultTimeout(15000);
-    await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
-        localStorage.setItem(`${key}:${name}`, "1");
+    await seenPage(page, project.name);
+    await page.addInitScript(() => {
       localStorage.setItem(
         "smithable:windows",
         JSON.stringify({
@@ -100,7 +57,7 @@ test("No code follows real preview navigation without losing edits or opening hi
         if (event.data?.source === "smithable-preview" && event.data.type === "navigated")
           window.followReports.push(event.data);
       });
-    }, project.name);
+    });
     const operations = [];
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
@@ -126,6 +83,13 @@ test("No code follows real preview navigation without losing edits or opening hi
       page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
+    // A saved change replaces the preview's frame: a navigation in the old one is lost with it.
+    const replaced = () =>
+      page
+        .locator('section[aria-busy="true"]', {
+          has: page.getByRole("heading", { name: "Preview" }),
+        })
+        .waitFor({ state: "detached", timeout: 60000 });
     const appFrame = async () => {
       const frame = await (
         await page.locator('iframe[title="App preview"]').elementHandle()
@@ -156,7 +120,7 @@ test("No code follows real preview navigation without losing edits or opening hi
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -166,6 +130,12 @@ test("No code follows real preview navigation without losing edits or opening hi
         await section.locator(":scope > summary").click();
       return section;
     };
+    // The app starts again after the action added above and signs its viewer in: its first page.
+    await page.waitForFunction(
+      () => window.followReports.some((message) => !message.path.startsWith("/sign-in")),
+      null,
+      { timeout: 120000 },
+    );
     await go("/customers");
     await followed("customers");
     assert.ok(
@@ -326,6 +296,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await context(), "orders", "following moved the column under the Look dialog");
     await look.getByRole("button", { name: "Close look editor", exact: true }).click();
     await look.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await followed("customers");
     console.log("PASS Look dialog defers following until it closes");
 
@@ -374,12 +345,14 @@ test("No code follows real preview navigation without losing edits or opening hi
     await addTimer.getByRole("button", { name: "Add timer", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("[data-no-code] fieldset:disabled"));
     await navigateInApp("/orders");
-    await outside();
+    // Look is off while the save is held here, so this one does not wait for it as outside() does.
+    await page.getByRole("button", { name: "Look", exact: true }).focus();
     assert.equal(await context(), "customers", "following left a pending save");
     resume();
     await followed("orders");
     assert.equal(operations.length, 1, "following added an operation beside the explicit save");
     assert.equal(operations[0].name, "addTimer");
+    await replaced();
     console.log("PASS pending operation protection and following after explicit successful save");
 
     await page.unroute("**/api/op");
@@ -418,6 +391,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     await noCode
       .getByRole("button", { name: "Remove Swedish", exact: true })
       .waitFor({ state: "detached" });
+    await replaced();
 
     await page.route("**/api/op", (route) =>
       route.fulfill({
@@ -443,6 +417,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await language.inputValue(), "", "successful language choice did not settle");
     await outside();
     await followed("orders");
+    await replaced();
     console.log("PASS language success settles; refused and newer choices stay protected");
 
     await noCode.getByRole("tab", { name: "Who can", exact: true }).click();
@@ -452,6 +427,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await context(), "orders");
     await outside();
     await followed("customers");
+    await replaced();
     const savedDomains = operations.length;
     await domains.fill("A.COM b.com a.com");
     await navigateInApp("/orders");
@@ -494,21 +470,14 @@ test("No code follows real preview navigation without losing edits or opening hi
       );
     if (page)
       await page.screenshot({ path: join(root, "failure.png"), fullPage: true }).catch(() => {});
-    console.error(`Fixture retained: ${root}\n${log}`);
+    console.error(`Fixture retained: ${root}\n${studio?.log ?? ""}`);
     throw error;
   } finally {
-    await browser?.close();
-    if (server?.pid) {
-      const exited = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      if (server.exitCode === null)
-        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
+    try {
+      await browser?.close();
+    } finally {
+      await stop(studio);
+      if (passed) rmSync(root, { recursive: true, force: true });
     }
-    if (passed) rmSync(root, { recursive: true, force: true });
   }
 });

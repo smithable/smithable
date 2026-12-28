@@ -1,0 +1,6 @@
+smithableAuth: 0.1
+signIn: { providers: [email], allowedDomains: [example.test] }
+defaultAccess: shared
+roles:
+  admin: {}
+  member: { pages: all }

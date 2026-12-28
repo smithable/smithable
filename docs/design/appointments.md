@@ -55,6 +55,7 @@ models:
       while: { status: [requested, confirmed] }
       cancelUntil: 12h                         # the customer's Cancel is offered until then
       cancelTo: cancelled                      # optional: the value the customer's Cancel sets
+      closesChanges: true                      # from cancelUntil on, not moved or deleted either (§10)
 ```
 
 - **`schedule`** on a model says its records are people (or rooms, or chairs) whose time is
@@ -109,7 +110,7 @@ models:
   capacity's `places()` does.
 - **The slot picker** (`src/kit/Slots.tsx`, copied only into apps with `occupies`):
   service, then resource (or anyone), then a day strip and the times, phone-first, from the
-  server function; the earliest day preselected.
+  server function; the earliest day preselected. The strip shows two weeks at a time (§9).
 - **The data function's check** on create and on a change of `resource`, `starts`, `duration`'s
   inputs or `while`'s fields: inside the hours, outside breaks and `away`, no overlap with
   another occupying record of the same resource widened by the gap, else
@@ -185,7 +186,66 @@ time, the visit becomes an `occupies` record of the carpenter's schedule.
   in the app's time zone ("That time is not free. Free that day: 10:30, 10:45, 11:00.").
 - **The day view** needs no new key: a calendar of a model that occupies someone's time gets a
   Day button beside Month, and the day shows a column per person, among those the viewer may read.
+- **A length the app fills in** (`by: app`) is not in the form, so the picker is given its default;
+  without one the spec is refused, since no time could be offered. A booking being changed keeps
+  the length it was stored with.
+- **A move leaves its own time free:** the picker names the booking being changed, and the server
+  takes it out of the way only for a viewer who may read it, so a number tells nobody its hour.
+- **The picker shows two weeks of days**, counted from today, with Previous and Next: Next shows day
+  15 to 28, and so on, with no last day. Each goes to the same weekday two weeks away and shows its
+  times; Previous goes back to today's two weeks, or to those of a past booking being changed. A new
+  booking opens on the first day with a free time (within 60 days). One with a time already, being
+  changed or started from a day in the calendar, opens on the two weeks that hold that time, on its
+  day, and stays there when the length is chosen or changed.
+- **After a refused save the picker asks for the times again**, so a time somebody else has just taken
+  is no longer among them. The rest of the form stays as it was entered.
+- **A start that has passed** is refused (`time-passed`) when it is new or changed, but not to who
+  has `write` on everyone's: the desk notes a visit afterwards.
+- **Time away over bookings** is asked about, not refused: a sick day comes after the bookings. The
+  form asks the server how many lie in it (`asks` in the model's description, which any form of it
+  follows) and says so before it saves; only who may enter time away is told. Its end must come
+  after its start. The API and the assistant save it without the question.
+- **A merge that would lay bookings over each other** is refused, and its form says how many before
+  it is pressed.
 - **Not yet:** refusing a scheduled model's change that leaves bookings outside its hours waits
   for per-person hours (§6): until then the hours are the spec's, not a record's. The tier-0
   phrases ("barbers have opening hours …") come with the starter.
 
+
+## 10. One deadline for the owner's changes (`closesChanges`, T3699)
+
+`cancelUntil` says until when the customer may cancel. A shop that sets it also means: after that,
+the time is kept. `closesChanges: true` beside it says so for every change of the customer's own
+that moves the booking or gives its time back.
+
+- **One length of time, not two.** The key is a choice, not a second deadline: two lengths would
+  have to be kept in step, and a later one for moves would be a way round the first. It needs
+  `cancelUntil`.
+- **Closed to the owner**, from the deadline on (the moment itself included), counted from the start
+  as it was stored before the change and read in the write's own transaction: Cancel; delete and the
+  trash, one or many, also when a record the booking belongs to would take it along; a change of the
+  resource, the start or the number of minutes; a `while` field set outside it; an action that does
+  any of these and is run only as the owner. A booking in the past that still holds its time is
+  closed too: it is the shop's history.
+- **Open to the owner**: notes, contact details, values sent back unchanged (a start is compared to
+  the minute, as the form writes it), another service of the same length, and a booking that holds no
+  time.
+- **Open to others**, each for what it is granted: a role with `write` on the model, with `delete`
+  on it, or granted the action by name (a custom action's writes too), and the app itself. Removing a
+  person's account, and clearing the trash, never ask.
+- **The pages** read the same answer (`src/generated/<model>.closes.ts`): no Delete, no late action,
+  the resource, start, length and `while` fields shown but not changed, and the Cancel's line about
+  contacting the business. A form left open past the deadline is refused with words of its own
+  (`change-closed`). Of several chosen records, the closed ones are skipped.
+- **No key, no change.** An app without it, or with `false`, is generated as before, to the byte. A
+  new app's file says it: `setOccupies` and a draft write it where they add an `occupies` with
+  `cancelUntil`, Barbers has it, and nothing adds it on its own to a booking already there. The
+  summary and `validate --explain` say which of the two holds, and how to close it.
+- **Not part of it:** places on a session (`capacity` has the same key of its own, booking.md §7), `cancelTo` without
+  `cancelUntil`, confirming again after a move, and the minutes of the service itself: whoever may
+  change the service changes the length of the bookings that name it.
+
+ARCHITECTURE §2.4: every business with a cancelling deadline has the question (1); it is one
+comparison of times (2); in words it would be a rule on four fields, two deletes and each action (3);
+it names no technology (4); and it must hold in the write's transaction, beside the check that the
+time is free (5).

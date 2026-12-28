@@ -13,6 +13,10 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { chromium } from "playwright";
 import { newApp, op, repo, serveDev, signIn } from "./dev-app.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const out = join(repo, "docs/site/theme-lab");
 const port = Number(process.env.THEME_LAB_PORT ?? 8404);
@@ -48,7 +52,9 @@ const identity = {
     )
     .digest("hex"),
 };
-const { STARTERS } = await import(join(repo, "packages/cli/dist/starters.gen.js"));
+const { OFFERED_STARTERS: STARTERS } = await import(
+  join(repo, "packages/cli/dist/starters.gen.js")
+);
 const all = ["booking", ...Object.keys(STARTERS).filter((s) => s !== "booking")];
 const chosen = process.argv.slice(2);
 for (const name of chosen)

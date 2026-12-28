@@ -16,6 +16,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { SpecIR } from "@smithable/core";
 import { useContext, useMemo, useRef, useState } from "react";
+import { useCodeModeOn } from "../code-jump";
 import { Button } from "../ui";
 import { type BehaviourNode, behaviourOf } from "./behaviour-map";
 import { laidOut, MapView, useDirection } from "./map-layout";
@@ -28,21 +29,11 @@ export const HEIGHT = 72;
 const KIND: Record<BehaviourNode["kind"], string> = {
   model: "Kind of record",
   action: "Action",
-  custom: "Action, custom code",
+  custom: "Action, made for this app",
   timer: "Timer",
   outgoing: "Mail or call",
   input: "What it takes",
 };
-/** Where a box opens in Behavior. */
-const PART: Record<BehaviourNode["kind"], string> = {
-  model: "model",
-  action: "action",
-  custom: "action",
-  timer: "timer",
-  outgoing: "outgoing",
-  input: "action",
-};
-
 function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
   const view = useContext(MapView);
   const { box } = data;
@@ -59,7 +50,7 @@ function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
           type="button"
           className="nodrag font-semibold text-accent hover:underline"
           title={`Open ${box.title} in Behavior`}
-          onClick={() => view.open(`${PART[box.kind]}:${box.title}`)}
+          onClick={() => view.open(box.id)}
         >
           {box.title}
         </button>
@@ -80,7 +71,8 @@ export function BehaviourMap({ ir, onOpen }: { ir: SpecIR; onOpen: (concept: str
   // The box's shape sets the direction: top to bottom when it is taller, left to right when wider.
   const box = useRef<HTMLDivElement>(null);
   const direction = useDirection(box);
-  const map = useMemo(() => behaviourOf(ir), [ir]);
+  const codeMode = useCodeModeOn();
+  const map = useMemo(() => behaviourOf(ir, codeMode), [ir, codeMode]);
   const { nodes, edges } = useMemo(() => {
     const at = laidOut(
       map.nodes.map((n) => n.id),
@@ -113,8 +105,8 @@ export function BehaviourMap({ ir, onOpen }: { ir: SpecIR; onOpen: (concept: str
       <div className="mb-2 flex items-end justify-between gap-2">
         <p className="text-xs text-muted">
           What the app does by itself or at a press of a button: actions and what they set, timers,
-          and the mails and calls with what sets them off. A dashed box is custom code. A name opens
-          it in Behavior.
+          and the mails and calls with what sets them off. A dashed box is made for this app. A name
+          opens it in Behavior.
         </p>
         <Button
           variant="ghost"

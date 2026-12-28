@@ -3,6 +3,7 @@
 // own pages.
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { visitorAddress } from "#/kit/address.server";
+import { LOOK_HEADER, lookTime } from "#/kit/show-window";
 import { traced } from "#/kit/trace.server";
 
 const trace = createMiddleware().server(({ request, next }) =>
@@ -33,4 +34,13 @@ const ownPages = createCsrfMiddleware({
   },
 });
 
-export const startInstance = createStart(() => ({ requestMiddleware: [trace, ownPages] }));
+/** A tab looking at another time sends it with each call (show-window.md §6); the server reads it only where it may. */
+const looking = createMiddleware({ type: "function" }).client(({ next }) => {
+  const at = lookTime();
+  return next(at === undefined ? undefined : { headers: { [LOOK_HEADER]: String(at) } });
+});
+
+export const startInstance = createStart(() => ({
+  requestMiddleware: [trace, ownPages],
+  functionMiddleware: [looking],
+}));

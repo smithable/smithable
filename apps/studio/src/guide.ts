@@ -52,8 +52,8 @@ const CODE: Stop[] = [
  * his own way, the same change by hand and in the text, and the end.
  */
 export const SHOWN = {
-  title: "One change, three ways",
-  offer: () => "Shall I show you one change made three ways?",
+  title: "One change, by Smith and by hand",
+  offer: () => "Shall I show you one change, made by me and by hand?",
   smith: (label: string) =>
     `My way: I added a notes field to each ${label}. Here it is, in the form for a new one.`,
   byHand: () =>
@@ -82,6 +82,8 @@ export const zoneAskedKey = (app: string) => `zoneAsked:${app}`;
 
 /** That who runs the app was asked in this browser (reports.md §3). */
 export const ownerAskedKey = (app: string) => `ownerAsked:${app}`;
+/** That a starter's made-up firm was asked about in this browser. */
+export const firmAskedKey = (app: string) => `firmAsked:${app}`;
 
 /** Whether the address turns the tour off (the screenshot scripts and most of the tests). */
 export const guideOff = () =>

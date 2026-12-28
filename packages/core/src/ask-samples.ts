@@ -8,7 +8,7 @@
  * line and the question is kept as written, so the host can say what it finds now ("'Is anything
  * down?' finds nothing; its expectation still says down"). Gone with the sample data, never published.
  */
-import { isMap, isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
+import { isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
 import { checkKeys, type Entry, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
@@ -16,8 +16,6 @@ import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
 import { ASK_FILE } from "./samples.js";
 import { didYouMean } from "./suggest.js";
 
-/** The file, in the project. */
-export const ASK_PATH = "samples/ask.yml";
 export { ASK_FILE };
 
 export const ASK_ANSWERS = ["count", "names", "number"] as const;
@@ -52,9 +50,13 @@ export function validateAsk(
   auth: Pick<AuthIR, "roles"> | undefined,
 ): { asks: AskIR[]; diagnostics: Diagnostic[] } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   const asks: AskIR[] = [];
   if (doc.errors.length) return { asks, diagnostics: ctx.diagnostics };
   if (doc.contents === null) return { asks, diagnostics: ctx.diagnostics };
@@ -153,7 +155,7 @@ function readExpectation(
       ctx.warning(
         measureEntry.value,
         "unknown-field",
-        `${model.name} has no field "${measure}" to measure (${what}).`,
+        `${model.name} has no field named "${measure}" to measure (${what}).`,
         didYouMean(measure, numbers(model)) ?? hint,
       );
     else if (measured && !isNumber(measured))
@@ -179,7 +181,7 @@ function readExpectation(
           ctx.warning(
             condition.keyNode,
             "unknown-field",
-            `${model.name} has no field "${condition.key}" (${what}).`,
+            `${model.name} has no field named "${condition.key}" (${what}).`,
             didYouMean(
               condition.key,
               model.fields.map((f) => f.name),

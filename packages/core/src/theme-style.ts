@@ -79,6 +79,10 @@ export interface ThemeStyle {
   headingFont?: string;
   /** The face of column labels, eyebrows, tags and small figures; without it, the body font. */
   labelsFont?: string;
+  /** The app's name where the header and footer show it as text; without it, the headings' font. */
+  brandFont?: string;
+  /** A card's title and its figures; without it, the headings' font. */
+  cardsFont?: string;
   headings: {
     /** 300 to 900, in hundreds, within the heading font's own range. */
     weight: number;
@@ -89,6 +93,12 @@ export interface ThemeStyle {
     case: "none" | "upper";
     /** A section's heading block (the line over the title, the title, its lead): at the start, or centered. */
     align: "start" | "center";
+    /**
+     * The line height of the landing page's display titles (the hero's and each section's), apart
+     * from body text: regular as before, or tight for a display face set close (a title with an
+     * accented capital keeps regular, in the kit).
+     */
+    leading: "regular" | "tight";
   };
   /**
    * Column labels, eyebrows, tags and small figures. Left out, they follow the headings: their
@@ -123,7 +133,14 @@ export interface ThemeStyle {
 
 /** Today's modern shape: what a theme that says nothing looks like. */
 export const DEFAULT_STYLE: ThemeStyle = {
-  headings: { weight: 700, tracking: "tight", scale: "regular", case: "none", align: "start" },
+  headings: {
+    weight: 700,
+    tracking: "tight",
+    scale: "regular",
+    case: "none",
+    align: "start",
+    leading: "regular",
+  },
   labels: { case: "none", tracking: "normal" },
   surfaces: { cards: "bordered", sections: "open", dividers: "light", bands: "soft" },
   buttons: { shape: "rounded", weight: "regular" },
@@ -139,6 +156,7 @@ export const STYLE_VALUES = {
     scale: ["small", "regular", "large", "huge"],
     case: ["none", "upper"],
     align: ["start", "center"],
+    leading: ["regular", "tight"],
   },
   labels: { case: ["none", "upper"], tracking: ["normal", "wide"] },
   surfaces: {
@@ -158,8 +176,28 @@ export const STYLE_VALUES = {
 
 type Entry = { key: string; keyNode: unknown; value: unknown };
 
+/** The most faces one theme may name (look-plugins.md §4). */
+export const MAX_FACES = 4;
+
 /**
- * The style fields of a theme file, over `base` (the defaults, or a preset's shape). `font` is
+ * The faces a theme shows, each once: body; heading and labels fall to body; brand and cards fall
+ * to heading.
+ */
+export function themeFaces(style: ThemeStyle, body: string): string[] {
+  const heading = style.headingFont ?? body;
+  return [
+    ...new Set([
+      body,
+      heading,
+      style.labelsFont ?? body,
+      style.brandFont ?? heading,
+      style.cardsFont ?? heading,
+    ]),
+  ];
+}
+
+/**
+ * The style fields of a theme file, over the defaults. `font` is
  * the body font the file named the old way, if any; `fonts.body` says the same. Problems are
  * reported on `ctx`.
  */
@@ -167,18 +205,15 @@ export function readStyle(
   ctx: ParseContext,
   byKey: Map<string, Entry>,
   font: string | undefined,
-  base: ThemeStyle = DEFAULT_STYLE,
 ): { body: string | undefined; style: ThemeStyle } {
   const style: ThemeStyle = {
-    ...(base.headingFont ? { headingFont: base.headingFont } : {}),
-    ...(base.labelsFont ? { labelsFont: base.labelsFont } : {}),
-    headings: { ...base.headings },
-    labels: { ...base.labels },
-    surfaces: { ...base.surfaces },
-    buttons: { ...base.buttons },
-    pictures: { ...base.pictures },
-    tables: { ...base.tables },
-    texture: base.texture,
+    headings: { ...DEFAULT_STYLE.headings },
+    labels: { ...DEFAULT_STYLE.labels },
+    surfaces: { ...DEFAULT_STYLE.surfaces },
+    buttons: { ...DEFAULT_STYLE.buttons },
+    pictures: { ...DEFAULT_STYLE.pictures },
+    tables: { ...DEFAULT_STYLE.tables },
+    texture: DEFAULT_STYLE.texture,
   };
   const fontOf = (node: unknown, what: string) => {
     const name = readString(ctx, node as never, what);
@@ -203,11 +238,13 @@ export function readStyle(
   if (fonts) {
     const entries = mapEntries(ctx, fonts.value as never, `"fonts"`) ?? [];
     for (const e of checkKeys(ctx, entries, `"fonts"`, {
-      allowed: ["body", "heading", "labels"],
+      allowed: ["body", "heading", "labels", "brand", "cards"],
     })) {
       const name = fontOf(e.value, `"fonts.${e.key}"`);
       if (e.key === "heading") style.headingFont = name;
       else if (e.key === "labels") style.labelsFont = name;
+      else if (e.key === "brand") style.brandFont = name;
+      else if (e.key === "cards") style.cardsFont = name;
       else if (name !== undefined && DISPLAY_FONTS.includes(name))
         ctx.error(
           e.value as never,
@@ -269,6 +306,14 @@ export function readStyle(
   if (!labelsGiven.has("case")) style.labels.case = style.headings.case;
   if (!labelsGiven.has("tracking"))
     style.labels.tracking = style.labels.case === "upper" ? "wide" : "normal";
+  // Each face is a download for the visitor (look-plugins.md §4): four at most, the fallbacks counted as the face they fall to.
+  const faces = themeFaces(style, body ?? "Inter");
+  if (faces.length > MAX_FACES)
+    ctx.error(
+      (fonts?.value ?? null) as never,
+      "invalid-value",
+      `The theme names ${faces.length} faces (${faces.join(", ")}); ${MAX_FACES} at most, since each is a download for the visitor.`,
+    );
   const texture = byKey.get("texture");
   if (texture) {
     const value = readString(ctx, texture.value as never, `"texture"`);

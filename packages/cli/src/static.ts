@@ -8,11 +8,24 @@
 // Needs Playwright: the app's own (its smoke test has it), else one installed globally.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { FRAME_RUNTIME } from "./frame-runtime.js";
-import { type Io, tool } from "./io.js";
+import { answersOnIpv6, devServer, type Io } from "./io.js";
 import { RECORD_PROBE } from "./preview-discovery.js";
 import { childOptions, loadsNoProjectCode } from "./secrets.js";
 import { loadSpec } from "./validate.js";
@@ -25,6 +38,13 @@ export interface Frame {
   state?: "empty" | "errors" | "dialog";
   discoverFrom?: string;
 }
+
+/** How every saved page calls its runtime, and so what says a file is one. */
+const RUNTIME_TAG = '<script src="frame.js" defer></script>';
+
+/** What a saved sheet or picture is named by: its content. */
+const contentName = (body: string | Buffer) =>
+  createHash("sha256").update(body).digest("hex").slice(0, 12);
 
 /** A search no record matches, for the list with nothing found. */
 const NOTHING = "smithable-static-nothing";
@@ -133,7 +153,7 @@ export async function savePages(
       /^(?:image|font)\/(\w+)/.exec(response.headers()["content-type"] ?? "")?.[1] ??
       "bin"
     ).toLowerCase();
-    const name = `${createHash("sha256").update(body).digest("hex").slice(0, 12)}.${ext}`;
+    const name = `${contentName(body)}.${ext}`;
     writeFileSync(join(out, "frames", "assets", name), body);
     assets.set(url, `assets/${name}`);
     return `assets/${name}`;
@@ -263,8 +283,10 @@ export async function savePages(
         node.remove();
       return { html: "<!doctype html>\\n" + root.outerHTML, css: rules.join("\\n"), title: document.title };
     })()`)) as { html: string; css: string; title: string };
-    const sheet = await localize(css, /url\("?([^")]+)"?\)/g);
-    const hash = createHash("sha256").update(sheet).digest("hex").slice(0, 12);
+    // The browser writes some rules with a space before the line ends ("{ " after a keyframes name): trimmed, so the
+    // saved sheet passes git diff --check (T4214).
+    const sheet = await localize(css.replace(/[ \t]+$/gm, ""), /url\("?([^")]+)"?\)/g);
+    const hash = contentName(sheet);
     if (!sheets.has(hash)) {
       sheets.set(hash, `app-${hash}.css`);
       writeFileSync(join(out, "frames", `app-${hash}.css`), sheet);
@@ -280,7 +302,7 @@ export async function savePages(
       .replace(/\ssrcset="[^"]*"/g, "")
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="${sheets.get(hash)}"><script src="frame.js" defer></script></head>`,
+        `<link rel="stylesheet" href="${sheets.get(hash)}">${RUNTIME_TAG}</head>`,
       );
     writeFileSync(join(out, "frames", file), body);
     // The page's own title names the frame; a state is said after it.
@@ -394,7 +416,9 @@ const freePort = () =>
   });
 
 /** The app's Playwright (its smoke test's), else one installed globally. */
-async function browserOf(app: string): Promise<{ launch(): Promise<StaticBrowser> } | undefined> {
+export async function browserOf(
+  app: string,
+): Promise<{ launch(): Promise<StaticBrowser> } | undefined> {
   // The app's copy is the project's code: not loaded by a process holding a secret (T991).
   for (const path of [
     ...(loadsNoProjectCode()
@@ -414,6 +438,82 @@ async function browserOf(app: string): Promise<{ launch(): Promise<StaticBrowser
 interface StaticBrowser {
   newPage(options: object): Promise<StaticPage>;
   close(): Promise<void>;
+}
+
+/**
+ * The pages an earlier export in `out` saved, when the folder shows that it is one: its index
+ * page, its runtime, and a start.json that lists only saved pages. Undefined otherwise. An export
+ * of no pages (older versions left one) has all three.
+ */
+function exportedPages(out: string): string[] | undefined {
+  /** A plain file's text: a link or a folder by that name is nothing of an export's. */
+  const read = (file: string) =>
+    lstatSync(join(out, file)).isFile() ? readFileSync(join(out, file), "utf8") : undefined;
+  try {
+    if (!read("index.html")?.includes(": the pages</title>")) return undefined;
+    if (read("frames/frame.js") === undefined) return undefined;
+    const start = JSON.parse(read("start.json") ?? "");
+    const pages: string[] = [];
+    for (const frame of start.frames) {
+      const file = /^\/(frames\/[^/\\]+\.html)$/.exec(frame.path)?.[1];
+      if (!file || (existsSync(join(out, file)) && !read(file)?.includes(RUNTIME_TAG)))
+        return undefined;
+      pages.push(file);
+    }
+    return pages;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What stands in the way of replacing `out`: the first file in it that an earlier export did not
+ * write, or `out` itself when it is no folder. Undefined when it is absent, holds no file, or is
+ * only an export: its index page, its start.json, and under frames/ the pages start.json lists and
+ * what they use.
+ */
+export function notAnExport(out: string): string | undefined {
+  if (!existsSync(out)) return undefined;
+  if (!statSync(out).isDirectory()) return out;
+  const pages = exportedPages(out);
+  /** A sheet or picture an export wrote: its name is its content's, not only shaped like it. */
+  const written = (path: string) => {
+    const name = /^frames\/(?:app-([0-9a-f]{12})\.css|assets\/([0-9a-f]{12})\.\w+)$/.exec(path);
+    return name !== null && contentName(readFileSync(join(out, path))) === (name[1] ?? name[2]);
+  };
+  // In a folder that is not shown to be an export, no file is known to be one's.
+  const own = (path: string) =>
+    pages !== undefined &&
+    (["index.html", "start.json", "frames/frame.js", ...pages].includes(path) || written(path));
+  const look = (folder: string): string | undefined => {
+    for (const entry of readdirSync(join(out, folder), { withFileTypes: true })) {
+      const path = folder ? `${folder}/${entry.name}` : entry.name;
+      // The Finder's own file, there once somebody has looked at the folder.
+      if (entry.name === ".DS_Store" && entry.isFile()) continue;
+      if (entry.isDirectory() && (path === "frames" || path === "frames/assets")) {
+        const found = look(path);
+        if (found) return found;
+      } else if (!entry.isFile() || !own(path)) return join(out, path);
+    }
+    return undefined;
+  };
+  return look("");
+}
+
+/**
+ * Puts the folder `fresh` where `out` is, by way of `old`; when that fails, what was there is
+ * back.
+ */
+export function swapIn(fresh: string, out: string, old: string) {
+  if (!existsSync(out)) return renameSync(fresh, out);
+  renameSync(out, old);
+  try {
+    renameSync(fresh, out);
+  } catch (error) {
+    renameSync(old, out);
+    throw error;
+  }
+  rmSync(old, { recursive: true, force: true });
 }
 
 export async function staticPages(
@@ -442,44 +542,35 @@ export async function staticPages(
     );
     return 1;
   }
-  const out = resolve(options.out ?? join(app, "data", "static"));
-  const port = await freePort();
-  const base = `http://localhost:${port}`;
-  io.out(`Starting the app at ${base}…\n`);
-  const child = spawn(...tool(app, "vite", ["dev", "--port", String(port), "--strictPort"]), {
-    cwd: app,
-    ...childOptions({ ...process.env, BETTER_AUTH_URL: base, NO_COLOR: "1" }),
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let said = "";
-  child.stderr?.on("data", (d) => {
-    said += String(d);
-  });
-  const stop = () => child.kill();
-  process.on("exit", stop);
-  try {
-    for (let waited = 0; ; waited += 500) {
-      const status = await fetch(`${base}/sign-in`).then(
-        (r) => r.status,
-        () => 0,
+  const named = resolve(options.out ?? join(app, "data", "static"));
+  // A link's own folder is the one replaced, and the link stays.
+  const out = existsSync(named) ? realpathSync(named) : named;
+  const refused = () => {
+    const found = notAnExport(out);
+    if (found)
+      io.err(
+        `${out} was left as it is: ${found} is not from an earlier export. Name a new or an empty folder with --out.\n`,
       );
-      if (status > 0 && status < 500) break;
-      if (waited > 120000 || child.exitCode !== null) {
-        io.err(`The app did not start at ${base}.\n${said}`);
-        return 1;
-      }
-      await new Promise((done) => setTimeout(done, 500));
-    }
+    return found !== undefined;
+  };
+  if (refused()) return 1;
+  const started = await startApp(app, io, (base) => io.out(`Starting the app at ${base}…\n`));
+  if (!started) return 1;
+  const { base } = started;
+  // Saved beside the folder and put in its place when done: until then an earlier export stays.
+  // The folder worked in is made here, so that nothing else is ever removed with it.
+  let work: string | undefined;
+  try {
+    mkdirSync(dirname(out), { recursive: true });
+    work = mkdtempSync(`${out}.new-`);
+    const fresh = join(work, "export");
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
       if (role !== "visitor" && auth.signIn !== "none") {
         await page.goto(`${base}/sign-in`);
         await page.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
-        await page
-          .getByRole("button", { name: `Sign in as ${role}` })
-          .first()
-          .click();
+        await page.locator(`[data-dev-role="${role}"]`).first().click();
         for (let waited = 0; new URL(page.url()).pathname === "/sign-in"; waited += 200) {
           if (waited > 30000) {
             io.err(`Signing in as ${role} did not go through.\n`);
@@ -488,25 +579,94 @@ export async function staticPages(
           await new Promise((done) => setTimeout(done, 200));
         }
       }
-      rmSync(out, { recursive: true, force: true });
-      const saved = await savePages(page, base, out, staticFrames(ir.pages, options.states), {
+      const saved = await savePages(page, base, fresh, staticFrames(ir.pages, options.states), {
         imports: true,
       });
+      const leftOut = saved.skipped.map(({ label, reason }) => `Left out ${label}: ${reason}.\n`);
+      if (saved.frames.length === 0) {
+        io.err(`${leftOut.join("")}No page could be saved, so nothing was written to ${out}.\n`);
+        return 1;
+      }
       writeFileSync(
-        join(out, "start.json"),
+        join(fresh, "start.json"),
         `${JSON.stringify({ frames: saved.frames }, null, 2)}\n`,
       );
-      writeFileSync(join(out, "index.html"), indexPage(ir.app.name, saved.frames));
+      writeFileSync(join(fresh, "index.html"), indexPage(ir.app.name, saved.frames));
+      // Looked at again: saving takes a while, and a file may have been put there meanwhile.
+      if (refused()) return 1;
+      swapIn(fresh, out, join(work, "old"));
       io.out(
         `Saved ${saved.frames.length} pages and ${saved.assets} files into ${out} (as ${role}). Open ${join(out, "index.html")}.\n`,
       );
-      for (const { label, reason } of saved.skipped) io.out(`Left out ${label}: ${reason}.\n`);
+      for (const line of leftOut) io.out(line);
       return 0;
     } finally {
       await browser.close();
     }
   } finally {
+    started.stop();
+    if (work) {
+      rmSync(join(work, "export"), { recursive: true, force: true });
+      // Not with what is in it: an earlier export that could not be put back stays there.
+      try {
+        rmdirSync(work);
+      } catch {}
+    }
+  }
+}
+
+/** Starts the app's dev server on a free port and waits for it; undefined when it does not start. */
+export async function startApp(
+  app: string,
+  io: Io,
+  onStart?: (base: string) => void,
+): Promise<{ base: string; stop(): void } | undefined> {
+  let port = await freePort();
+  while (await answersOnIpv6(port)) port = await freePort();
+  const base = `http://localhost:${port}`;
+  onStart?.(base);
+  const child = spawn(...devServer(app, port), {
+    cwd: app,
+    ...childOptions({ ...process.env, BETTER_AUTH_URL: base, NO_COLOR: "1" }),
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let said = "";
+  child.stderr?.on("data", (d) => {
+    said += String(d);
+  });
+  // A program that cannot be started says so here, never as an unhandled error.
+  let failed: Error | undefined;
+  child.on("error", (error) => {
+    failed = error;
+  });
+  const kill = () => child.kill();
+  process.on("exit", kill);
+  const stop = () => {
+    kill();
+    process.off("exit", kill);
+  };
+  try {
+    // Two minutes by the clock, each probe five seconds at most, and the server still running.
+    const deadline = Date.now() + 120000;
+    for (;;) {
+      const status = await fetch(`${base}/sign-in`, {
+        signal: AbortSignal.timeout(5000),
+        redirect: "manual",
+      }).then(
+        (r) => r.status,
+        () => 0,
+      );
+      const running = child.exitCode === null && child.signalCode === null && !failed;
+      if (status > 0 && status < 500 && running) return { base, stop };
+      if (Date.now() > deadline || !running) {
+        stop();
+        io.err(`The app did not start at ${base}.\n${failed ? failed.message : said}`);
+        return undefined;
+      }
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  } catch (error) {
     stop();
-    process.off("exit", stop);
+    throw error;
   }
 }

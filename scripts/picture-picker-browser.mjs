@@ -2,14 +2,17 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
+import { pastOverlay, skipVoiceWelcome } from "./first-look-checks.mjs";
+import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
+import { stop, studioEnv } from "./studio-fixture.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -19,19 +22,13 @@ async function pictureLibrary() {
     "UklGRlAAAABXRUJQVlA4TEQAAAAvCcABEB8gECByREsSY0dAQrwx2U85ICQgTpnsnAmagKDg/+jiA2SfgoI2kpS7Z351a3JNPoqI6H8CHvBrzbWmfGQhCw==",
     "base64",
   );
-  const imageFiles = [
-    "working",
-    "proud",
-    "excited",
-    "impatient",
-    "pointing",
-    "angry",
-    "sad",
-    "happy",
-  ];
-  const bytes = imageFiles.map((name) =>
-    readFileSync(join(repo, `apps/studio/src/brand/smith/smith-${name}.webp`)),
-  );
+  // Eight different pictures for the fixture library: an example app's samples.
+  const samples = join(repo, "examples/marketplace/public/images/samples");
+  const bytes = readdirSync(samples)
+    .filter((name) => name.endsWith(".webp"))
+    .sort()
+    .slice(0, 8)
+    .map((name) => readFileSync(join(samples, name)));
   const files = new Map();
   let latest = "v1",
     offline = false;
@@ -121,16 +118,8 @@ export async function checkPicturePicker(port = 5840) {
   const root = mkdtempSync(join(tmpdir(), "smithable-picture-picker-"));
   const dir = join(root, "app");
   const cli = join(repo, "packages/cli/dist/bin.js");
-  const env = {
-    ...process.env,
-    XDG_CONFIG_HOME: join(root, "config"),
-    XDG_CACHE_HOME: join(root, "cache"),
-  };
-  for (const key of Object.keys(env))
-    if (
-      /^(SMITHABLE_|ANTHROPIC_|OPENAI_|GOOGLE_|GEMINI_|MISTRAL_|AZURE_|AWS_|SMTP_|MAIL_)/.test(key)
-    )
-      delete env[key];
+  const env = studioEnv(root);
+  env.XDG_CACHE_HOME = join(root, "cache");
   env.SMITHABLE_IMAGE_LIBRARY = library.base;
   let server,
     browser,
@@ -146,7 +135,7 @@ export async function checkPicturePicker(port = 5840) {
     execFileSync(
       process.execPath,
       [cli, "new", dir, "--starter", "marketplace", "--admin", "style-test@example.invalid"],
-      { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+      { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
     );
     rmSync(images, { recursive: true, force: true });
     mkdirSync(join(images, "samples"), { recursive: true });
@@ -186,7 +175,7 @@ export async function checkPicturePicker(port = 5840) {
       });
     const base = `http://localhost:${port}`;
     let ready = false;
-    const until = Date.now() + 120000;
+    const until = Date.now() + 120000 * P;
     while (Date.now() < until) {
       try {
         if ((await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok) {
@@ -201,6 +190,7 @@ export async function checkPicturePicker(port = 5840) {
     browser = await chromium.launch();
     const open = async (automatic) => {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await skipVoiceWelcome(context);
       page = await context.newPage();
       await page.goto(automatic ? base : `${base}/?guide=off`);
       if (!automatic) {
@@ -210,6 +200,7 @@ export async function checkPicturePicker(port = 5840) {
         await picker.getByLabel("Image type", { exact: true }).waitFor();
         return { context, page, picker };
       }
+      await pastOverlay(page);
       const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
       await picker.getByRole("button", { name: "Next: Pictures", exact: true }).waitFor();
       return { context, page, picker };
@@ -279,7 +270,7 @@ export async function checkPicturePicker(port = 5840) {
     const manualResult = await (await manual).json();
     assert.ok(manualResult.ok, manualResult.output);
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    await opened.picker.getByRole("button", { name: "Close Look", exact: true }).click();
+    await opened.picker.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await opened.picker.waitFor({ state: "detached" });
     for (const [i, file] of paths.entries())
       assert.equal(hash(readFileSync(join(images, file))), expected("v2", "lifelike", i).sha256);
@@ -406,21 +397,15 @@ export async function checkPicturePicker(port = 5840) {
     }
     throw error;
   } finally {
-    await browser?.close();
-    if (server?.pid && server.exitCode === null) {
-      const ended = new Promise((resolve) => server.once("exit", resolve));
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {}
-      await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 5000))]);
-      try {
-        process.kill(-server.pid, "SIGKILL");
-      } catch {}
-    }
-    await library.close();
-    if (process.env.FIRST_LOOK_EVIDENCE) {
-      mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
-      writeFileSync(join(process.env.FIRST_LOOK_EVIDENCE, "picture-server.log"), log);
+    try {
+      await browser?.close();
+    } finally {
+      await stop({ server });
+      await library.close();
+      if (process.env.FIRST_LOOK_EVIDENCE) {
+        mkdirSync(process.env.FIRST_LOOK_EVIDENCE, { recursive: true });
+        writeFileSync(join(process.env.FIRST_LOOK_EVIDENCE, "picture-server.log"), log);
+      }
     }
   }
 }

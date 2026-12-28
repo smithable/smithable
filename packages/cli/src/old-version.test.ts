@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import { git } from "./git.js";
 import {
   closeOldVersion,
+  frozenInstallEnvironment,
   oldEnvironment,
   oldVersionsOffered,
   openVersion,
@@ -33,6 +34,8 @@ test("the old version's environment holds nothing to reach outside with (old-ver
     PATH: "/usr/bin",
     LANG: "sv_SE.UTF-8",
     NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+    COREPACK_HOME: "/opt/corepack",
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     NODE_OPTIONS: "--require /tmp/x.js",
     HOME: "/home/someone",
     SMTP_URL: "smtp://user:pass@mail.example",
@@ -61,6 +64,8 @@ test("the old version's environment holds nothing to reach outside with (old-ver
     PATH: "/usr/bin",
     LANG: "sv_SE.UTF-8",
     NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+    COREPACK_HOME: "/opt/corepack",
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     HOME: "/tmp/empty-home",
     DATA_DIR: "/tmp/copy/data",
     BETTER_AUTH_URL: "http://localhost:5555",
@@ -154,4 +159,27 @@ test("the copy's packages come from the project's store", () => {
     { home: "/h", dataDir: "/d", url: "http://127.0.0.1:1", doorSecret: "s", store: "/store" },
   );
   expect(env.pnpm_config_store_dir).toBe("/store");
+});
+
+test("a machine that runs every app with its own pnpm does so for an old version too (T4821)", () => {
+  const own = { home: "/h", dataDir: "/d", url: "http://x", doorSecret: "s" };
+  expect(oldEnvironment({ pnpm_config_pm_on_fail: "ignore" }, own).pnpm_config_pm_on_fail).toBe(
+    "ignore",
+  );
+  expect(oldEnvironment({}, own)).not.toHaveProperty("pnpm_config_pm_on_fail");
+});
+
+test("the old version's frozen install is asked for no publication time; the environment of the other steps is not changed (T4151)", () => {
+  const env = oldEnvironment(
+    { PATH: "/bin" },
+    { home: "/h", dataDir: "/d", url: "http://x", doorSecret: "s" },
+  );
+  expect(env.pnpm_config_minimum_release_age_ignore_missing_time).toBeUndefined();
+  const install = frozenInstallEnvironment(env);
+  expect(install.pnpm_config_minimum_release_age_ignore_missing_time).toBe("true");
+  expect({ ...install, pnpm_config_minimum_release_age_ignore_missing_time: undefined }).toEqual({
+    ...env,
+    pnpm_config_minimum_release_age_ignore_missing_time: undefined,
+  });
+  expect(env).not.toBe(install);
 });

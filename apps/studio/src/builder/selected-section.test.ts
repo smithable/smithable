@@ -1,7 +1,10 @@
+import { applyOperation, applyOperations, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { Spec } from "../engine";
+import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
-import { beside, selectedSection } from "./SelectedSection";
+import { heroLayoutOps } from "./hero-layout";
+import { beside, pictureValue, selectedSection, withCaption } from "./SelectedSection";
 
 const screen = { width: 1440, height: 900, top: 64 };
 
@@ -68,6 +71,18 @@ test("a picked section offers the looks that arrange it, each with its current v
     ["band", "none"],
   ]);
   expect(selectedSection(picked("section:home.story"), spec)?.choices).toEqual([]);
+  // A section that draws cards offers their look; a hero only as a stage, records only as cards.
+  const cards = selectedSection(picked("section:home.classes"), {
+    ...spec,
+    ux: {
+      ...spec.ux,
+      pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } },
+    },
+  } as typeof spec);
+  expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
+    current: "glass-clear",
+    values: ["none", "glass-frosted", "glass-clear"],
+  });
   expect(selectedSection(picked("section:home.missing"), spec)).toBeUndefined();
   expect(selectedSection(picked("text:pages.home.hero.title"), spec)).toBeUndefined();
 });
@@ -92,4 +107,238 @@ test("a hero offers only the layouts it can take: tiles with two or three shortc
   expect(layouts({}, [{ ...list, mine: true }])).not.toContain("stage");
   // The layout it has is always there, so the form shows it chosen.
   expect(layouts({}, [], "tiles")).toContain("tiles");
+});
+
+test("a chart section offers the views core draws it as, each one accepted by setChart", () => {
+  const text = `smithable: 0.1
+app: { name: Kiln }
+models:
+  Firing:
+    fields:
+      firedOn: date
+      glaze: matte | gloss | raw
+      kiln: gas | wood
+      hours: decimal
+pages:
+  firings: { crud: Firing }
+  log:
+    route: /log
+    sections:
+      weekly: { chart: { count: Firing, by: firedOn, view: line } }
+      glazes: { chart: { sum: Firing.hours, by: glaze } }
+      mean: { chart: { average: Firing.hours, by: glaze } }
+      split: { chart: { count: Firing, by: firedOn, view: stackedBar, series: kiln } }
+      meanSplit: { chart: { average: Firing.hours, by: glaze, view: groupedBar, series: kiln } }
+`;
+  const checked = validateSpec({ path: "smithable.yml", text });
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const views = (name: string) => {
+    const chosen = selectedSection(picked(`section:log.${name}`), { ir: checked.ir } as Spec);
+    const choice = chosen?.choices.find((c) => c.key === "view");
+    return choice && [choice.current, choice.values];
+  };
+  expect(views("weekly")).toEqual(["line", ["bar", "line"]]);
+  expect(views("glazes")).toEqual(["bar", ["bar", "pie", "donut"]]);
+  expect(views("mean")).toEqual(["bar", ["bar"]]);
+  expect(views("split")).toEqual(["stackedBar", ["groupedBar", "stackedBar"]]);
+  expect(views("meanSplit")).toEqual(["groupedBar", ["groupedBar"]]);
+  for (const name of ["weekly", "glazes", "mean", "split", "meanSplit"])
+    for (const view of views(name)?.[1] ?? []) {
+      const result = applyOperation({ spec: text }, "setChart", { page: "log", chart: name, view });
+      expect(result.ok, `${name} as ${view}`).toBe(true);
+    }
+});
+
+// The shapes behind a text-only hero's headline (T4144): beside the layouts, one change each.
+test("a hero offers the shapes after Text only, chosen when its plain layout has one, never one its theme cannot read", async () => {
+  const { builtInThemes, tokensOf } = await import("@smithable/core");
+  const hero = (looks: object) =>
+    selectedSection(picked("section:home.hero"), {
+      ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+      ux: { theme: { preset: "modern" }, pages: { home: { looks: { hero: looks } } } },
+    } as unknown as Spec)?.choices.find((c) => c.key === "layout");
+  const none = hero({});
+  expect(none?.values.slice(0, 6)).toEqual([
+    "split",
+    "centered",
+    "plain",
+    "shapes-horizon",
+    "shapes-slopes",
+    "shapes-fan",
+  ]);
+  expect(none?.current).toBe("split");
+  // Plain with no field is Text only; plain with a shape has the shape chosen; a field that is not
+  // a shape leaves Text only chosen.
+  expect(hero({ layout: "plain" })?.current).toBe("plain");
+  expect(hero({ layout: "plain", field: "shapes-slopes" })?.current).toBe("shapes-slopes");
+  expect(hero({ layout: "plain", field: "aurora" })?.current).toBe("plain");
+  // A field the layout does not take (an inherited one, a layout of a picture) shows no shape chosen.
+  expect(hero({ layout: "cover", field: "shapes-fan" })?.current).toBe("cover");
+  // A theme whose text would not read on the wash is not offered the shapes, but the one it has stays.
+  const base = builtInThemes().find((t) => t.name === "modern") ?? builtInThemes()[0]!;
+  const pale = {
+    ...base,
+    name: "pale",
+    light: { ...tokensOf(base, "light", {}), primary: "#7a9a86", "primary-foreground": "#ffffff" },
+  };
+  const themed = (looks: object) =>
+    selectedSection(
+      picked("section:home.hero"),
+      {
+        ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+        ux: { theme: { preset: "pale" }, pages: { home: { looks: { hero: looks } } } },
+      } as unknown as Spec,
+      [pale],
+    )?.choices.find((c) => c.key === "layout");
+  expect(themed({})?.values).not.toContain("shapes-fan");
+  expect(themed({})?.values).toContain("plain");
+  expect(themed({ layout: "plain", field: "shapes-fan" })?.values).toContain("shapes-fan");
+  expect(themed({ layout: "plain", field: "shapes-fan" })?.values).not.toContain("shapes-slopes");
+});
+
+test("a shape is a plain layout and a field in one change, Text only after one only the field's removal, a picture layout one", () => {
+  expect(heroLayoutOps("home", "hero", "shapes-fan", "split")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "plain" },
+    },
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "field", value: "shapes-fan" },
+    },
+  ]);
+  // From a shape to another: the same two, so one undo returns to the first.
+  expect(heroLayoutOps("home", "hero", "shapes-slopes", "shapes-fan")).toHaveLength(2);
+  expect(heroLayoutOps("home", "hero", "plain", "shapes-fan")).toEqual([
+    { op: "setSectionLook", args: { page: "home", section: "hero", key: "field", value: "none" } },
+  ]);
+  expect(heroLayoutOps("home", "hero", "plain", "split")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "plain" },
+    },
+  ]);
+  expect(heroLayoutOps("home", "hero", "cover", "shapes-fan")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "cover" },
+    },
+  ]);
+});
+
+test("each choice the form makes of a shape is accepted by core, keeps the hero's picture, and a picture layout brings it back", () => {
+  const text =
+    "smithable: 0.1\napp: { name: Site }\npages:\n  home:\n    route: /\n    landing:\n      hero:\n      footer:\n";
+  const base = { spec: text };
+  const pictured = applyOperation(base, "setSectionPicture", {
+    page: "home",
+    section: "hero",
+    src: "images/harbour.webp",
+    alt: "The harbour",
+  });
+  if (!pictured.ok) throw new Error(pictured.message);
+  let files = pictured.files;
+  let shown = "split";
+  const choose = (value: string) => {
+    const done = applyOperations(files, heroLayoutOps("home", "hero", value, shown));
+    if (!done.ok) throw new Error(done.message);
+    files = done.files;
+    shown = value;
+  };
+  for (const value of ["shapes-horizon", "shapes-slopes", "shapes-fan"]) {
+    choose(value);
+    expect(files.ux).toContain(`field: ${value}`);
+    expect(files.ux).toContain("layout: plain");
+    expect(files.content).toBe(pictured.files.content);
+  }
+  choose("plain");
+  expect(files.ux ?? "").not.toContain("shapes-");
+  expect(files.ux).toContain("layout: plain");
+  choose("shapes-fan");
+  choose("cover");
+  expect(files.ux ?? "").not.toContain("shapes-");
+  expect(files.ux).toContain("layout: cover");
+  expect(files.content).toBe(pictured.files.content);
+});
+
+test("§4 a cut-out is offered for a split hero without a film, and holds that layout", () => {
+  const hero = (looks: object, image?: object) =>
+    selectedSection(picked("section:home.hero"), {
+      ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+      ux: { theme: { preset: "modern" }, pages: { home: { looks: { hero: looks } } } },
+      content: { pages: { home: { sections: { hero: { ...(image ? { image } : {}) } } } } },
+    } as unknown as Spec);
+  const photo = { asset: "m_01hz8k3q4r5s6t7v8w9x0y1z2a", alt: "A jug" };
+  const split = hero({}, photo);
+  expect(split?.cutoutSurfaces).toHaveLength(2);
+  expect(hero({ layout: "split" })?.cutoutSurfaces).toHaveLength(2);
+  expect(hero({ layout: "centered" }, photo)?.cutoutSurfaces).toBeUndefined();
+  expect(hero({}, { ...photo, film: { src: "films/a.mp4" } })?.cutoutSurfaces).toBeUndefined();
+  const layouts = (s: ReturnType<typeof hero>) =>
+    s?.choices.find((c) => c.key === "layout")?.values;
+  expect(layouts(split)?.length).toBeGreaterThan(1);
+  const held = hero({}, { ...photo, library: { cutout: true, subject: "pottery" } });
+  expect(layouts(held)).toEqual(["split"]);
+  expect(held?.cutoutSurfaces).toHaveLength(2);
+  // Another section's picture takes none.
+  expect(selectedSection(picked("section:home.classes"), spec)?.cutoutSurfaces).toBeUndefined();
+});
+
+test("pictures tried one after another keep the caption each was given, and Cancel brings the first back (T4795)", async () => {
+  const image = "image: { src: images/a.webp, alt: A }";
+  for (const [kind, item, body] of [
+    ["mediaText", undefined, `{ caption: Old, ${image} }`],
+    ["gallery", 0, `{ items: [{ ${image}, caption: Old }] }`],
+  ] as const) {
+    const start = {
+      spec: `smithable: 0.1\napp: { name: Site }\npages:\n  home:\n    route: /\n    landing:\n      story: { ${kind}: }\n      footer:\n`,
+      content: `smithableContent: 0.1\npages: { home: { story: ${body} } }\n`,
+    };
+    const history: { content?: string }[] = [start];
+    const now = () => history.at(-1)?.content ?? "";
+    const revision = () => String(history.length);
+    const session = new LookSession(
+      {
+        values: { picture: pictureValue({ src: "images/a.webp", alt: "A" }, "Old") },
+        revision: "1",
+      },
+      async () => {
+        history.pop();
+        return { ok: true, output: "", revision: revision() };
+      },
+    );
+    // As the form does it: the change, and the caption shown in the form when it was made.
+    const choose = (given: { src: string; alt: string; caption?: string }, shown: string) => {
+      const args = withCaption(given, shown);
+      return session.set("picture", pictureValue(args, args.caption), async () => {
+        const made = applyOperation({ ...start, content: now() }, "setSectionPicture", {
+          page: "home",
+          section: "story",
+          ...args,
+          ...(item === undefined ? {} : { item }),
+        });
+        if (!made.ok) throw new Error(made.message);
+        history.push(made.files);
+        return { ok: true, output: "", change: revision(), revision: revision() };
+      });
+    };
+    await choose({ src: "images/b.webp", alt: "B", caption: "" }, "Old");
+    expect(now()).not.toContain("caption");
+    // The next has no caption to ask about: the first one's does not come back under it.
+    await choose({ src: "images/c.webp", alt: "C" }, "");
+    expect(now()).toContain("c.webp");
+    expect(now()).not.toContain("caption");
+    // New words for the same file, then only another caption.
+    await choose({ src: "images/c.webp", alt: "C again" }, "");
+    expect(now()).toContain("C again");
+    expect(now()).not.toContain("caption");
+    await choose({ src: "images/c.webp", alt: "C again", caption: "New" }, "");
+    expect(now()).toContain("caption: New");
+    expect(history).toHaveLength(2);
+    await session.finish(false);
+    expect(now()).toBe(start.content);
+  }
+  // A place without captions is never given one, nor is a removal.
+  expect(withCaption({ src: "images/b.webp" }, undefined)).toEqual({ src: "images/b.webp" });
+  expect(withCaption({}, "Old")).toEqual({});
 });

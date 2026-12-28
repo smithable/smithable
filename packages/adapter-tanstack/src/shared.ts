@@ -4,27 +4,102 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  closedLists,
+  type FieldContent,
   type FieldIR,
   humanize,
   kebab,
   type ModelIR,
-  modelAccess,
   type PageIR,
   type PersonIR,
-  pageModel,
+  pageAccess,
   pascal,
   plural,
   type SamplesIR,
+  type SectionContent,
   type SpecIR,
   type SpecPlugin,
-  type StandardActionIR,
   snake,
   type ThemeIR,
-  USER_MODEL,
   type UxIR,
   uniqueScope,
 } from "@smithable/core";
-import { hasSignIn } from "./auth.js";
+import "./auth.js";
+import { dataKey, keyOf, longTitle, modelNamed, references, userFields } from "./ir-queries.js";
+import { momentText } from "./moments.js";
+import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
+import { attr, literal, templateText } from "./text.js";
+
+export {
+  addable,
+  adminPage,
+  appStart,
+  composedName,
+  crudModel,
+  dataKey,
+  groupsLateNotices,
+  hasChoices,
+  hasFavorites,
+  inlineLists,
+  keyOf,
+  kindOfDate,
+  lists,
+  longTitle,
+  mergeActions,
+  modelNamed,
+  parentRefs,
+  references,
+  relatedTitle,
+  scalarField,
+  shownFields,
+  shownTitleKey,
+  splitActions,
+  standardActions,
+  storedFields,
+  threadLists,
+  trashedLists,
+  userFields,
+} from "./ir-queries.js";
+export {
+  activityRule,
+  addressFrom,
+  addressOwned,
+  addressOwnedForm,
+  closedToVisitors,
+  creatorOwned,
+  guard,
+  makesNone,
+  mineCondition,
+  ownCondition,
+  ownerArg,
+  ownerExpr,
+  ownerInsert,
+  ownerKey,
+  ownerNamed,
+  ownerNamedBySome,
+  ownerOf,
+  withOwner,
+} from "./owners.js";
+export {
+  attr,
+  type Called,
+  code,
+  commentText,
+  dropUnused,
+  dropUnusedImports,
+  Getter,
+  importedAs,
+  importList,
+  indent,
+  inert,
+  literal,
+  paramsUsed,
+  quotedText,
+  sqlText,
+  templateText,
+  withOwnNames,
+  withoutComments,
+} from "./text.js";
 
 /**
  * Who owns a file (ARCHITECTURE §6.4). "scaffold" files are created once and then belong
@@ -52,7 +127,6 @@ export interface GenContext {
  * schema and operations: generateApp runs each and adds app-wide files around them.
  */
 export interface SectionGenerator {
-  key: string;
   /** Kit files only apps that use this part need (sign-in, a page pattern), and whether this one does. */
   kit?: { files: string[]; used(ctx: GenContext): boolean }[];
   files(ctx: GenContext): GeneratedFile[];
@@ -63,11 +137,17 @@ export interface GenerateOptions {
   smithableVersion: string;
   /** Template inventory fingerprint supplied by the host; absent in older generated projects. */
   kitRevision?: string;
+  /** Fingerprint of the generator's own built code, supplied by the host like the kit's. */
+  generatorRevision?: string;
   /** Visible text from smithable.content.yml; anything missing is derived from names. */
   content?: ContentIR;
   auth: AuthIR;
   /** Pages with a custom component in src/custom/pages/ (found by the host). */
   customPages?: string[];
+  /** The project's newest migration has the payments' tables: they stay without an entry. */
+  keepsPayments?: boolean;
+  /** Sections of the project's own with a load file beside their component (found by the host). */
+  sectionLoads?: string[];
   /**
    * The spec files in their order (smithable.yml, auth, ux, content, context, languages), for the
    * app card's version and AI policy (docs/design/app-card.md); the host reads them.
@@ -116,6 +196,8 @@ export function texts(content: ContentIR) {
     icon: content.logo
       ? { rel: "icon", href: `/${content.logo.src}` }
       : { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+    /** The firm's own details (`business`), when the content file has them. */
+    business: content.business,
     /** An action's button and page title: its label, else its name in words. */
     action: (action: { name: string }) =>
       content.actions[action.name]?.label ?? humanize(action.name),
@@ -128,12 +210,24 @@ export function texts(content: ContentIR) {
       const own = content.models[model.name];
       return own?.pluralLabel ?? (own?.label ? plural(own.label) : humanize(plural(model.name)));
     },
-    field: (model: ModelIR, field: FieldIR) => content.models[model.name]?.fields[field.name] ?? {},
+    field: (model: ModelIR, field: FieldIR): FieldContent =>
+      content.models[model.name]?.fields[field.name] ?? {},
     /** The reservation block's words for a model with a capacity, as props: only those given. */
     reserve: (model: ModelIR) =>
       Object.entries(content.models[model.name]?.reserve ?? {})
         .map(([key, text]) => ` ${key}Label=${attr(text)}`)
         .join(""),
+    /**
+     * The maker's word for From, as windowMark's last argument: read from the model's ui, in the
+     * language now; nothing when the kit's word stands (show-window.md §9).
+     */
+    windowFrom: (model: ModelIR, ui: string) =>
+      content.models[model.name]?.window?.from
+        ? `, undefined, ${ui}.fields.find((f) => f.name === "windowFrom")?.label`
+        : "",
+    /** A show window's words the maker gave (show-window.md §9): title, from, until; the kit's otherwise. */
+    window: (model: ModelIR): { title?: string; from?: string; until?: string } =>
+      content.models[model.name]?.window ?? {},
     pageTitle: (id: string) => pageTitle(content, id),
     /** A page's words as src/generated/pages.ts has them (`pageUi`), only those given. */
     page: (id: string) => {
@@ -158,7 +252,8 @@ export function texts(content: ContentIR) {
         ? `\n${" ".repeat(indent)}subtitle={pageUi[${JSON.stringify(id)}].subtitle}`
         : "",
     /** A landing section's or dashboard tile's texts. */
-    section: (page: string, name: string) => content.pages[page]?.sections?.[name] ?? {},
+    section: (page: string, name: string): SectionContent =>
+      content.pages[page]?.sections?.[name] ?? {},
     /** A form section's heading, from smithable.content.yml (pages.<page>.form.sections.<name>). */
     formSection: (page: string, name: string) => content.pages[page]?.formSections?.[name] ?? {},
     /** A crud page's document's words (record-documents.md §4.1): only those given. */
@@ -166,16 +261,22 @@ export function texts(content: ContentIR) {
     /** A privacy page's facts only the maker knows (legal-page.md §6.2). */
     privacy: (page: string) => content.pages[page]?.privacy ?? {},
     /** A calculator field's label and help: the page's, or a landing section's. */
-    calculatorField: (page: string, field: string, section?: string) =>
+    calculatorField: (page: string, field: string, section?: string): FieldContent =>
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},
+    /** A menu's label as its author wrote it; menuLabel makes one of its name without. */
+    ownMenuLabel: (name: string) => content.menus[name]?.label,
     menuLabel: (name: string) =>
       content.menus[name]?.label ?? (name === "main" ? undefined : humanize(name)),
   };
 }
 
 export type Texts = ReturnType<typeof texts>;
+
+/** A text of the maker's as an expression: read in the language now where the app has several. */
+export const said = (t: Texts, text: string): string =>
+  t.translated ? `tx(${JSON.stringify(text)})` : JSON.stringify(text);
 
 /** The model's Drizzle table variable and SQL table name. */
 export function tableNames(model: ModelIR) {
@@ -193,83 +294,37 @@ export const tableRef = (model: ModelIR) => `schema.${tableNames(model).table}`;
 /** The namespace import that tableRef needs. */
 export const SCHEMA_IMPORT = 'import * as schema from "#/db/schema";';
 
-/** Text as a template literal's own part, exactly: backticks, backslashes and `${` kept literal. */
-export const templateText = (text: string) =>
-  text.replace(/[\\`]/g, "\\$&").replace(/\$\{/g, "\\${");
-
-/** Text inside a double-quoted string in generated code, exactly: escaped as JSON escapes it. */
-export const quotedText = (text: string) => JSON.stringify(text).slice(1, -1);
-
-/** Text inside a single-quoted SQL string in a generated template literal, exactly. */
-export const sqlText = (text: string) => templateText(text.replace(/'/g, "''"));
-
-/**
- * Text from the spec as a comment's line: it cannot end the comment (a star and a slash) or the
- * line (line breaks, U+2028, U+2029 and U+0085 among them), and control and bidirectional-override
- * characters go, and an @ cannot start a pragma. For prose a developer reads; elsewhere in code,
- * `inert`.
- */
-export function commentText(text: string): string {
-  return (
-    text
-      .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
-      .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
-      .replace(/\*\//g, "* /")
-      // A pragma (@jsxImportSource, @ts-nocheck) in a comment is an instruction to the build.
-      .replace(/@/g, "\uff20")
-  );
-}
-
-/**
- * Text from the spec made inert where a generator writes it raw into the app's code: in a comment,
- * a quoted string, a template literal or JSX text it stays text. Line breaks (U+2028, U+2029 and
- * U+0085 too) become spaces; control and bidirectional-override characters go; the characters
- * that end a comment, a string or a template literal, open JSX or start a pragma (@) become
- * look-alikes. Where the
- * exact text matters (what the app shows) it is written with JSON.stringify instead.
- */
-export function inert(text: string): string {
-  return text
-    .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
-    .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
-    .replace(/\*\//g, "* /")
-    .replace(/\\/g, "\u2216")
-    .replace(/"/g, "\u201d")
-    .replace(/'/g, "\u2019")
-    .replace(/`/g, "\u02bc")
-    .replace(/\{/g, "(")
-    .replace(/\}/g, ")")
-    .replace(/</g, "\u2039")
-    .replace(/>/g, "\u203a")
-    .replace(/@/g, "\uff20");
-}
-
 // Names derived from a model, used consistently across files.
 export function names(model: ModelIR, t: Texts) {
   const pluralName = plural(model.name);
+  const own = camel(model.name);
+  const { table, sqlTable } = tableNames(model);
   return {
-    ...tableNames(model),
     /** The table as generated code refers to it; `tableKey` is its name, e.g. for db.query. */
-    table: tableRef(model),
-    tableKey: tableNames(model).table,
-    ui: `${camel(model.name)}Ui`,
-    schema: `${camel(model.name)}Schema`,
+    table: `schema.${table}`,
+    sqlTable,
+    tableKey: table,
+    ui: `${own}Ui`,
+    schema: `${own}Schema`,
     /** The record's settable values: what a form sends plus what the app fills (an action's set). */
-    settable: `${camel(model.name)}Settable`,
+    settable: `${own}Settable`,
     list: `list${pascal(pluralName)}`,
     get: `get${model.name}`,
     create: `create${model.name}`,
     update: `update${model.name}`,
     remove: `delete${model.name}`,
     removeMany: `delete${pascal(pluralName)}`,
-    deleteRule: `${camel(model.name)}DeleteRule`,
+    deleteRule: `${own}DeleteRule`,
     module: `#/generated/${kebab(model.name)}`,
-    options: `${camel(model.name)}Options`,
-    ownerOptions: `${camel(model.name)}OwnerOptions`,
-    access: `${camel(model.name)}Access`,
+    options: `${own}Options`,
+    ownerOptions: `${own}OwnerOptions`,
+    /** The people its User fields can hold, for whom may see them (T3261). */
+    userOptions: `${own}UserOptions`,
+    windowOptions: `${own}WindowOptions`,
+    access: `${own}Access`,
     /** The roles that write on our side of a conversation of its records (support-portal-path.md §4). */
-    ours: `${camel(model.name)}Ours`,
-    data: `${camel(model.name)}Data`,
+    ours: `${own}Ours`,
+    data: `${own}Data`,
     values: `${model.name}Values`,
     settableValues: `${model.name}Settable`,
     label: t.modelLabel(model),
@@ -278,247 +333,32 @@ export function names(model: ModelIR, t: Texts) {
 }
 
 /**
- * The column holding the owner whose record it is to change and delete: the creator (the app's
- * own column, also for a record owned through a reference, which is reading only), or the
- * model's ownedBy field: a user's id, or the address itself (docs/design/support-portal-path.md §2).
+ * Conditions, as code, for the records of a model that are there: not in the trash (trash.md), and
+ * not waiting for their payment (payments.md §3.2). What each reader may read comes on top.
  */
-export function ownerKey(model: ModelIR): string {
-  if (creatorOwned(model)) return "ownerId";
-  return model.ownerKind === "address" ? (model.ownedBy as string) : `${model.ownedBy}Id`;
-}
+export const there = (model: ModelIR, table: string): string[] => [
+  ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
+  ...(model.heldByPayment ? [`isNull(${table}.payHeldAt)`] : []),
+];
 
-/** Whether the record's owner column holds its creator: no ownedBy, or one through a reference. */
-export const creatorOwned = (model: ModelIR): boolean =>
-  !model.ownedBy || model.ownerKind === "through";
-
-/** Whether the owner is the record's address, compared with the viewer's proven one at read time. */
-export const addressOwned = (model: ModelIR): boolean => model.ownerKind === "address";
-
-type Names = ReturnType<typeof names>;
+/** Several conditions as one, as code. */
+export const allOf = (conditions: string[]): string =>
+  conditions.length > 1 ? `and(${conditions.join(", ")})` : (conditions[0] ?? "undefined");
 
 /**
- * The record's owner as `allows` compares it, a user id or null: the owner column, or for an
- * address the viewer when it is their proven address (kit/access's addressOwner), which the client
- * works out from the row too.
+ * A literal as code, as the app stores it: an amount in cents, a date and time as a Date (on the
+ * app's clock, `timeZone`), else JSON.
  */
-export function ownerOf(model: ModelIR, n: Names, row = "row", viewer = "viewer"): string {
-  if (addressOwned(model)) return `addressOwner(${row}.${model.ownedBy}, ${viewer})`;
-  return `${row}.${ownerKey(model)}`;
-}
-
-/**
- * The condition for the records that are the viewer's own, in a query (`viewer` is signed in):
- * the owner column (the creator's, for a record owned through a reference: only reading reaches
- * through, data.ts), or the model's own rule for an address.
- */
-export function ownCondition(model: ModelIR, n: Names, viewer = "viewer"): string {
-  return addressOwned(model)
-    ? `${n.data}.own(${viewer})`
-    : `eq(${n.table}.${ownerKey(model)}, ${viewer}.id)`;
-}
-
-/**
- * The owner a record written beside a form's create gets (an action's add or copy, a split, a
- * merge into a new record), as create() gives it: the creator, or the model's ownerFor (a chooser's
- * choice kept, anyone else their own, a refusal where create() refuses).
- */
-export function ownerExpr(model: ModelIR, n: Names, values: string, from?: string): string {
-  if (creatorOwned(model)) return "personOf(viewer)";
-  // An address owner made beside another record takes that record's address, never the viewer's
-  // own; a chooser's explicit value still wins (the data function's ownerLike).
-  if (addressOwned(model) && from)
-    return `${n.data}.ownerLike(viewer, ${values}.${ownerKey(model)}, ${from})`;
-  return `${n.data}.ownerFor(viewer, ${values}.${ownerKey(model)})`;
-}
-
-/**
- * `text` without the named imports it never uses: a generated module imports what its owner's
- * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits), and keeps only
- * what its body names, so the app's type-check (noUnusedLocals) stays clean.
- */
-export function dropUnused(text: string, names: string[]): string {
-  let out = text;
-  // Names are counted in code only: a comment naming one keeps no import.
-  const code = () => out.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  for (const name of names) {
-    if ((code().match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
-    out = out
-      .replace(
-        new RegExp(`^(import \\{[^}]*?)${name}, ([^}]*\\} from .*)$`, "m"),
-        (_, a, b) => `${a}${b}`,
-      )
-      .replace(
-        new RegExp(`^(import \\{[^}]*?), ${name}( \\} from .*)$`, "m"),
-        (_, a, b) => `${a}${b}`,
-      )
-      .replace(new RegExp(`^import \\{ ${name} \\} from .*\\n`, "m"), "");
-  }
-  return out;
-}
-
-/**
- * The address field that owns the model's records, when a member's form leaves it out for whoever
- * cannot choose (support-portal-path.md §2): not where visitors add these records, since their
- * form takes the address written and one form serves them and the members.
- */
-export function addressOwnedForm(model: ModelIR, auth: AuthIR): FieldIR | undefined {
-  if (!addressOwned(model) || modelAccess(model, auth).create.public) return undefined;
-  return model.fields.find((f) => f.name === model.ownedBy);
-}
-
-/** What an insert gives the owner column beside the values checked (ownerExpr). */
-export function ownerInsert(model: ModelIR, n: Names, values: string, from?: string): string {
-  return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)}`;
-}
-
-/** The address a record made beside `row` of `model` takes as its owner: the row's own, when the model's owner is an address. */
-export const addressFrom = (model: ModelIR, row: string): string | undefined =>
-  addressOwned(model) ? `${row}.${model.ownedBy}` : undefined;
-
-/** Fields that refer to a user, e.g. an account manager. */
-export function userFields(fields: FieldIR[] | ModelIR): FieldIR[] {
-  return (Array.isArray(fields) ? fields : fields.fields).filter(
-    (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
-  );
-}
-
-/** The model of a crud page; only crud pages have a list to customize. */
-export function crudModel(ir: SpecIR, page: PageIR): ModelIR {
-  const model = pageModel(page);
-  if (!model)
-    throw new Error(`Page ${page.id} is a ${page.pattern.kind} page, not a list of records.`);
-  return modelNamed(ir, model);
-}
-
-export function modelNamed(ir: SpecIR, name: string): ModelIR {
-  const model = ir.models.find((m) => m.name === name);
-  if (!model) throw new Error(`Unknown model ${name}`);
-  return model;
-}
-
-/** Fields stored on the model itself: not lists of related records, not computed fields. */
-export function storedFields(model: ModelIR): FieldIR[] {
-  return model.fields.filter((f) => !(f.type.kind === "relation" && f.type.many) && !f.formula);
-}
-
-/** Fields a person sees for a record: stored and computed ones. */
-export function shownFields(model: ModelIR): FieldIR[] {
-  return model.fields.filter((f) => !(f.type.kind === "relation" && f.type.many));
-}
-
-/** The references a model holds, e.g. Order.customer. */
-export function references(
-  model: ModelIR,
-): (FieldIR & { type: { kind: "relation"; model: string } })[] {
-  return model.fields.filter(
-    (f): f is FieldIR & { type: { kind: "relation"; model: string; many: false } } =>
-      f.type.kind === "relation" && !f.type.many && f.type.model !== USER_MODEL,
-  );
-}
-
-/**
- * The references of a new record that a record page's related list fills in ("Add line" on an
- * invoice): to a model whose record page lists this one, and which has a page of its own.
- */
-/**
- * The models with a trash, each with its list page (the first crud page of it): the Team page's
- * Trash shows them all (docs/design/admin.md).
- */
-export function trashedLists(ir: SpecIR): { model: ModelIR; page: PageIR }[] {
-  return ir.models.flatMap((model) => {
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === model.name);
-    return model.trash && page ? [{ model, page }] : [];
-  });
-}
-
-/** The users page the navigation shows: with it, the menu ends with an Admin group. */
-export function adminPage(ir: SpecIR): PageIR | undefined {
-  return ir.pages.find(
-    (p) => p.pattern.kind === "users" && ir.navigation.some((m) => m.pages.includes(p.id)),
-  );
-}
-
-export function parentRefs(model: ModelIR, ir: SpecIR) {
-  return references(model).flatMap((field) => {
-    const parent = modelNamed(ir, field.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === parent.name,
-    )?.route;
-    return route && lists(parent).some((l) => l.type.model === model.name)
-      ? [{ field, route }]
-      : [];
-  });
-}
-
-/**
- * The related lists of a record's page that offer "Add <child>": the child has a page of its
- * own, and its new form fills in the reference back to the record (parentRefs).
- */
-export function addable(model: ModelIR, ir: SpecIR, threads: string[] = []) {
-  return lists(model).flatMap((list) => {
-    const target = modelNamed(ir, list.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === target.name,
-    )?.route;
-    const ref = parentRefs(target, ir).find((p) => p.field.type.model === model.name)?.field;
-    // A thread adds by its reply box, an inline list by its empty row: no page of the related
-    // model needed.
-    return (route || threads.includes(list.name)) && ref ? [{ list, target, ref, route }] : [];
-  });
-}
-
-/** A model's lists that one of its pages edits in place (`record.lists` inline, A 215). */
-export function inlineLists(model: ModelIR, ir: SpecIR, ux: UxIR): string[] {
-  return lists(model)
-    .map((f) => f.name)
-    .filter((name) =>
-      ir.pages.some(
-        (p) => pageModel(p) === model.name && ux.pages[p.id]?.lists?.[name] === "inline",
-      ),
-    );
-}
-
-/** A model's lists that one of its pages shows as a conversation (docs/design/conversation.md). */
-export function threadLists(model: ModelIR, ir: SpecIR, ux: UxIR): string[] {
-  return lists(model)
-    .map((f) => f.name)
-    .filter((name) =>
-      ir.pages.some(
-        (p) => pageModel(p) === model.name && ux.pages[p.id]?.lists?.[name] === "thread",
-      ),
-    );
-}
-
-/**
- * The kit's address checks (kit/params.ts) that a route's code uses, to import exactly those:
- * a route checks its address and its query without a validation library, which would otherwise
- * be in every first page.
- */
-export function paramsUsed(code: string): string[] {
-  return [
-    ...(code.includes("(s: Search)") ? ["type Search"] : []),
-    ...["count", "listQuery", "oneOf", "optional", "shaped", "text"].filter((name) =>
-      new RegExp(`(?<![.\\w])${name}\\(|\\(${name}\\)`).test(code),
-    ),
-  ];
-}
-
-/** The lists of related records a model shows, e.g. Customer.orders. */
-export function lists(model: ModelIR): (FieldIR & { type: { kind: "relation"; model: string } })[] {
-  return model.fields.filter(
-    (f): f is FieldIR & { type: { kind: "relation"; model: string; many: true } } =>
-      f.type.kind === "relation" && f.type.many,
-  );
-}
-
-/** The data key of a stored field: references are stored as <name>Id. */
-export function dataKey(field: FieldIR): string {
-  return field.type.kind === "relation" ? `${field.name}Id` : field.name;
-}
-
-/** A field's column key by the field's name in the spec (the spec has already checked it). */
-export function keyOf(model: ModelIR, name: string): string {
-  return dataKey(model.fields.find((f) => f.name === name) as FieldIR);
+export function storedLiteral(
+  field: FieldIR,
+  value: unknown,
+  timeZone: string | undefined,
+): string {
+  const scalar = field.type.kind === "scalar" ? field.type.name : undefined;
+  if (scalar === "money") return String(Math.round(Number(value) * 100));
+  if (scalar === "datetime")
+    return `new Date(${JSON.stringify(momentText(String(value), timeZone))})`;
+  return JSON.stringify(value);
 }
 
 /**
@@ -541,114 +381,34 @@ export function dataRoute(within: Within, model: string): string {
   return join(within.base, kebab(plural(model)));
 }
 
-/** Text placed deeper in generated code: every line after the first gets `spaces` more. */
-export function indent(text: string, spaces: number): string {
-  return text.split("\n").join(`\n${" ".repeat(spaces)}`);
-}
-
-/**
- * Whether a model is named by a long text (it has no short one: a message, by its words): its
- * title is then shown cut to its first line by the kit's titleOf, the API keeping the whole value.
- */
-export function longTitle(model: ModelIR): boolean {
-  const f = model.fields.find((x) => x.name === titleField(model));
-  return f?.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
-}
-
 /** A record's title as generated code shows it: a long one cut by the kit's titleOf. */
 export function shownTitle(model: ModelIR, expr: string): string {
   return longTitle(model) ? `titleOf(${expr})` : `String(${expr})`;
-}
-
-/** The field that names a related record; users are named by their name. */
-export function relatedTitle(ir: SpecIR, model: string): string {
-  return model === USER_MODEL ? "name" : titleField(modelNamed(ir, model));
-}
-
-/**
- * The key the kit reads a record's name under: its title field, or for a name made of parts
- * (docs/design/record-names.md) "$name", which the data functions set on the rows they return.
- */
-export function shownTitleKey(ir: SpecIR, model: string): string {
-  if (model === USER_MODEL) return "name";
-  const m = modelNamed(ir, model);
-  return composedName(m) ? "$name" : titleField(m);
-}
-
-/** Whether a model's name is made of parts, not one stored text field (today's title column). */
-export function composedName(model: ModelIR): boolean {
-  const parts = model.nameParts;
-  if (!parts?.length) return false;
-  if (parts.length > 1 || parts[0]?.through) return true;
-  const f = model.fields.find((x) => x.name === parts[0]?.field);
-  return !(f?.type.kind === "scalar" && ["string", "text", "markdown"].includes(f.type.name));
 }
 
 import { titleField } from "@smithable/core";
 
 export { titleField };
 
-/** A route's beforeLoad that checks the page's access. */
-export function guard(rule: string): string {
-  return `  beforeLoad: ({ context, location }) => guardPage(${rule}, context.viewer, location.href),\n`;
-}
-
 /**
- * A text as a JSX attribute's value: a plain one as a string, as always; one with quotes, a
- * backslash or a line break in braces, since an attribute string keeps escapes as written.
+ * How a table's rows open their records at `route`: by its onOpen and, where visitors may open both
+ * the page that shows the table and the record's own (`pages`; a data page has none), by a real
+ * link too (ModelTable's href).
  */
-export function attr(value: string): string {
-  const json = JSON.stringify(value);
-  return json.includes("\\") ? `{${json}}` : json;
-}
-
-/** Import lines collected per module, merged and in first-use order. */
-export function importList() {
-  const modules = new Map<string, Set<string>>();
-  return {
-    add(module: string, ...names: string[]) {
-      const set = modules.get(module) ?? new Set<string>();
-      for (const name of names) set.add(name);
-      modules.set(module, set);
-      return this;
-    },
-    /** A namespace import ("* as schema") gets a line of its own. */
-    render(): string {
-      return [...modules]
-        .map(([m, all]) => {
-          const spaces = [...all].filter((name) => name.startsWith("* as "));
-          const named = [...all].filter((name) => !name.startsWith("* as "));
-          return [
-            ...spaces.map((name) => `import ${name} from "${m}";\n`),
-            ...(named.length ? [`import { ${named.join(", ")} } from "${m}";\n`] : []),
-          ].join("");
-        })
-        .join("");
-    },
-    names(): Set<string> {
-      return new Set([...modules.values()].flatMap((names) => [...names]));
-    },
-    /** Adds another list's imports, e.g. to put a route and its component in one file. */
-    merge(other: { entries(): [string, Set<string>][] }) {
-      for (const [module, names] of other.entries()) this.add(module, ...names);
-      return this;
-    },
-    entries(): [string, Set<string>][] {
-      return [...modules];
-    },
-  };
-}
-
-/** The first page of the app itself: not a landing or onboarding page. */
-export function appStart(ir: SpecIR): PageIR | undefined {
-  const inApp = (p: PageIR | undefined) =>
-    p && p.pattern.kind !== "landing" && p.pattern.kind !== "onboarding";
-  return (
-    ir.navigation
-      .flatMap((m) => m.pages)
-      .map((id) => ir.pages.find((p) => p.id === id))
-      .find(inApp) ?? ir.pages.find(inApp)
+export function opensAt(
+  route: string,
+  row: string,
+  model: ModelIR,
+  auth: AuthIR | undefined,
+  pages: PageIR[] | undefined,
+): string[] {
+  const visitors = pages?.every(
+    (p) => !auth || (pageAccess(p, auth).public && !closedToVisitors(p, model, auth)),
   );
+  return [
+    `onOpen={(${row}) => navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(${row}.id) } })}`,
+    ...(visitors ? [`href={(${row}) => \`${templateText(join(route, ""))}\${${row}.id}\`}`] : []),
+  ];
 }
 
 /**
@@ -679,10 +439,14 @@ export function fieldOrder(page: PageIR, model: ModelIR, ux: UxIR, t?: Texts): s
   return props.map((p) => `\n        ${p}`).join("");
 }
 
-/** Whether a form needs choices loaded: for references to records or users. */
-export function hasChoices(model: ModelIR): boolean {
-  return references(model).length + userFields(model).length > 0;
-}
+/**
+ * What a form's loader gives the options of a reference that a closed list goes by, so a new line
+ * is offered open records only; empty for any other reference.
+ */
+export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
+};
 
 /** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
 export function optionsFor(
@@ -690,7 +454,7 @@ export function optionsFor(
   t: Texts,
   ir: SpecIR,
   auth?: AuthIR,
-): { imports: string[]; expr: string } {
+): { imports: string[]; names: string[]; expr: string } {
   const refs = references(model);
   const modules = new Map<string, string[]>();
   for (const ref of refs) {
@@ -700,22 +464,42 @@ export function optionsFor(
     modules.set(target.module, list);
   }
   const entries = refs.map(
-    (ref) => `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}()`,
+    (ref) =>
+      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
   );
-  // Whose record it is (ownedBy): chosen only by a role that may change everyone's.
+  // The people a User field can hold, only for a role that may change everyone's (null leaves
+  // the field out of anyone else's form; whose record it is is chosen the same way, below).
   const users = userFields(model).filter((f) => f.name !== model.ownedBy);
-  if (users.length) modules.set("#/generated/users", ["userOptions"]);
-  for (const f of users) entries.push(`${dataKey(f)}: await userOptions()`);
+  if (users.length) {
+    const n = names(model, t);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.userOptions]);
+    for (const f of users) entries.push(`${dataKey(f)}: await ${n.userOptions}()`);
+  }
   const owner =
     (model.ownedBy && userFields(model).find((f) => f.name === model.ownedBy)) ||
     (auth && addressOwnedForm(model, auth));
   if (owner) {
     const n = names(model, t);
     modules.set(n.module, [...(modules.get(n.module) ?? []), n.ownerOptions]);
-    entries.push(`${dataKey(owner)}: await ${n.ownerOptions}()`);
+    // An address owner's answer is null (left out) or undefined (written in): Options holds
+    // choices or null, so the key is there only when it is null (T2727).
+    entries.push(
+      addressOwned(model)
+        ? `...((await ${n.ownerOptions}()) === null ? { ${dataKey(owner)}: null } : {})`
+        : `${dataKey(owner)}: await ${n.ownerOptions}()`,
+    );
+  }
+  // A show window only for someone who may change the record once made (show-window.md §4).
+  if (model.window) {
+    const n = names(model, t);
+    modules.set(n.module, [...(modules.get(n.module) ?? []), n.windowOptions]);
+    entries.push(
+      `...((await ${n.windowOptions}()) === null ? { windowFrom: null, windowUntil: null } : {})`,
+    );
   }
   return {
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
+    names: [...modules.values()].flat(),
     expr: `{ ${entries.join(", ")} }`,
   };
 }
@@ -728,85 +512,12 @@ export function join(route: string, segment: string): string {
   return route === "/" ? `/${segment}` : `${route}/${segment}`;
 }
 
-/** A TypeScript literal for plain data, formatted like Biome would. */
-/** Code written as is inside a literal (a function, a reference), not as data. */
-class Code {
-  constructor(readonly text: string) {}
-}
-export const code = (text: string) => new Code(text);
-
-/**
- * A value read each time it is asked for, written as a getter: a text in the language now
- * (languages.md §4), `get label() { return tx("Customer"); }`.
- */
-export class Getter {
-  constructor(readonly text: string) {}
-}
-
-export function literal(value: unknown, indent = ""): string {
-  if (value instanceof Code) return value.text;
-  if (Array.isArray(value)) {
-    const inline = `[${value.map((v) => literal(v)).join(", ")}]`;
-    if (inline.length <= 80 && !inline.includes("\n")) return inline;
-    const inner = `${indent}  `;
-    return `[\n${value.map((v) => `${inner}${literal(v, inner)},`).join("\n")}\n${indent}]`;
-  }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-    const key = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
-    const entry = (k: string, v: unknown, inner = "") =>
-      v instanceof Getter
-        ? `get ${key(k)}() { return ${v.text}; }`
-        : `${key(k)}: ${literal(v, inner)}`;
-    const inline = `{ ${entries.map(([k, v]) => entry(k, v)).join(", ")} }`;
-    if (inline.length <= 80 && !inline.includes("\n")) return inline;
-    const inner = `${indent}  `;
-    return `{\n${entries.map(([k, v]) => `${inner}${entry(k, v, inner)},`).join("\n")}\n${indent}}`;
-  }
-  return JSON.stringify(value);
-}
-
-/** Whether a model's records can be marked as favorites (a crud page says so; marks need sign-in). */
-export function hasFavorites(model: ModelIR, ir: SpecIR, auth: AuthIR): boolean {
-  return (
-    hasSignIn(auth) &&
-    ir.pages.some((p) => p.pattern.kind === "crud" && p.pattern.model === model.name && p.favorites)
-  );
-}
-
-/** The standard actions a page offers (docs/design/actions.md): on its records' pages. */
-export function standardActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && !a.merge && !a.split,
-    ),
-  );
-}
-
-/** The splits a page offers (docs/design/intents.md §4): "Split…" on its records' pages. */
-export function splitActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && a.split !== undefined,
-    ),
-  );
-}
-
-/** The merges a page offers (docs/design/intents.md §3): two picked in its list, or "Merge into…". */
-export function mergeActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && a.merge !== undefined,
-    ),
-  );
-}
-
 /**
  * A new record's numbers counting up (`sequence: true`, orders.md §4), as entries of its insert:
  * each from its counter through the kit's nextInSequence, in the change's transaction (`tx`), kept
  * ahead of the records' highest; one counter per owner where unique fields are per owner, `owner`
- * being the code of the record's owner. The module needs `max` (and `eq` per owner) from
- * drizzle-orm and nextInSequence from the kit when the list is not empty.
+ * being the code of the record's owner. The module needs sequenceDrizzle()'s names from drizzle-orm
+ * and nextInSequence from the kit when the list is not empty.
  */
 export function sequenceEntries(
   model: ModelIR,
@@ -822,11 +533,33 @@ export function sequenceEntries(
       const key = perOwner
         ? `\`${model.name}.${f.name}:\${${owner}}\``
         : JSON.stringify(`${model.name}.${f.name}`);
-      const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(eq(${table}.${ownerKey(model)}, ${owner}))` : ""}.get()?.n ?? 0`;
+      // The owner may be nobody (a visitor's record, an address not given): NULL never equals,
+      // so those records are counted with isNull, and the types take a possibly-null owner (T2727).
+      const col = `${table}.${ownerKey(model)}`;
+      const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(((o) => (o == null ? isNull(${col}) : eq(${col}, o)))(${owner}))` : ""}.get()?.n ?? 0`;
       return `${dataKey(f)}: nextInSequence(tx, ${key}, ${top})`;
     });
 }
 
-/** A model's first stored field of one of these scalar kinds (a picture, a text), if any. */
-export const scalarField = (model: ModelIR, ...kinds: string[]) =>
-  model.fields.find((f) => !f.formula && f.type.kind === "scalar" && kinds.includes(f.type.name));
+/** What sequenceEntries()'s code for these models uses from drizzle-orm. */
+export function sequenceDrizzle(models: ModelIR[], auth: AuthIR): string[] {
+  const counted = models.flatMap((m) =>
+    m.fields.filter((f) => f.sequence).map((f) => uniqueScope(f.unique || true, m, auth)),
+  );
+  return [
+    ...(counted.length ? ["max"] : []),
+    ...(counted.includes("owner") ? ["eq", "isNull"] : []),
+  ];
+}
+
+/** A value with the keys of its objects sorted, so the same facts always write the same JSON. */
+export const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.keys(value as object)
+            .sort()
+            .map((k) => [k, sorted((value as Record<string, unknown>)[k])]),
+        )
+      : value;

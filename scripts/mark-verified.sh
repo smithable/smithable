@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# The markers the pre-push hook (.githooks/pre-push) reads: a file named for the tree that lint, build
-# and unit tests passed on (verified/), or lint alone (verified/lint/), under the clone's common git
-# dir, so every worktree shares them. The hook refuses without a lint marker and warns without the other.
+# The markers: a file named for the tree that a gate passed on, or scripts/verify.sh with the
+# generated-code snapshot's test where the gate's plan asks for it (verified/), or lint alone
+# (verified/lint/), under the clone's common git dir, so every worktree shares them. The pre-push hook
+# (.githooks/pre-push) refuses without the lint marker, which the other stands for too; it no longer
+# asks for the unit tests (T3223). The gate's plan reads verified/ (scripts/gate-plan.mjs).
 #   scripts/mark-verified.sh --tree           print the tree of the working copy as it is (tracked and
 #                                             new files, .gitignore respected), as a commit of it all would have
 #   scripts/mark-verified.sh [--lint] [BEFORE] write the marker for that tree; with BEFORE (the --tree of
@@ -27,6 +29,15 @@ if [ -n "${1:-}" ] && [ "$1" != "$now" ]; then
   echo "mark-verified: the files changed during the run (a generated file, or an edit): no marker. Commit and run again." >&2
   exit 1
 fi
+head_tree=$(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null || :)
+if [ -n "$head_tree" ] && [ "$now" != "$head_tree" ]; then
+  echo "mark-verified: this record covers the working tree, which differs from HEAD:" >&2
+  git diff --quiet HEAD -- || echo "  tracked changes differ from HEAD." >&2
+  if [ "$(git ls-files --others --exclude-standard -z | wc -c)" -gt 0 ]; then
+    echo "  nonignored untracked files are included in the record." >&2
+  fi
+  echo "  Inspect with git status --short; verify the commit in a clean worktree if needed." >&2
+fi
 dir="$(git rev-parse --path-format=absolute --git-common-dir)/verified"
 mkdir -p "$dir/lint"
 date -u +%FT%TZ > "$dir/lint/$now"
@@ -38,4 +49,4 @@ if [ -n "$gate" ]; then
   echo "mark-verified: the gate passed on tree $now."
   exit 0
 fi
-echo "mark-verified: lint, build and unit tests passed on tree $now."
+echo "mark-verified: lint, the build and the tests that were run passed on tree $now."

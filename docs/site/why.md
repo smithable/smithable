@@ -1,6 +1,12 @@
 # Why Smithable
 
-Smithable is for two kinds of people: those who have never written code and want an app that keeps working, and developers who want to move faster without inheriting a mess. Both get the same thing: an app described in a short file, generated as ordinary code, and changed by operations that are checked, migrated and tested before they apply. Who builds it: [About Smithable](https://smithable.ai/about).
+You tell Smith, Smithable's assistant, what app you want, in your own words or by voice, or give it a website to start from, and you get a working app. You keep changing it the same way. The people who use the finished app ask it about their records in their own words, and AI assistants can work with it through MCP. Routine changes use no model and cost nothing, because the app is described in a short file and changed by operations that are checked before they apply and can be undone. And what you get is ordinary code that is yours. Who builds it: [About Smithable](https://smithable.ai/about).
+
+## Smith, Ask and assistants
+
+- **Smith** is the assistant in Studio. He presents a new app in a few sentences, asks about what a draft had to assume, shows the change you ask for in plain words and makes it when you confirm; you can talk to him instead of typing. Everyday requests are read by rules, with no model; the rest goes to a model ([getting started](start-hosted.md#change-it-in-the-browser), [on your own machine](start-local.md#a-first-app)).
+- **Ask** is the panel in the finished app where the people who use it ask about its records and have changes made, in their own words, as themselves: it may do only what their role may. Questions worded the usual way are read by rules in the app, at no cost ([Ask your app a question](ask.md)).
+- **MCP:** an app can offer its records to AI assistants such as Claude Code as tools at `/mcp`. An assistant gets a key with a role, and may do what that role may, no more ([Use your app from an AI assistant](assistants.md)).
 
 ## A supported change is protected
 
@@ -9,10 +15,10 @@ Adding a field, a page, a role or a rule is an operation, not a conversation wit
 - **Validated.** The change is checked against the whole spec before anything is written. If it does not fit, nothing is applied, and the error says why.
 - **Regenerated the same way.** The same spec always gives exactly the same code, so nothing drifts or is left half-updated.
 - **Migrated with the records kept.** The database is migrated so existing records survive. A change that would lose data, such as removing a field, says what it loses and asks first.
-- **Tested.** The app's generated tests run before the change is committed as a checkpoint.
+- **Checked, and it says what was not.** Each change counts the values of every stored column it touches, before and after; one lost that the change did not set out to remove rolls it back. Every app carries generated tests, but a change does not run them, nor the type check, unless you ask: `--verify tests` on the change, or `smithable verify --depth tests` (**Test it** in Studio) on the version you have ([what was checked](change.md#6-what-was-checked)).
 - **Reversible, within limits.** `smithable undo` takes the last change back, the development database included, and can be run again to go further back. That undo is for building. A live app's records come back from its backups (`smithable restore`), not from undo.
 
-Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change no longer fits it, the type check says so; Smithable reports the mismatch and leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check and tests to tell you when it no longer fits.
+Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change leaves it with a type that no longer fits, the type check says so when it is run; a change of behaviour under the same types it does not see. Smithable leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check, and the tests you write for it, to tell you when you run them that it no longer fits.
 
 ## Most changes cost nothing
 
@@ -44,11 +50,11 @@ Smithable is not a prompt-to-code tool that edits arbitrary code, not a programm
 
 ## Questions and answers
 
-Checked against the code on 2026-10-11. Where something is not built yet, this part says so.
+Checked against the code on 2026-12-10. Where something is not built yet, this part says so.
 
 ### How is this different from Lovable, Bolt, v0 or Replit?
 
-Those tools have a model write and rewrite the application's code from your prompts. Smithable keeps a short description of the application, `smithable.yml`, and generates the code from it. Routine changes are operations that need no model and are checked, migrated, tested and can be undone; a model is used only to turn a request in your own words into operations, and it proposes, you confirm. The result is an ordinary application a developer can read, and changes that are cheap, tested and can be undone. The reasoning and the measurements are on [Why Smithable](why.md).
+Those tools have a model write and rewrite the application's code from your prompts. Smithable keeps a short description of the application, `smithable.yml`, and generates the code from it. Routine changes are operations that need no model, are checked, migrate the records and can be undone; a model comes in where you ask for what rules cannot do, such as turning a request in your own words into operations, which it proposes and you confirm, or drafting a new app from a description or a web page (`smithable new --describe` or `--from`). The result is an ordinary application a developer can read, and changes that are cheap, checked and can be undone. The reasoning and the measurements are on [Why Smithable](why.md).
 
 ### Does my app depend on Smithable?
 
@@ -56,7 +62,15 @@ No. A generated app has no Smithable package at build time or run time; a test i
 
 ### Do I need an AI model?
 
-No. Everything in [Getting started on your own machine](start-local.md) works without one: starters, Studio, every operation, deploy, backup. A model adds three things: `smithable ask "<request>"`, which turns your words into operations, `smithable new --describe`, which drafts an app from a sentence, and `smithable new --from <url>`, which drafts one from a web page. You can run a local model with Ollama, a hosted model with your own key, or none. See [AI setup](../ai.md).
+No. Everything in [Getting started on your own machine](start-local.md) works without one: starters, Studio, every operation, deploy, backup. Smith reads everyday requests by rules, for free, and Ask in an app answers questions worded the usual way without one. A model adds the rest:
+
+- Smith's requests that no rule reads, and `smithable ask "<request>"`, which turn your words into operations;
+- Ask's answers to the questions its rules do not read, with the model the app's host gives it;
+- `smithable code` and `smithable teach`, which write your own code in `src/custom/` and a section of your own;
+- `smithable translate <language>`, a first draft of an app's texts in another of its languages;
+- `smithable new --describe`, which drafts an app from a sentence, and `smithable new --from <url>`, which drafts one from a web page.
+
+You can run a local model with Ollama, a hosted model with your own key, or none. See [AI setup](../ai.md).
 
 ### What does it cost to run?
 
@@ -78,7 +92,7 @@ On your machine, when you run Smithable yourself. On the hosted service, it is s
 
 ### What can it build today?
 
-Business applications with records, relations, formulas, status workflows, roles and access rules, custom actions, dashboards, calendars, bookings with capacity, articles with pictures and Markdown, calculators, landing pages, invitations and user management; and marketplaces, with several pictures per record, filters and sorting on lists, favorites, "my" pages that show only your own records, and contacting a record's owner. Ten [starters](starters.md) show the range: a CRM, a booking site, an invoicing app, a marketplace (Torget), a plain records app, a status page, an app for programs and assistants, a support desk fed by mail, a food truck's orders and a barbershop's appointments. Not yet: payments, which need a few lines of custom code for now. An app already mails people and calls other systems when something happens ([mail and calls out](outgoing.md)) and takes mail and calls in ([mail and calls in](incoming.md)).
+Business applications with records, relations, formulas, status workflows, roles and access rules, custom actions, dashboards with numbers and charts, calendars, bookings with capacity, one person's time and appointments that never overlap ([appointments](appointments.md)), orders, payments on the provider's own page (Stripe or Mollie), articles with pictures and Markdown, calculators, landing pages, invitations and user management; and marketplaces, with several pictures per record, filters and sorting on lists, favorites, "my" pages that show only your own records, and contacting a record's owner. Records come in from a spreadsheet, and an import can be taken back for a day ([import](import.md)); deleted records can wait in a trash; timers do things at a time ([timers](timers.md)); an app can be in other languages ([languages](language.md)); and a drafted app gets its pictures from the [image library](pictures.md). Fifteen [starters](starters.md) show the range, among them a CRM, a booking site, an invoicing app, a marketplace (Torget), a plain records app, a status page, an app for programs and assistants, a support desk fed by mail, a food truck's orders, a barbershop's appointments, a small business's own site and a product's page. An app mails people, sends browser push notifications and calls other systems when something happens ([mail and calls out](outgoing.md)), and takes mail and calls in ([mail and calls in](incoming.md)).
 
 ### Will search engines find my public pages?
 

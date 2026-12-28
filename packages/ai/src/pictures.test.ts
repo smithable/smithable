@@ -1,7 +1,7 @@
 import { validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import libraryText from "./library-samples.test.json?raw";
-import { type PictureEntry, pickPictures, words } from "./pictures.js";
+import { eligiblePictures, type PictureEntry, pickPictures, words } from "./pictures.js";
 
 const entry = (id: string, kind: string, tags: string[]): PictureEntry => ({
   id,
@@ -31,6 +31,53 @@ test("a yoga studio gets the yoga hero; a café the café hero and barista", () 
   expect(yoga.hero?.id).toBe("hero-yoga-studio");
   const cafe = pickPictures(index, { description: "Our café's menu and opening hours" });
   expect(cafe.hero?.id).toBe("hero-cafe");
+});
+
+test("a sample website hero needs a subject tag from the primary offering", () => {
+  const incidental = entry("hero-coast", "hero", ["hero", "coast", "outdoor", "repair"]);
+  const suitable = entry("hero-tyre", "hero", ["hero", "bicycle-wheel", "workshop"]);
+  const description = "A shop on the coast with gallery and outdoor items";
+  const entries = [...index, incidental, suitable];
+  expect(pickPictures(entries, { description }).hero?.id).toBe("hero-coast");
+  expect(pickPictures(entries, { description, heroSubject: "Bicycle repair" }).hero?.id).toBe(
+    "hero-tyre",
+  );
+  expect(
+    pickPictures([...index, incidental], { description, heroSubject: "Bicycle repair" }).hero,
+  ).toBeUndefined();
+  expect(pickPictures([incidental], { description, heroSubject: "" }).hero).toBeUndefined();
+});
+
+test("a general word is no subject: driving lessons get the road, music lessons the music room (T3784)", () => {
+  const heroes = [
+    entry("hero-music", "hero", ["hero", "music", "piano", "lesson", "class", "course"]),
+    entry("open-road", "hero", ["hero", "road", "driving", "outdoor"]),
+    entry("logo-cap", "logo", ["logo", "lesson", "course"]),
+  ];
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Club }\nmodels: { Event: { fields: { music: string! } } }\npages: { events: { crud: Event } }\n",
+  });
+  // A build from a website gives its offering; any other app its description.
+  for (const site of [false, true]) {
+    const pick = (description: string, from = heroes) =>
+      pickPictures(from, { description, ir, ...(site ? { heroSubject: description } : {}) });
+    for (const what of ["lessons", "courses", "classes", "lesson booking, class and course"]) {
+      expect(pick(`Driving ${what}`).hero?.id, what).toBe("open-road");
+      expect(pick(`Music ${what}`).hero?.id, what).toBe("hero-music");
+      // With the general word alone, the page's plain hero: no music room for swimming.
+      expect(pick(`Swimming ${what}`).hero, what).toBeUndefined();
+    }
+    // Nor by a tag that holds it, where the rest is only a field of the app.
+    const room = entry("hero-room", "hero", ["hero", "music-lesson"]);
+    expect(pick("Swimming lessons", [room]).hero).toBeUndefined();
+    expect(pick("Music lessons", [room]).hero?.id).toBe("hero-room");
+    const art = entry("hero-art", "hero", ["hero", "art-class"]);
+    expect(pick("Art classes", [art]).hero?.id).toBe("hero-art");
+    expect(pick("Dance classes", [art]).hero).toBeUndefined();
+    // A mark for lessons fits any of them.
+    expect(pick("Driving lessons").logo?.id).toBe("logo-cap");
+  }
 });
 
 test("a sample the library marks fit for a hero may be the hero", () => {
@@ -110,16 +157,24 @@ pages:
     ir: pictured,
   });
   expect(items.models.Item?.map((s) => s.id)).toEqual(["bike-red", "sofa-grey"]);
+  // Fewer fit than the slots: a reload still turns them, so each slot shows another (T2344).
+  const turned = pickPictures(index, {
+    description: "a site where people sell things",
+    ir: pictured,
+    seed: 1,
+  });
+  expect(turned.models.Item?.map((s) => s.id)).toEqual(["sofa-grey", "bike-red"]);
 });
 
-test("nothing fits: the calm abstract hero and no samples, deterministically", () => {
+test("nothing fits: no hero and no samples, deterministically (T3238)", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: "smithable: 0.1\napp: { name: Filings }\nmodels:\n  Filing:\n    fields: { title: string!, scan: picture }\npages:\n  filings: { crud: Filing }\n",
   }).ir;
   const a = pickPictures(index, { description: "Quarterly compliance filings", ir });
   const b = pickPictures(index, { description: "Quarterly compliance filings", ir });
-  expect(a.hero?.id).toBe("hero-abstract-calm");
+  expect(a.hero).toBeUndefined();
+  expect(a.misses.hero).toBe(true);
   expect(a.models).toEqual({ Filing: [] });
   expect(a.misses.models).toEqual(["Filing"]);
   expect(a).toEqual(b);
@@ -138,6 +193,22 @@ const app = (spec: string, content?: string) => {
     : undefined;
   return { ir, ...(texts ? { content: texts } : {}) };
 };
+
+test("a picture two models get through different tags says both reasons, in either order (T2353)", () => {
+  const quay = entry("quay-lunch", "sample", ["sample", "canoe", "lantern", "harbour", "indoor"]);
+  const models = [
+    "  Trip:\n    description: A day in a canoe\n    fields: { name: string!, photo: picture }",
+    "  Evening:\n    description: Dinner by lantern\n    fields: { name: string!, photo: picture }",
+  ];
+  for (const order of [models, [...models].reverse()]) {
+    const { ir } = app(
+      `smithable: 0.1\napp: { name: Nordvik }\nmodels:\n${order.join("\n")}\npages:\n  trips: { crud: Trip }\n`,
+    );
+    const picked = pickPictures([quay], { description: "Outings for guests", ir });
+    expect(picked.models).toEqual({ Trip: [quay], Evening: [quay] });
+    expect(picked.why).toEqual({ "quay-lunch": ["canoe", "lantern"] });
+  }
+});
 
 test("each model's samples follow its own subject: dishes for a bistro, nothing off topic for a padel club", () => {
   // The bistro: "book a table" and "cooking classes" in the description drew books and a yoga class.
@@ -214,11 +285,10 @@ test("a starter's tag and a model's name do not make a subject; what the person 
     pickPictures(heroes, { description: "Bokning för min frisörsalong, a hair salon", ir: booking })
       .hero?.id,
   ).toBe("hero-salon");
-  // Nothing the description says fits: the calm one, not the starter's.
+  // Nothing the description says fits: none, not the starter's and not a calm stand-in.
   expect(
-    pickPictures(heroes, { description: "Appointments for my dental practice", ir: booking }).hero
-      ?.id,
-  ).toBe("hero-abstract-calm");
+    pickPictures(heroes, { description: "Appointments for my dental practice", ir: booking }).hero,
+  ).toBeUndefined();
   // "A tool library … tools" is about tools.
   expect(
     pickPictures(heroes, {
@@ -270,8 +340,8 @@ test("among heroes that fit as well, the description and the app's name choose: 
   expect(pickPictures(plural, { description: "Lend a tool to a neighbor" }).hero?.id).toBe(
     "hero-shed",
   );
-  // Nothing fits: the calm abstract one, under the name its remake has.
-  expect(pick("Quarterly compliance filings", "Alpha")).toBe("hero-abstract-calm-b");
+  // Nothing fits: none, whatever an entry is called or tagged.
+  expect(pick("Quarterly compliance filings", "Alpha")).toBeUndefined();
 });
 
 const marks: PictureEntry[] = [
@@ -328,5 +398,52 @@ test("says what no picture fitted", () => {
   expect(fits.misses).toEqual({ hero: false, logo: false, models: [] });
   const none = pickPictures(library, { description: "Quarterly compliance filings" });
   expect(none.misses).toMatchObject({ hero: true, logo: true });
-  expect(none.hero?.id).toBe("hero-abstract-calm");
+  expect(none.hero).toBeUndefined();
+});
+
+test("each pick says which of its tags the app's words said (T2340)", () => {
+  const yoga = pickPictures(index, {
+    description: "A yoga studio in Mariehamn with a class schedule",
+  });
+  expect(yoga.why?.["hero-yoga-studio"]).toEqual(["yoga", "studio"]);
+});
+
+test("a reload's seed steps to another picture that fits; none or 0 picks as before (T2344)", () => {
+  const description = "A yoga studio in Mariehamn with a class schedule";
+  const first = pickPictures(index, { description });
+  expect(pickPictures(index, { description, seed: 0 })).toEqual(first);
+  // The yoga hero fits best alone: a reload steps through the other heroes, then back round.
+  const seen = [1, 2, 3].map((seed) => pickPictures(index, { description, seed }).hero?.id);
+  expect(seen[0]).not.toBe(first.hero?.id);
+  expect(new Set(seen).size).toBe(3);
+  expect(pickPictures(index, { description, seed: 1 })).toEqual(
+    pickPictures(index, { description, seed: 1 }),
+  );
+});
+
+test("a reload passes the tied best heroes, then reaches the others that fit (T2390)", () => {
+  const tied = [
+    entry("hero-yoga-a", "hero", ["yoga", "studio"]),
+    entry("hero-yoga-b", "hero", ["yoga", "studio"]),
+    entry("hero-yoga-class", "hero", ["yoga"]),
+  ];
+  const description = "A yoga studio";
+  const seen = [0, 1, 2, 3].map((seed) => pickPictures(tied, { description, seed }).hero?.id);
+  // Whichever tied one comes first, the other tied one is next, before the lower-ranked one.
+  expect(new Set(seen.slice(0, 2))).toEqual(new Set(["hero-yoga-a", "hero-yoga-b"]));
+  expect(seen[2]).toBe("hero-yoga-class");
+  expect(seen[3]).toBe(seen[0]);
+});
+
+test("hero eligibility includes both tied choices before the draw, never an unrelated subject", () => {
+  const a = entry("a", "hero", ["canoe"]);
+  const b = entry("b", "hero", ["canoe"]);
+  const index = [a, b, entry("c", "hero", ["clock"])];
+  const options = { description: "Canoe rentals" };
+  const eligible = eligiblePictures(index, options).heroes.good;
+  expect(eligible.map((e) => e.id).sort()).toEqual(["a", "b"]);
+  const first = pickPictures(index, options).hero;
+  expect(eligible).toContain(first);
+  expect(pickPictures(index, options).hero).toBe(first);
+  expect(eligiblePictures(index, { description: "Kayaks" }).heroes.good).toEqual([]);
 });

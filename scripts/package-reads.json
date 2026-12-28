@@ -1,0 +1,9 @@
+[
+  {
+    "name": "nodemailer",
+    "from": "10.6.11",
+    "version": "11.4.1",
+    "integrity": "sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==",
+    "task": "T5792"
+  }
+]

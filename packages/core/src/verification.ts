@@ -1,10 +1,14 @@
 import { modelAccess, pageAccess } from "./access.js";
-import type { OperationResult, ProjectFiles } from "./apply.js";
+import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
-import type { SpecIR } from "./ir.js";
+import { conditionText, wantedValues } from "./condition.js";
+import type { Condition, SpecIR } from "./ir.js";
+import type { KeptResult } from "./kept-check.js";
+import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
-import type { Effect, OperationArgs } from "./operation.js";
-import { validateSpec } from "./spec.js";
+import type { Effect } from "./operation.js";
+import { carriesChanged } from "./sections/outgoing.js";
+import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
  * What a change will do and what was verified (docs/design/change-verified.md): one object, read
@@ -17,8 +21,11 @@ export type CheckId =
   | "generate"
   | "migrate"
   | "data"
+  | "surface"
+  | "dependencies"
   | "typecheck"
   | "tests"
+  | "kept"
   | "browser"
   | "outside";
 export type CheckKind = "deterministic" | "unit" | "end-to-end";
@@ -34,17 +41,29 @@ export interface Check {
   reason?: string;
   /** When it ran (ISO time); a check that did not run has none. */
   at?: string;
-  evidence?: { ran?: number; failed?: number; log?: string };
+  evidence?: {
+    ran?: number;
+    failed?: number;
+    log?: string;
+    /** `kept`: each rule with its own state (keep-checking.md §5). */
+    rules?: KeptResult[];
+  };
 }
 
 export interface Consequence {
-  about: "records" | "access" | "custom-code" | "outside" | "media";
+  about: "records" | "access" | "custom-code" | "outside" | "media" | "kept";
   /** "4 of 31 orders lose their discount code". */
   says: string;
   undo: "full" | "data-snapshot" | "none";
   /** What it is about, for a reader that acts on it (sampleusers): a model, a field of it. */
   model?: string;
   field?: string;
+  /** The kept rule it is about (docs/design/keep-checking.md §6). */
+  rule?: string;
+  /** It lets visitors read records they did not: the change asks before it is applied, like a loss. */
+  asks?: true;
+  /** A new field's default in the records there are: its text holds that value. */
+  fills?: true;
 }
 
 export interface Changed {
@@ -73,22 +92,54 @@ export const CHECKS: readonly { id: CheckId; kind: CheckKind }[] = [
   { id: "generate", kind: "deterministic" },
   { id: "migrate", kind: "deterministic" },
   { id: "data", kind: "deterministic" },
+  // The app's own code on the approved surface (custom-code-surface.md §4).
+  { id: "surface", kind: "deterministic" },
+  { id: "dependencies", kind: "deterministic" },
   { id: "typecheck", kind: "deterministic" },
   { id: "tests", kind: "unit" },
+  { id: "kept", kind: "unit" },
   { id: "browser", kind: "end-to-end" },
   { id: "outside", kind: "deterministic" },
 ];
 
-/** The checks a depth runs; each depth includes the one before (§3.3). */
+/**
+ * The checks a depth runs; each depth includes the one before (§3.3). `kept` is depth `change`'s and
+ * the one filled in after the answer: it runs in the background once the change is committed.
+ */
 export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
-  change: ["spec", "generate", "migrate", "data", "outside"],
-  tests: ["spec", "generate", "migrate", "data", "outside", "typecheck", "tests"],
-  browser: ["spec", "generate", "migrate", "data", "outside", "typecheck", "tests", "browser"],
+  change: ["spec", "generate", "migrate", "data", "kept", "outside"],
+  tests: [
+    "spec",
+    "generate",
+    "migrate",
+    "data",
+    "kept",
+    "outside",
+    "surface",
+    "dependencies",
+    "typecheck",
+    "tests",
+  ],
+  browser: [
+    "spec",
+    "generate",
+    "migrate",
+    "data",
+    "kept",
+    "outside",
+    "surface",
+    "dependencies",
+    "typecheck",
+    "tests",
+    "browser",
+  ],
 };
 
 export const DEPTHS: readonly Depth[] = ["change", "tests", "browser"];
 
 const DEEPER: Partial<Record<CheckId, Depth>> = {
+  surface: "tests",
+  dependencies: "tests",
   typecheck: "tests",
   tests: "tests",
   browser: "browser",
@@ -134,7 +185,9 @@ export function unverified(
 
 /**
  * Sets a check's state. A check that fails makes every later check not run, with it as the
- * reason (§2.2); `at` is the time it ran, and a check that did not run keeps none.
+ * reason (§2.2); `at` is the time it ran, and a check that did not run keeps none. The kept rules
+ * stand apart: only a change that was not committed blocks them, and they block nothing. Nor does
+ * `surface`: code that takes what it may not is still type-checked and tested.
  */
 export function setCheck(
   v: Verification,
@@ -155,9 +208,11 @@ export function setCheck(
     ...(ran ? { at: more.at ?? new Date().toISOString() } : {}),
     ...(more.evidence ? { evidence: more.evidence } : {}),
   };
-  if (state === "failed")
+  if (state === "failed" && id !== "kept" && id !== "surface")
     for (let i = index + 1; i < v.checks.length; i++) {
       const later = v.checks[i] as Check;
+      if (later.id === "kept" && (AFTER_COMMIT.includes(id) || later.state === "not-configured"))
+        continue;
       // What the change touches outside the app is read from the files before Apply: kept.
       if (later.id === "outside" && (later.state !== "not-run" || later.says !== "Not run."))
         continue;
@@ -171,6 +226,13 @@ export function setCheck(
     }
   return v;
 }
+
+/** An app without a kept rule: the check has nothing to do, whatever becomes of the change. */
+export const noKeptRule = (v: Verification): Verification =>
+  setCheck(v, "kept", "not-configured", "The app has no rule you asked to keep checked.");
+
+/** What runs on the committed change, and so does not keep the kept rules from being tried. */
+const AFTER_COMMIT: readonly CheckId[] = ["dependencies", "typecheck", "tests"];
 
 export function checkOf(v: Verification, id: CheckId): Check {
   return v.checks.find((c) => c.id === id) as Check;
@@ -248,6 +310,7 @@ export function verificationBefore(
   },
 ): Verification {
   const v = unverified(context.base, context.environment, context.depth);
+  if (files.kept === undefined && !(result.ok && result.files.kept !== undefined)) noKeptRule(v);
   if (!result.ok)
     return setCheck(v, "spec", "failed", result.message, {
       reason: result.diagnostics.length
@@ -259,10 +322,21 @@ export function verificationBefore(
   if (!before || !after) return v;
   v.changed = changedBy(before.ir, after.ir, result.effects);
   v.consequences = [
+    ...newFor(before, after).map((says) => ({
+      about: "access" as const,
+      says,
+      undo: "full" as const,
+    })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
+    ...publicConsequences(before, after, result.effects),
+    ...keptConsequences(
+      { ...before, text: files.kept },
+      { ...after, text: result.files.kept },
+      namesAfter(result.effects),
+    ),
     ...customConsequences(v.changed, result.effects, context.custom),
-    ...outsideConsequences(before.ir, after.ir),
+    ...outsideConsequences(before.ir, after.ir, result.effects),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
     // names it (media-storage.md §2), since the person's Apply is that confirmation.
     ...(result.lostMedia ?? []).map((slot) => ({
@@ -280,17 +354,30 @@ export function verificationBefore(
   return v;
 }
 
-function specOf(files: ProjectFiles): { ir: SpecIR; auth?: AuthIR } | undefined {
-  const ir = validateSpec(
-    { path: "smithable.yml", text: files.spec },
-    files.plugins ? { plugins: files.plugins } : {},
-  ).ir;
+/** An app's files as read: its spec, its access and what the validator warns about visitors. */
+interface Read {
+  ir: SpecIR;
+  auth?: AuthIR;
+  visitors: string[];
+}
+
+function specOf(files: ProjectFiles): Read | undefined {
+  const ir = specBefore(files, files.plugins ? { plugins: files.plugins } : {})?.ir;
   if (!ir) return undefined;
-  const auth =
-    files.auth === undefined
-      ? undefined
-      : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
-  return { ir, ...(auth ? { auth } : {}) };
+  if (files.auth === undefined) return { ir, visitors: [] };
+  const { auth, diagnostics } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
+  return auth
+    ? { ir, auth, visitors: visitorWarnings(ir, auth, diagnostics).map((w) => w.says) }
+    : { ir, visitors: [] };
+}
+
+const newFor = (before: Read, after: Read) =>
+  after.visitors.filter((says) => !before.visitors.includes(says));
+
+/** What the validator warns about visitors after a change and did not before it (T4654). */
+export function newVisitorWarnings(before: ProjectFiles, after: ProjectFiles): string[] {
+  const [was, is] = [specOf(before), specOf(after)];
+  return was && is ? newFor(was, is) : [];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -303,15 +390,17 @@ function differing<T>(
   renamed: Map<string, string> = new Map(),
 ): string[] {
   const out = new Set<string>();
+  const byName = new Map<string, T>();
+  for (const a of after) if (!byName.has(name(a))) byName.set(name(a), a);
+  const kept = new Set<string>();
   for (const item of before) {
     const now = renamed.get(name(item)) ?? name(item);
-    const match = after.find((a) => name(a) === now);
+    kept.add(now);
+    const match = byName.get(now);
     if (!match) out.add(name(item));
     else if (now !== name(item) || !same({ ...item, name: now }, match)) out.add(now);
   }
-  for (const item of after)
-    if (![...before.map((b) => renamed.get(name(b)) ?? name(b))].includes(name(item)))
-      out.add(name(item));
+  for (const item of after) if (!kept.has(name(item))) out.add(name(item));
   return [...out].sort();
 }
 
@@ -322,6 +411,9 @@ export function changedBy(before: SpecIR, after: SpecIR, effects: Effect[] = [])
   );
   const pages = new Map(
     effects.flatMap((e) => (e.kind === "rename-page" ? [[e.from, e.to] as const] : [])),
+  );
+  const actions = new Map(
+    effects.flatMap((e) => (e.kind === "rename-action" ? [[e.from, e.to] as const] : [])),
   );
   const fieldRenames = new Map(
     effects.flatMap((e) =>
@@ -355,7 +447,7 @@ export function changedBy(before: SpecIR, after: SpecIR, effects: Effect[] = [])
       (p) => p.name,
       pages,
     ),
-    actions: differing(before.actions, after.actions, (a) => a.name),
+    actions: differing(before.actions, after.actions, (a) => a.name, actions),
   };
 }
 
@@ -388,12 +480,23 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
       });
     else if (e.kind === "change-field") {
       const moved = Object.entries(e.renamed ?? {});
+      const [was, now] = [before, after].map(
+        (ir) =>
+          ir.models.find((m) => m.name === e.model)?.fields.find((f) => f.name === e.field)?.type,
+      );
+      // Its choices in another order, or with one more: every record keeps its value.
+      const kept =
+        was?.kind === "choice" &&
+        now?.kind === "choice" &&
+        was.values.every((value) => now.values.includes(value));
       out.push({
         about: "records",
         says: moved.length
           ? `${e.model}.${e.field}: ${moved.map(([from, to]) => (to ? `${from} becomes ${to}` : `${from} is emptied`)).join(", ")}.`
-          : `${e.model}.${e.field} changes; values that do not fit are lost.`,
-        undo: "data-snapshot",
+          : kept
+            ? `${e.model}.${e.field} changes; every record keeps its value.`
+            : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
+        undo: kept ? "full" : "data-snapshot",
         model: e.model,
         field: e.field,
       });
@@ -424,6 +527,7 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
           undo: "full",
           model: model.name,
           field: field.name,
+          fills: true,
         });
   }
   return out;
@@ -475,6 +579,132 @@ function accessConsequences(
   return out;
 }
 
+/** A condition in one form, however its values and fields are ordered. */
+const conditionKey = (where: Condition) =>
+  JSON.stringify(
+    Object.entries(where)
+      .map(([k, v]) => [k, typeof v === "boolean" ? v : [...wantedValues(v)].sort()] as const)
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+
+/**
+ * Which records of a kind visitors read, where they read some before and after (§4): the condition
+ * changed, or it is the same and records were given a value it fits. What opens records asks.
+ */
+function publicConsequences(
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): Consequence[] {
+  const { auth: old } = before;
+  const { auth } = after;
+  if (!old || !auth) return [];
+  const names = namesAfter(effects);
+  return before.ir.models.flatMap((m) => {
+    const name = names.model(m.name);
+    const model = after.ir.models.find((x) => x.name === name);
+    const was = modelAccess(m, old).read;
+    const now = model && modelAccess(model, auth).read;
+    if (!was.public || !now?.public) return [];
+    const line = (
+      says: string,
+      opens: boolean,
+      undo: Consequence["undo"] = "full",
+    ): Consequence => ({
+      about: "access",
+      says,
+      undo,
+      model: name,
+      ...(opens ? { asks: true } : {}),
+    });
+    if (!was.where)
+      return now.where
+        ? [
+            line(
+              `Visitors can now read ${name} records only where ${conditionText(now.where)}, no longer every one.`,
+              false,
+            ),
+          ]
+        : [];
+    if (!now.where)
+      return [
+        line(
+          `Visitors can now read every ${name} record, not only where ${conditionText(was.where)}.`,
+          true,
+        ),
+      ];
+    const { where, given } = followedPublic(m.name, was.where, effects);
+    return [
+      ...(conditionKey(was.where) === conditionKey(now.where)
+        ? []
+        : [
+            line(
+              `Visitors now read ${name} records where ${conditionText(now.where)}, no longer where ${conditionText(was.where)}.`,
+              !within(now.where, where),
+            ),
+          ]),
+      // Given another value, the records get their own back from the database's copy.
+      ...Object.entries(given).map(([field, values]) =>
+        line(
+          `Visitors can now read the ${name} records whose ${field} was ${values.join(" or ")}.`,
+          true,
+          "data-snapshot",
+        ),
+      ),
+    ];
+  });
+}
+
+/** What a change opens to visitors within a kind of record they already read, in words: it asks. */
+export const opensRecords = (
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): string[] => publicConsequences(before, after, effects).flatMap((c) => (c.asks ? [c.says] : []));
+
+/** Whether every record that fits `now` fitted `was` too: it asks as much of each field, or more. */
+const within = (now: Condition, was: Condition) =>
+  Object.entries(was).every(([field, wanted]) => {
+    const asked = now[field];
+    if (typeof wanted === "boolean" || typeof asked === "boolean") return asked === wanted;
+    const values = wantedValues(asked);
+    return values.length > 0 && values.every((v) => wantedValues(wanted).includes(v));
+  });
+
+/**
+ * The public condition `where` in the names and values the records have after a change, and by
+ * field the values whose records the change gives a value it names.
+ */
+function followedPublic(
+  model: string,
+  where: Condition,
+  effects: Effect[],
+): { where: Condition; given: Record<string, string[]> } {
+  const followed: Condition = {};
+  const out: Record<string, string[]> = {};
+  for (const [key, wanted] of Object.entries(where)) {
+    let [on, field, values] = [model, key, wantedValues(wanted)];
+    const given: string[] = [];
+    for (const e of effects) {
+      if (e.kind === "rename-model" && e.from === on) on = e.to;
+      else if (e.kind === "rename-field" && e.model === on && e.from === field) field = e.to;
+      else if (e.kind === "change-field" && e.model === on && e.field === field && e.renamed) {
+        const { renamed } = e;
+        const next = values.map((v) => renamed[v] || v);
+        given.push(
+          ...Object.keys(renamed).filter(
+            (v) => !values.includes(v) && next.includes(renamed[v] as string),
+          ),
+        );
+        values = next;
+      }
+    }
+    followed[field] = typeof wanted === "boolean" ? wanted : values;
+    if (given.length) out[field] = given;
+  }
+  return { where: followed, given: out };
+}
+
 /** The custom files that use what changes (§4), named by the host's index. */
 function customConsequences(
   changed: Changed,
@@ -483,13 +713,10 @@ function customConsequences(
 ): Consequence[] {
   if (!custom) return [];
   // Looked up by the names before the change: custom code still uses the old ones.
-  const old = (kind: "model" | "page", name: string) =>
-    effects.find(
-      (e) =>
-        (e.kind === "rename-model" || e.kind === "rename-page") &&
-        e.kind === `rename-${kind}` &&
-        e.to === name,
-    ) as { from: string } | undefined;
+  const old = (kind: "model" | "page" | "action", name: string) =>
+    effects.find((e) => e.kind === `rename-${kind}` && "to" in e && e.to === name) as
+      | { from: string }
+      | undefined;
   const fieldOld = (name: string) => {
     const [model, field] = name.split(".") as [string, string];
     const e = effects.find(
@@ -501,9 +728,11 @@ function customConsequences(
     ...changed.models.map((m) => `model:${old("model", m)?.from ?? m}`),
     ...changed.fields.map((f) => `field:${fieldOld(f)}`),
     ...changed.pages.map((p) => `page:${old("page", p)?.from ?? p}`),
-    ...changed.actions.map((a) => `action:${a}`),
+    ...changed.actions.map((a) => `action:${old("action", a)?.from ?? a}`),
   ];
-  const files = [...new Set(concepts.flatMap(custom))].sort();
+  // What goes or moves with its action is not left to update.
+  const taken = new Set(effects.flatMap((e) => ("code" in e ? (e.code ?? []) : [])));
+  const files = [...new Set(concepts.flatMap(custom))].filter((f) => !taken.has(f)).sort();
   return files.map((file) => ({
     about: "custom-code" as const,
     says: `${file} uses what changes and may need updating.`,
@@ -511,66 +740,27 @@ function customConsequences(
   }));
 }
 
-/** Mail, calls and timers that change (§4): undo cannot take back what already went out. */
-function outsideConsequences(before: SpecIR, after: SpecIR): Consequence[] {
+/**
+ * Mail, calls and timers that change, and what a mail or a call carries when the change is to the
+ * record's fields alone (§4): undo cannot take back what already went out.
+ */
+function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): Consequence[] {
   const lists = [
     ["Outgoing", before.outgoing, after.outgoing],
     ["Incoming", before.incoming, after.incoming],
     ["Timer", before.timers, after.timers],
   ] as const;
-  return lists.flatMap(([label, was, now]) =>
+  const touched = lists.flatMap(([label, was, now]) =>
     differing<{ name: string }>([...was], [...now], (x) => x.name).map((name) => ({
       about: "outside" as const,
       says: `${label} ${name} changes what the app sends, answers or runs on a clock.`,
       undo: "none" as const,
     })),
   );
-}
-
-/**
- * A plan tied to its base (§4.1): the revision it was made against and a hash of its operation
- * list. The host refuses an Apply whose base moved; a different hash means the plan was edited.
- */
-export interface PlanBase {
-  base: string;
-  operations: string;
-}
-
-export function planBase(base: string, steps: { op: string; args: OperationArgs }[]): PlanBase {
-  return { base, operations: operationsHash(steps) };
-}
-
-/** Why a plan no longer fits the project, or undefined when it does. */
-export function planMoved(
-  plan: PlanBase,
-  now: { base: string; steps: { op: string; args: OperationArgs }[] },
-): "base" | "operations" | undefined {
-  if (plan.base !== now.base) return "base";
-  if (plan.operations !== operationsHash(now.steps)) return "operations";
-  return undefined;
-}
-
-/** A short, stable hash of an operation list: its canonical JSON, FNV-1a twice for 64 bits. */
-export function operationsHash(steps: { op: string; args: OperationArgs }[]): string {
-  const text = JSON.stringify(canonical(steps));
-  const fnv = (seed: number) => {
-    let h = seed;
-    for (let i = 0; i < text.length; i++) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h.toString(16).padStart(8, "0");
-  };
-  return fnv(0x811c9dc5) + fnv(0x01000193);
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-    );
-  return value;
+  const carried = carriesChanged(before, after, effects).map((c) => ({
+    about: "outside" as const,
+    undo: "none" as const,
+    ...c,
+  }));
+  return [...touched, ...carried];
 }

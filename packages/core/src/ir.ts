@@ -27,6 +27,8 @@ export interface SpecIR {
   queries: QueryIR[];
   pages: PageIR[];
   navigation: MenuIR[];
+  /** The public site's menu: its groups, and `main` for the links that stand alone; unsaid, flat. */
+  siteNavigation?: MenuIR[];
   /** The values of plugin sections, by key (ARCHITECTURE §5.1). */
   extensions?: Record<string, unknown>;
 }
@@ -133,6 +135,11 @@ export interface ModelIR extends SemanticText {
    */
   trash?: boolean;
   /**
+   * Each record may have a time to appear and a time to go; outside them only those who may change
+   * it see it (docs/design/show-window.md).
+   */
+  window?: boolean;
+  /**
    * The picture and file fields whose uploads wait for a reviewer before others see them
    * (docs/design/file-review.md), `all` already read as every such field. A required one holds
    * the record; an optional one only the file.
@@ -157,6 +164,8 @@ export interface CapacityIR {
   closes?: DeadlineIR;
   /** Until when a record's owner may delete it; roles that delete everyone's pass. */
   cancelUntil?: DeadlineIR;
+  /** From `cancelUntil` on, the owner's own changes that give up the counted place are closed too. */
+  closesChanges?: true;
 }
 
 /** A deadline: a date-time field of the referenced record ("session.startsAt"), as it is or a period before it. */
@@ -187,6 +196,8 @@ export interface OccupiesIR {
   while?: Condition;
   /** How long before the start the record's owner may cancel it, written "12h" (30m, 2d). */
   cancelUntil?: string;
+  /** From `cancelUntil` on, the owner's own changes that move or release the time are closed too. */
+  closesChanges?: true;
   /** The owner's Cancel: the choice field it sets and the value, outside `while`. */
   cancel?: { field: string; to: string };
 }
@@ -214,6 +225,7 @@ export const SCALAR_TYPES = [
   "pictures",
   "file",
   "files",
+  "sound",
 ] as const;
 
 export type ScalarType = (typeof SCALAR_TYPES)[number];
@@ -344,6 +356,11 @@ export interface FieldIR extends SemanticText {
    */
   byApp?: true;
   /**
+   * `by: person`: the person who adds the record picks it, said outright, so a choice others
+   * read is not handed to the app on a model visitors may create (T2459).
+   */
+  byPerson?: true;
+  /**
    * `sequence: true` on an `int!`: the app gives each new record the next number from the
    * field's counter, never one given before (an order's, an invoice's); never entered, so it is
    * also `byApp`, and unique (orders.md §4).
@@ -352,6 +369,8 @@ export interface FieldIR extends SemanticText {
   /**
    * `locked`: read-only while the record fits the condition (as it is before the change), and
    * after it is made for `true`; an action's `set` may still change it (record-rules.md §2).
+   * On a list, always a condition: while the record fits it, no record is added to the list,
+   * changed, moved or deleted (closed-lines.md; `closedLists`).
    */
   locked?: true | Condition;
   /** `required: <condition>`: must have a value while the record fits it (record-rules.md §3). */
@@ -413,6 +432,10 @@ export interface PageIR extends SemanticText {
         hours?: Hours;
         /** Minutes from now to the earliest time a customer may want the order. */
         lead?: number;
+        /** The date-and-time field of `ask` that is when the order is wanted: held to `lead` and `hours`. */
+        wanted?: string;
+        /** from's choice field the page shows its records under, if it has one. */
+        group?: string;
         /** from's price (its one money field) and, if it has one, its yes/no field `available`. */
         price: string;
         available?: string;
@@ -465,7 +488,7 @@ export interface PageIR extends SemanticText {
   favorites?: "all" | "only";
   /** A dashboard's clock (reports.md §2.4): the date field of each model its tiles count. */
   period?: Record<string, string>;
-  /** false: the list offers no Export CSV (the API's CSV, for a key, stays). */
+  /** false: the list offers no Export CSV (the API's CSV, for a key, stays); one shown as cards never does. */
   export?: false;
   /**
    * Who the list offers Import to (access.ts importOffer): true everyone who may create one, false
@@ -474,8 +497,8 @@ export interface PageIR extends SemanticText {
   import?: boolean;
   /** The page lists only the viewer's own records (my items, my orders); it needs sign-in. */
   mine?: true;
-  /** A "contact" block on the record page that mails the record's owner, or the user a field of the model names; `keep` names a model a copy of each message is stored in, and `link` its reference to this page's model, which the server fills from the record. */
-  contact?: { to: string; keep?: string; link?: string };
+  /** A "contact" block on the record page that mails the record's owner, or the user a field of the model names; `keep` names a model a copy of each message is stored in (alone, without `to`, nobody is mailed here: the app's own `outgoing` entry tells whom it says), and `link` its reference to this page's model, which the server fills from the record. */
+  contact?: { to?: string; keep?: string; link?: string };
   /** A crud page's record as a document (record-documents.md §4): each block names its fields. */
   document?: DocumentIR;
 }
@@ -529,6 +552,7 @@ export const SECTION_KINDS = [
   "custom",
   "text",
   "mediaText",
+  "chart",
 ] as const;
 /** A part of a page: the landing page's kinds, a text (heading and paragraphs) and a custom one. */
 export type SectionKind = (typeof SECTION_KINDS)[number];
@@ -555,8 +579,14 @@ export interface PageSection {
   pictures?: "work";
   /** The page a hero's or call to action's button opens. */
   button?: string;
+  /** The section of that page the button leads to (`button: { section: contact }`); its top when not said. */
+  buttonSection?: string;
+  /** A hero explicitly set to have no first button. */
+  hideButton?: true;
   /** The page a hero's second button (an outline one beside the first) opens; none when not given. */
   secondButton?: string;
+  /** The section of that page the second button leads to. */
+  secondButtonSection?: string;
   /** A hero's shortcuts: up to four pages, shown as round icons over its lower edge. */
   shortcuts?: string[];
   /** A records section shows this model's records as cards. */
@@ -574,6 +604,8 @@ export interface PageSection {
   calculator?: CalculatorIR;
   /** A section of your own: the component in src/custom/sections/ (calculator.md §4). */
   component?: string;
+  /** A chart section's chart: a dashboard chart's measure, "by" and view, over readable rows. */
+  chart?: DashboardItem;
 }
 /** The sections of a landing page: the same as any page's. */
 export type LandingSection = PageSection;
@@ -601,6 +633,16 @@ export interface DashboardItem {
   by?: string;
   /** For a date `by`: the span of each bar; month unless said. */
   period?: ChartPeriod;
+  /**
+   * How a chart is drawn: bars unless said, a line over dates, a pie or donut over a choice, or
+   * bars split by `series`, side by side or stacked.
+   */
+  view?: Exclude<ChartView, "bar">;
+  /**
+   * groupedBar and stackedBar: a second choice field of the model itself, stored, of five values
+   * at most, that splits each bar (docs/design/dashboard-and-section-charts.md).
+   */
+  series?: string;
   /** For a choice `by`: the choice field, on this model or on the model `reference` points to. */
   choice?: { model: string; field: string; reference?: string };
   limit?: number;
@@ -618,6 +660,9 @@ export const DUE_WITHIN = { amount: 7, unit: "day" } as const;
 
 /** The span of a chart's bars: eight weeks (from Monday), six months, four quarters or three years. */
 export type ChartPeriod = "week" | "month" | "quarter" | "year";
+
+/** How a chart draws its numbers (docs/design/dashboard-and-section-charts.md). */
+export type ChartView = "bar" | "line" | "pie" | "donut" | "groupedBar" | "stackedBar";
 
 /**
  * A custom query: records of a model chosen or ordered by code in src/custom/queries/, e.g.
@@ -649,7 +694,7 @@ export interface CustomActionIR extends ActionBase {
   /**
    * The code's contract (docs/design/intents.md §6): the models it reads, and the models, or
    * fields of them, it writes. The generated server function hands the code data functions for
-   * those alone, a fence; Studio says it in words.
+   * those alone, and what it writes is held when it runs too; Studio says it in words.
    */
   touches?: { reads: string[]; writes: { model: string; fields?: string[] }[] };
   /** The outgoing entries the code may fire. */
@@ -914,6 +959,8 @@ export interface OutgoingIR {
   empty?: "skip" | "send";
   /** How many days a `{view}` link opens, from the send (record-documents.md §5); 60 unsaid. */
   viewDays?: number;
+  /** The record's email field a reply to the mail goes to; unsaid, the app's own address. */
+  replyTo?: string;
 }
 
 /**
@@ -1039,34 +1086,87 @@ export function conditionFits(
   return f.type.kind === "scalar" && f.type.name === "bool" && typeof wanted === "boolean";
 }
 
+/** A field that holds an amount of money. */
+export const isMoney = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "money";
+
+/**
+ * The field that names a record: the one the model's `namedBy` says; else, by the fields' types
+ * and order (docs/design/inference.md), its first short text, else its first long text (a
+ * message: its words), which the app cuts to its first line (the kit's titleOf); else its number.
+ * Never a field's name: what a field is called says nothing to the engine.
+ */
+export function titleField(model: ModelIR): string {
+  if (model.namedBy) return model.namedBy;
+  return titleFieldByRule(model);
+}
+
+/** The title rule alone, what `titleField` settles when the spec says nothing. */
+export function titleFieldByRule(model: ModelIR): string {
+  const kind = (f: { type: ModelIR["fields"][number]["type"] }, ...names: string[]) =>
+    f.type.kind === "scalar" && names.includes(f.type.name);
+  const stored = model.fields.filter((f) => !f.formula);
+  return (
+    (stored.find((f) => kind(f, "string")) ?? stored.find((f) => kind(f, "text", "markdown")))
+      ?.name ?? "id"
+  );
+}
+
+/** A long text, which a card can say under its title (cardText). */
+export const isLongText = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
+
 /** A field that stores a picture (a file with its description and size). */
-export const isPicture = (f: FieldIR): boolean =>
+export const isPicture = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "picture";
 
 /** A field that stores several pictures (up to PICTURES_MAX; the first is the cover). */
-export const isPictures = (f: FieldIR): boolean =>
+export const isPictures = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "pictures";
 
 /** A field that stores one picture or several. */
-export const storesPictures = (f: FieldIR): boolean => isPicture(f) || isPictures(f);
+export const storesPictures = (f: Pick<FieldIR, "type">): boolean => isPicture(f) || isPictures(f);
 
 /** How many pictures a `pictures` field holds at most. */
 export const PICTURES_MAX = 10;
 
 /** A field that stores one document (a file with its name, kind and size). */
-export const isFile = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "file";
+export const isFile = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "file";
 
 /** A field that stores several documents (up to FILES_MAX). */
-export const isFiles = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "files";
+export const isFiles = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "files";
 
-/** A field that stores one document or several. */
-export const storesFiles = (f: FieldIR): boolean => isFile(f) || isFiles(f);
+/** A field that stores one sound (docs/design/sound.md): a file as a document is, played on its page. */
+export const isSound = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "sound";
+
+/** A field that stores a file sent as it is: a document or a sound, one or several. */
+export const storesFiles = (f: Pick<FieldIR, "type">): boolean =>
+  isFile(f) || isFiles(f) || isSound(f);
 
 /** How many documents a `files` field holds at most. */
 export const FILES_MAX = 10;
 
-/** A field whose value is an uploaded file: a picture or a document, one or several. */
-export const isUpload = (f: FieldIR): boolean => storesPictures(f) || storesFiles(f);
+/** A field whose value is an uploaded file: a picture, a document or a sound, one or several. */
+export const isUpload = (f: Pick<FieldIR, "type">): boolean => storesPictures(f) || storesFiles(f);
+
+/** What an uploaded file is called in a sentence; undefined for a field that holds none. */
+export const uploadKind = (f: FieldIR): "picture" | "sound" | "document" | undefined =>
+  storesPictures(f) ? "picture" : isSound(f) ? "sound" : storesFiles(f) ? "document" : undefined;
+
+/**
+ * Why a new record made from another (an action's copy, a split) starts without this field's
+ * value; undefined when it takes it. The one rule for what is allowed and what is generated.
+ */
+export function notCopied(f: FieldIR): string | undefined {
+  if (f.formula) return "it is computed";
+  if (f.type.kind === "relation" && f.type.many) return "it is a list";
+  if (f.unique) return "it is unique, so the new record gets its own";
+  if (f.sequence) return "the app gives it";
+  const kind = uploadKind(f);
+  return kind && `it is a ${kind}`;
+}
 
 // Payments (docs/design/payments.md §3, §4.3).
 

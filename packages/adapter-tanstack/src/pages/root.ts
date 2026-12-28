@@ -3,6 +3,7 @@ import {
   type AnalyticsSetting,
   type AuthIR,
   type ContentIR,
+  formForVisitors,
   hasAppearance,
   type Icon,
   type PageIR,
@@ -14,9 +15,12 @@ import {
 } from "@smithable/core";
 import { analyticsConstants } from "../analytics.js";
 import { hasSignIn } from "../auth.js";
+import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
+  activityRule,
   adminPage,
+  dropUnused,
   HEADER,
   join,
   literal,
@@ -26,6 +30,7 @@ import {
   trashedLists,
 } from "../shared.js";
 import { publicArticles } from "./articles.js";
+import { keeping } from "./list.js";
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -118,6 +123,8 @@ export function rootRoute(
     ux.navigation && ux.navigation !== "sidebar"
       ? ` navigation=${JSON.stringify(ux.navigation)}`
       : "";
+  // The menu's placement and background, the app's and each workspace page's (menu in the ux file).
+  const menuRules = menuRulesProp(ir, ux, auth);
   // How the menu marks the open page (ux menuActive); unsaid, the menu's own.
   const active = ux.menuActive ? ` active=${JSON.stringify(ux.menuActive)}` : "";
   // The appearance resolved before the first paint: the visitor's, or the theme's one mode.
@@ -137,7 +144,7 @@ export function rootRoute(
     return LUCIDE[page ? pageIcon(ux, page) : "list"];
   };
   // The users page leaves its menu for the last one, Admin, with every trash and the activity
-  // (docs/design/admin.md).
+  // (docs/design/admin.md). A menu the author named admin is that one: its other pages stand in it.
   const team = adminPage(ir);
   const trash = team && trashedLists(ir).length > 0;
   const icons = [
@@ -146,23 +153,40 @@ export function rootRoute(
       ...(team ? ["History", ...(trash ? ["Trash2"] : [])] : []),
     ]),
   ].sort();
-  const item = (to: string, label: string, icon: string, id: string, editable = true) =>
-    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: pageAccess[${JSON.stringify(id)}],${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const item = (
+    to: string,
+    label: string,
+    icon: string,
+    id: string,
+    editable = true,
+    access = `pageAccess[${JSON.stringify(id)}]`,
+  ) =>
+    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: ${access},${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const pageItem = (id: string) =>
+    item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id);
+  const own = team && ir.navigation.find((menu) => menu.name === "admin");
+  const ownLabel = own && t.ownMenuLabel(own.name);
   const admin = team
-    ? `  {\n    name: "admin",\n    label: w.admin,\n    items: [\n${[
-        item(team.route, t.pageTitleOf(team.id), iconOf(team.id), team.id),
+    ? `  {\n    name: "admin",\n    label: ${ownLabel === undefined ? "w.admin" : JSON.stringify(ownLabel)},\n    items: [\n${[
+        pageItem(team.id),
+        ...(own?.pages ?? []).filter((id) => id !== team.id).map(pageItem),
         ...(trash
           ? [item(join(team.route, "trash"), "w.trashView", "Trash2", team.id, false)]
           : []),
-        item(join(team.route, "activity"), "w.activity", "History", team.id, false),
+        item(
+          join(team.route, "activity"),
+          "w.activity",
+          "History",
+          team.id,
+          false,
+          activityRule(team),
+        ),
       ].join("\n")}\n    ],\n  },`
     : undefined;
   const menus = ir.navigation.flatMap((menu) => {
     const pages = menu.pages.filter((id) => id !== team?.id);
-    if (pages.length === 0) return [];
-    const items = pages.map((id) =>
-      item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id),
-    );
+    if (pages.length === 0 || menu === own) return [];
+    const items = pages.map(pageItem);
     const menuLabel = t.menuLabel(menu.name);
     const label = menuLabel === undefined ? "" : ` label: ${JSON.stringify(menuLabel)},`;
     return [
@@ -175,15 +199,31 @@ export function rootRoute(
   const live = liveModels(ir, auth).length > 0;
   // Browser push (notifications.md §4): the Notifications part under the person's name.
   const pushing = pushEntries(ir, auth).length > 0;
+  // The manifest is asked for with the page's cookies: a browser leaves them out otherwise, and a
+  // demo would count each page load as a new visitor (server.mjs).
+  // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
+  const touchIcon =
+    t.logoSrc && !/\.svg(\?|$)/.test(t.logoSrc) ? t.logoSrc : "/apple-touch-icon.png";
   // Texts (notifications.md §5): the person's number and their texts, under their name too.
   const texting = smsEntries(ir, auth).length > 0;
+  // A person's choice to see what is not on show (show-window.md §5): offered to those who keep
+  // records of a windowed model, never a visitor or someone who only reads them.
+  const windowed = hasSignIn(auth) ? ir.models.filter((m) => m.window) : [];
+  const keeps = windowed.map((m) => `(${keeping(m, auth)})`).join(" || ");
   const parts = [
+    ...(windowed.length
+      ? [
+          `{(${keeps}) && <><SeesAllChoice api={SEES_ALL} /><LookAtChoice zone={app.timeZone} /></>}`,
+        ]
+      : []),
     ...(live ? ["<NoticeSound />"] : []),
     ...(pushing ? ["<PushChoices api={PUSH} />"] : []),
     ...(texting ? ["<SmsChoices api={SMS} />"] : []),
   ];
+  // Looking at another time (show-window.md §6): the bar over every page while a tab does.
+  const looking = windowed.length ? `{(${keeps}) && <LookBar zone={app.timeZone} />}` : "";
   const settings = parts.length
-    ? ` settings={${parts.length > 1 ? `<>${parts.join("")}</>` : parts[0]}}`
+    ? ` settings={${parts.length > 1 || parts[0]?.startsWith("{") ? `<>${parts.join("")}</>` : parts[0]}}`
     : "";
   const pageModels = Object.fromEntries(
     ir.pages.flatMap((p) => {
@@ -242,9 +282,24 @@ export function rootRoute(
       : [];
   // A path under a visitor page; under a catalog at "/", only its records and new form.
   const under = `pathname.startsWith(\`\${r}/\`)`;
-  const framedBySite = sites.length
-    ? `landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`
-    : "landingRoutes.includes(pathname)";
+  const framedBySite = [
+    ...(landings.length ? ["landingRoutes.includes(pathname)"] : []),
+    ...(sites.length
+      ? [`siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`]
+      : []),
+  ].join(" || ");
+  // A page in the site's frame whose placement (its own, else the app's) is none draws no menu
+  // links: found by its route, so a page that says auto or top keeps them under the app's none.
+  const noMenu = ir.pages
+    .filter(
+      (p) =>
+        (sitePages.includes(p.route) || visitorPages.includes(p.route)) &&
+        placementOf(ux, p.id) === "none",
+    )
+    .map((p) => p.route);
+  const siteProp = noMenu.length
+    ? `site={menuNoneRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? { ...site, hidden: [...(site.hidden ?? []), "menu"] } : site}`
+    : "site={site}";
   // The site frame's way in: the workspace for one who may open a page of it, else signing in.
   const enter = signIn ? `viewer ? undefined : { to: "/sign-in", label: w.signIn }` : "undefined";
   const siteLink = workspace.length
@@ -261,13 +316,14 @@ export function rootRoute(
   const pageRoutes = [...ir.pages]
     .sort((a, b) => b.route.length - a.route.length || (a.route < b.route ? -1 : 1))
     .map((p) => [p.route, p.id]);
-  return `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
+  const text = `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}isRefusal } from "#/kit/access";
-import { Consent } from "#/kit/Consent";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
+${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
+import { Consent } from "#/kit/Consent";
+import { useDrawnPath } from "#/kit/drawn-path";\nimport { SkipLink } from "#/kit/SkipLink";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
@@ -277,8 +333,8 @@ clockFrom(() => "${ir.app.clock ?? "24h"}");
 const menus: MenuUi[] = [
 ${menus.join("\n")}
 ];
-${landings.length || sites.length ? `\nconst landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
-${analytics ? `${analyticsConstants(analytics)}\n` : ""}${live ? `/** The kind of record each page shows: its lists load again when a notice is about one. */\nconst pageModels: Record<string, string> = ${literal(pageModels)};\n\n` : ""}${texting ? `/** The Texts part's server functions. */\nconst SMS = { list: () => smsNotifications(), sendCode: (data: { phone: string }) => sendSmsCode({ data }), confirm: (data: { code: string }) => confirmSmsCode({ data }), remove: () => removeSmsPhone(), set: (data: { entry: string; on: boolean }) => setSmsNotification({ data }) };\n\n` : ""}${pushing ? `/** The Notifications part's server functions. */\nconst PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof setPushNotification>[0]["data"]) => setPushNotification({ data }), forget: (data: { endpoint: string }) => forgetPushBrowser({ data }) };\n\n` : ""}/** Each page's route and name, longest route first. */
+${landings.length || sites.length ? "\n" : ""}${landings.length ? `const landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in the look file). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
+${analytics ? `${analyticsConstants(analytics)}\n` : ""}${live ? `/** The kind of record each page shows: its lists load again when a notice is about one. */\nconst pageModels: Record<string, string> = ${literal(pageModels)};\n\n` : ""}${texting ? `/** The Texts part's server functions. */\nconst SMS = { list: () => smsNotifications(), sendCode: (data: { phone: string }) => sendSmsCode({ data }), confirm: (data: { code: string }) => confirmSmsCode({ data }), remove: () => removeSmsPhone(), set: (data: { entry: string; on: boolean }) => setSmsNotification({ data }) };\n\n` : ""}${windowed.length ? `/** The choice to see what is not on show: its server functions. */\nconst SEES_ALL = { get: () => mySeesAll(), set: (on: boolean) => saveMySeesAll({ data: on }) };\n\n` : ""}${pushing ? `/** The Notifications part's server functions. */\nconst PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof setPushNotification>[0]["data"]) => setPushNotification({ data }), forget: (data: { endpoint: string }) => forgetPushBrowser({ data }) };\n\n` : ""}/** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = ${literal(pageRoutes)};
 
 /** The page a path is on, e.g. "customers" for /customers/12 (see data-page, src/custom/styles.css). */
@@ -327,8 +383,9 @@ const askApp = createServerFn({ method: "POST" })
   .validator((data: unknown) => ({
     question: field(data, "question", 500),
     turns: turnsOf((data as { turns?: unknown } | null)?.turns),
+    dictated: (data as { dictated?: unknown } | null)?.dictated === true,
   }))
-  .handler(async ({ data }) => ask(await currentViewer(), data.question, data.turns));${
+  .handler(async ({ data }) => ask(await currentViewer(), data.question, data.turns, data.dictated));${
     confirming
       ? `
 
@@ -360,18 +417,15 @@ export const Route = createRootRoute({
       }
     ],
     links: [
-      { rel: "stylesheet", href: appCss },${pushing ? '\n      { rel: "manifest", href: "/manifest.webmanifest" },' : ""}
+      { rel: "stylesheet", href: appCss },
+      { rel: "manifest", href: "/manifest.webmanifest", crossOrigin: "use-credentials" },
+      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },
       ${literal(t.icon)},
     ],
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -379,7 +433,9 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""} } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page drawn, not the address asked for: while the next page loads the one before is still
+  // drawn, and its frame goes with it (T2586).
+  const pathname = useDrawnPath();
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -413,16 +469,19 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
         <HeadContent />${t.translated ? "\n        <Alternates path={pathname} />" : ""}
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            A copy of this app's data as of {asOf.slice(0, 16).replace("T", " ")} UTC: changes made here are not kept.
+            {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
           </p>
         )}
         {demo && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            This is a demo: sign in as anyone and try things; the data is reset every hour.
+            {w.demoNote}
           </p>
-        )}${live ? '\n        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}' : ""}
+        )}
+        ${barePages.length ? `{!bareRoutes.some((r) => pathname === r || ${under}) && <SkipLink />}` : "<SkipLink />"}${live ? '\n        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}' : ""}
         ${
           landings.length ||
           sites.length ||
@@ -444,7 +503,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 sitePages.length
                   ? `sitePageRoutes.some((r) => pathname === r || ${under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} site={site} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
+          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} ${siteProp} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
@@ -452,27 +511,29 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 visitorPages.length
                   ? `!viewer && visitorRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} site={site}>
+          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} ${siteProp}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
                   : ""
               }(
-          <AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
-            {children}
+          <AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+            ${looking}{children}
           </AppShell>
         )}`
-            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
-          {children}
+            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+          ${looking}{children}
         </AppShell>`
         }
-${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy ? ` privacy=${JSON.stringify(privacy)}` : ""} ask={(question, turns) => askApp({ data: { question, turns } })}${confirming ? " confirm={(id) => confirmApp({ data: { id } })}" : ""}${assistant && Object.keys(assistant).length ? ` texts={${JSON.stringify(assistant)}}` : ""} />}\n` : ""}${t.translated ? "        <LanguageSwitch path={pathname} />\n" : ""}        <Consent${consentProps} />
+${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy ? ` privacy=${JSON.stringify(privacy)}` : ""} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })}${ux.assistant.dictation ? " dictation" : ""}${confirming ? " confirm={(id) => confirmApp({ data: { id } })}" : ""}${assistant && Object.keys(assistant).length ? ` texts={${JSON.stringify(assistant)}}` : ""} />}\n` : ""}${t.translated ? "        <LanguageSwitch path={pathname} />\n" : ""}        <Consent${consentProps} />
         <Scripts />
       </body>
     </html>
   );
 }
 `;
+  // An app whose menu has no page, with none at "/", asks about no page.
+  return dropUnused(text, ["pageAccess"]);
 }
 
 /**
@@ -560,7 +621,7 @@ function HomePage() {
 
 /**
  * /robots.txt from `public`: search engines may read the public pages (and the records under
- * them), nothing else; with nothing public, nothing at all.
+ * them), nothing else; with nothing public, no page at all.
  */
 export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const allowed = ir.pages
@@ -571,7 +632,9 @@ export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const parts = allowed.length
     ? ["Allow: /assets/", "Allow: /images/", "Allow: /media/", "Allow: /files/"]
     : [];
-  const text = ["User-agent: *", ...allowed, ...parts, "Disallow: /", ""].join("\n");
+  // Google's servers read an Android app's proof of its site there (smithable android).
+  const proof = "Allow: /.well-known/assetlinks.json";
+  const text = ["User-agent: *", ...allowed, ...parts, proof, "Disallow: /", ""].join("\n");
   // With public pages, the sitemap's address too, at the site's own origin.
   const sitemap = allowed.length
     ? `\`\${ROBOTS}Sitemap: \${originOf(request)}/sitemap.xml\n\``
@@ -614,7 +677,7 @@ export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";${t.translated ? '\nimport { OFFERED } from "#/generated/languages";' : ""}
 ${imports.join("\n")}${imports.length ? "\n" : ""}
-const PAGES = ${JSON.stringify(pages.map((p) => p.route))};
+const PAGES = ${JSON.stringify(pages.map((p) => (formForVisitors(p, auth) ? join(p.route, "new") : p.route)))};
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");

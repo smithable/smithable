@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
+  type AuthIR,
   camel,
   type DashboardItem,
   DUE_WITHIN,
@@ -12,33 +13,69 @@ import {
   type SpecIR,
   type UxIR,
 } from "@smithable/core";
+import { listArguments } from "../data.js";
 import {
   adminPage,
   attr,
+  type Called,
+  closedToVisitors,
   guard,
   HEADER,
+  importedAs,
   importList,
   indexPath,
   join,
   keyOf,
+  kindOfDate,
   literal,
+  makesNone,
   modelNamed,
   names,
+  opensAt,
   shownTitle,
   type Texts,
   titleField,
+  withOwnNames,
 } from "../shared.js";
+import {
+  addsComputed,
+  allOf,
+  chartParts,
+  queryImports,
+  tallyCall,
+  tileKind,
+  tileWhere,
+  whereRows,
+} from "./charts.js";
 
 /**
- * A dashboard: its numbers are worked out in a server function from the records the viewer
- * may read, so they follow the same access rules as the lists.
+ * A dashboard: its numbers are added up in the query over the records the viewer may read
+ * (T5263), so they follow the same access rules as the lists. A computed field is no column: the
+ * records of a tile that adds one up, or lists what is due by one, are read and worked out here.
  */
-export function dashboardParts(
+export const dashboardParts = (
   page: PageIR,
   items: DashboardItem[],
   ir: SpecIR,
   t: Texts,
   ux: UxIR,
+  auth?: AuthIR,
+) =>
+  withOwnNames(
+    items.flatMap((item) => item.query ?? []),
+    "query",
+    (called) => writeDashboard(called, page, items, ir, t, ux, auth),
+    (p) => [p.route.render(), p.view.render(), p.serverFn, p.routeDef, p.body].join("\n"),
+  );
+
+function writeDashboard(
+  called: Called,
+  page: PageIR,
+  items: DashboardItem[],
+  ir: SpecIR,
+  t: Texts,
+  ux: UxIR,
+  auth?: AuthIR,
 ) {
   const component = `${pascal(page.id)}Page`;
   const fn = `get${pascal(page.id)}`;
@@ -56,7 +93,7 @@ export function dashboardParts(
   // The latest changes need the activity, kept where people sign in (the team page has it).
   const team = adminPage(ir);
   items = items.filter((i) => i.kind !== "activity" || team);
-  // A query reads its own records; the other tiles share one list per model.
+  // A query reads its own records.
   const models = [
     ...new Set(items.filter((i) => !i.query && i.kind !== "activity").map((i) => i.model)),
   ];
@@ -64,10 +101,38 @@ export function dashboardParts(
     const n = names(modelNamed(ir, name), t);
     route.add(`#/generated/${kebab(name)}.server`, n.data);
   }
+  // Models visitors may not read on a page they may open: their tiles are left out for them, never
+  // shown as none. When that is every tile, the page refuses them (a query may give visitors what
+  // it chooses, so a page with one stays).
+  const unread = (name: string) => closedToVisitors(page, modelNamed(ir, name), auth);
+  const closed = models.length > 0 && models.every(unread) && !items.some((i) => i.query);
+  const refusable = (name: string) => !closed && unread(name);
+  if (items.some((i) => i.kind !== "activity" && refusable(i.model)))
+    route.add("#/kit/access", "unlessRefused");
+  // Nor for whoever reads only what they made and may make none, unless they have one all the same.
+  const none = (name: string) => `no${pascal(plural(name))}`;
+  const barren = new Map(
+    models.flatMap((name) => {
+      const roles = makesNone(page, modelNamed(ir, name), ir.models, auth);
+      return roles.length ? [[name, roles] as const] : [];
+    }),
+  );
   // A period (reports.md §2.4): the rows inside it beside all of them; what is due and whether
   // there is anything at all look at all of them.
   const period = page.period;
   const within = (model: string) => (period?.[model] ? `${rowsOf(model)}Within` : rowsOf(model));
+  const inPeriod = (model: string) => (period?.[model] ? `${rowsOf(model)}In` : undefined);
+  const computedDue = (i: DashboardItem) =>
+    Boolean(i.when && modelNamed(ir, i.model).fields.find((f) => f.name === i.when)?.formula);
+  /** Whether a tile needs its model's records themselves, all of them. */
+  const needsRows = (i: DashboardItem) =>
+    i.kind !== "activity" && !i.query && (addsComputed(i, ir) || computedDue(i));
+  const listed = (model: string) => items.some((i) => i.model === model && needsRows(i));
+  /** Whether the viewer reads none of the model's records at all. */
+  const isEmpty = (name: string) =>
+    listed(name)
+      ? `${rowsOf(name)}${refusable(name) ? "?" : ""}.length === 0`
+      : `${rowsOf(name)}${refusable(name) ? "?." : ""}[0]?.records === 0`;
   if (period)
     route
       .add("#/db/schema", "* as schema")
@@ -81,7 +146,7 @@ export function dashboardParts(
       .add("#/kit/words", "w")
       .add("@tanstack/react-router", "useNavigate");
   const values: string[] = [];
-  const tiles = items.map((item) => {
+  const tileOf = (item: DashboardItem) => {
     if (item.kind === "activity") {
       // The app's latest changes, described as the Activity page does, for administrators;
       // for anyone else there is no tile at all (look-gap §4).
@@ -103,23 +168,21 @@ export function dashboardParts(
       };
     }
     const model = modelNamed(ir, item.model);
-    const field = model.fields.find((f) => f.name === item.field);
-    const rows = item.kind === "list" && item.when ? rowsOf(item.model) : within(item.model);
-    const conditions = Object.entries(item.where ?? {}).map(([key, value]) =>
-      Array.isArray(value)
-        ? `${JSON.stringify(value)}.includes(row.${key})`
-        : `row.${key} === ${JSON.stringify(value)}`,
-    );
-    const filtered = conditions.length
-      ? `${rows}.filter((row) => ${conditions.join(" && ")})`
-      : rows;
+    const n = names(model, t);
+    const whole = needsRows(item);
+    const filtered = whereRows(item.when ? rowsOf(item.model) : within(item.model), item.where);
+    const where = tileWhere(item, ir, t, item.when ? undefined : inPeriod(item.model));
+    /** The first records of the model that fit, by `order` (else the newest first). */
+    const first = (condition: string | undefined, limit?: number, order?: string) => {
+      const args = [
+        condition,
+        ...listArguments(model, ir).map((a) => (a === "order" ? order : limit?.toString())),
+      ];
+      while (args.length && args.at(-1) === undefined) args.pop();
+      return `await ${n.data}.list(${["viewer", ...args.map(String)].join(", ")})`;
+    };
     const value = `(row) => row.${item.field}`;
-    const kind =
-      item.measure === "count" || !field || field.type.kind !== "scalar"
-        ? "int"
-        : item.measure === "average" && field.type.name === "int"
-          ? "decimal"
-          : field.type.name;
+    const kind = tileKind(item, ir);
     const label = t.section(page.id, item.name).label ?? humanize(item.name);
     if (item.kind === "list" && item.when) {
       // What is due: the records whose date falls before the end of the span, the overdue
@@ -127,10 +190,16 @@ export function dashboardParts(
       route.add("#/kit/aggregate", "due");
       view.add("#/kit/Dashboard", "DueList");
       const title = titleField(model);
+      const span = `${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}`;
+      // The query settles the order and the first few; `due` leaves out what is after the span.
+      const column = `${n.table}.${item.when}`;
+      const found = whole
+        ? filtered
+        : first(allOf([where, `isNotNull(${column})`]), item.limit ?? 5, `asc(${column})`);
       if (shownTitle(model, "x").startsWith("titleOf")) route.add("#/kit/format", "titleOf");
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       values.push(
-        `${item.name}: due(${filtered}, (row) => row.${item.when}, ${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownTitle(model, `row.${title}`)}, day, overdue }))`,
+        `${item.name}: due(${found}, (row) => row.${item.when}, ${span}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownTitle(model, `row.${title}`)}, day, overdue }))`,
       );
       return {
         block: "panel",
@@ -138,17 +207,18 @@ export function dashboardParts(
       };
     }
     if (item.kind === "list") {
-      if (item.query) route.add(`#/custom/queries/${kebab(item.query)}`, item.query);
-      else route.add("#/kit/aggregate", "latest");
-      const n = names(model, t);
+      if (item.query)
+        route
+          .add(`#/custom/queries/${kebab(item.query)}`, importedAs(item.query, called))
+          .add("#/kit/caller.server", "asCaller");
       view
         .add("@tanstack/react-router", "useNavigate")
         .add(n.module, n.ui)
         .add("#/kit/ModelTable", "ModelTable");
       values.push(
         item.query
-          ? `${item.name}: (await ${item.query}(viewer)).slice(0, ${item.limit ?? 5})`
-          : `${item.name}: latest(${filtered}, ${item.limit ?? 5})`,
+          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${called(item.query)})).catch(unlessRefused))?` : `asCaller(viewer, ${called(item.query)}))`}.slice(0, ${item.limit ?? 5})`
+          : `${item.name}: ${first(where, item.limit ?? 5)}`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       // The same columns as the model's own list page.
@@ -163,7 +233,7 @@ export function dashboardParts(
           rows={data.${item.name}}${
             target
               ? `
-          onOpen={(row) => navigate({ to: ${JSON.stringify(join(target.route, "$id"))}, params: { id: String(row.id) } })}`
+          ${opensAt(target.route, "row", model, auth, [page, target]).join("\n          ")}`
               : ""
           }
         />
@@ -171,66 +241,49 @@ export function dashboardParts(
       };
     }
     if (item.kind === "chart") {
-      view.add("#/kit/Dashboard", "BarChart");
-      const amount =
-        item.measure === "count" ? "() => 1" : `(row) => Number(row.${item.field}) || 0`;
-      // By a choice (intents.md §5): a bar per value, on the model or one reference away.
-      const choice = item.choice;
-      if (choice) {
-        route.add("#/kit/aggregate", "byValue");
-        const target = modelNamed(ir, choice.model);
-        const field = target.fields.find((f) => f.name === choice.field);
-        const options = field?.type.kind === "choice" ? field.type.values : [];
-        const tn = names(target, t);
-        view.add(tn.module, tn.ui);
-        if (choice.reference) {
-          // The referred records as the viewer may read them; a tile grouped by a field they may
-          // not read is not shown.
-          route.add(`${tn.module}.server`, tn.data).add("#/kit/access", "AccessDenied");
-          const map = `${item.name}Of`;
-          values.push(
-            `${item.name}: await ${tn.data}.list(viewer).then((referred) => { const ${map} = new Map(referred.map((r) => [r.id, r.${choice.field}])); return byValue(${filtered}, (row) => ${map}.get(row.${choice.reference}Id as number), ${amount}, ${literal(options)}); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })`,
-          );
-        } else
-          values.push(
-            `${item.name}: byValue(${filtered}, (row) => row.${choice.field}, ${amount}, ${literal(options)})`,
-          );
-        return {
-          block: "chart",
-          code: `{data.${item.name} && (
-          <BarChart
-            label=${attr(label)}
-            kind="${kind}"
-            app={app}
-            bars={data.${item.name}}
-            labels={Object.fromEntries((${tn.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.field)})?.choices ?? []).map((c) => [c.value, c.label]))}
-          />
-        )}`,
-        };
-      }
-      // By a date: a bar per period, in the app's time zone.
-      route.add("#/kit/aggregate", "byPeriod");
-      const span = item.period ?? "month";
-      values.push(
-        `${item.name}: byPeriod(${filtered}, (row) => row.${item.by}, ${amount}, ${JSON.stringify(span)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}${period?.[item.model] ? ", Boolean(data.period)" : ""})`,
-      );
-      return {
-        block: "chart",
-        code: `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={data.${item.name}} period="${span}" />`,
-      };
+      const chart = chartParts(item, whole ? { rows: filtered } : { where }, ir, t, route, view, {
+        label,
+        kind,
+        inside: period?.[item.model] ? "Boolean(data.period)" : undefined,
+      });
+      values.push(`${item.name}: ${chart.value}`);
+      return { block: "chart", code: chart.code(`data.${item.name}`) };
     }
     view.add("#/kit/Dashboard", "StatCard", "formatNumber");
-    if (item.measure === "count") values.push(`${item.name}: ${filtered}.length`);
-    else {
+    if (item.measure === "count")
+      values.push(
+        `${item.name}: ${n.data}.count(${["viewer", ...(where ? [where] : [])].join(", ")}) ?? 0`,
+      );
+    else if (whole) {
       route.add("#/kit/aggregate", item.measure === "sum" ? "sum" : "average");
       values.push(
         `${item.name}: ${item.measure === "sum" ? "sum" : "average"}(${filtered}, ${value})`,
       );
-    }
+    } else
+      values.push(
+        `${item.name}: await ${tallyCall(item, ir, t, where)}.then(([all]) => ${item.measure === "sum" ? "all?.total ?? 0" : "(all?.count ? all.total / all.count : null)"})`,
+      );
     return {
       block: "stat",
       code: `<StatCard label=${attr(label)} value={formatNumber("${kind}", data.${item.name}, app)} />`,
     };
+  };
+  const tiles = items.map((item) => {
+    const tile = tileOf(item);
+    if (item.kind === "activity") return tile;
+    const left = !item.query && barren.has(item.model);
+    if (!left && !refusable(item.model)) return tile;
+    const name = item.name;
+    // The value is the tile's own expression, after its name (a query's says it itself).
+    if (!item.query) {
+      let value = (values.at(-1) as string).slice(name.length + 2);
+      if (refusable(item.model))
+        value = `${needsRows(item) ? within(item.model) : rowsOf(item.model)} && (${value})`;
+      if (left) value = `${none(item.model)} ? undefined : (${value})`;
+      values[values.length - 1] = `${name}: ${value}`;
+    }
+    const drawn = tile.code.startsWith("{") ? `<>${tile.code}</>` : tile.code;
+    return { ...tile, code: `{data.${name} !== undefined && (${drawn})}` };
   });
   // Numbers side by side (a run of them shares a grid); charts and lists take the full width.
   const groups: { stat: boolean; codes: string[] }[] = [];
@@ -245,10 +298,6 @@ export function dashboardParts(
       : (g.codes[0] as string),
   );
   const navigate = Boolean(period) || tiles.some((tile) => tile.block === "list");
-  const dateKind = (model: string, field: string) => {
-    const type = modelNamed(ir, model).fields.find((f) => f.name === field)?.type;
-    return type?.kind === "scalar" && type.name === "date" ? "date" : "instant";
-  };
   const serverFn = `const ${fn} = createServerFn()${
     period
       ? `
@@ -257,21 +306,31 @@ export function dashboardParts(
       : ".handler(async () => {"
   }
   const viewer = await currentViewer();
-${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.list(viewer);`).join("\n")}${models
+${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.${listed(name) ? "list" : "tally"}(viewer)${refusable(name) ? ".catch(unlessRefused)" : ""};`).join("\n")}${models
   .filter((name) => period?.[name])
   .map((name) => {
     const n = names(modelNamed(ir, name), t);
     const field = period?.[name] as string;
-    return `\n  const ${within(name)} = data.period ? await ${n.data}.list(viewer, inRange(${n.table}.${field}, data.period, "${dateKind(name, field)}", 1, personZone(app.timeZone))) : ${rowsOf(name)};`;
+    const said = `\n  const ${inPeriod(name)} = data.period ? inRange(${n.table}.${field}, data.period, "${kindOfDate(modelNamed(ir, name), field)}", 1, personZone(app.timeZone)) : undefined;`;
+    return listed(name)
+      ? `${said}\n  const ${within(name)} = ${inPeriod(name)}${refusable(name) ? ` && ${rowsOf(name)}` : ""} ? await ${n.data}.list(viewer, ${inPeriod(name)}) : ${rowsOf(name)};`
+      : said;
   })
+  .join("")}${[...barren]
+  .map(
+    ([name, roles]) =>
+      `\n  // They read only what they made and may make none: without any, no tile over them.\n  const ${none(name)} = ${JSON.stringify(roles)}.includes(viewer?.role ?? "") && ${isEmpty(name)};`,
+  )
   .join("")}
   return {
-${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => `${rowsOf(name)}.length === 0`).join(" && ")},` : ""}
+${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map(isEmpty).join(" && ")},` : ""}
   };
 });`;
 
+  queryImports(route, values.join("\n"));
+
   const routeDef = `export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
   period
     ? `  validateSearch: (s: Search) => optional({ period: text(s.period) }),
   loaderDeps: ({ search }) => ({ period: search.period }),
@@ -281,7 +340,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
   component: ${component},
 });`;
 
-  // Over no records at all, a quiet page: a sentence and the way to the first list (look-gap §4).
+  // Over no records at all (records a visitor may not read are not none), a quiet page: a sentence and the way to the first list (look-gap §4).
   const first = ir.pages.find(
     (p) => p.pattern.kind === "crud" && ir.navigation.some((m) => m.pages.includes(p.id)),
   );
@@ -296,6 +355,8 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
       <Filters
         filters={[{ name: "period", label: w.period, kind: "range", input: "date", relative: ["thisWeek", "thisMonth", "lastMonth", "thisYear"] }]}
         values={{ period }}
+        timeZone={app.timeZone}
+        inView
         onChange={(next) => navigate({ to: ${JSON.stringify(page.route)}, search: { period: next.period } })}
       />`
           : ""
@@ -324,8 +385,9 @@ export function dashboardRoute(
   t: Texts,
   ux: UxIR,
   custom = false,
+  auth?: AuthIR,
 ): string {
-  const p = dashboardParts(page, items, ir, t, ux);
+  const p = dashboardParts(page, items, ir, t, ux, auth);
   if (custom) {
     p.route.add(`#/custom/pages/${page.id}`, p.component);
     return `${HEADER}// The page itself is src/custom/pages/${page.id}.tsx, which is yours.

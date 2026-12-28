@@ -1,15 +1,21 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   customPageFromEdit,
   customPageSource,
   implementationIndex,
 } from "@smithable/adapter-tanstack";
+import { goBackFirst } from "./ask.js";
+import { withoutGone } from "./custom-code.js";
 import { generate, hashFile, readRecord } from "./generate.js";
-import { discardChanges, ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import type { GoBack } from "./op-flags.js";
+import { projectCommand } from "./project-command.js";
+import { withProjectWrites } from "./project-writes.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable customize page:<page>`: gives a page its own component in src/custom/pages/,
@@ -21,13 +27,27 @@ export async function customize(
   io: Io,
   target: string | undefined,
   via = "cli",
+  update?: UpdateFirst,
+  goBack?: GoBack,
+): Promise<number> {
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
+  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via, update));
+}
+
+async function customizeLocked(
+  dir: string,
+  io: Io,
+  target: string | undefined,
+  via: string,
+  update: UpdateFirst | undefined,
 ): Promise<number> {
   const pageId = /^page:([\w-]+)$/.exec(target ?? "")?.[1];
   if (!pageId) {
     io.err("customize needs a page, like: smithable customize page:customers\n");
     return 2;
   }
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const page = ir.pages.find((p) => p.id === pageId);
   if (!page) {
@@ -77,24 +97,34 @@ export async function customize(
   } else {
     source = customPageSource(ir, pageId, options);
   }
-  mkdirSync(dirname(join(dir, customPath)), { recursive: true });
-  writeFileSync(join(dir, customPath), source);
-  const code = await generate(dir, io, {
-    tools: true,
-    force: false,
-    overwrite: [routePath],
-    onlyChanged: true,
-  });
-  if (code !== 0) {
-    discardChanges(dir);
-    io.err("Regenerating the app failed. Nothing was changed.\n");
+  // The update refuses a hand edit, and this is the way out of that: the edited route waits for it.
+  if (!(await updateFirst(dir, io, { ...update, ...(edited ? { keep: [routePath] } : {}) })))
     return 1;
-  }
-  git(dir, ["add", "-A"]);
-  const description = `Customize page ${pageId}${edited ? " (moving the hand edit of its route)" : ""}`;
-  git(dir, ["commit", "-q", "-m", `smithable: ${description}\n\nSmithable-Snapshot: none\n`]);
-  io.out(
-    `${description}: the page is now ${customPath}, which is yours. The route keeps loading and access. Undo with: ${via === "mcp" ? "smithable_undo" : "smithable undo"}\n`,
-  );
-  return 0;
+  return withProjectWrites(dir, io, async (writes) => {
+    writes.change([
+      ...withoutGone(dir),
+      { path: join(dir, customPath), data: source, fresh: true },
+    ]);
+    const code = await generate(dir, io, {
+      tools: true,
+      force: false,
+      overwrite: [routePath],
+      onlyChanged: true,
+      writes,
+    });
+    if (code !== 0) {
+      io.err("Regenerating the app failed.\n");
+      return 1;
+    }
+    const description = `Customize page ${pageId}${edited ? " (moving the hand edit of its route)" : ""}`;
+    const commit = writes.commit(`smithable: ${description}\n\nSmithable-Snapshot: none\n`);
+    if (!commit.ok) {
+      io.err(`Could not checkpoint the customization: ${commit.out}\n`);
+      return 1;
+    }
+    io.out(
+      `${description}: the page is now ${customPath}, which is yours. The route keeps loading and access. Undo with: ${via === "mcp" ? "smithable_undo" : "smithable undo"}\n`,
+    );
+    return 0;
+  });
 }

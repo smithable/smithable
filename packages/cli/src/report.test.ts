@@ -1,7 +1,18 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { ensureRepository } from "./git.js";
+import { type Outcome, runOperation } from "./op.js";
+import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import {
   buildFeedback,
   buildReport,
@@ -14,7 +25,10 @@ import {
   specFilesOf,
   traceIdOf,
 } from "./report.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { reportRoutes } from "./studio-routes-report.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
 
 let dir: string;
 beforeEach(() => {
@@ -51,12 +65,43 @@ test("a report: the failure, the log tail and the spec files; never data, people
   expect(JSON.stringify(report)).not.toMatch(/Secret AB|secret = 1|owner@acme/);
 });
 
-test("a whole file's text is its size; an import's problems and a question to confirm are no failures", () => {
+test("a whole file's text is its size; an import's problems are no failure", () => {
   recordFailure(dir, "editSpec", { text: "x\n".repeat(3000) }, "Broken.");
   expect(buildReport(dir)?.args).toEqual({ text: "(3001 lines left out)" });
   recordFailure(dir, "importRecords", { model: "Customer" }, '"lots" is not an amount');
-  recordFailure(dir, "removeField", {}, "Run again with --yes to apply it.");
   expect(buildReport(dir)?.operation).toBe("editSpec");
+});
+
+test("a failure in a project whose folder has moved writes nothing where it was", () => {
+  renameSync(dir, `${dir}-moved`);
+  onTestFinished(() => rmSync(`${dir}-moved`, { recursive: true, force: true }));
+  recordFailure(dir, "addField", { model: "Customer" }, "Unknown type.");
+  expect(existsSync(dir)).toBe(false);
+  // The app's dev server makes an empty src/ there again at once.
+  mkdirSync(join(dir, "src"), { recursive: true });
+  recordFailure(dir, "addField", { model: "Customer" }, "Unknown type.");
+  expect(readdirSync(dir)).toEqual(["src"]);
+});
+
+test("a change that stops to ask has not failed: it says so as a field, and no failure is kept", async () => {
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: CRM }\nmodels:\n  Customer:\n    fields: { name: string!, notes: text }\npages:\n  customers: { crud: Customer }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn:\n  providers: [email]\ndefaultAccess: shared\nroles:\n  admin: all\n",
+  );
+  ensureRepository(dir);
+  const outcome: Outcome = {};
+  const io = captureIo();
+  const args = { model: "Customer", field: "notes" };
+  expect(await runOperation(dir, io, "removeField", args, { yes: false, outcome })).toBe(1);
+  expect(io.stderr).toContain("Run again with --yes");
+  expect(outcome.needsConfirm).toBe(true);
+  expect(outcome.summary).toContain("notes");
+  expect(outcome.summary).not.toContain("Run again");
+  expect(buildReport(dir)).toBeUndefined();
 });
 
 test("self-hosted, a prefilled GitHub issue; the choice is remembered for the person", async () => {
@@ -106,6 +151,67 @@ test("hosted, the service's own words: its thanks, or why it refused", async () 
   }
 });
 
+test("Studio sends only the report snapshot that matches the displayed preview", async () => {
+  const context = { dir, logs: [] } as unknown as StudioContext;
+  const request = async (method: "GET" | "POST", body: Record<string, unknown> = {}) => {
+    const json = vi.fn<Exchange["json"]>(() => true);
+    await reportRoutes(context, {
+      req: { method } as Exchange["req"],
+      res: {} as Exchange["res"],
+      url: new URL("http://localhost/api/report"),
+      json,
+      body: async () => body,
+    });
+    const reply = json.mock.calls[0];
+    if (!reply) throw new Error("The report route did not respond.");
+    return reply as [Record<string, unknown>, number?];
+  };
+  process.env.SMITHABLE_REPORT_URL = "http://localhost/synthetic-report";
+  const dispatch = vi.fn(async () => Response.json({ message: "Received" }));
+  vi.stubGlobal("fetch", dispatch);
+  try {
+    recordFailure(dir, "addPage", { page: "one" }, "First failure.");
+    const [first] = await request("GET");
+    // Whether it opens on GitHub is said before it is sent: never of a service (T4908).
+    expect(first.github).toBe(false);
+    vi.stubEnv("SMITHABLE_REPORT_URL", "");
+    expect((await request("GET"))[0].github).toBe(true);
+    vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+    expect((await request("GET"))[0].github).toBe(false);
+    vi.unstubAllEnvs();
+    expect(await request("POST", { send: true })).toEqual([
+      expect.objectContaining({ ok: false }),
+      400,
+    ]);
+    recordFailure(dir, "addPage", { page: "two" }, "Second failure.");
+    expect(await request("POST", { send: true, shown: first.text })).toEqual([
+      expect.objectContaining({ ok: false }),
+      409,
+    ]);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    const [second] = await request("GET");
+    expect(await request("POST", { send: true, shown: second.text })).toEqual([
+      { ok: true, sent: true, message: "Received" },
+    ]);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost/synthetic-report",
+      expect.objectContaining({ body: JSON.stringify(JSON.parse(second.text as string)) }),
+    );
+
+    unlinkSync(join(dir, "data", ".smithable", "last-failure.json"));
+    expect(await request("POST", { send: true, shown: second.text })).toEqual([
+      expect.objectContaining({ ok: false }),
+      409,
+    ]);
+    expect(await request("POST", { send: false, choice: "never" })).toEqual([{ ok: true }]);
+    expect(reportChoice()).toBe("never");
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("a report carries the trace id of the request that failed, from its traceparent", () => {
   expect(traceIdOf("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")).toBe(
     "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -113,6 +219,7 @@ test("a report carries the trace id of the request that failed, from its tracepa
   expect(traceIdOf(undefined)).toBeUndefined();
   expect(traceIdOf("not a traceparent")).toBeUndefined();
   const dir = tempDir("report-trace-");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp: { name: CRM }\n");
   recordFailure(
     dir,
     "addField",
@@ -151,9 +258,18 @@ test("hosted, a failure's record goes without content: name, class, message, sta
   process.env.SMITHABLE_FAILURE_URL = `http://localhost:${port}/failures/p1?key=k`;
   try {
     expect(await sendFailure(failure)).toBe(true);
+    // The state the service counts by its code (docs/design/doubled-migration.md): no migration's name.
+    const error =
+      "Migration 0003_add_salary is listed twice as applied (RepeatedMigrationsError); the change is stopped.\nMigrating the development database failed. Nothing was changed.";
+    expect(await sendFailure({ ...failure, error })).toBe(true);
   } finally {
     server.close();
   }
+  expect(JSON.parse(got[1]?.body ?? "{}")).toMatchObject({
+    errorClass: REPEATED_MIGRATIONS,
+    message: "Migrating the development database failed. Nothing was changed.",
+  });
+  expect(got[1]?.body).not.toContain("salary");
   expect(got[0]?.headers["x-smithable-failure"]).toBe("1");
   const record = JSON.parse(got[0]?.body ?? "{}");
   expect(record).toMatchObject({

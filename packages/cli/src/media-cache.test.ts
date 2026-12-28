@@ -276,6 +276,33 @@ test("§3 media in-use reads the folder's content file only, prints core's list 
   expect(broken.stdout).toBe("");
 });
 
+// The service reads exactly this (smithable-cloud media-publish): a change here is a change there.
+test("§4 media in-use says which stored pictures the content marks a licensed cut-out", async () => {
+  const { mediaInUseCommand } = await import("./media-cache.js");
+  const { captureIo } = await import("./test-io.js");
+  const marked = `        asset: ${ID}
+        alt: A jug
+        kind: photograph
+        library: { provider: example, style: vessels, subject: pottery, cutout: true }
+        width: 480
+`;
+  const content = (more: string) =>
+    `pages:\n  home:\n    sections:\n      hero:\n        image:\n${marked}${more}`;
+  const dir = project(content(""));
+  const listed = () => {
+    const io = captureIo();
+    expect(mediaInUseCommand(dir, io)).toBe(0);
+    return io.stdout;
+  };
+  expect(listed()).toBe(`[{"asset":"${ID}","variants":["w480.webp"],"cutout":true}]\n`);
+  // The same file without the marker elsewhere: the two claims are both said, as "mixed".
+  writeFileSync(
+    join(dir, "smithable.content.yml"),
+    content(`      other:\n        image: { asset: ${ID}, alt: A jug, width: 480 }\n`),
+  );
+  expect(listed()).toBe(`[{"asset":"${ID}","variants":["w480.webp"],"cutout":"mixed"}]\n`);
+});
+
 test("§4 a recheck takes out a cached file that is not its record's, and never goes through a link at public", async () => {
   const dir = project(hero(ID));
   mkdirSync(join(dir, "public/media", ID), { recursive: true });

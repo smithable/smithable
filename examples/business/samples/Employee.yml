@@ -1,15 +1,21 @@
 # Illustrative people. Replace them, and the sample photos, with your own.
-- name: Ella Sundberg
-  role: Florist and owner
-  about: "Opened the shop in 2014 after ten years in a flower market. Makes most of the wedding work."
+- name: Helena Vik
+  role: Partner, authorised accountant
+  about: "Twenty years of annual accounts and tax returns for owner-run companies. Leads the year-end work."
   order: 1
-  photo: { file: florist-bouquet-b.webp, alt: "A florist tying a bouquet of white roses", generated: true, kind: ai-realistic }
-- name: Jonas Holm
-  role: Florist
-  about: "Plants, gardens and the funeral work. Ask him why your plant is sad."
+  photo: { file: people-portrait-1-b.webp, alt: "A portrait of a woman in her forties against a plain wall", generated: true, kind: ai-realistic }
+- name: Daniel Åkerman
+  role: Partner, advisory
+  about: "Budgets, forecasts and the numbers behind a loan or an investment. Former bank analyst."
   order: 2
-- name: Linnea Ek
-  role: Orders and deliveries
-  about: "Takes the orders, keeps the books and drives the van in town."
+  photo: { file: people-portrait-2-b.webp, alt: "A portrait of a man in his thirties against a plain wall", generated: true, kind: ai-realistic }
+- name: Mikael Strand
+  role: Payroll
+  about: "Runs payroll for forty client companies, with the employer reports on time every month."
   order: 3
-  photo: { file: people-office-b.webp, alt: "A person working at a laptop, seen from behind", generated: true, kind: ai-realistic }
+  photo: { file: people-portrait-8-b.webp, alt: "A portrait of a man with glasses in a cardigan", generated: true, kind: ai-realistic }
+- name: Amina Laine
+  role: Bookkeeping
+  about: "Keeps the books of small companies month by month, and answers the questions that come with them."
+  order: 4
+  photo: { file: people-portrait-7-b.webp, alt: "A portrait of a woman with dark skin and braided hair", generated: true, kind: ai-realistic }

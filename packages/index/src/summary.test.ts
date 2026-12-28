@@ -7,7 +7,11 @@ const crm = import.meta.glob("../../../examples/crm/smithable*.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-const file = (name: string) => crm[`../../../examples/crm/${name}`] as string;
+// The CRM without its saved query, timer and mail: these tests add their own.
+const file = (name: string) =>
+  (crm[`../../../examples/crm/${name}`] as string)
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, "");
 
 test("the CRM in plain language, with labels from the content file", () => {
   const ir = validateSpec({ path: "smithable.yml", text: file("smithable.yml") }).ir;
@@ -49,7 +53,32 @@ test("the CRM in plain language, with labels from the content file", () => {
     "- Orders (lists orders; search by number or customer; filter by status; sort by placed on, total or number)",
     "- Follow ups (lists follow ups; search by customer or note; filter by done; sort by due on)",
     "- Team (who has access: invite people, change roles, remove users; only for admins)",
+    "- Privacy (a privacy page written from the app: who runs it, what it stores and why, cookies, mail, logs, your rights)",
   ]);
+});
+
+test("a list that its record closes says while what, and what it stops", () => {
+  const said = (locked: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields:
+      number: string!
+      status: draft | sent | paid
+      lines: { type: "InvoiceLine[]"${locked} }
+  InvoiceLine:
+    fields: { text: string!, invoice: Invoice! }
+`,
+      }).ir as never,
+    ).find((s) => s.concept === "model:Invoice")?.sentences;
+  const closed =
+    "While its status is sent or paid, its lines are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.";
+  expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
+  expect(said("")?.join(" ")).not.toContain("closed");
 });
 
 test("a plugin's section is summarized in its own words", () => {
@@ -78,6 +107,32 @@ newsletter:
     title: "Newsletter",
     sentences: ["The newsletter is sent from hi@example.com."],
   });
+});
+
+test("a capacity's deadline says whether it closes a move too", () => {
+  const said = (session: string, rest: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { startsAt: datetime! } }
+  Booking:
+    fields: { session: ${session} }
+    capacity: { per: session, max: 4, cancelUntil: 2 hours before session.startsAt${rest} }
+`,
+      }).ir as Parameters<typeof summarize>[0],
+    )
+      .find((s) => s.concept === "model:Booking")
+      ?.sentences.join(" ");
+  expect(said("Session!", ", closesChanges: true")).toMatch(
+    /Its owner deletes it until .*, and from then on cannot move it to another session either\./,
+  );
+  expect(said("Session!", "")).toContain(
+    ", but can still move it to another session after that (closesChanges: true in capacity closes that too).",
+  );
+  expect(said("{ type: Session!, locked: true }", "")).not.toContain("another session");
 });
 
 test("a capacity is one sentence on the model", () => {
@@ -429,7 +484,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
     ir,
   ).content;
   const said = (voice?: "plain" | "friendly" | "formal") =>
-    summarize(ir, auth, content, [], voice ? { assistant: { voice } } : undefined)
+    summarize(ir, auth, content, [], voice ? { assistant: { voice, dictation: false } } : undefined)
       .find((s) => s.concept === "auth")
       ?.sentences.join(" ");
   expect(said()).toContain(
@@ -441,7 +496,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
 test("a field's rules on the record are said with it: who fills it, when it is fixed or required", () => {
   const text = file("smithable.yml").replace(
     "      total: money!\n",
-    "      total: { type: money!, locked: { status: [shipped, canceled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
+    "      total: { type: money!, locked: { status: [shipped, cancelled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
   );
   const ir = validateSpec({ path: "smithable.yml", text }).ir;
   if (!ir) throw new Error("invalid spec");
@@ -449,7 +504,7 @@ test("a field's rules on the record are said with it: who fills it, when it is f
   const lines =
     summarize(ir, auth, emptyContent()).find((s) => s.concept === "model:Order")?.sentences ?? [];
   const said = lines.join("\n");
-  expect(said).toContain("fixed when status is shipped or canceled");
+  expect(said).toContain("fixed when status is shipped or cancelled");
   expect(said).toContain("required when status is shipped");
   expect(said).toContain("who makes it, by default, filled by the app");
 });
@@ -462,7 +517,7 @@ test("a list shown as a conversation is said on its page", () => {
   if (!ir) throw new Error("the spec is invalid");
   const pages = (lists?: Record<string, "thread" | "table">) =>
     summarize(ir, undefined, emptyContent(), [], {
-      assistant: { voice: "plain" },
+      assistant: { voice: "plain", dictation: false },
       pages: { cases: { lists } },
     })
       .find((s) => s.concept === "pages")
@@ -483,4 +538,37 @@ test("a crud page's document is said with the fields it prints (record-documents
   expect(pages?.sentences.find((s) => s.startsWith("- Orders"))).toContain(
     "an order can be printed as a document with its number, placed at and total",
   );
+});
+
+test("a booking's deadline in words: what it closes for who made it, and what it leaves open", () => {
+  const said = (closes: string) =>
+    JSON.stringify(
+      summarize(
+        validateSpec({
+          path: "smithable.yml",
+          text: `smithable: 0.1
+app: { name: Barbers, timezone: Europe/Mariehamn }
+models:
+  Barber: { fields: { name: string! }, schedule: { hours: { mon-fri: "09:00-17:00" } } }
+  Visit:
+    fields: { barber: Barber!, startsAt: datetime!, minutes: int!, status: booked | cancelled }
+    occupies: { resource: barber, starts: startsAt, duration: minutes, while: { status: booked }, ${closes} }
+pages:
+  visits: { crud: Visit }
+`,
+        }).ir as Parameters<typeof summarize>[0],
+        validateAuth({
+          path: "smithable.auth.yml",
+          text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\n",
+        }).auth as Parameters<typeof summarize>[1],
+        emptyContent(),
+      ),
+    );
+  expect(said("cancelUntil: 12h, closesChanges: true")).toContain(
+    "whoever made it may cancel it until 12 hours before, and from then on cannot move or delete it either.",
+  );
+  expect(said("cancelUntil: 12h")).toContain(
+    "until 12 hours before, but can still move or delete it after that (closesChanges: true in occupies closes that too).",
+  );
+  expect(said("cancelTo: cancelled")).toContain("whoever made it may cancel it until it starts.");
 });

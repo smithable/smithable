@@ -1,5 +1,6 @@
 import { humanize } from "@smithable/core";
 import type { Project } from "./api";
+import { useCodeModeOn } from "./code-jump";
 import { cx } from "./ui";
 
 /** The same ordered theme cards in Look settings and the first-look picker. */
@@ -18,6 +19,7 @@ export function ThemeCards({
   onChoose: (preset: string) => void;
   onCustomize?: (preset: string) => void;
 }) {
+  const codeMode = useCodeModeOn();
   return (
     <ul aria-label="Themes" className="grid grid-cols-2 gap-2">
       {themes.map((t) => {
@@ -49,7 +51,7 @@ export function ThemeCards({
                 {/* The one in use (or only tried on) says so in words, not only by its outline. */}
                 {said && <span className="ml-1.5 font-medium text-accent">· {said}</span>}
                 <span className="block text-quiet">
-                  {t.source === "project" ? `themes/${t.name}.yml · ` : ""}
+                  {codeMode && t.source === "project" ? `themes/${t.name}.yml · ` : ""}
                   {t.font}
                 </span>
               </span>

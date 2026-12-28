@@ -2,7 +2,7 @@
 // warnings, never a verdict on the law. Whether the page was reviewed needs the generator's
 // fingerprint, so the host adds privacy-unreviewed beside these.
 import type { AuthIR } from "./auth.js";
-import type { ContentIR } from "./content.js";
+import { type ContentIR, withBusiness } from "./content.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
 
@@ -25,6 +25,7 @@ export function privacyCheck(
 ): Diagnostic[] {
   const found: Diagnostic[] = [];
   const pages = ir.pages.filter((p) => p.pattern.kind === "legal");
+  const shows = content && withBusiness(content, ir).content;
   // What makes a privacy page needed: people sign in, a public form, mail coming in, Ask open to
   // visitors, or analytics.
   const why = [
@@ -44,7 +45,7 @@ export function privacyCheck(
       ),
     );
   for (const page of pages) {
-    const own = content?.pages[page.id];
+    const own = shows?.pages[page.id];
     const operator = own?.sections?.operator;
     // operator-unknown (the name) is the content file's own warning; a contact email is this one's.
     if (operator?.name && !operator.email)

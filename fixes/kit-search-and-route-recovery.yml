@@ -1,0 +1,8 @@
+id: kit-search-and-route-recovery
+title: Optional record choices could stay selected after deleting their text, and reopening a search or recovering from a page error gave unhelpful feedback.
+severity: fix
+exposure: none
+introduced: 41f466b41946f4b1771dcde9e644cb3348181876
+affects:
+  features: [any]
+migration: none

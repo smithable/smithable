@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { arrival, replaceProject, stoppedLine, sync } from "./replace.js";
+import { BETA, readBeta } from "./beta.js";
+import { arrival, replaceProject, starterNotice, stoppedLine, sync } from "./replace.js";
+import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 
 test("a replacement writes what differs by a rename over the file, and removes the rest", () => {
@@ -28,6 +30,29 @@ test("a replacement writes what differs by a rename over the file, and removes t
   expect(readFileSync(join(dir, "src", "custom", "x.ts"), "utf8")).toBe("export {};");
   // Nothing half-written is left beside the files.
   expect(readdirSync(join(dir, "public", "images")).sort()).toEqual(["hero.webp", "logo.webp"]);
+});
+
+test("the hosted service's facts stay with the workspace, whatever app comes in (T5325)", () => {
+  const from = tempDir("smithable-from-");
+  const dir = tempDir("smithable-dir-");
+  for (const at of [from, dir]) mkdirSync(join(at, "data", ".smithable"), { recursive: true });
+  const release = {
+    url: "https://smithable.example/projects/0123456789/release",
+    reviewed: null,
+    staging: "locked",
+    production: "locked",
+  };
+  writeFileSync(join(dir, BETA), JSON.stringify({ data: "test", release }));
+  writeFileSync(join(dir, "data", ".smithable", "notice.txt"), "the old app's");
+  writeFileSync(join(from, "smithable.yml"), "the new app");
+  sync(from, dir);
+  expect(readBeta(dir)).toMatchObject({ data: "test", release });
+  // The old app's own files beside it go.
+  expect(existsSync(join(dir, "data", ".smithable", "notice.txt"))).toBe(false);
+  // Facts that come with an app are not the service's, and never take their place.
+  writeFileSync(join(from, BETA), JSON.stringify({ data: "live" }));
+  sync(from, dir);
+  expect(readBeta(dir)?.data).toBe("test");
 });
 
 test("the route tree comes in after the route files it names", () => {
@@ -77,4 +102,19 @@ test("a description that fails, and a starter that fails after it, still say the
   expect(lines.at(-1)).toBe(stoppedLine("starting").trimEnd());
   expect(lines.at(-2)).toMatch(/^Unknown starter "nope"\./);
   expect(lines.filter((l) => l.startsWith('Unknown starter "nope"'))).toHaveLength(2);
+});
+
+test("Studio's notice for an unchanged starter says which public lists visitors can save", () => {
+  const write = (name: string) => {
+    const dir = tempDir("smithable-notice-");
+    for (const [file, text] of Object.entries(STARTERS[name] as Record<string, string>))
+      if (/^smithable[a-z.]*\.yml$/.test(file)) writeFileSync(join(dir, file), text);
+    return dir;
+  };
+  expect(starterNotice(write("records"), "This is the records starter.")).toBe(
+    'This is the records starter. Visitors can save the list "Cards" as a spreadsheet (Export CSV), with the records they may read there.\n',
+  );
+  expect(starterNotice(write("invoicing"), "This is the invoicing starter.")).toBe(
+    "This is the invoicing starter.\n",
+  );
 });

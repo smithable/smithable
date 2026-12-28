@@ -47,7 +47,23 @@ export type LookReady = {
   page: string;
   generation: string;
   status: "ready" | "sign-in" | "denied" | "unavailable" | "error";
+  /** What the document saw, for a failure line: the phase it reached, hydration, both generations. */
+  detail?: LookReadyDetail;
 };
+export type LookReadyDetail = {
+  phase: string;
+  hydrated: boolean;
+  css: string;
+  endpoint: string;
+};
+const detail = (v: unknown): v is LookReadyDetail =>
+  record(v) &&
+  Object.keys(v).length === 4 &&
+  typeof v.phase === "string" &&
+  /^[a-z-]{1,20}$/.test(v.phase) &&
+  typeof v.hydrated === "boolean" &&
+  (v.css === "" || generation(v.css)) &&
+  (v.endpoint === "" || generation(v.endpoint));
 export type LookAwake = {
   type: "look-awake";
   version: 1;
@@ -85,7 +101,8 @@ export function parseLookReply(value: unknown): LookReply | undefined {
       !id(value.document) ||
       !page(value.page) ||
       !generation(value.generation) ||
-      !["ready", "sign-in", "denied", "unavailable", "error"].includes(String(value.status))
+      !["ready", "sign-in", "denied", "unavailable", "error"].includes(String(value.status)) ||
+      (value.detail !== undefined && !detail(value.detail))
     )
       return;
   } else {
@@ -151,11 +168,12 @@ export function parseLookCommand(value: unknown): LookCommand | undefined {
     if (
       typeof value.css !== "string" ||
       value.css.length > LOOK_CSS_LIMIT ||
-      !["light", "dark"].includes(String(value.mode))
+      // The words themselves: what only reads as one (["light"]) never equals the page's mode.
+      (value.mode !== "light" && value.mode !== "dark")
     )
       return;
   } else if (value.type === "look-reset") {
-    if (!["apply", "discard"].includes(String(value.reason))) return;
+    if (value.reason !== "apply" && value.reason !== "discard") return;
   } else if (value.type === "look-discover") {
     if (!page(value.base)) return;
   } else if (value.type !== "look-tour") return;

@@ -46,8 +46,10 @@ export interface PickedPictures {
    * model nothing in the library fits has none (no picture is better than a bicycle for a dish).
    */
   models: Record<string, PictureEntry[]>;
-  /** What no picture fitted: the hero or mark that is a fallback, the models that have none. */
+  /** What no picture fitted: the hero, the mark, the models that have none. */
   misses: { hero: boolean; logo: boolean; models: string[] };
+  /** Why each picked entry (by id): the tags of it that the app's words or a model's own say. */
+  why?: Record<string, string[]>;
 }
 
 /** Tags that say little about the subject; they only break ties. */
@@ -66,6 +68,20 @@ const GENERIC = new Set([
   "nature",
 ]);
 
+// These words describe a business or what it does in general, rather than a picture's subject.
+const GENERIC_OFFERING = new Set([
+  "service",
+  "product",
+  "repair",
+  "part",
+  "work",
+  "workshop",
+  "business",
+  "shop",
+  "sale",
+  "stock",
+]);
+
 /** A word without its plural "s". Words and tags both go through it, or "status" never meets "status". */
 const singular = (w: string) => (w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
 
@@ -78,6 +94,23 @@ export function words(text: string): string[] {
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 2)
     .map(singular);
+}
+
+/**
+ * Words for how something is given, whatever it is: "driving lessons" is about driving. A hero
+ * with only such a word is no fit (T3784); a mark may be (a calendar for bookings, a cap for a
+ * course).
+ */
+const GENERAL = new Set(["lesson", "course", "class", "classes", "booking"].map(singular));
+
+/**
+ * A tag and its parts longer than three letters ("second-hand", "living-room"), singular; beside a
+ * general word a short part is the subject ("art-class").
+ */
+function tagParts(tag: string): string[] {
+  const split = tag.split("-");
+  const general = split.some((p) => GENERAL.has(singular(p)));
+  return [tag, ...split.filter((p) => p.length > 3 || general)].map(singular);
 }
 
 /** Words that mean a tag without saying it: a marketplace sells second-hand things. */
@@ -95,6 +128,8 @@ interface Words {
   said: Map<string, number>;
   /** Model, field and choice names: they say less (every app with a Booking is not a yoga studio). */
   spec: Set<string>;
+  /** For a hero: a tag that only a general word says ("lesson") does not count. */
+  subjectsOnly?: true;
 }
 
 /**
@@ -110,7 +145,7 @@ function weights(entry: PictureEntry, w: Words): number[] {
   for (const tag of entry.tags) {
     const starter = tag.startsWith("starter-");
     const t = tag.replace(/^starter-/, "");
-    const parts = [t, ...t.split("-").filter((p) => p.length > 3)].map(singular);
+    const parts = tagParts(t).filter((p) => !(w.subjectsOnly && GENERAL.has(p)));
     const said = Math.max(0, ...parts.map((p) => w.said.get(p) ?? 0));
     const inSpec = parts.some((p) => w.spec.has(p));
     if (!said && !inSpec && !meant.has(t)) continue;
@@ -119,6 +154,20 @@ function weights(entry: PictureEntry, w: Words): number[] {
     else all.push(0.3);
   }
   return all;
+}
+/** The tags `weights` counts, or that a model's own words say: why an entry was picked. */
+function matched(entry: PictureEntry, w: Words, own?: ReadonlySet<string>): string[] {
+  const meant = new Set<string>();
+  for (const word of w.said.keys()) for (const t of SYNONYMS[word] ?? []) meant.add(t);
+  return entry.tags.filter((tag) => {
+    const t = tag.replace(/^starter-/, "");
+    const parts = tagParts(t);
+    return (
+      !tag.startsWith("starter-") &&
+      !GENERIC.has(t) &&
+      (meant.has(t) || parts.some((p) => w.said.has(p) || w.spec.has(p) || own?.has(p)))
+    );
+  });
 }
 const score = (entry: PictureEntry, w: Words) => weights(entry, w).reduce((a, b) => a + b, 0);
 
@@ -162,10 +211,6 @@ function asGood(entry: PictureEntry, best: PictureEntry, w: Words): boolean {
 /** A tag that names a subject: not a generic one, nor the starter a picture was made for. */
 const subject = (tag: string) => !tag.startsWith("starter-") && !GENERIC.has(tag);
 
-/** A tag and its parts longer than three letters ("second-hand", "living-room"), singular. */
-const tagParts = (tag: string) =>
-  [tag, ...tag.split("-").filter((p) => p.length > 3)].map(singular);
-
 /**
  * How many of an entry's subject tags a model's own words say: its name, labels and
  * description. Its fields and choices are not its subject (a court type's "kids" is no toy).
@@ -181,18 +226,22 @@ const modelWords = (model: ModelIR, content?: ContentIR) => {
   );
 };
 
-/**
- * The hero and up to `count` sample pictures for each model with pictures that fit best;
- * deterministic for the same index and words. Among the heroes that are as good a choice as
- * the best one, the description and the app's name choose, so two yoga studios do not get the
- * same picture while the same app always gets the same. Without a fitting hero, a calm abstract
- * one.
- */
-export function pickPictures(
-  index: readonly PictureEntry[],
-  options: { description: string; ir?: SpecIR; content?: ContentIR; count?: number },
-): PickedPictures {
-  const count = options.count ?? 6;
+type PictureOptions = {
+  description: string;
+  ir?: SpecIR;
+  content?: ContentIR;
+  count?: number;
+  /** A sample website's observed offering: only its words choose the hero. Empty: no hero. */
+  heroSubject?: string;
+  /**
+   * A reload's number (Studio's content view, T2344): each one steps to the next picture that
+   * fits, among the best and then the rest. None or 0 picks as before, byte for byte.
+   */
+  seed?: number;
+};
+
+/** Candidates in rank order, before the deterministic first draw or a reload. */
+export function eligiblePictures(index: readonly PictureEntry[], options: PictureOptions) {
   const said = new Map<string, number>();
   for (const word of words(
     [options.description, options.ir?.app.name ?? "", options.ir?.app.description ?? ""].join(" "),
@@ -210,30 +259,61 @@ export function pickPictures(
   );
   const wordSet: Words = { said, spec };
   const text = `${options.description}\n${options.ir?.app.name ?? ""}`;
-  /**
-   * Of the entries of a kind that fit as well as the best, the one the text's hash picks. A
-   * sample a person marked fit for a hero (`uses: [hero]`) is one of the heroes.
-   */
-  const fitting = (kind: string, n: number, keep = (_: PictureEntry) => true) => {
+  const fitting = (kind: string, keep = (_: PictureEntry) => true, ranking = wordSet) => {
     const all = index
       .filter((e) => (e.kind === kind || e.uses?.includes(kind)) && keep(e))
-      .sort(byScore(wordSet));
+      .sort(byScore(ranking));
     const best = all[0];
-    const good = best ? all.filter((e) => asGood(e, best, wordSet)) : [];
-    return { all, chosen: good[n % (good.length || 1)] };
+    const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
+    return { all, good };
   };
-  const heroes = fitting("hero", hash(text));
-  const hero =
-    heroes.chosen ??
-    // The calm abstract one, whatever its file is called after a remake (hero-abstract-calm-b).
-    heroes.all.find((e) => e.id.startsWith("hero-abstract-calm")) ??
-    heroes.all[0];
-  // The mark's tie-break is salted and stirred, so it does not follow the hero's. No mark fits:
-  // none (2026-11-20; before, an abstract one).
-  const n = stir(hash(`logo\n${text}`));
-  // A starter's monogram is its own name's letter, so another app never gets one.
-  const marks = fitting("logo", n, (e) => !e.tags.includes("monogram"));
-  const logo = marks.chosen;
+  const heroSubject = options.heroSubject;
+  const primaryWords = new Set(
+    words(heroSubject ?? "").filter((word) => subject(word) && !GENERIC_OFFERING.has(word)),
+  );
+  const heroes = fitting(
+    "hero",
+    (e) => heroSubject === undefined || modelFit(e, primaryWords) > 0,
+    heroSubject === undefined
+      ? { ...wordSet, subjectsOnly: true }
+      : {
+          said: new Map([...primaryWords].map((word) => [word, 1])),
+          spec: new Set<string>(),
+          subjectsOnly: true,
+        },
+  );
+  const marks = fitting("logo", (e) => !e.tags.includes("monogram"));
+  return { heroes, marks, wordSet, primaryWords, text };
+}
+
+/**
+ * The hero and up to `count` sample pictures for each model with pictures that fit best;
+ * deterministic for the same index and words. Among the heroes that are as good a choice as
+ * the best one, the description and the app's name choose, so two yoga studios do not get the
+ * same picture while the same app always gets the same. Without a fitting hero, none: the
+ * landing page shows its plain hero (T3238; before, one picture stood in for every such app).
+ */
+export function pickPictures(
+  index: readonly PictureEntry[],
+  options: PictureOptions,
+): PickedPictures {
+  const count = options.count ?? 6;
+  const seed = options.seed ?? 0;
+  const { heroes, marks, wordSet, primaryWords, text } = eligiblePictures(index, options);
+  const { said } = wordSet;
+  const { heroSubject } = options;
+  // Reloads visit tied candidates from the first draw, then the rest in rank order.
+  function choose({ all, good }: typeof heroes, n: number) {
+    if (!good.length) return undefined;
+    if (!seed) return good[n % good.length];
+    const k = seed % all.length;
+    return k < good.length
+      ? good[(n + k) % good.length]
+      : all.filter((e) => !good.includes(e))[k - good.length];
+  }
+  const hero = choose(heroes, hash(text));
+  // Salt the mark separately so it does not follow the hero.
+  const logo = choose(marks, stir(hash(`logo\n${text}`)));
   // Each model's samples by its own subject first (a Dish gets dishes, whatever "book a table"
   // in the description says), then what the app says among those. A model whose words no
   // picture shares gets one only by the app's name ("Harbour Café" for its Items) or what the
@@ -243,6 +323,7 @@ export function pickPictures(
   const named = new Set(words(options.ir?.app.name ?? ""));
   for (const word of said.keys()) for (const t of SYNONYMS[word] ?? []) named.add(t);
   const models: Record<string, PictureEntry[]> = {};
+  const why: Record<string, string[]> = {};
   for (const model of options.ir?.models ?? []) {
     if (!model.fields.some(storesPictures)) continue;
     const own = modelWords(model, options.content);
@@ -252,18 +333,36 @@ export function pickPictures(
         e.tags.some((t) => subject(t) && tagParts(t).some((p) => named.has(p))),
       );
     const rank = (e: PictureEntry) => 2 * modelFit(e, own) + 0.5 * score(e, wordSet);
-    models[model.name] = fitting
-      .sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .slice(0, count);
+    const ranked = fitting.sort(
+      (a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    // A reload turns the ranked ones by one, round to the start: every slot shows another
+    // picture, and in turn every one that fits.
+    const at = ranked.length ? seed % ranked.length : 0;
+    models[model.name] = [...ranked.slice(at), ...ranked.slice(0, at)].slice(0, count);
+    // A picture two models get is there once, for what either says of it.
+    for (const e of models[model.name] ?? []) {
+      const tags = new Set([...(why[e.id] ?? []), ...matched(e, wordSet, own)]);
+      why[e.id] = e.tags.filter((t) => tags.has(t));
+    }
   }
+  if (hero)
+    why[hero.id] = matched(
+      hero,
+      heroSubject === undefined
+        ? wordSet
+        : { said: new Map([...primaryWords].map((word) => [word, 1])), spec: new Set() },
+    );
+  if (logo) why[logo.id] = matched(logo, wordSet);
   return {
     ...(hero ? { hero } : {}),
     ...(logo ? { logo } : {}),
     models,
     misses: {
-      hero: !heroes.chosen,
-      logo: !marks.chosen,
+      hero: !hero,
+      logo: !logo,
       models: Object.keys(models).filter((name) => !models[name]?.length),
     },
+    why,
   };
 }

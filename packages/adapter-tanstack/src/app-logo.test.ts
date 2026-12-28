@@ -8,8 +8,8 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { expect, test } from "vitest";
+import { manifest } from "./generate/app-files.js";
 import { generateApp } from "./generate.js";
-import { manifest } from "./push.js";
 
 // The app's mark (docs/design/app-logo.md §2): before the name in the shell and the landing
 // page's header, and the tab's icon.
@@ -116,7 +116,7 @@ test("the name is a wordmark in the shell and the landing header, with or withou
   expect(rule).toContain("font-family: var(--font-heading, inherit)");
   expect(rule).toContain("font-weight: var(--heading-weight, 700)");
   expect(rule).toContain("text-transform: var(--heading-case, none)");
-  expect(rule).toContain("letter-spacing: -0.02em");
+  expect(rule).toContain("letter-spacing: var(--wordmark-tracking, -0.02em)");
 });
 
 test("an installed app with a logo carries it last in its manifest, after the tile", () => {
@@ -127,10 +127,36 @@ test("an installed app with a logo carries it last in its manifest, after the ti
     },
     ir,
   ).content;
-  const icons = JSON.parse(manifest(ir, content)).icons;
+  const icons = JSON.parse(manifest(ir, { content })).icons;
   expect(icons).toEqual([
     { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
     { src: "/images/logo.webp", sizes: "any", type: "image/webp" },
   ]);
-  expect(JSON.parse(manifest(ir)).icons).toHaveLength(1);
+});
+
+test("a logo's address with its file's version keeps the file's type", () => {
+  const last = (src: string) =>
+    JSON.parse(
+      manifest(ir, { content: { ...emptyContent(), logo: { src, alt: "A lotus" } } }),
+    ).icons.at(-1);
+  expect(last("images/logo.webp?v=6725").type).toBe("image/webp");
+  expect(last("images/logo.svg?v=6725").type).toBe("image/svg+xml");
+  expect(last("images/logo.jpg").type).toBe("image/jpeg");
+});
+
+test("every app has a manifest and home screen icons; without a logo the tile is the maskable one", () => {
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  const made = JSON.parse(file("public/manifest.webmanifest"));
+  expect(made).toMatchObject({ id: "/", start_url: "/", scope: "/", display: "standalone" });
+  expect(made.background_color).toMatch(/^#[0-9a-f]{6}$/);
+  expect(made.icons.at(-1)).toMatchObject({ src: "/icon-512.png", purpose: "maskable" });
+  expect(file("src/routes/__root.tsx")).toContain(
+    '{ rel: "manifest", href: "/manifest.webmanifest", crossOrigin: "use-credentials" }',
+  );
+  expect(file("src/routes/icon-512[.]png.ts")).toContain("iconResponse");
+  // The worker is push's alone.
+  expect(file("public/sw.js")).toBe("");
 });

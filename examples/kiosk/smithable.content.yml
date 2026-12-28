@@ -28,20 +28,29 @@ actions:
   closed: { label: Close enquiry }
 
 pages:
+  privacy:
+    operator:
+      name: Kiosken
+      address: Sjökvarteret 2, 22100 Mariehamn
+      email: owner@kiosken.example
+      country: Åland, Finland
+      hosting: in the EU
   menu:
     title: Order from the truck
   where:
     title: Where we are
     hero:
       title: Find the truck
-      subtitle: Fish soup, salmon, burgers and cinnamon buns from a small truck that moves around Mariehamn during the week. Order ahead on the menu, tell us when you come, and pick up at the hatch. Or just walk up and order there.
+      subtitle: Fish soup, salmon, burgers and cinnamon buns from our truck around Mariehamn. Order ahead and pick up at the hatch.
       image:
         src: images/hero.webp
         alt: People at tables under string lights by a food truck on a summer evening
         generated: false
-      tiles:                           # the stops tile has no picture: its title on the primary
+      tiles:
         menu:
-          image: { src: images/samples/food-soup-b.webp, alt: A bowl of soup with bread, generated: true }
+          image: { src: images/samples/food-burger-p.webp, alt: A cheeseburger and fries on a wooden board, kind: photograph }
+        stops:
+          image: { src: images/hero/archipelago-boats-p.webp, alt: Sailing boats at anchor at sunset with a wooded shore behind, kind: photograph }
     stops:
       title: Upcoming stops
     gallery:
@@ -57,9 +66,9 @@ pages:
       title: Food truck catering
       subtitle: Burgers and seasonal sides cooked on site for your guests.
       image:
-        src: images/hero/event-table.webp
-        alt: A long table set for a celebration under string lights in a garden
-        generated: true
+        src: images/hero/food-burger-p5.webp
+        alt: Burgers turned with tongs on a flaming grill outdoors
+        kind: photograph
     contact:
       title: Bring the truck to your event
       text: Tell us where and when you are gathering, and how many you are feeding. We’ll get back to you about the menu and availability.
@@ -78,3 +87,6 @@ outgoing:
   orderReady:
     subject: Your order is ready
     text: Your order waits at the hatch. Tell us your order number when you come. We keep hot food warm for about fifteen minutes.
+  cateringReceived:
+    subject: "Catering enquiry from {name}"
+    text: Someone has asked about catering. Open the enquiry to follow it up.

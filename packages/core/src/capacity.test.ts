@@ -193,6 +193,59 @@ test("setCapacity writes the deadlines and refuses a malformed one", () => {
   });
 });
 
+test("closesChanges closes the owner's moves from cancelUntil on, and needs it", () => {
+  const timed = (rest: string) =>
+    `capacity: { per: session, max: 3, cancelUntil: session.startsAt${rest} }`;
+  const closes = (rest: string) => read(timed(rest)).ir?.models[1]?.capacity?.closesChanges;
+  expect(codes(timed(", closesChanges: true"))).toEqual([]);
+  expect(closes(", closesChanges: true")).toBe(true);
+  // Said or unsaid, off is the same.
+  expect(closes(", closesChanges: false")).toBeUndefined();
+  expect(closes("")).toBeUndefined();
+  expect(codes("capacity: { per: session, max: 3, closesChanges: true }")).toEqual([
+    "error missing-key",
+  ]);
+  expect(codes(timed(", closesChanges: late"))).toEqual(["error expected-boolean"]);
+});
+
+test("setCapacity writes closesChanges on a new capacity, and never on its own on one already there", () => {
+  const set = (text: string, more: Record<string, unknown>) => {
+    const done = applyOperation({ spec: text }, "setCapacity", {
+      model: "Booking",
+      per: "session",
+      max: "3",
+      ...more,
+    });
+    return done.ok ? (done.files.spec ?? "") : done.message;
+  };
+  const until = { cancelUntil: "session.startsAt" };
+  const none = spec("");
+  const on = set(none, until);
+  expect(on).toContain("      cancelUntil: session.startsAt\n      closesChanges: true\n");
+  expect(set(none, {})).not.toContain("closesChanges");
+  expect(set(none, { ...until, closesChanges: false })).toContain("closesChanges: false");
+  expect(set(none, { closesChanges: true })).toContain('needs "cancelUntil"');
+  // A locked reference moves nowhere: not written, and taken when asked for.
+  const locked = none.replace(
+    "session: Session! unique",
+    "session: { type: Session!, unique: true, locked: true }",
+  );
+  expect(locked).not.toBe(none);
+  expect(set(locked, until)).toContain("cancelUntil: session.startsAt");
+  expect(set(locked, until)).not.toContain("closesChanges");
+  expect(set(locked, { ...until, closesChanges: true })).toContain("closesChanges: true");
+  // One already there keeps what it says.
+  const without = spec("capacity: { per: session, max: 2, cancelUntil: session.startsAt }");
+  expect(set(without, until)).not.toContain("closesChanges");
+  expect(set(spec("capacity: { per: session, max: 2 }"), until)).not.toContain("closesChanges");
+  expect(set(without, { ...until, closesChanges: true })).toContain("closesChanges: true");
+  expect(set(on, { cancelUntil: "1 day before session.startsAt" })).toContain(
+    "closesChanges: true",
+  );
+  expect(set(on, { ...until, closesChanges: false })).toContain("closesChanges: false");
+  expect(set(on, {})).not.toContain("closesChanges");
+});
+
 test("setCapacity sets and removes a model's capacity", () => {
   const files = { spec: spec("") };
   const set = applyOperation(files, "setCapacity", {

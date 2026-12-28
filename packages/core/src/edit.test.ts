@@ -110,6 +110,49 @@ describe("YamlEditor changes only what it targets", () => {
     expect(e.text).toContain("      email: email unique\n\npages:");
   });
 
+  // The parser ends a mapping whose last value is left empty, with a comment after it, inside the next line (T5994).
+  test("an entry that ends in an empty value with a comment leaves the next entry as it is", () => {
+    const text =
+      "pages:\n  home:\n    landing:\n      faq:\n      footer: # who is behind it\n  # About b.\n  b: 1\n  c: 2\n";
+    const edited = (edit: (e: YamlEditor) => void) => {
+      const e = new YamlEditor(text);
+      edit(e);
+      return e.text;
+    };
+    const rest = "  # About b.\n  b: 1\n  c: 2\n";
+    expect(edited((e) => e.remove(["pages", "home"]))).toBe(`pages:\n${rest}`);
+    expect(edited((e) => e.set(["pages", "home"], 1))).toBe(`pages:\n  home: 1\n${rest}`);
+    expect(edited((e) => e.add(["pages", "home"], "route", "/"))).toBe(
+      text.replace("  # About b.", "    route: /\n  # About b."),
+    );
+    expect(edited((e) => e.move(["pages"], "home", { after: "b" }))).toBe(
+      "pages:\n  # About b.\n  b: 1\n  home:\n    landing:\n      faq:\n      footer: # who is behind it\n  c: 2\n",
+    );
+  });
+
+  test("a value set on a key left empty stands a space after its colon (T5994)", () => {
+    const set = (text: string, path: string[]) => {
+      const e = new YamlEditor(text);
+      e.set(path, "x");
+      return e.text;
+    };
+    expect(set("a:\n  f:\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x\n  g: 1\n");
+    expect(set("a:\n  f:    # why\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x    # why\n  g: 1\n");
+    expect(set("a:\n  f: &v # why\n  g: *v\n", ["a", "f"])).toBe("a:\n  f: &v x # why\n  g: *v\n");
+    expect(set("a:\n  f: !!str &v\n", ["a", "f"])).toBe("a:\n  f: !!str &v x\n");
+    const tag = "!<tag:yaml.org,2002:str>";
+    expect(set(`a:\n  f: ${tag} &v # why\n`, ["a", "f"])).toBe(`a:\n  f: ${tag} &v x # why\n`);
+    expect(set(`a: { f: ${tag} , g: 1 }\n`, ["a", "f"])).toBe(`a: { f: ${tag} x , g: 1 }\n`);
+    expect(set('a:\n  "f": &v\n  # why\n  g: 1\n', ["a", "f"])).toBe(
+      'a:\n  "f": &v x\n  # why\n  g: 1\n',
+    );
+    // A no-break space is a letter of the anchor's name.
+    expect(set("a:\n  f: &v\u00a0 # why\n", ["a", "f"])).toBe("a:\n  f: &v\u00a0 x # why\n");
+    expect(set("a:\r\n  f:\r\n  g: 1\r\n", ["a", "f"])).toBe("a:\r\n  f: x\r\n  g: 1\r\n");
+    expect(set("a: { f:, g: 1 }\n", ["a", "f"])).toBe("a: { f: x, g: 1 }\n");
+    expect(set("a: { f: , g: 1 }\n", ["a", "f"])).toBe("a: { f: x , g: 1 }\n");
+  });
+
   test("remove takes the comment right above an entry with it, not one set apart", () => {
     const text =
       "a: 1\n\n# About b,\n# on two lines.\nb:\n  # About x.\n  x: 1\n  y: 2\n# About c.\n\nc: 3\n";
@@ -119,7 +162,138 @@ describe("YamlEditor changes only what it targets", () => {
     e.remove(["b"]);
     expect(e.text).toBe("a: 1\n\n# About c.\n\nc: 3\n");
     e.remove(["c"]);
-    expect(e.text).toBe("a: 1\n\n# About c.\n\n");
+    expect(e.text).toBe("a: 1\n\n# About c.\n");
+  });
+
+  test.each<[string, string, (string | number)[], string]>([
+    [
+      "the first key of the first item",
+      "l:\n  - a: 1\n    b: 2\n  - a: 3\n",
+      [0, "a"],
+      "l:\n  - b: 2\n  - a: 3\n",
+    ],
+    ["the first key of the only item", "l:\n  - a: 1\n    b: 2\n", [0, "a"], "l:\n  - b: 2\n"],
+    [
+      "the first key of a later item",
+      "l:\n  - a: 1\n  - a: 2\n    b: 3\nz: 1\n",
+      [1, "a"],
+      "l:\n  - a: 1\n  - b: 3\nz: 1\n",
+    ],
+    [
+      "a first key with a block of its own",
+      "l:\n  - a:\n      x: 1\n      y: [1, 2]\n    b: 2\n",
+      [0, "a"],
+      "l:\n  - b: 2\n",
+    ],
+    [
+      "a first key with a block of text",
+      "l:\n  - a: |\n      one\n\n      two\n    b: 2\n",
+      [0, "a"],
+      "l:\n  - b: 2\n",
+    ],
+    [
+      "a first key with a flow value over two lines",
+      "l:\n  - a: { x: 1,\n      y: 2 }\n    b: 2\n",
+      [0, "a"],
+      "l:\n  - b: 2\n",
+    ],
+    ["a first key with no value", "l:\n  - a:\n    b: 2\n", [0, "a"], "l:\n  - b: 2\n"],
+    [
+      "a first key, its own comment with it and every other kept",
+      "l:\n  # The item.\n  - a: { x: 1 } # its own\n    # About b.\n    b: 2 # two\n  # The next.\n  - a: 3\n",
+      [0, "a"],
+      "l:\n  # The item.\n  - # About b.\n    b: 2 # two\n  # The next.\n  - a: 3\n",
+    ],
+    [
+      "a first key with a block and a comment after it",
+      "l:\n  - a:\n      x: 1\n    # About b.\n    b: 2\n",
+      [0, "a"],
+      "l:\n  - # About b.\n    b: 2\n",
+    ],
+    ["a first key before an empty line", "l:\n  - a: 1\n\n    b: 2\n", [0, "a"], "l:\n  - b: 2\n"],
+    [
+      "a first key after a wide marker",
+      "l:\n  -   a: 1\n      b: 2\n",
+      [0, "a"],
+      "l:\n  -   b: 2\n",
+    ],
+    [
+      "a list not indented under its key",
+      "l:\n- a: 1\n  b: 2\n- a: 3\n",
+      [0, "a"],
+      "l:\n- b: 2\n- a: 3\n",
+    ],
+    [
+      "a list in a list",
+      "l:\n  - - a: 1\n      b: 2\n    - a: 3\n",
+      [0, 0, "a"],
+      "l:\n  - - b: 2\n    - a: 3\n",
+    ],
+    [
+      "a list in an item",
+      "l:\n  - m:\n      - a: 1\n        b: 2\n    n: 3\n",
+      [0, "m", 0, "a"],
+      "l:\n  - m:\n      - b: 2\n    n: 3\n",
+    ],
+    [
+      "a later key",
+      "l:\n  - a: 1\n    b: 2\n    c: 3\n  - a: 4\n",
+      [0, "b"],
+      "l:\n  - a: 1\n    c: 3\n  - a: 4\n",
+    ],
+    [
+      "a first key below its marker",
+      "l:\n  -\n    a: 1\n    b: 2\n",
+      [0, "a"],
+      "l:\n  -\n    b: 2\n",
+    ],
+    [
+      "the only key",
+      "l:\n  - a: 1 # one\n  # The next.\n  - a: 2\n",
+      [0, "a"],
+      "l:\n  - {}\n  # The next.\n  - a: 2\n",
+    ],
+    [
+      "the only key, with a block, at the end of the text",
+      "l:\n  - a: 2\n  - a:\n      x: 1",
+      [1, "a"],
+      "l:\n  - a: 2\n  - {}",
+    ],
+    [
+      "the only key below its marker",
+      "l:\n  -\n    a: 1\n  - a: 2\n",
+      [0, "a"],
+      "l:\n  -\n    {}\n  - a: 2\n",
+    ],
+    [
+      "a key of a flow item",
+      "l:\n  - { a: 1, b: 2 }\n  - { a: 3 }\n",
+      [0, "a"],
+      "l:\n  - { b: 2 }\n  - { a: 3 }\n",
+    ],
+  ])("remove %s in a list (T3704)", (_, text, at, left) => {
+    const path = ["l", ...at] as string[];
+    const e = new YamlEditor(text);
+    const wanted = e.get([]) as { l: unknown };
+    let item: unknown = wanted.l;
+    for (const key of at.slice(0, -1)) item = (item as Record<string, unknown>)[key];
+    delete (item as Record<string, unknown>)[String(at.at(-1))];
+    e.remove(path);
+    expect(e.text).toBe(left);
+    expect(e.get([])).toEqual(wanted);
+    // What is left can be edited on.
+    e.add(path.slice(0, -1), "new", 9);
+    expect(e.get([...path.slice(0, -1), "new"])).toBe(9);
+    e.remove([...path.slice(0, -1), "new"]);
+    expect(e.get([])).toEqual(wanted);
+  });
+
+  test("pruning leaves an emptied item in its place", () => {
+    for (const items of ["  - a: 1\n  - a: 2\n", "  - { a: 1 }\n  - { a: 2 }\n"]) {
+      const e = new YamlEditor(`l:\n${items}`);
+      e.removeAndPrune(["l", "0", "a"], 0);
+      expect(e.get([])).toEqual({ l: [{}, { a: 2 }] });
+    }
   });
 
   test("remove from a flow mapping", () => {
@@ -149,6 +323,28 @@ describe("YamlEditor changes only what it targets", () => {
     e.add(["models", "Instructor", "fields"], "email", "email");
     expect(diff(text, e.text)).toEqual({ added: ["      email: email"], removed: [] });
   });
+});
+
+test("a section added and taken out again leaves the file as it was", () => {
+  const between = "a: 1\n\nb:\n  x: 1\n\nc: 2\n";
+  for (const [text, left] of [
+    [between, "a: 1\n\nc: 2\n"],
+    ["a: 1\n\n# About b.\nb:\n  x: 1\n\n# About c.\nc: 2\n", "a: 1\n\n# About c.\nc: 2\n"],
+    ["a: 1\n\nb:\n  x: 1\n", "a: 1\n"],
+    // Nothing parted it on one side: nothing more goes.
+    ["a: 1\nb:\n  x: 1\n\nc: 2\n", "a: 1\n\nc: 2\n"],
+    ["a: 1\n\nb:\n  x: 1\nc: 2\n", "a: 1\n\nc: 2\n"],
+  ] as const) {
+    const e = new YamlEditor(text);
+    e.removeAndPrune(["b", "x"], 0);
+    expect(e.text).toBe(left);
+  }
+  // The blank lines of a text that keeps them are its own.
+  for (const text of ["a: |+\n  x\n\nb:\n  x: 1\n\nc: 2\n", "a: |+\n  x\n\nb:\n  x: 1\n"]) {
+    const e = new YamlEditor(text);
+    e.removeAndPrune(["b", "x"], 0);
+    expect(e.get(["a"])).toBe("x\n\n");
+  }
 });
 
 test("setItem replaces one list item on its line", () => {

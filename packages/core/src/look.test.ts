@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
-import { applyOperation } from "./apply.js";
+import { applyOperation, findOperation, type ProjectFiles, parseOperationArgs } from "./apply.js";
+import { writeCardTexts } from "./card-text.js";
 import type { SpecIR } from "./ir.js";
+import type { AnyOperation, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
-import { cardCover, validateUx } from "./ux.js";
+import { cardCover, cardText, modelCardText, orderOnly, validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
 app: { name: CRM }
@@ -300,4 +302,204 @@ test("a picture field changed to another type takes its cover along, and open wi
         validateSpec({ path: "smithable.yml", text: last.files.spec }).ir as SpecIR,
       ).diagnostics,
     ).toEqual([]);
+});
+
+test("a number that only sets the order is told by its shape, and shown when columns names it", () => {
+  const { ir: list } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Workshop }
+models:
+  Mentor:
+    fields:
+      name: string!
+      place: int
+      seats: int! = 6
+      years: { type: int, min: 0 }
+pages:
+  mentors:
+    crud: Mentor
+`,
+  });
+  const mentor = list?.models.find((m) => m.name === "Mentor");
+  const left = (look: Parameters<typeof orderOnly>[1]) => mentor && orderOnly(mentor, look)?.name;
+  expect(left({ sort: "place" })).toBe("place");
+  for (const look of [
+    undefined,
+    {},
+    { sort: "-place" },
+    { sort: "name" },
+    { sort: "seats" },
+    { sort: "years" },
+    { sort: "place", columns: ["name", "place"] },
+  ])
+    expect(left(look), JSON.stringify(look)).toBeUndefined();
+});
+
+// A card's text (T5736): the long text a ux file names, else the first required one, by shape.
+const texted = (fields: string, more = "") => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Builder }
+models:
+  Project:
+    fields:
+      name: string!
+${fields}pages:
+  projects: { crud: Project }
+${more}`,
+  });
+  if (!ir?.models[0]) throw new Error("The spec does not read.");
+  return { ir, model: ir.models[0] };
+};
+const textUx = (ir: SpecIR, table: string) =>
+  validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1\npages:\n  projects:\n    table: ${table}\n`,
+    },
+    ir,
+  );
+
+test("a card's text is the field named, else the first required long text, never one by its name", () => {
+  const { ir, model } = texted("      description: text\n      story: markdown!\n");
+  expect(cardText(model, undefined)).toMatchObject({ field: { name: "story" }, byRule: true });
+  const named = textUx(ir, "{ text: description }");
+  expect(named.diagnostics).toEqual([]);
+  expect(cardText(model, named.ux?.pages.projects)).toMatchObject({
+    field: { name: "description" },
+    byRule: false,
+  });
+  expect(modelCardText(ir, named.ux, model)?.name).toBe("description");
+  expect(cardText(model, textUx(ir, "{ text: false }").ux?.pages.projects)).toEqual({
+    byRule: false,
+  });
+  // An optional note is no card's text by rule, whatever it is called.
+  const optional = texted("      summary: text\n");
+  expect(cardText(optional.model, undefined)).toEqual({ byRule: true });
+});
+
+test("a card's text is a long text of the model", () => {
+  const { ir } = texted("      story: markdown!\n");
+  const messages = (table: string) => textUx(ir, table).diagnostics.map((d) => d.message);
+  expect(messages("{ text: name }")[0]).toContain("A card's text is a long text");
+  expect(messages("{ text: stroy }")[0]).toContain('has no field named "stroy"');
+});
+
+test("setCardText sets a card's text, which follows a rename and goes with its field or type", () => {
+  const spec = `smithable: 0.1
+app: { name: Builder }
+models:
+  Project:
+    fields:
+      name: string!
+      summary: text
+pages:
+  projects: { crud: Project }
+`;
+  const set = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "setCardText", {
+    page: "projects",
+    field: "summary",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("text: summary");
+  const project = { model: "Project", field: "summary" };
+  const renamed = applyOperation(set.files, "renameField", {
+    model: "Project",
+    from: "summary",
+    to: "about",
+  });
+  expect(renamed.ok && renamed.files.ux).toContain("text: about");
+  const removed = applyOperation(set.files, "removeField", project);
+  expect(removed.ok && removed.files.ux).not.toContain("text:");
+  const long = applyOperation(set.files, "changeField", { ...project, type: "markdown" });
+  expect(long.ok && long.files.ux).toContain("text: summary");
+  const short = applyOperation(set.files, "changeField", { ...project, type: "string" });
+  expect(short.ok && short.files.ux).not.toContain("text:");
+  const byRule = applyOperation(set.files, "setCardText", { page: "projects" });
+  expect(byRule.ok && byRule.files.ux).not.toContain("text:");
+});
+
+test("a field called none is a field like any other to a card's text (T5736)", () => {
+  // The rule may pick it, a page may name it, and false is what shows no text.
+  const { ir, model } = texted(
+    "      none: text!\n      story: markdown\n",
+    "  desk: { crud: Project }\n",
+  );
+  expect(cardText(model, undefined).field?.name).toBe("none");
+  expect(cardText(model, textUx(ir, "{ text: none }").ux?.pages.projects)).toMatchObject({
+    field: { name: "none" },
+    byRule: false,
+  });
+  const off = textUx(ir, "{ text: false }");
+  expect(off.diagnostics).toEqual([]);
+  expect(cardText(model, off.ux?.pages.projects)).toEqual({ byRule: false });
+  // The first list page that says anything decides for the lists elsewhere, no text too.
+  expect(modelCardText(ir, off.ux, model)).toBeUndefined();
+
+  const spec = `smithable: 0.1
+app: { name: Builder }
+models:
+  Project:
+    fields:
+      name: string!
+      none: text!
+      story: markdown
+pages:
+  projects: { crud: Project }
+  desk: { crud: Project }
+`;
+  const run = (files: ProjectFiles, op: string, args: OperationArgs) => {
+    const done = applyOperation(files, op, args);
+    if (!done.ok) throw new Error(done.message);
+    return done.files;
+  };
+  // One list without a text, the other with the field: editing the field moves only the second.
+  let files = run({ spec, ux: "smithableUx: 0.1\n" }, "setCardText", {
+    page: "projects",
+    noText: true,
+  });
+  files = run(files, "setCardText", { page: "desk", field: "none" });
+  const texts = (from: ProjectFiles) => {
+    const now = validateSpec({ path: "smithable.yml", text: from.spec }).ir as SpecIR;
+    const { ux, diagnostics } = validateUx({ path: "smithable.ux.yml", text: from.ux ?? "" }, now);
+    expect(diagnostics).toEqual([]);
+    return [ux?.pages.projects?.cardText, ux?.pages.desk?.cardText];
+  };
+  expect(texts(files)).toEqual([false, "none"]);
+  const field = { model: "Project", field: "none" };
+  const renamed = run(files, "renameField", { model: "Project", from: "none", to: "about" });
+  expect(texts(renamed)).toEqual([false, "about"]);
+  const back = run(renamed, "renameField", { model: "Project", from: "about", to: "none" });
+  expect(texts(back)).toEqual([false, "none"]);
+  expect(texts(run(files, "removeField", field))).toEqual([false, undefined]);
+  expect(texts(run(files, "changeField", { ...field, type: "string" }))).toEqual([
+    false,
+    undefined,
+  ]);
+  // The command's words, and both at once refused.
+  const op = findOperation("setCardText") as AnyOperation;
+  expect(parseOperationArgs(op, ["desk", "none"])).toEqual({ page: "desk", field: "none" });
+  expect(parseOperationArgs(op, ["desk", "--no-text"])).toEqual({ page: "desk", noText: true });
+  const both = applyOperation(files, "setCardText", { page: "desk", field: "none", noText: true });
+  expect(both.ok ? "" : both.message).toContain("not both");
+});
+
+test("an upgrade writes a card's text only where its field's name decided it", () => {
+  const empty = "smithableUx: 0.1\n";
+  const { ir } = texted(
+    "      story: markdown!\n      summary: text\n",
+    "  drafts: { crud: Project }\n",
+  );
+  const { text, written } = writeCardTexts(empty, ir, undefined);
+  expect(written).toEqual(["projects: text summary", "drafts: text summary"]);
+  const now = validateUx({ path: "smithable.ux.yml", text }, ir);
+  expect(now.diagnostics).toEqual([]);
+  expect(writeCardTexts(text, ir, now.ux)).toEqual({ text, written: [] });
+  // What the file says stays, and a text the rule still picks is not written.
+  const said = textUx(ir, "{ text: false }").ux;
+  expect(writeCardTexts(empty, ir, said).written).toEqual(["drafts: text summary"]);
+  const required = texted("      summary: text!\n").ir;
+  expect(writeCardTexts(empty, required, undefined)).toEqual({ text: empty, written: [] });
 });

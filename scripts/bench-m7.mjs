@@ -17,6 +17,11 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { chromium } from "playwright";
+import { devServerArgs } from "./ports.mjs";
+import { walkGuard } from "./walk-guard.mjs";
+
+// One heavy job at a time on this machine (T2027).
+walkGuard();
 
 const repo = new URL("..", import.meta.url).pathname;
 const cli = join(repo, "packages/cli/dist/bin.js");
@@ -84,7 +89,7 @@ const TASKS = [
     id: "email-required",
     prompt: "The customer email should be required.",
     ops: [["changeField", "Customer", "email", "email!", "unique"]],
-    check: async ({ db }) => db.notNull("customers", "email"),
+    check: async ({ db }) => db.required("customers", "email"),
   },
   {
     id: "orders",
@@ -220,8 +225,12 @@ function database(dir) {
   return {
     tables: () => q("select name from sqlite_master where type='table'").map((t) => t.name),
     columns: (t) => q(`select name from pragma_table_info('${t}')`).map((c) => c.name),
-    notNull: (t, c) =>
-      q(`select "notnull" n from pragma_table_info('${t}') where name='${c}'`)[0]?.n === 1,
+    // By the app's schema, which its forms and server go by: the database's own column may be
+    // looser, so that a published app with records without a value still starts.
+    required: (t, c) =>
+      new RegExp(
+        `sqliteTable\\(\\s*"${t}"(?:(?!sqliteTable\\()[^])*?\\n\\s*${c}: \\w+\\((?:[^\\n]|\\n\\s*(?=\\.))*?\\.notNull\\(\\)`,
+      ).test(readFileSync(join(dir, "src/db/schema.ts"), "utf8")),
     references: (t, target) =>
       q(`select "table" t from pragma_foreign_key_list('${t}')`).some((r) => r.t === target),
     exists: (t, id) => q(`select id from ${t} where id = ${Number(id)}`).length === 1,
@@ -278,7 +287,7 @@ async function checkAll(dir, upTo) {
   // Launch the generated app's own Vite directly so it leads the group we stop.
   const vite = createRequire(join(dir, "package.json")).resolve("vite/package.json");
   const bin = join(dirname(vite), JSON.parse(readFileSync(vite, "utf8")).bin.vite);
-  const server = spawn(process.execPath, [bin, "dev", "--port", String(PORT), "--strictPort"], {
+  const server = spawn(process.execPath, [bin, ...devServerArgs(PORT)], {
     cwd: dir,
     env: {
       ...process.env,

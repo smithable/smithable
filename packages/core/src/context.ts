@@ -1,6 +1,17 @@
-import { isMap, isScalar, isSeq, type LineCounter, type ParsedNode, type Scalar } from "yaml";
+import {
+  type Document,
+  isMap,
+  isScalar,
+  isSeq,
+  type LineCounter,
+  type ParsedNode,
+  Scalar,
+  visit,
+} from "yaml";
 import type { Diagnostic, Fix, Severity } from "./diagnostics.js";
-import { didYouMean } from "./suggest.js";
+import { humanize } from "./naming.js";
+import { plainly, plainMissing } from "./plain.js";
+import { didYouMean, nearOrNames } from "./suggest.js";
 
 /** A key in a YAML mapping together with its value. */
 export interface Entry {
@@ -14,10 +25,23 @@ export type At = ParsedNode | Scalar.Parsed | null | undefined;
 
 export type SymbolKind = "model" | "page" | "action" | "query" | "role" | "incoming" | "outgoing";
 
+/** What the list of the names of a kind is a list of. */
+const LIST_OF: Record<SymbolKind, string> = {
+  model: "models",
+  page: "pages",
+  action: "actions",
+  query: "queries",
+  role: "roles",
+  incoming: "incoming calls",
+  outgoing: "outgoing messages",
+};
+
 interface Reference {
   kind: SymbolKind;
   name: string;
   at: At;
+  /** What to say when nothing has the name, before a near miss among those there are. */
+  hint?: string | undefined;
 }
 
 /** Where a name is written: the characters of the scalar that holds it, for a rename to follow. */
@@ -32,13 +56,48 @@ export interface NameReference {
 /** For text that YAML split: a ", " inside { … } or a ": " anywhere starts a new entry. */
 const QUOTE_HINT = `A ", " inside { … } or a ": " inside a text starts a new entry: put the whole text in quotes.`;
 
+/**
+ * The code of a name that is refused while what it names is still in the parsed spec: with only
+ * these errors the spec reads as a whole (ValidateResult.readable).
+ */
+export const TAKEN_NAME = "taken-name";
+
+/**
+ * What is wrong in the text itself (its shape, its keys, a name that nothing has), so true
+ * whatever a field's type turns out to be (ParseContext.unreadField).
+ */
+const TEXT_CODES: ReadonlySet<string> = new Set([
+  "invalid-key",
+  "expected-mapping",
+  "expected-text",
+  "expected-boolean",
+  "expected-number",
+  "expected-list",
+  "unknown-key",
+  "moved-key",
+  "text-in-spec",
+  "not-yet-supported",
+  "invalid-name",
+  TAKEN_NAME,
+  ...(["model", "page", "action", "query", "role", "incoming", "outgoing"] as const).map(
+    (kind: SymbolKind) => `unknown-${kind}`,
+  ),
+]);
+
 export class ParseContext {
   readonly diagnostics: Diagnostic[] = [];
   private readonly symbols = new Map<SymbolKind, Set<string>>();
   private readonly references: Reference[] = [];
   private readonly marks = new Map<string, At>();
+  /** Where the plugins' keys start: what a plugin added carries the place of its key. */
+  private readonly pluginKeys = new Set<number>();
   /** A language file's texts may be empty: not translated yet (docs/design/languages.md §2). */
   emptyTexts = false;
+  /**
+   * A field's type cannot be read. That is reported where it is written; what uses the field cannot
+   * be judged before it reads, so while this is set only what is wrong in the text itself is said.
+   */
+  unreadField = false;
 
   constructor(
     readonly file: string,
@@ -54,10 +113,10 @@ export class ParseContext {
   }
 
   /** Advice, with the operation that does it (docs/design/advice.md): the app is fine without. */
-  note(at: At, code: string, message: string, fix: Fix, hint?: string): void {
+  note(at: At, code: string, message: string, fix?: Fix, hint?: string): void {
     this.report("note", at, code, message, hint);
     const last = this.diagnostics[this.diagnostics.length - 1];
-    if (last) last.fix = fix;
+    if (last && fix) last.fix = fix;
   }
 
   /** Reports at a character offset, for YAML syntax errors that have no node. */
@@ -78,6 +137,30 @@ export class ParseContext {
     });
   }
 
+  /**
+   * Reports what YAML could not read in the file, each error at its own place and in one line.
+   * The parser notices a quote left open only where it stops reading, often the end of the file:
+   * that one is reported where the quote opens. Parse with `prettyErrors: false`.
+   */
+  yamlErrors(doc: Pick<Document.Parsed, "errors" | "contents">): void {
+    for (const error of doc.errors) {
+      const message = error.message.split("\n")[0] ?? "";
+      let offset = error.pos[0];
+      if (/^Missing closing ["']/.test(message))
+        visit(doc.contents, {
+          Scalar: (_key, node) => {
+            const quoted = node.type === Scalar.QUOTE_DOUBLE || node.type === Scalar.QUOTE_SINGLE;
+            if (!quoted || !node.range) return;
+            const [start, end] = node.range;
+            if (start >= error.pos[0] || end < error.pos[0]) return;
+            offset = start;
+            return visit.BREAK;
+          },
+        });
+      this.errorAtOffset(offset, "yaml", message);
+    }
+  }
+
   /** Records that a model, page, … with this name exists. */
   define(kind: SymbolKind, name: string): void {
     let names = this.symbols.get(kind);
@@ -94,20 +177,27 @@ export class ParseContext {
   }
 
   /** Records a reference, checked by `checkReferences` once every section is parsed. */
-  reference(kind: SymbolKind, name: string, at: At): void {
-    this.references.push({ kind, name, at });
+  reference(kind: SymbolKind, name: string, at: At, hint?: string): void {
+    this.references.push({ kind, name, at, hint });
   }
 
   /**
    * Every reference written as a scalar of its own (a key, a list item, a value), with its place
-   * in the text: what a rename of a model or a page rewrites (rename.ts).
+   * in the text: what a rename of a model or a page rewrites (rename.ts). Not those in what a
+   * plugin added, which the text does not hold.
    */
   nameReferences(): NameReference[] {
     const found: NameReference[] = [];
     for (const { kind, name, at } of this.references)
-      if (isScalar(at) && at.range)
+      if (isScalar(at) && at.range && !this.pluginKeys.has(at.range[0]))
         found.push({ kind, name, start: at.range[0], end: at.range[1] });
     return found;
+  }
+
+  /** Gives a node a plugin added the place of the plugin's key: its problems are reported there. */
+  placeAtPlugin(node: { range?: unknown }, key: Scalar.Parsed): void {
+    node.range = key.range;
+    this.pluginKeys.add(key.range[0]);
   }
 
   /** Remembers where something was written, for checks that run after parsing. */
@@ -121,7 +211,7 @@ export class ParseContext {
 
   /** Reports references to undefined symbols, except those of the `unchecked` kinds. */
   checkReferences(unchecked: SymbolKind[] = []): void {
-    for (const { kind, name, at } of this.references) {
+    for (const { kind, name, at, hint } of this.references) {
       if (unchecked.includes(kind)) continue;
       const names = this.symbols.get(kind) ?? new Set<string>();
       if (!names.has(name)) {
@@ -129,7 +219,8 @@ export class ParseContext {
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}".`,
-          didYouMean(name, names),
+          hint ?? nearOrNames(name, names, LIST_OF[kind]),
+          plainly(plainMissing(kind, name, names)),
         );
       }
     }
@@ -143,6 +234,7 @@ export class ParseContext {
     hint?: string,
     plain?: Diagnostic["plain"],
   ): void {
+    if (this.unreadField && !TEXT_CODES.has(code)) return;
     const pos = at?.range ? this.lines.linePos(at.range[0]) : { line: 1, col: 1 };
     this.diagnostics.push({
       severity,
@@ -182,6 +274,8 @@ export interface KeyRules {
   later?: readonly string[];
   /** Keys holding visible text, which belongs in smithable.content.yml. */
   content?: readonly string[];
+  /** What a person calls the thing whose texts these keys are, as a sentence starts with it. */
+  textsOf?: string;
   /** Keys that moved to another file: key → where it is said now. */
   moved?: Readonly<Record<string, string>>;
 }
@@ -217,6 +311,11 @@ export function checkKeys(ctx: ParseContext, entries: Entry[], where: string, ru
         `Unknown key "${key}" in ${where}.`,
         // "{ description: Contacts, deals }" makes "deals" a key.
         /\s/.test(key) ? QUOTE_HINT : didYouMean(key, rules.allowed),
+        rules.textsOf === undefined
+          ? undefined
+          : plainly(
+              `${rules.textsOf} has no “${humanize(key).toLowerCase()}” text. Quote the words you want changed, or change them under Content.`,
+            ),
       );
     }
   }

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { YamlEditor } from "@smithable/core";
+import { imageAt, YamlEditor } from "@smithable/core";
 import type { Io } from "./io.js";
 import { digest } from "./website-input.js";
 
@@ -84,6 +84,7 @@ export function parseAssetManifest(value: unknown): WebsiteAssetManifest {
   )
     throw new Error("The asset manifest is invalid.");
   const paths = new Set<string>();
+  const variant = /-([1-9]\d{2,3})\.webp$/;
   const assets = v.assets.map((value): WebsiteAsset => {
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error("The asset entry is invalid.");
@@ -95,7 +96,9 @@ export function parseAssetManifest(value: unknown): WebsiteAssetManifest {
           !["path", "sha256", "source", "role", "concept", "factualPhotoReview"].includes(key),
       ) ||
       typeof a.path !== "string" ||
-      !/^images\/(?:originals|library)\/[a-f0-9]{64}\.(?:jpg|png|webp|svg)$/.test(a.path) ||
+      !/^images\/(?:originals|library)\/[a-f0-9]{64}(?:\.(?:jpg|png|webp|svg)|-[1-9]\d{2,3}\.webp)$/.test(
+        a.path,
+      ) ||
       paths.has(a.path) ||
       !isHash(a.sha256) ||
       typeof a.role !== "string" ||
@@ -132,7 +135,7 @@ export function parseAssetManifest(value: unknown): WebsiteAssetManifest {
             (a.path.endsWith(".svg") && a.sha256 === LEGACY_PLACEHOLDER_SHA256)
           ))) ||
       (source.kind === "original" && a.path.endsWith(".svg")) ||
-      !a.path.includes(`/${a.sha256}.`)
+      (!variant.test(a.path) && !a.path.includes(`/${a.sha256}.`))
     )
       throw new Error("The asset review classification is invalid.");
     paths.add(a.path);
@@ -145,6 +148,18 @@ export function parseAssetManifest(value: unknown): WebsiteAssetManifest {
       factualPhotoReview: a.factualPhotoReview,
     };
   });
+  for (const asset of assets) {
+    if (!variant.test(asset.path)) continue;
+    const parent = assets.find((a) => a.path === asset.path.replace(variant, ".webp"));
+    if (
+      !parent ||
+      parent.source.kind === "placeholder" ||
+      parent.role !== asset.role ||
+      parent.concept !== asset.concept ||
+      JSON.stringify(parent.source) !== JSON.stringify(asset.source)
+    )
+      throw new Error("The picture copy has no matching reviewed source.");
+  }
   return { version: 1, assets: assets.sort((a, b) => a.path.localeCompare(b.path)) };
 }
 export function writeAssetManifest(dir: string, assets: WebsiteAsset[]): void {
@@ -206,6 +221,18 @@ export function assetReview(dir: string) {
                     : undefined;
               if (typeof src !== "string" || !manifest.assets.some((asset) => asset.path === src))
                 diagnostics.push(`An image reference has no reviewed provenance in ${file}.`);
+              else if (
+                typeof child === "object" &&
+                child &&
+                "widths" in child &&
+                Array.isArray(child.widths)
+              )
+                for (const width of child.widths)
+                  if (
+                    !Number.isInteger(width) ||
+                    !manifest.assets.some((asset) => asset.path === imageAt(src, width))
+                  )
+                    diagnostics.push(`A picture copy has no reviewed provenance in ${file}.`);
             }
             inspect(child, depth + 1);
           }
