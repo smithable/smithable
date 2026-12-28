@@ -284,6 +284,39 @@ function mergeGreen(env = {}) {
   return { run, dir };
 }
 
+test("a released temporary directory is never removed twice", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "rm"),
+    `#!/usr/bin/env bash
+/bin/rm "$@" || exit
+for path in "$@"; do
+  case "$path" in "$TMPDIR"/smithable-merge-sensitive.*)
+    mkdir -p "$path"; printf replacement > "$path/replacement"
+    printf "%s\\n" "$path" >> "$FAKE_GH/releases";;
+  esac
+done
+`,
+  );
+  chmodSync(join(dir, "rm"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), TMPDIR: temp },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const releases = readFileSync(join(dir, "releases"), "utf8").trim().split("\n");
+  assert.equal(new Set(releases).size, releases.length, "a released directory was removed again");
+  for (const path of releases)
+    assert.equal(readFileSync(join(path, "replacement"), "utf8"), "replacement");
+  assert.ok(
+    readFileSync(join(dir, "calls"), "utf8").split("sensitive-paths.txt").length > 2,
+    "repeated sensitive reads",
+  );
+});
+
 test("an unexpected error during the sensitive check leaves no temporary files", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   const temp = join(dir, "temporary");

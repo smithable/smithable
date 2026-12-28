@@ -305,10 +305,8 @@ if plain_docs; then
   if ! docker run --rm -v "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"):/repo:ro" \
     -v "$rules:/cfg.toml:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml \
     --log-opts="-m $base..$head"; then
-    rm -f "$rules"
     refuse "the scan found a secret in its commits (above), or could not run."
   fi
-  rm -f "$rules"
   # The head that was read is the head that is merged.
   gh pr merge "$pr" "${repo[@]}" --admin --merge --match-head-commit "$head" >/dev/null
   merged || refuse "GitHub did not merge it."
@@ -486,30 +484,29 @@ plain_merge() {
 sensitive_read() {
   local d into list why branch total seen sha parents msg rc=0
   into=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$into" ] || refuse "the branch it goes into could not be read."
-  sensitive_dir=$(mktemp -d "${TMPDIR:-/tmp}/smithable-merge-sensitive.XXXXXXXXXX")
-  d=$sensitive_dir
+  [ -n "$sensitive_dir" ] || sensitive_dir=$(mktemp -d "${TMPDIR:-/tmp}/smithable-merge-sensitive.XXXXXXXXXX")
+  d=$(mktemp -d "$sensitive_dir/read.XXXXXXXXXX")
   # Only GitHub's own answer that there is no such file means no list, and only where the branch's files can be read: it
   # says the same of a file it may not show.
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$into" 2>"$d/said") ||
-    { why=$(cat "$d/said"); rm -rf "$d"; [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null && return 0; refuse "the sensitive list could not be read: $why"; }
+    { why=$(cat "$d/said"); [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null && return 0; refuse "the sensitive list could not be read: $why"; }
   printf '%s\n' "$list" > "$d/list"
-  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
-  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { refuse "the pull request's files could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { refuse "the pull request's commits could not be listed."; }
   # GitHub lists at most 250 commits and 3000 files of a pull request, and lists them for whatever head it has at
   # that moment: the counts and the head must be the read's own, or a commit or a listed path could be missing.
   seen="$(tail -n 1 "$d/commits" | cut -d' ' -f1) $(grep -c '' "$d/commits") $(grep -c '^+' "$d/files")"
   total=$(gh api "repos/$nwo/pulls/$pr" --jq '"\(.head.sha) \(.commits) \(.changed_files)"' 2>/dev/null) || total=""
-  [ "$seen" = "$total" ] && [ "${total%% *}" = "$read_head" ] || { rm -rf "$d"; refuse "the pull request's commits and files could not all be listed for head $read_head (head, commits, files: listed $seen, GitHub has ${total:-nothing readable}), so whether it is sensitive and who wrote it is not known."; }
+  [ "$seen" = "$total" ] && [ "${total%% *}" = "$read_head" ] || { refuse "the pull request's commits and files could not all be listed for head $read_head (head, commits, files: listed $seen, GitHub has ${total:-nothing readable}), so whether it is sensitive and who wrote it is not known."; }
   cut -c2- "$d/files" > "$d/paths"
   # One JSON string per commit, so each is judged on its own; a plain merge of main holds nobody's work.
   while read -r sha parents msg; do
     plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
   done < "$d/commits" > "$d/msgs"
-  branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
+  branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { refuse "the pull request's branch could not be read."; }
   why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$counted" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || rc=$?
   # Only the check's own `ok` is a pass: no output, any other, or a check that failed after it refuses.
-  if [ "$rc" != 0 ] || [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
-  rm -rf "$d"
+  if [ "$rc" != 0 ] || [ "$why" != "ok" ]; then refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
 }
 # The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
 # is not in GitHub's answers, so the branch's own last commit from main counts: at or before that one, never after it.
