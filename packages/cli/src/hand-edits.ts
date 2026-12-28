@@ -51,15 +51,16 @@ function objectProperties(node: unknown): Map<string, Node> | undefined {
   for (const prop of node.properties) {
     if (
       !isNode(prop) ||
-      prop.type !== "ObjectProperty" ||
+      (prop.type !== "ObjectProperty" && prop.type !== "ObjectMethod") ||
       prop.computed ||
-      !isNode(prop.key) ||
-      !isNode(prop.value)
+      !isNode(prop.key)
     )
       return undefined;
     const key = prop.key.type === "Identifier" ? prop.key.name : prop.key.value;
-    if (typeof key !== "string" || properties.has(key)) return undefined;
-    properties.set(key, prop.value);
+    // Translated labels are getters. Keep them opaque and still detect duplicate keys.
+    const value = prop.type === "ObjectMethod" ? prop : prop.value;
+    if (typeof key !== "string" || properties.has(key) || !isNode(value)) return undefined;
+    properties.set(key, value);
   }
   return properties;
 }
@@ -102,9 +103,12 @@ function priorFields(text: string, model: string) {
       type = kind.value;
     if (type !== "choice" && !refers(type) && !(SCALAR_TYPES as readonly string[]).includes(type))
       return undefined;
-    const key = columnOf(model, name, refers(type)).column;
+    // The generated UI name is the stored key, including Id for references.
+    const reference = refers(type);
+    if (reference && !name.endsWith("Id")) return undefined;
+    const key = columnOf(model, name).column;
     if (kept.has(key)) return undefined;
-    kept.set(key, { name, kind: type as PriorKind });
+    kept.set(key, { name: reference ? name.slice(0, -2) : name, kind: type as PriorKind });
   }
   return kept;
 }

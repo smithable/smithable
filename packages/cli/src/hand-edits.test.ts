@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { generateApp } from "@smithable/adapter-tanstack";
 import { expect, test } from "vitest";
 import { databasePath } from "./database.js";
 import { generate } from "./generate.js";
@@ -231,14 +232,80 @@ test("what a field was is read however its module is laid out", async () => {
 
 test("a value put where a reference was, and a reference where a value was, are not read as each other", () => {
   for (const [from, was, field, kind] of [
-    ["place", "relation", "placeId: money", "a reference"],
+    ["placeId", "relation", "placeId: money", "a reference"],
     ["placeId", "int", "place: Part", "a value"],
   ] as const) {
     const dir = project(SPEC.replace("place: string", field));
     generated(dir, moduleOf(["title", "string"], [from, was]));
     const { ir } = loadSpec(dir, captureIo());
     expect(handEdits(dir, ir as NonNullable<typeof ir>)).toContain(
-      `Fault.${from} was ${kind}, and`,
+      `Fault.${was === "relation" ? "place" : from} was ${kind}, and`,
+    );
+  }
+});
+
+test("generated model and user references allow addField and protect their saved columns", async () => {
+  const original = SPEC.replace(
+    "place: string",
+    "place: string\n      part: Part\n      assignee: User",
+  );
+  const dir = project(original);
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn:\n  providers: [email]\ndefaultAccess: shared\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.content.yml"),
+    "smithableContent: 0.1\nlanguage: en\nlanguages: [sv]\n",
+  );
+  const io = captureIo();
+  const { ir, auth, content } = loadSpec(dir, io);
+  if (!ir || !auth || !content) throw new Error(io.stderr);
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content });
+  const fault = files.find((file) => file.path === "src/generated/fault.ts");
+  if (!fault) throw new Error("Missing generated Fault module");
+  const snapshot = structuredClone(SNAPSHOT);
+  snapshot.tables.faults.columns.part_id = {
+    name: "part_id",
+    type: "integer",
+    autoincrement: false,
+  };
+  snapshot.tables.faults.columns.assignee_id = {
+    name: "assignee_id",
+    type: "text",
+    autoincrement: false,
+  };
+  writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), JSON.stringify(snapshot));
+  generated(dir, fault.content);
+
+  const add = captureIo();
+  let checks = 0;
+  expect(
+    await runOperation(
+      dir,
+      add,
+      "addField",
+      { model: "Fault", field: "note", type: "string" },
+      {
+        yes: false,
+        projectCheck: () => ++checks < 2,
+      },
+    ),
+  ).toBe(1);
+  expect(add.stderr).toContain("before this request could write");
+  untouched(dir);
+
+  for (const [ref, to] of [
+    ["part: Part", "partId: int"],
+    ["assignee: User", "assigneeId: string"],
+  ] as const) {
+    writeFileSync(join(dir, "smithable.yml"), original.replace(ref, to));
+    const edited = loadSpec(dir, captureIo()).ir;
+    if (!edited) throw new Error(`Invalid fixture for ${to}`);
+    const [name] = ref.split(":");
+    const [replacement] = to.split(":");
+    expect(handEdits(dir, edited)).toContain(
+      `Fault.${name} was a reference, and Fault.${replacement} would read what is saved in it as a value`,
     );
   }
 });
