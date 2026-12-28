@@ -85,6 +85,7 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "typecheck plugin-hooks",
     "generate parts-beside",
     "typecheck parts-beside",
+    "test parts-beside",
     "new product",
     "typecheck product",
     "lock booking",

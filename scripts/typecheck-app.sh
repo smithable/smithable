@@ -34,7 +34,7 @@ for example; do
     node "$repo/packages/cli/dist/bin.js" new "$dir/$example" --starter "$example" --admin owner@acme.dev
   fi
   [ $lock_only = yes ] || (cd "$dir/$example" && pnpm typecheck)
-  if [ $lock_only = no ] && [[ $example =~ ^(custom-code|recipes|access-rules)$ ]]; then (cd "$dir/$example" && pnpm test); fi
+  if [ $lock_only = no ] && [[ $example =~ ^(custom-code|recipes|access-rules|parts-beside)$ ]]; then (cd "$dir/$example" && pnpm test); fi
 done
 # After the apps (T5784): a slow registry or an unread time then costs no app its type check.
 [ -f "$dir/$first/pnpm-lock.yaml" ] || { echo "typecheck-app: $first has no pnpm-lock.yaml to read." >&2; exit 1; }
