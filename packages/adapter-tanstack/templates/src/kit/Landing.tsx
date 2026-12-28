@@ -1151,8 +1151,8 @@ const WASH_ROOM = {
   media:
     "data-[height=auto]:max-lg:[&>:is(img,video)]:bottom-auto data-[height=auto]:max-lg:[&>:is(img,video)]:h-64 data-[height=auto]:sm:max-lg:[&>:is(img,video)]:h-84",
 };
-/** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
-const PAPER_FOOT =
+/** Below lg picture and film under brand or paper fade at the foot, clear of the film controls. */
+const ROOM_FOOT =
   "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
@@ -1697,7 +1697,7 @@ function HeroView({
           className={cn(
             "relative isolate overflow-hidden",
             roomy && WASH_ROOM.media,
-            wash === "paper" && PAPER_FOOT,
+            roomy && ROOM_FOOT,
           )}
         >
           {/* Marked below: over its wash (HeroMark). */}
@@ -1871,7 +1871,7 @@ function HeroView({
         className={cn(
           "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
           roomy && WASH_ROOM.media,
-          wash === "paper" && PAPER_FOOT,
+          roomy && ROOM_FOOT,
         )}
       >
         {/* Marked below: over its wash (HeroMark). */}
