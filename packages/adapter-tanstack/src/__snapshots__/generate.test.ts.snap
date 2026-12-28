@@ -14692,7 +14692,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -14757,7 +14757,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -14823,7 +14823,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -15483,7 +15483,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -24870,7 +24870,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -24935,7 +24935,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -25001,7 +25001,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -25681,7 +25681,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "4b376f12 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -43537,7 +43537,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -43602,7 +43602,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -43668,7 +43668,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -44526,7 +44526,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "0dc9a086 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -53318,7 +53318,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -53383,7 +53383,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -53449,7 +53449,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -54100,7 +54100,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -60308,7 +60308,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -60373,7 +60373,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -60439,7 +60439,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -61046,7 +61046,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -72510,7 +72510,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -72575,7 +72575,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -72641,7 +72641,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -73336,7 +73336,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "f283db4e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -84997,7 +84997,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -85062,7 +85062,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -85128,7 +85128,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -85835,7 +85835,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/welcome/index.tsx": "3d0e5020 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -98350,7 +98350,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -98415,7 +98415,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -98481,7 +98481,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -99208,7 +99208,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "766aeadd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -104676,7 +104676,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -104741,7 +104741,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -104807,7 +104807,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -105420,7 +105420,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/welcome/index.tsx": "cce792f0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "436f7a2c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -113101,7 +113101,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -113166,7 +113166,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -113232,7 +113232,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -113869,7 +113869,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -114803,7 +114803,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -114868,7 +114868,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -114934,7 +114934,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -115296,7 +115296,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -119534,7 +119534,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -119599,7 +119599,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -119665,7 +119665,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -120222,7 +120222,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "710418a6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "9e5cb76c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -128155,7 +128155,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -128220,7 +128220,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -128286,7 +128286,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -128905,7 +128905,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "ba082fcd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -145065,7 +145065,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -145130,7 +145130,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -145196,7 +145196,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -145940,7 +145940,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/new.tsx": "e0612017 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "06ad8b0c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -154576,7 +154576,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -154641,7 +154641,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -154707,7 +154707,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -155336,7 +155336,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "206025b0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -196482,7 +196482,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --primary: oklch(0.510573 0.230053 276.9656);
   --muted: oklch(0.945373 0.011590 264.5097);
   --muted-foreground: oklch(0.486990 0.040478 261.7727);
-  --border: oklch(0.608320 0.037767 263.4399);
+  --border: oklch(0.873521 0.009830 273.3413);
   --accent: oklch(0.933674 0.032471 281.9576);
   --sidebar: oklch(1.000000 0.000000 89.8756);
   --card-foreground: oklch(0.244862 0.038771 264.3540);
@@ -196547,7 +196547,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --heading-leading: 1.25;
   --heading-leading-marks: 1.25;
   --heading-inline: 0;
-  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
   --card-border-color: var(--border);
   --card-surface: var(--card);
@@ -196613,7 +196613,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --primary: oklch(0.785298 0.104135 274.7134);
   --muted: oklch(0.316145 0.041249 261.3162);
   --muted-foreground: oklch(0.798846 0.035640 261.9366);
-  --border: oklch(0.602795 0.045880 259.5915);
+  --border: oklch(0.442177 0.024278 267.0134);
   --accent: oklch(0.355372 0.067178 272.4771);
   --sidebar: oklch(0.227222 0.031160 264.8059);
   --card-foreground: oklch(0.961159 0.018238 269.0896);
@@ -197936,7 +197936,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/new.tsx": "7094327f generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "da9083b1 kit",
-  "src/theme.css": "5375bf1a generated",
+  "src/theme.css": "6953c547 generated",
   "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",

@@ -375,7 +375,10 @@ test("Modern's lines are quiet, and its fields and text keep their contrast (T61
   const modern = builtInThemes().find((t) => t.name === "modern");
   if (!modern) throw new Error("modern");
   for (const mode of ["light", "dark"] as const) {
-    const t = modern[mode];
+    // The presets are written in OKLCH; contrast() takes hex.
+    const t = Object.fromEntries(
+      Object.entries(modern[mode]).map(([token, value]) => [token, hexOf(value)]),
+    ) as typeof modern.light;
     // Seen, and paler than what is clicked: in light about 1.5:1 on a card, in dark a firmer 2:1.
     expect(contrast(t.border, t.card), mode).toBeGreaterThan(mode === "light" ? 1.4 : 2);
     expect(contrast(t.border, t.card), mode).toBeLessThan(2.5);
