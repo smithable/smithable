@@ -244,9 +244,10 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
                           className="shrink-0"
                         >
                           <img
+                            data-photo="full"
                             src={c.picture.src}
                             alt={c.picture.alt}
-                            className="size-16 shrink-0 rounded-md object-cover"
+                            className="size-16 shrink-0 [--photo-radius:var(--radius-md)] object-cover"
                           />
                         </AiMarked>
                       )}

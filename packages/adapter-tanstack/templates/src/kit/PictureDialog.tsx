@@ -60,6 +60,7 @@ export function PictureDialog({
             className="mx-auto w-fit"
           >
             <img
+              data-photo="tone"
               src={current.image.src}
               alt={current.image.alt}
               className="mx-auto block max-h-[80vh] max-w-full rounded-lg object-contain"

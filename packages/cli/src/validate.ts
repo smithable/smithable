@@ -247,7 +247,7 @@ export function validate(
     // For a program: every finding with its code, file and place, and whether the project is
     // valid. Nothing else is printed, so the output is one JSON document.
     const found: Diagnostic[] = [];
-    const { ir, path, auth, content, ux } = loadSpec(
+    const { ir, path, auth, content, ux, themes } = loadSpec(
       target,
       { ...io, err: () => {} },
       extraPlugins,
@@ -257,6 +257,7 @@ export function validate(
     if (ir && path)
       found.push(
         ...privacyFindings(path, ir, auth, content, ux),
+        ...pageModesFindings(path, ux, themes),
         ...mediaFindings(dirname(path)),
         ...(auth ? customDiagnostics(dirname(path), { ir, auth, content, ux }) : []),
         ...films,
@@ -278,6 +279,7 @@ export function validate(
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);
+  for (const d of pageModesFindings(path, ux, themes)) io.err(`${formatDiagnostic(d)}\n`);
   // A stored picture whose files are not here shows its frame (media-storage.md §3): a warning.
   for (const d of mediaFindings(dirname(path))) io.err(`${formatDiagnostic(d)}\n`);
   // The app's own code outside the approved surface (custom-code-surface.md §4): a warning.
@@ -436,6 +438,32 @@ function privacyFindings(
           column: 1,
         });
   return [...privacy, ...pictureStyleFindings(dirname(path), ux)];
+}
+
+/**
+ * A page's own theme whose modes are not the app's: the browser's own parts, the hover colors
+ * and the choice of appearance follow the app's theme (`modes`), so the page is only partly in it.
+ */
+function pageModesFindings(path: string, ux?: UxIR, themes?: ThemeIR[]): Diagnostic[] {
+  if (!ux) return [];
+  const app = resolveLook(ux, themes).theme;
+  return Object.entries(ux.pages).flatMap(([page, { theme }]) => {
+    if (!theme) return [];
+    const own = resolveLook(ux, themes, page).theme;
+    if (own.modes === app.modes) return [];
+    const shown = (modes: ThemeIR["modes"]) => (modes === "both" ? "light and dark" : `${modes} only`);
+    return [
+      {
+        severity: "warning" as const,
+        code: "page-theme-modes",
+        message: `The page ${page} has the theme ${own.name} (${shown(own.modes)}) and the app ${app.name} (${shown(app.modes)}): the appearance choice, scroll bars, date fields and hover colors follow the app's.`,
+        hint: "Give the page a theme with the same modes as the app's.",
+        file: join(dirname(path), "smithable.ux.yml"),
+        line: 1,
+        column: 1,
+      },
+    ];
+  });
 }
 
 /**

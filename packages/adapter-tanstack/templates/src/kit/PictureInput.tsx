@@ -193,6 +193,7 @@ export function PictureInput({
           {src ? (
             <AiMarked generated={picture.generated} kind={picture.kind} className="shrink-0">
               <img
+                data-photo="plain"
                 src={src}
                 alt={picture.alt}
                 width={picture.width}
@@ -433,6 +434,7 @@ export function PicturesInput({
                   <a href={src(p)} target="_blank" rel="noreferrer">
                     <AiMarked generated={p.generated} kind={p.kind}>
                       <img
+                        data-photo="plain"
                         src={src(p)}
                         alt={p.alt}
                         width={p.width}

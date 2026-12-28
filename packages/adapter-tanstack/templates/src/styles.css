@@ -70,10 +70,17 @@
     /* The theme's texture (grain or paper) over the page's surfaces; cards cover it. */
     background-image: var(--texture, none);
   }
-  /* What the theme does to every photograph (pictures.treatment): the kit's pictures are the
-     covering images; logos and icons are left as they are. */
-  img.object-cover {
+  /* The theme's pictures keys. The kit's photographs and films carry data-photo: "full" takes
+     corners, frame and treatment, "tone" the treatment alone (backgrounds, pictures flush to an
+     edge, round ones), "plain" nothing (logos, a picture being uploaded or checked). An app's own
+     covering images take the treatment too. */
+  [data-photo]:not([data-photo="plain"]),
+  img.object-cover:not([data-photo]) {
     filter: var(--picture-filter, none);
+  }
+  [data-photo="full"] {
+    border-radius: var(--picture-radius, var(--photo-radius, 0));
+    border-width: var(--picture-frame, 0);
   }
   /* Motion (the theme's --motion-* in theme.css, all 0 under "reduce motion"): dialogs and the
      menu drawer open and close, notices and new rows ease in, page changes cross-fade. */
@@ -647,8 +654,10 @@
   }
 }
 
-/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own. */
-:root {
+/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own, and worked out again
+   on the page, for one with a theme of its own. */
+:root,
+:where([data-page]) {
   --chat-accent: var(--primary);
   --chat-header: var(--primary);
   --chat-header-fg: var(--primary-foreground);

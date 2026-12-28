@@ -1079,6 +1079,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
       >
         <AiMarked generated={shownPicture.generated} kind={shownPicture.kind} full>
           <img
+            data-photo="full"
             src={shownPicture.src}
             srcSet={shownPicture.srcSet}
             sizes="(min-width: 1024px) 50vw, 100vw"
@@ -1097,12 +1098,13 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
                 aria-label={w.pictureOf(i + 1, pictures.length)}
                 onClick={() => setAt(i)}
                 className={cn(
-                  "block overflow-hidden rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  "block overflow-hidden rounded-[var(--picture-radius,var(--radius-md))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   i === at ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100",
                 )}
               >
                 <AiMarked generated={p.generated} kind={p.kind} tiny>
                   <img
+                    data-photo="full"
                     src={p.src}
                     srcSet={p.srcSet}
                     sizes="5rem"
@@ -1164,10 +1166,11 @@ function PictureRow({ pictures, single }: { pictures: Picture[]; single: boolean
                 show(i);
                 dialog.current?.showModal();
               }}
-              className="block w-full rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
+              className="block w-full rounded-[var(--picture-radius,var(--radius-md))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
             >
               <AiMarked generated={p.generated} kind={p.kind} className="w-full sm:w-fit">
                 <img
+                  data-photo="full"
                   src={p.src}
                   srcSet={p.srcSet}
                   sizes={
@@ -1176,7 +1179,7 @@ function PictureRow({ pictures, single }: { pictures: Picture[]; single: boolean
                   alt={p.alt}
                   loading={i ? "lazy" : undefined}
                   className={cn(
-                    "w-full rounded-md",
+                    "w-full [--photo-radius:var(--radius-md)]",
                     single
                       ? "max-h-[70vh] object-contain sm:max-h-96 sm:w-auto"
                       : "aspect-[3/2] object-cover sm:aspect-auto sm:h-56 sm:w-auto",
