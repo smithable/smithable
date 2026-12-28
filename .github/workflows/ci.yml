@@ -517,9 +517,16 @@ jobs:
       apps: ${{ steps.plan.outputs.apps }}
       studio: ${{ steps.plan.outputs.studio }}
     steps:
+      # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
+      # the history. Main's runs stay shallow: they run everything. A hung checkout gets one more try.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
-        # the history. Main's runs stay shallow: they run everything.
+        id: checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 4
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version-file: .node-version }

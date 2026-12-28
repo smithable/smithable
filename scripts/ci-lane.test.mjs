@@ -356,6 +356,7 @@ test("only a checkout, an upload tried again and figures to read may fail withou
   });
   assert.deepEqual(allowed, [
     "scope: checkout",
+    "full-plan: checkout",
     "full-apps: spec1",
     "full-apps: spec2",
     "full-studio: Save burst timings",
@@ -380,13 +381,15 @@ test("a lost upload of the spec checks is tried under new names, and all three l
   assert.equal(uploads[2]["continue-on-error"], undefined);
 });
 
-test("a fetch that stalls ends, and the scope job's checkout has one more try", () => {
+test("a fetch that stalls ends, and the checkouts of the whole history have one more try", () => {
   const { env } = parse(text(".github/workflows/ci.yml"));
   assert.deepEqual(env, { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60" });
-  const [first, second] = jobs.scope.steps;
-  assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`);
-  assert.equal(second.uses, first.uses);
-  assert.deepEqual(second.with, first.with);
-  assert.equal(second["continue-on-error"], undefined);
-  assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < jobs.scope["timeout-minutes"]);
+  for (const job of [jobs.scope, jobs["full-plan"]]) {
+    const [first, second] = job.steps;
+    assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`);
+    assert.equal(second.uses, first.uses);
+    assert.deepEqual(second.with, first.with);
+    assert.equal(second["continue-on-error"], undefined);
+    assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < job["timeout-minutes"]);
+  }
 });
