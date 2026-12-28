@@ -443,6 +443,17 @@ test("a text the provider refuses is given up at once", async () => {
   expect(text(id)).toMatchObject({ unknown: false, error: "The text provider answered 403." });
 });
 
+test("an unsupported provider's value is in neither the text's reason nor Activity", async () => {
+  vi.stubEnv("SMS_PROVIDER", "pasted-key-secret");
+  const id = queue(phone(0));
+  await send();
+  expect(text(id)?.error).toContain("SMS_PROVIDER is not supported (46elks is)");
+  expect(text(id)?.error).not.toContain("pasted-key-secret");
+  const activity = JSON.stringify(m.lines);
+  expect(activity).toContain("SMS_PROVIDER is not supported");
+  expect(activity).not.toContain("pasted-key-secret");
+});
+
 test.each([
   [{ SMS_SECRET: "", SMS_FROM: "" }, { missing: ["SMS_SECRET", "SMS_FROM"] }],
   [{ SMS_PROVIDER: "acme-secret" }, undefined],

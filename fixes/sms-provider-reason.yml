@@ -1,0 +1,9 @@
+id: sms-provider-reason
+title: A text that could not be sent because of an unsupported SMS_PROVIDER had the setting's value in its reason.
+severity: security
+exposure: A key put in SMS_PROVIDER by mistake was written into the text's reason and into Activity.
+owner_action: If a key was ever put in SMS_PROVIDER, replace that key with a new one.
+introduced: unknown
+affects:
+  kit: [src/kit/sms.server.ts]
+migration: none

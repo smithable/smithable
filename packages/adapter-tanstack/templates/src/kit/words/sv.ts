@@ -868,8 +868,8 @@ export const w = {
   noticeSoundOffer: "Spela ett ljud för dessa?",
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
-  smsNoProvider: (name: string) =>
-    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoProvider:
+    "Sms-leverantören i SMS_PROVIDER stöds inte (46elks gör det). Be den som driver appen att byta.",
   smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
