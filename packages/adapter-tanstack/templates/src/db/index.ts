@@ -298,9 +298,16 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const name = names.get(key);
     if (name) goes.push(name);
     // What the owner's own made in a table of the app's is named as well: nothing else tells of it.
-    if (name && !extra.has(name))
-      goes.push(...under(key).flatMap(([, n]) => (extra.has(n) ? [n] : [])));
+    if (name && known.includes(name))
+      goes.push(...under(key).flatMap(([, n]) => (known.includes(n) ? [] : [n])));
     for (const [k] of under(key)) names.delete(k);
+  };
+  const takesPlace = (sql: string, table: string, all: string[]) => {
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const starts = [`insert into ${made} `, `create table ${made} as `];
+    const filled = (s: string) =>
+      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
+    return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   // Each migration's columns, by their names after it, before it and in the database.
   const steps = new Map<number, Step>();
@@ -329,10 +336,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       }
       if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
-        drop(table);
-      // One the database had already is the owner's own, whatever its name.
-      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
+      if (dropped && !all.some((s) => takesPlace(s, table, all))) drop(table);
+      // One these migrations made holds nothing that was there before, but what it was given.
+      if (dropped || !names.has(table)) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -368,7 +374,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const was = connect(join(dataDir, "db", "app.db"));
     let lost: { deletes: Loss[]; changes: Loss[] };
     try {
-      lost = values.losses(was, names, goes);
+      lost = values.losses(was, names, goes, known);
     } finally {
       was.close();
     }
@@ -377,6 +383,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       ...deletes.map(({ name, mark }) => `${name}=${mark}`),
       ...changes.map(({ name, mark }) => `~${name}=${mark}`),
     ];
+    // Under another name it has another list of the used ones.
+    if (asks.length > 0 && statSync(join(dataDir, "db", "app.db")).nlink > 1)
+      throw new Error(
+        "This version deletes or changes what people have saved, and the database file has a second name (a hard link), so a yes to it could be used twice. Nothing has changed yet. Remove the other name, or make a copy of the file, and start again.",
+      );
     const plan = (from: number) =>
       createHash("sha256")
         .update([from, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))

@@ -161,9 +161,10 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
 
   /**
    * What the migrations took, once they have run. `was` still reads the database as it was, `names`
-   * has what is left by its name now and the one it was saved under, and `goes` what they take out.
+   * has what is left by its name now and the one it was saved under, `goes` what they take out, and
+   * `known` what the app's own migrations had made.
    */
-  function losses(was: Reads, names: Map<string, string>, goes: string[]) {
+  function losses(was: Reads, names: Map<string, string>, goes: string[], known: string[]) {
     const [deletes, changes] = [tally(), tally()];
     // Each value whole: quote() ends a text at a character 0.
     const exact = (c: string, as = c) =>
@@ -235,8 +236,9 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       // One that is no longer there is said above; one that was not there had nothing.
       if (has.length === 0 || had.length === 0) continue;
       if (apart(was, from) && apart(db, table)) {
-        // Its trash goes, and is asked about as that.
-        const trash = out.has(`${saved}.deleted_at`) ? some("deleted_at") : "0";
+        // Its trash goes, and is asked about as that. A column of that name the owner made may mean anything.
+        const bin = `${saved}.deleted_at`;
+        const trash = known.includes(bin) && out.has(bin) ? some("deleted_at") : "0";
         const text = (values: string[]) =>
           values.map((v, i) => `, ${asText(filled(v))} AS c${i}`).join("");
         const now = `SELECT id AS id${text(columns.map((c) => c.left))} FROM main.${quoted(table)}`;

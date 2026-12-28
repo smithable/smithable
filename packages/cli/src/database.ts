@@ -202,7 +202,7 @@ export interface ByHand {
  * table of the app's, or tables though it lists no migration: undefined when it is as the app's own
  * migrations made it.
  */
-function addedByHandHere(dir: string): ByHand | undefined {
+export function addedByHandHere(dir: string): ByHand | undefined {
   if (!existsSync(databasePath(dir))) return undefined;
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {

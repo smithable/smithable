@@ -266,7 +266,7 @@ function onData(docker: Docker, image: string, volume: string, script: string): 
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";const id=(f)=>{const s=fs.statSync(f,{bigint:true});return s.size+"."+s.mtimeNs};const there=()=>fs.existsSync("/data/db")?fs.readdirSync("/data/db").filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id("/data/db/"+n)):[];${script}`,
+    `const fs=require("fs");const c="/data/db/before-migration.db";const id=(f)=>{const h=require("crypto").createHash("sha256"),d=fs.openSync(f),b=Buffer.alloc(1<<20);for(let n;(n=fs.readSync(d,b,0,b.length,null));)h.update(b.subarray(0,n));fs.closeSync(d);return fs.statSync(f,{bigint:true}).mtimeNs+"."+h.digest("hex")};const there=()=>fs.existsSync("/data/db")?fs.readdirSync("/data/db").filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id("/data/db/"+n)):[];${script}`,
   ]);
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
@@ -277,15 +277,14 @@ function onData(docker: Docker, image: string, volume: string, script: string): 
  */
 export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
   const said = onData(docker, image, volume, "console.log(['there',...there()].join(' '))");
-  return said && /^there(?: \d+\.\d+)*$/.test(said) ? said : undefined;
+  return said && /^there(?: \d+\.[\da-f]{64})*$/.test(said) ? said : undefined;
 };
 
 /**
  * Puts back db/before-migration.db over the database when the new version wrote it: when it is
  * none of the files in `earlier`, those there before that version started. No time is taken for
- * later than another, since a clock can be set back: a file is known by its size and its own time to
- * the nanosecond. Not by its number, which a sandbox (gVisor) gives anew in each container. The file
- * goes to the image's own user. What the database still has in its log is written into it first, so a
+ * later than another, since a clock can be set back: a file is known by its own time and what is
+ * in it. Not by its number, which a sandbox (gVisor) gives anew in each container. The file goes to the image's own user. What the database still has in its log is written into it first, so a
  * restore cut off at any step loses nothing.
  * Undefined when it failed.
  */

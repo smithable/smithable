@@ -33,6 +33,7 @@ interface Followed {
     was: DatabaseSync,
     names: Map<string, string>,
     goes: string[],
+    known: string[],
   ): { deletes: Loss[]; changes: Loss[] };
 }
 // Kit code is no project of its own here: it is loaded by path, as the other kit tests do.
@@ -123,6 +124,7 @@ function follow(db: DatabaseSync, steps: Step[], goes: string[] = []): Loss[] {
     const { deletes, changes } = values.losses(
       was,
       same((keyed.at(-1)?.columns ?? []).filter((c) => !goes.map(key).includes(c.saved))),
+      goes.map(key),
       goes.map(key),
     );
     db.exec("COMMIT");
@@ -626,7 +628,9 @@ test("a trigger that runs along with a migration hides nothing", () => {
   check();
   // As the app's start lists a migration it has run.
   db.exec("INSERT INTO ran VALUES (1)");
-  expect(without(values.losses(was, same(step.columns), []).deletes)).toEqual([["cases.due", 1]]);
+  expect(without(values.losses(was, same(step.columns), [], []).deletes)).toEqual([
+    ["cases.due", 1],
+  ]);
 });
 
 test("an amount written with more digits than the app holds in cents is no value", () => {

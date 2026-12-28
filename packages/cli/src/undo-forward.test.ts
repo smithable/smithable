@@ -8,6 +8,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -25,10 +26,17 @@ import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
-import { applyPending, type GenerateFlags, generateStandalone, runTools } from "./generate.js";
+import {
+  applyPending,
+  type GenerateFlags,
+  generateStandalone,
+  type MigrationPlan,
+  runTools,
+} from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
+import { stepsFor } from "./project-worker.js";
 import { publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
@@ -857,6 +865,71 @@ test("a table that a migration of the owner's own made, in no snapshot, is asked
   expect(start(dir)).toBe("");
 });
 
+test("a table rebuilt by the owner's own SQL asks nothing when everything is copied, and names what is not", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, mark TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a', 'x')");
+  const before = readFileSync(file);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const rebuilt = (columns: string, from = "notes") =>
+    writeFileSync(
+      path,
+      [
+        "ALTER TABLE dishes ADD place text;",
+        `CREATE TABLE replacement AS SELECT ${columns} FROM notes WHERE 0;`,
+        `INSERT INTO replacement SELECT ${columns} FROM ${from};`,
+        "DROP TABLE notes;",
+        "ALTER TABLE replacement RENAME TO notes;",
+      ].join("--> statement-breakpoint\n"),
+    );
+  rebuilt("id, body");
+  expect(start(dir)).toContain("This version deletes notes.mark (1 record), and");
+  // Filled from elsewhere it is another table on the name.
+  rebuilt("id, body, mark", "(SELECT 1 AS id, 'b' AS body, 'y' AS mark)");
+  expect(start(dir)).toContain("This version deletes notes (1 record)");
+  rebuilt("id, body, mark");
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT * FROM notes")).toEqual([{ id: 1, body: "a", mark: "x" }]);
+  // Made and filled in one statement; and a time in a column of the owner's own is not our trash.
+  const again = () => {
+    for (const end of ["-wal", "-shm"]) rmSync(file + end, { force: true });
+    writeFileSync(file, before);
+  };
+  again();
+  writeFileSync(
+    path,
+    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nCREATE TABLE replacement AS SELECT * FROM notes;--> statement-breakpoint\nDROP TABLE notes;--> statement-breakpoint\nALTER TABLE replacement RENAME TO notes;",
+  );
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT * FROM notes")).toEqual([{ id: 1, body: "a", mark: "x" }]);
+  again();
+  sql(file, "ALTER TABLE notes ADD deleted_at INTEGER");
+  sql(file, "UPDATE notes SET deleted_at = 5");
+  writeFileSync(
+    path,
+    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nDELETE FROM notes;--> statement-breakpoint\nALTER TABLE notes DROP COLUMN deleted_at;",
+  );
+  expect(start(dir)).toMatch(
+    /deletes (?=.*notes \(1 record\))(?=.*notes\.deleted_at \(1 record\))/,
+  );
+  // The app's own table, renamed in one migration and gone in the next, names what was added to it;
+  // and nothing goes while the file has a second name, under which the same yes would count again.
+  again();
+  sql(file, "ALTER TABLE dishes ADD own text");
+  sql(file, "UPDATE dishes SET own = 'mine'");
+  writeFileSync(path, "ALTER TABLE dishes RENAME TO archive;");
+  await pulled(dir, { ...EXTRA, place: "string", side: "string" });
+  writeFileSync(
+    join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`),
+    "DROP TABLE archive;",
+  );
+  expect(start(dir)).toMatch(/deletes dishes \(\d records?\), .*dishes\.own \(\d records?\)/);
+  linkSync(file, join(dir, "live/second.db"));
+  expect(start(dir)).toContain("has a second name");
+});
+
 test("a database with tables and no migration of ours is asked about, and a start that fails leaves no copy", async () => {
   const dir = await project();
   mkdirSync(join(dir, "live/db"), { recursive: true });
@@ -1004,6 +1077,27 @@ test("a trigger of the owner's own deletes nothing along with a change", async (
   const own = captureIo();
   expect(await applyPending(dir, own), own.stderr).toBe(true);
   expect(JSON.stringify(sql(file, "SELECT * FROM dishes"))).not.toContain("fish");
+});
+
+test("what is added by hand while a change waits for its turn stops it as well", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const io = captureIo();
+  const steps = stepsFor(dir, io);
+  const late = {
+    ...steps,
+    applyMigrations: async (migration?: MigrationPlan) => {
+      sql(
+        file,
+        "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN UPDATE dishes SET allergens = NULL; END",
+      );
+      return steps.applyMigrations(migration);
+    },
+  };
+  expect(await applyPending(dir, io, late)).toBe(false);
+  expect(io.stderr).toContain("this change also deletes dishes.allergens (1 record)");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
 });
 
 test("a column added by hand is not lost to a change that rebuilds its table", async () => {

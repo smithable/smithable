@@ -117,6 +117,13 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
+  const takesPlace = (sql: string, table: string, all: string[]) => {
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const starts = [`insert into ${made} `, `create table ${made} as `];
+    const filled = (s: string) =>
+      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
+    return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
+  };
   const temporary = new Set<string>();
   const theirs = new Set<string>();
   for (const i of open) {
@@ -141,10 +148,9 @@ export function publishLosses(dir: string, published: number): Dropped[] {
       }
       if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
-        drop(table);
-      // One the database had already is the owner's own, whatever its name.
-      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
+      if (dropped && !all.some((s) => takesPlace(s, table, all))) drop(table);
+      // One these migrations made holds nothing that was there before, but what it was given.
+      if (dropped || !names.has(table)) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
