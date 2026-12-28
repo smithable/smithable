@@ -240,14 +240,15 @@ models:
     try {
       checkFormula(parseFormula(text), line, spec.models);
     } catch (error) {
-      if (error instanceof FormulaError) return error.hint;
+      if (error instanceof FormulaError) return `${error.message} ${error.hint}`;
     }
     throw new Error("expected an error");
   };
 
   test("a path through one reference keeps the value here", () => {
     expect(hint("quantity * product.price")).toBe(
-      "A formula reads this record's own fields: keep the value in a field of OrderLine, filled when the record is made, and use that.",
+      '"product.price" is a field of a related record, which a formula cannot read. ' +
+        "A formula reads this record's own fields: keep the value in a field of OrderLine, filled when the record is made, and use that.",
     );
   });
 
