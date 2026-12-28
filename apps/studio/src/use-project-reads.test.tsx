@@ -4,6 +4,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { api, type Project } from "./api";
+import { type PreviewWait, previewWait } from "./preview-wait";
 import { useProjectReads } from "./use-project-reads";
 
 afterEach(() => vi.restoreAllMocks());
@@ -31,13 +32,18 @@ function studio() {
   });
   vi.spyOn(api, "logs").mockResolvedValue([]);
   let preview = { version: 0, quiet: false };
+  let note: PreviewWait = "none";
+  const waiting = previewWait((said) => {
+    note = said;
+  });
+  onTestFinished(() => waiting.stop());
   const given = {
     noticed: (next: Project) => next,
     setVersion: (next: unknown) => {
       preview = typeof next === "function" ? next(preview) : (next as typeof preview);
     },
     setPeople: () => {},
-    waiting: { expect: () => {}, arrived: () => {}, stop: () => {} },
+    waiting,
     firstLookReload: { current: undefined },
     lastShown: { current: undefined },
     arrivingBuild: { current: undefined },
@@ -68,6 +74,14 @@ function studio() {
     get reloads() {
       return preview.version;
     },
+    get quiet() {
+      return preview.quiet;
+    },
+    /** The note that the preview is updating. */
+    get note() {
+      return note;
+    },
+    waiting,
     get hook() {
       return hook;
     },
@@ -285,4 +299,58 @@ test("a read after a change tells its caller, and marks the project with it", as
   expect(stamped).toHaveBeenCalledWith(1);
   expect(read).toHaveBeenCalledWith(expect.objectContaining({ readAfterTextSave: 1 }));
   expect(s.shown).toMatchObject({ readAfterTextSave: 1 });
+});
+
+test("a change whose read a read after it overtook still loads the preview, once", async () => {
+  const s = studio();
+  await s.give(0, answer("a"));
+  await s.run(() => s.waiting.expect());
+  await s.event("changed", { change: "b" });
+  await s.run(() => s.hook.catchUp(undefined));
+  await s.give(2, answer("b"));
+  expect(s.note).toBe("updating");
+  await s.give(1, answer("old"));
+  expect(s.reloads).toBe(2);
+  expect(s.note).toBe("none");
+  expect(s.change).toBe("b");
+});
+
+test("two changes' reads that a reconnect's read overtook load the preview once", async () => {
+  const s = studio();
+  await s.give(0, answer("a"));
+  await s.event("open");
+  await s.run(() => s.waiting.expect());
+  await s.event("changed", { change: "b" });
+  await s.event("changed", { change: "c" });
+  await s.event("open");
+  await s.give(3, answer("c"));
+  await s.give(2, answer("c"));
+  await s.give(1, answer("b"));
+  expect(s.reloads).toBe(2);
+  expect(s.note).toBe("none");
+});
+
+test("a newer change loaded for an overtaken read is not loaded again by its own event", async () => {
+  const s = studio();
+  await s.give(0, answer("a"));
+  await s.event("changed", { change: "b" });
+  await s.run(() => s.hook.catchUp(undefined));
+  const trace = ["c", "b", "a"].map((id) => ({ id, at: id, description: id, files: [] }));
+  await s.give(2, answer("c", { trace }));
+  await s.give(1, answer("b"));
+  expect(s.reloads).toBe(2);
+  await s.event("changed", { change: "c" });
+  await s.give(3, answer("c", { trace }));
+  expect(s.reloads).toBe(2);
+});
+
+test("the quiet reload after a kept first look still comes when a later read overtook it", async () => {
+  const s = studio();
+  await s.give(0, answer("a"));
+  await s.run(() => s.hook.refresh(true));
+  await s.run(() => s.hook.catchUp(undefined));
+  await s.give(2, answer("b"));
+  await s.give(1, answer("b"));
+  expect(s.reloads).toBe(2);
+  expect(s.quiet).toBe(true);
 });

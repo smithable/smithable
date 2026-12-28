@@ -48,8 +48,11 @@ interface Studio {
  * stream. Reads and events come in any order; these rules say what is kept.
  *
  * - Every read is numbered as it is asked. An answer to an earlier read than one already taken is
- *   dropped: it changes nothing and loads nothing, and a caller of `catchUp` gets the newest
+ *   dropped: it changes no state and says nothing, and a caller of `catchUp` gets the newest
  *   project instead. A failed read takes no number, so an earlier one answering after it is taken.
+ * - The reads after an event and after a kept first look load the preview, the others do not. When
+ *   such a read is dropped and no read asked after it has loaded the preview, that step runs on the
+ *   newest project.
  * - A failed read says why only while no project has been read; after that, what is shown stays.
  * - What a "making", "waiting" or "beta" event said while a read was going wins over that read's
  *   answer. A making that the latest event says has ended is not put back.
@@ -79,6 +82,8 @@ export function useProjectReads({
   const seen = useRef<string>(undefined);
   const previewRead = useRef<Project>(undefined);
   const previewedChanges = useRef(new Set<string>());
+  // The number of the read whose project the preview step last ran on.
+  const previewStep = useRef(0);
   // What the events said last, and how many of each were heard: a read asked for before one
   // carries the older state (a deleted beta.json must not bring its intro back, T2423).
   const heard = useRef({
@@ -97,11 +102,11 @@ export function useProjectReads({
     const asked = ++projectReads.current.asked;
     const next = await api.project();
     if (asked < projectReads.current.accepted && lastRead.current)
-      return { newest: lastRead.current, dropped: true };
+      return { newest: lastRead.current, asked, dropped: true };
     projectReads.current.accepted = asked;
     const project = readAfterTextSave ? { ...next, readAfterTextSave } : next;
     lastRead.current = project;
-    return { newest: project, dropped: false };
+    return { newest: project, asked, dropped: false };
   }, []);
   /** Called as a read is asked; puts on its answer what the events said while it was going. */
   const sinceAsked = useCallback(() => {
@@ -127,11 +132,16 @@ export function useProjectReads({
       const read = await readProject().catch((error) => {
         if (!lastRead.current) setUnread(whyFailed(error));
       });
-      if (!read || read.dropped) return;
-      const next = read.newest;
-      noticed(next);
-      const project = since(next);
-      setProject((p) => keepWaiting(p, project));
+      if (!read) return;
+      const { newest: next, asked, dropped } = read;
+      // Only a dropped read can be behind: a read asked after it has had the preview step.
+      if (asked < previewStep.current) return;
+      previewStep.current = projectReads.current.accepted;
+      if (!dropped) {
+        noticed(next);
+        const project = since(next);
+        setProject((p) => keepWaiting(p, project));
+      }
       // The preview loads again only when the change touches the page it shows (studio-v2 §2):
       // another kind of record's field leaves it, and the person's place in it, as it is.
       const change = next.trace[0];
@@ -202,6 +212,10 @@ export function useProjectReads({
         previewedChanges.current.clear();
         backgroundPreview.reload();
         setVersion(({ version }) => ({ version: version + 1, quiet }));
+        // The newest project can hold changes whose own events have not arrived: they are loaded.
+        if (dropped)
+          for (const entry of changes ?? [])
+            if (entry.id !== eventEntry?.id) previewedChanges.current.add(entry.id);
       }
       waiting.arrived();
     },
