@@ -10,6 +10,7 @@ import { misfits, saysMisfits } from "./convert-fields.js";
 import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
+import type { Outcome } from "./op-flags.js";
 import { specOf } from "./spec-of.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -179,7 +180,11 @@ async function older(dir: string, change: [name: string, args: Record<string, un
   return {
     check: async () => {
       const io = captureIo();
-      expect(await undoChange(dir, io, sha, { check: true })).toBe(0);
+      const outcome: Outcome = {};
+      expect(await undoChange(dir, io, sha, { check: true, outcome })).toBe(0);
+      // Studio asks with these words.
+      if (outcome.summary) expect(io.stdout).toContain(outcome.summary);
+      expect(Boolean(outcome.summary)).toBe(/asks first/.test(io.stdout));
       return io.stdout;
     },
     undo: async (yes = false) => {

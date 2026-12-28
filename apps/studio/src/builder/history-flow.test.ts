@@ -18,6 +18,8 @@ const daemon = vi.hoisted(() => ({
   offline: false,
   refusal: "",
   warning: "",
+  /** What the check says an earlier change's undo does to the records, by its id. */
+  loses: {} as Record<string, string>,
   check: vi.fn(),
   undo: vi.fn(),
   redo: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock("../api", () => ({
       return {
         ok: true,
         output: "",
+        ...(daemon.loses[id] ? { summary: daemon.loses[id] } : {}),
         ...(daemon.warning
           ? {
               undoPreview: { warning: daemon.warning, confirmation: "shown" },
@@ -88,7 +91,7 @@ const settled = () => new Promise((done) => setTimeout(done, 0));
 
 beforeEach(() => {
   kept.values = [];
-  Object.assign(daemon, { trace: before, offline: false, refusal: "", warning: "" });
+  Object.assign(daemon, { trace: before, offline: false, refusal: "", warning: "", loses: {} });
   daemon.check.mockClear();
   daemon.undo.mockClear();
   daemon.redo.mockClear();
@@ -206,4 +209,30 @@ test("a redo that takes values away is asked first, and yes answers what was sho
   await settled();
   expect(daemon.redo).toHaveBeenLastCalledWith("seen");
   expect(said(after)).toContain("Done: the last undo is taken back.");
+});
+
+test("an earlier change's undo says what it does to the records, and never that they stay as they are", async () => {
+  const says = "It asks first: this converts Customer.score to a different type.";
+  daemon.loses = { [id(91)]: says };
+  flow(before).take("undo #91");
+  await settled();
+  expect(said(before)).toContain(says);
+  expect(said(before)).not.toContain("the records stay as they are now");
+  expect(daemon.undo).not.toHaveBeenCalled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).toHaveBeenCalledWith(id(91));
+});
+
+test("of several changes undone at once, one that changes records is asked about for itself", async () => {
+  daemon.loses = { [id(91)]: "It asks first: this converts Customer.score to a different type." };
+  flow(before).take("undo #91 to #92");
+  await settled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo.mock.calls).toEqual([[id(92)]]);
+  expect(said(before)).toContain("this converts Customer.score to a different type.");
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo.mock.calls).toEqual([[id(92)], [id(91)]]);
 });

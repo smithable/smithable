@@ -106,9 +106,12 @@ export function useHistoryFlow({
     const gone = found.filter((e) => e.undone);
     if (gone.length) setAnswer({ request, text: gone.map(undoneAlready).join(" ") });
     setBusy(true);
-    const check = await api
-      .undoCheck(first)
-      .catch((e: Error) => ({ ok: false, output: e.message, undoPreview: undefined }));
+    const check = await api.undoCheck(first).catch((e: Error) => ({
+      ok: false,
+      output: e.message,
+      undoPreview: undefined,
+      summary: undefined,
+    }));
     setBusy(false);
     const group = grouped(entries).find((g) => g.some((e) => e.id === first)) ?? [entry];
     if (!check.ok) {
@@ -119,7 +122,9 @@ export function useHistoryFlow({
     const back =
       isNewest && entry.snapshot
         ? "the files and the preview's records as they were before it"
-        : "the files only; the records stay as they are now";
+        : check.summary
+          ? "the files"
+          : "the files only; the records stay as they are now";
     const later = grouped(entries.slice(0, entries.indexOf(group[0] as TraceEntry))).filter(
       (g) => !g[0]?.isUndo && g.some((e) => !e.undone),
     );
@@ -129,7 +134,7 @@ export function useHistoryFlow({
           .slice(0, 3)
           .map(label)
           .join("; ")}${later.length > 3 ? `; and ${later.length - 3} more` : ""}.`;
-    const lost = check.undoPreview?.warning ?? /It deletes [^.]*\./.exec(check.output)?.[0] ?? "";
+    const lost = check.undoPreview?.warning ?? check.summary ?? "";
     const what =
       ids.length > 1 && ids.every((id) => group.some((g) => g.id === id))
         ? label(group)
@@ -393,7 +398,24 @@ export function useHistoryFlow({
     const warnings = new Set<string>();
     let refused = "";
     let gone = 0;
+    const askAgain = (at: number, subject: string, warning: string, confirmation?: string) => {
+      setConfirm({
+        ...c,
+        text: [...warnings, `Undo “${subject}”? ${warning}`].join(" "),
+        ids: c.ids.slice(at),
+        undoConfirmation: confirmation,
+        head: "",
+      });
+      setBusy(false);
+      if (undid.length) onDone?.();
+    };
     for (const [at, id] of c.ids.entries()) {
+      // The question named what the first of them does to the records; another's is asked for itself.
+      const check = at > 0 ? await api.undoCheck(id).catch(() => undefined) : undefined;
+      if (check?.ok && check.summary) {
+        const e = entries.find((x) => x.id === id);
+        return askAgain(at, e ? label([e]) : id, check.summary);
+      }
       const result = await api
         .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
         .catch((e: Error) => ({
@@ -405,19 +427,8 @@ export function useHistoryFlow({
           undoWarning: undefined,
         }));
       if (result.needsConfirm && result.undoPreview) {
-        setConfirm({
-          ...c,
-          text: [
-            ...warnings,
-            `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
-          ].join(" "),
-          ids: c.ids.slice(at),
-          undoConfirmation: result.undoPreview.confirmation,
-          head: "",
-        });
-        setBusy(false);
-        if (undid.length) onDone?.();
-        return;
+        const { subject, warning, confirmation } = result.undoPreview;
+        return askAgain(at, subject, warning, confirmation);
       }
       if (!result.ok) {
         refused = byNumbers(result.output, entries);

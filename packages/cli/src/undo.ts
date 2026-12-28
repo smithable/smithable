@@ -411,9 +411,20 @@ async function undoChangeLocked(
     .filter(Boolean)
     .join(" ");
   if (flags.check) {
+    const says = [
+      stays,
+      lost.length
+        ? `It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.`
+        : "",
+      asks.length ? `It asks first: ${asks.map((a) => a.says).join(" Also ")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     io.out(
-      `${lost.length || asks.length ? "Can undo" : "Safe to undo"} "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
+      `${lost.length || asks.length ? "Can undo" : "Safe to undo"} "${target.subject}".${says ? ` ${says}` : ""}\n`,
     );
+    // Studio asks with the check's own words.
+    if (says && flags.outcome) flags.outcome.summary = says;
     return 0;
   }
   if (stays) io.out(`${stays}\n`);
