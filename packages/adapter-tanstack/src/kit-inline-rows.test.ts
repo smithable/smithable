@@ -433,7 +433,7 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   const { InlineRows } = await import(path);
   const given: Props[] = [];
   const input = (props: Props) => {
-    given.push(props);
+    given.push({ ...props, place: hooks.at });
     return null;
   };
   const refusal = new Error("not-free:");
@@ -506,6 +506,12 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   (empty().control.onChange as (value: string) => void)("2026-10-05T11:00");
   pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
   await vi.waitFor(() => expect(empty().control.value).toBe(""));
+  // The control is a new one, which looks for free times again.
+  expect(
+    all(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"),
+  ).toHaveLength(1);
+  // In a new place among the hooks, so with none of the state of before.
+  expect(given.at(-1)?.place).toContain("/1/");
   (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
   expect(empty().control.refused).toBeUndefined();
 });

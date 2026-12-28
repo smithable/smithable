@@ -33,7 +33,7 @@ const LINES: Record<string, number> = {
   "Film.tsx": 150,
   "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
   "ImportDialog.tsx": 285,
-  "InlineRows.tsx": 398, // A control reads the parent the save names, and holds only what the row saves.
+  "InlineRows.tsx": 404, // A control reads the parent the save names, and holds only what the row saves.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
   "Landing.tsx": 3562,

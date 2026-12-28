@@ -190,6 +190,8 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // The empty row's records so far: its controls start over after each, and ask the server anew.
+  const [added, setAdded] = useState(0);
   const first = fields.find((f) => !f.computed)?.name ?? "";
   // The refusal itself, for a field's control that asks the server again (the free times).
   const [refused, setRefused] = useState<{ error: unknown; sent: Inputs }>();
@@ -239,7 +241,10 @@ function InlineRow({
       // Saved: an earlier refusal is not of anything written from now on.
       setRefused(undefined);
       if (row) setSaved(inputs);
-      else setInputs(start());
+      else {
+        setInputs(start());
+        setAdded((n) => n + 1);
+      }
     } catch (e) {
       const names = Object.keys(wrongFields(fields, e, label));
       setRefused({ error: e, sent: inputs });
@@ -308,6 +313,7 @@ function InlineRow({
                   {f.label}
                 </label>
                 <FieldInput
+                  key={added}
                   field={f}
                   id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
