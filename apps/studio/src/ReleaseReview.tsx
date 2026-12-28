@@ -274,7 +274,7 @@ export function ReleaseReview({
       </>
     ),
     migrations:
-      review.comparison !== "available" ? (
+      review.comparison !== "available" && !review.migrations.length ? (
         <p>
           This version cannot be compared with the published one. Before publishing, check what you
           removed or changed: a removed field or kind of record can lose saved values.
