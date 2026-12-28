@@ -1,0 +1,68 @@
+# Never merged (T6295): shows how ci.yml's conditions on a step behave when a first try fails.
+name: t6295-demo
+on: pull_request
+permissions: {}
+jobs:
+  A-first-upload-lost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: mkdir -p out && echo '{}' > out/a.json
+      - id: spec1
+        run: sleep 120
+        timeout-minutes: 1
+        continue-on-error: true
+      - id: spec2
+        if: steps.spec1.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        continue-on-error: true
+        with: { name: demo-A-try2, path: out/*.json, if-no-files-found: error }
+      - if: steps.spec2.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: demo-A-try3, path: out/*.json, if-no-files-found: error }
+  B-all-three-lost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: spec1
+        run: exit 1
+        continue-on-error: true
+      - id: spec2
+        if: steps.spec1.outcome == 'failure'
+        run: exit 1
+        continue-on-error: true
+      - if: steps.spec2.outcome == 'failure'
+        run: exit 1
+  C-a-test-step-fails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: mkdir -p out && echo '{}' > out/c.json
+      - name: The example apps
+        run: exit 1
+      - id: spec1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        continue-on-error: true
+        with: { name: demo-C, path: out/*.json, if-no-files-found: error }
+      - id: spec2
+        if: steps.spec1.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        continue-on-error: true
+        with: { name: demo-C-try2, path: out/*.json, if-no-files-found: error }
+      - if: steps.spec2.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: demo-C-try3, path: out/*.json, if-no-files-found: error }
+  D-first-checkout-hangs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read }
+    steps:
+      - id: checkout
+        run: sleep 300
+        timeout-minutes: 1
+        continue-on-error: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 4
+        with: { fetch-depth: 0 }
+      - run: git log -1 --oneline
