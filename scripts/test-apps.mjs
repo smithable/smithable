@@ -12057,14 +12057,17 @@ const dirOption = (args, dir) => (["new", "clarify"].includes(args[0]) ? [] : ["
 
 /** Runs the CLI without blocking, so a stand-in model in this process can answer it. */
 function smithableAsync(dir, env, ...args) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn("node", [cli, ...args, ...dirOption(args, dir)], {
       cwd: repo,
       env: { ...process.env, ...env },
     });
+    // A command that cannot start (EAGAIN, no node). Heard before the streams are read: with no
+    // file handles left there are none, and an unheard error would end the whole run.
+    child.on("error", reject);
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (out += d));
     child.on("close", (code) => resolve({ code, out }));
   });
 }
@@ -12558,6 +12561,15 @@ async function operationsFlow(dir, port) {
       `insert into customers (${names.join(", ")}) values (${Object.values(row).map(value).join(", ")})`,
     );
     const [doubled, entered] = [list(), customers()];
+    // The database file as bytes; no write-ahead file is read, as in migration-clock.test.ts.
+    const sha = () =>
+      createHash("sha256")
+        .update(readFileSync(join(dir, "data/db/app.db")))
+        .digest("hex");
+    const sameFile = (before, when) => {
+      if (sha() !== before) throw new Error(`the database file's bytes changed ${when}`);
+    };
+    let before = sha();
     const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (
       refused.code === 0 ||
@@ -12565,14 +12577,17 @@ async function operationsFlow(dir, port) {
       !refused.out.includes("Undo of the newest change is a way out")
     )
       throw new Error(refused.out);
+    sameFile(before, "in the refusal");
     if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
       throw new Error("the refusal changed the database");
     // The same shape, of a migration this app does not have: refused, with no way out named.
     const last = doubled.at(-1).hash;
     write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
+    before = sha();
     const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
       throw new Error(unknown.out);
+    sameFile(before, "in the second refusal");
     write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
