@@ -1543,6 +1543,43 @@ test("the app does not apply a migration by itself while its records are being c
   untouched();
 });
 
+test.each(["cut off before it is applied", "refused, and its files cannot be put back"])(
+  "a listed migration that was %s is not run by the development start (T6248)",
+  async (how) => {
+    const { dir, file, plan, run, values } = await agreedTo();
+    const save = () => {
+      const app = new DatabaseSync(file);
+      app.exec(SAVE);
+      app.close();
+    };
+    if (how.startsWith("cut off")) {
+      // As a process that is killed leaves it: in the journal, and not in the database.
+      const { agreed: _, ...listing } = plan;
+      const files = ["smithable.yml", "src/db/schema.ts"];
+      expect(await runTools(dir, captureIo(), { ...listing, apply: false }, files)).toBe(0);
+      save();
+    } else {
+      let times = 0;
+      renaming = (to) => {
+        if (!to.endsWith("_journal.json")) return;
+        if (++times > 1) throw new Error("no room");
+        save();
+      };
+      expect(await run()).toBe(1);
+      expect(times).toBe(2);
+      expect(plan.outcome).toBe("stale");
+      renaming = undefined;
+    }
+    expect(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).toContain("removeField");
+    // The dev server starts again before a next change has put the files back.
+    const index = join(dir, "src/db/index.ts");
+    const own = readFileSync(index, "utf8");
+    writeFileSync(index, own.replaceAll("import.meta.env", "({ DEV: true })"));
+    expect(start(dir, "data")).toContain("This version deletes dishes.allergens (1 record), and");
+    expect(values()).toEqual([{ allergens: "urgent" }]);
+  },
+);
+
 test("where the records cannot be compared in the same step, nothing else applies it (T6248)", async () => {
   const { dir, plan, run, io, values, untouched } = await agreedTo();
   write(dir, {
