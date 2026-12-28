@@ -112,7 +112,6 @@ module.exports = class {
     name: "drizzle-orm",
     exports: {
       "./better-sqlite3": "./index.js",
-      "./better-sqlite3/migrator": "./migrate.js",
       "./migrator": "./migrator.js",
     },
   }),
@@ -123,16 +122,6 @@ exports.readMigrationFiles = ({ migrationsFolder: f }) =>
     const text = fs.readFileSync(f + "/" + e.tag + ".sql", "utf8");
     return { sql: text.split("--> statement-breakpoint"), folderMillis: e.when, hash: createHash("sha256").update(text).digest("hex") };
   });`,
-  "drizzle-orm/migrate.js": `const { readMigrationFiles } = require("./migrator.js");
-exports.migrate = (db, c) => {
-  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
-  const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
-  for (const m of readMigrationFiles(c))
-    if (!last || Number(last.created_at) < m.folderMillis) {
-      for (const s of m.sql) db.exec(s);
-      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
-    }
-};`,
   "drizzle-kit/package.json": '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
   "drizzle-kit/api.js": `let n = 0;
 exports.generateSQLiteDrizzleJson = async (s, prevId) => ({ version: "6", dialect: "sqlite", id: "id" + ++n, prevId, tables: s.tables, views: {}, enums: {}, _meta: { tables: {}, columns: {} }, internal: {} });
@@ -1011,6 +1000,49 @@ test("a column added by hand is not lost to a change that rebuilds its table", a
   ]);
 });
 
+test("what an owner keeps in the list of migrations is asked about as well", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "ALTER TABLE __drizzle_migrations ADD notes text");
+  sql(file, "UPDATE __drizzle_migrations SET notes = 'mine' WHERE rowid = 1");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  writeFileSync(
+    path,
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nALTER TABLE `__drizzle_migrations` DROP COLUMN `notes`;",
+  );
+  expect(start(dir)).toContain("deletes __drizzle_migrations.notes (1 record)");
+  expect(sql(file, "SELECT notes FROM __drizzle_migrations WHERE rowid = 1")).toEqual([
+    { notes: "mine" },
+  ]);
+});
+
+test("a new database whose migrations fail holds nothing of them, in the app and in a change", async () => {
+  const dir = await project();
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  const first = readFileSync(path, "utf8");
+  writeFileSync(
+    path,
+    `${first}--> statement-breakpoint\nCREATE TABLE owners (id integer PRIMARY KEY);--> statement-breakpoint\nCREATE TABLE pets (owner integer REFERENCES owners(id));--> statement-breakpoint\nINSERT INTO pets VALUES (9);`,
+  );
+  const tables = (file: string) =>
+    sql(file, "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence'");
+  expect(start(dir, "fresh")).toContain("left 1 broken references");
+  expect(tables(join(dir, "fresh/db/app.db"))).toEqual([]);
+  rmSync(join(dir, "data/db/app.db"));
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("left 1 broken references");
+  expect(tables(join(dir, "data/db/app.db"))).toEqual([]);
+  // Told where the project's own data is, by its whole path, a change works on that and nothing else.
+  writeFileSync(path, first);
+  vi.stubEnv("DATA_DIR", join(dir, "data"));
+  const applied = await applyPending(dir, io);
+  vi.unstubAllEnvs();
+  expect([applied, existsSync(join(dir, dir))]).toEqual([true, false]);
+  expect(tables(join(dir, "data/db/app.db")).length).toBeGreaterThan(1);
+});
+
 test("starts by different links to one database wait for one another", async () => {
   const dir = await filled(false);
   await pulled(dir, { ...EXTRA, place: "string" });
@@ -1071,7 +1103,7 @@ test("a migration that attaches another database is refused, and one the owner r
   writeFileSync(path, `${first}/* a */ ATTACH '${other}' AS o; DELETE FROM o.saved;`);
   expect(start(dir)).toContain("attaches another database");
   expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
-  // Nor on a new database, which runs what a change and its undo made as well.
+  // Nor on a new database.
   const elsewhere = start(dir, "fresh");
   expect(elsewhere).toContain("attaches another database");
   expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);

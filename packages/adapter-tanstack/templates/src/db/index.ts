@@ -16,7 +16,6 @@ import {
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fold } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
@@ -143,27 +142,25 @@ function putBack(applied: number) {
     if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
 }
 
-// Applies what is to come on a database that has migrations; false when it has none yet. In one
-// transaction that holds off every other writer, so what is checked and copied is what is migrated.
-function applyPending(): boolean {
+// Applies what is to come, in one transaction that holds off every other writer: what is checked and
+// copied is what is migrated, and a migration that fails leaves nothing, on a new database too.
+function applyPending() {
   const run = toRun();
   const { applied, files, skipped } = run;
-  const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
   // Another database is neither looked at nor copied, so none is opened: said before anything runs.
-  // A new database runs those too that a change and its undo made.
   for (const [i, file] of files.entries())
     if (
       i >= applied &&
-      (fresh || !skipped.has(i)) &&
+      !skipped.has(i) &&
       file.sql.flatMap(statements).some((s) => /^(?:at|de)tach\b/.test(s))
     )
       throw new Error(
         `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
       );
-  if (fresh) return false;
   const folder = join(dataDir, "db");
   const earlier = join(folder, `before-migration.db.${applied}`);
-  if (files.length <= applied) return true;
+  if (files.length <= applied) return;
+  const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
   const apply = sqlite.transaction(() => {
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS main.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
@@ -188,7 +185,7 @@ function applyPending(): boolean {
     const agreed = check();
     // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
-    keepCopy(earlier);
+    if (!fresh) keepCopy(earlier);
   });
   const used = existsSync(AGREED) ? statSync(AGREED).size : 0;
   try {
@@ -200,7 +197,6 @@ function applyPending(): boolean {
     throw error;
   }
   rmSync(earlier, { force: true });
-  return true;
 }
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -348,11 +344,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   const before = held();
   const known = applied > 0 ? shape(applied - 1) : [];
   // What the owner's own migrations made is in no snapshot.
-  const extra = new Set(
-    [...before.keys()].filter(
-      (key) => !known.includes(key) && key.split(".")[0] !== "__drizzle_migrations",
-    ),
-  );
+  const extra = new Set([...before.keys()].filter((key) => !known.includes(key)));
   const names = new Map([...known, ...extra].map((name) => [name, name]));
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const goes: string[] = [];
@@ -509,7 +501,7 @@ try {
   turn.exec("BEGIN EXCLUSIVE");
   putBack(appliedCount() ?? 0);
   checkMigrations(false);
-  if (!applyPending()) migrate(own, { migrationsFolder: "drizzle" });
+  applyPending();
   checkMigrations(true);
   checkReferences();
   // Visitors' copies from before a start are made from an older database (and its migrations): gone.
