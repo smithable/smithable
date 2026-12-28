@@ -10,6 +10,7 @@ import { appKeys, notificationChoices, outgoingPush, pushSubscriptions, user } f
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { post, proxyRefusal } from "./call.server";
+import { mailFrom } from "./mail";
 import { pauseAfter } from "./outgoing";
 import { type Happening, type Recipient, refusedAddress, sendSoon } from "./outgoing.server";
 import { encryptPush, newPushKeys, type PushKeys, vapidHeader } from "./push-crypto.server";
@@ -64,9 +65,10 @@ export function pushKeys(): PushKeys {
 
 /** Who the push services may write to about the app: PUSH_VAPID_SUBJECT, MAIL_FROM or its address. */
 function subject(): string {
-  const { PUSH_VAPID_SUBJECT, MAIL_FROM, BETTER_AUTH_URL } = process.env;
+  const { PUSH_VAPID_SUBJECT, BETTER_AUTH_URL } = process.env;
+  const from = mailFrom();
   if (PUSH_VAPID_SUBJECT) return PUSH_VAPID_SUBJECT;
-  if (MAIL_FROM) return `mailto:${MAIL_FROM.replace(/^.*<([^>]+)>.*$/, "$1")}`;
+  if (from) return `mailto:${from.replace(/^.*<([^>]+)>.*$/, "$1")}`;
   // A contact is mailto: or https: (RFC 8292); an app on plain http has none of its own.
   return BETTER_AUTH_URL?.startsWith("https:") ? BETTER_AUTH_URL : "mailto:app@localhost";
 }
