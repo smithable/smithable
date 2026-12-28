@@ -108,7 +108,22 @@ test("a making that ended before the read answered is not put on it", async () =
   const s = studio();
   await s.event("making", { since: "now" });
   await s.event("making", null);
+  await s.give(0, answer("a", { making: { since: "now" } }));
+  expect(s.shown?.making).toBeUndefined();
+});
+
+test("a read answering after the making ended leaves it as shown until the replacement", async () => {
+  const s = studio();
   await s.give(0, answer("a"));
+  await s.event("changed", { change: "b" });
+  await s.event("making", { since: "now", stage: "later" });
+  await s.event("making", null);
+  await s.give(1, answer("b", { making: { since: "now", stage: "earlier" } }));
+  expect(s.change).toBe("b");
+  expect(s.shown?.making).toEqual({ since: "now", stage: "later" });
+  await s.event("changed", { change: "c" });
+  await s.give(2, answer("c"));
+  expect(s.change).toBe("c");
   expect(s.shown?.making).toBeUndefined();
 });
 

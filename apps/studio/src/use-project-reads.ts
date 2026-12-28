@@ -55,7 +55,8 @@ interface Studio {
  *   newest project.
  * - A failed read says why only while no project has been read; after that, what is shown stays.
  * - What a "making", "waiting" or "beta" event said while a read was going wins over that read's
- *   answer. A making that the latest event says has ended is not put back.
+ *   answer. A making that the latest event says has ended is not put back: the page keeps what it
+ *   shows of it until a read asked after the end brings the replacement project.
  * - Waiting requests follow the "waiting" events: a read keeps the page's, except the one after a
  *   reconnect, which takes the server's, since events were missed.
  * - "making", "waiting" and "beta" events change a project that is shown; before that, they are
@@ -112,15 +113,16 @@ export function useProjectReads({
   const sinceAsked = useCallback(() => {
     const { beta, waiting, making } = heard.current;
     const asked = { beta: beta.count, waiting: waiting.count, making: making.count };
-    return (next: Project) => {
+    return (next: Project, shown: Project | undefined) => {
       const now = heard.current;
       let project = keepNewerBeta(
         next,
         now.beta.count === asked.beta ? undefined : { beta: now.beta.said },
       );
       if (now.waiting.count !== asked.waiting) project = { ...project, waiting: now.waiting.said };
-      if (now.making.count !== asked.making && now.making.said)
-        project = { ...project, making: now.making.said };
+      // Ended since asked: the answer's making is older than what is shown.
+      if (now.making.count !== asked.making)
+        project = { ...project, making: now.making.said ?? shown?.making };
       return project;
     };
   }, []);
@@ -139,8 +141,7 @@ export function useProjectReads({
       previewStep.current = projectReads.current.accepted;
       if (!dropped) {
         noticed(next);
-        const project = since(next);
-        setProject((p) => keepWaiting(p, project));
+        setProject((p) => keepWaiting(p, since(next, p)));
       }
       // The preview loads again only when the change touches the page it shows (studio-v2 §2):
       // another kind of record's field leaves it, and the person's place in it, as it is.
@@ -234,8 +235,7 @@ export function useProjectReads({
     if (!dropped) noticed(newest);
     read?.(newest);
     if (!dropped) {
-      const project = since(newest);
-      setProject((p) => keepWaiting(p, project));
+      setProject((p) => keepWaiting(p, since(newest, p)));
     }
     return newest;
   };
@@ -246,8 +246,8 @@ export function useProjectReads({
       readProject().then(
         ({ newest, dropped }) => {
           if (dropped) return;
-          const project = since(noticed(newest));
-          setProject(project);
+          const next = noticed(newest);
+          setProject((p) => since(next, p));
         },
         () => {},
       );
