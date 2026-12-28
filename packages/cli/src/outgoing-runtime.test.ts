@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
-import { timerMessage } from "../../adapter-tanstack/templates/src/kit/timer-work.server.js";
+
+const { timerMessage } = (await import(
+  "../../adapter-tanstack/templates/src/kit/timer-work.server.ts" as string
+)) as { timerMessage: unknown };
 
 const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {

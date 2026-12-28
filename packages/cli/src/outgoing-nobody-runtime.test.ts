@@ -11,7 +11,10 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { beforeEach, expect, test } from "vitest";
-import { timerMessage } from "../../adapter-tanstack/templates/src/kit/timer-work.server.js";
+
+const { timerMessage } = (await import(
+  "../../adapter-tanstack/templates/src/kit/timer-work.server.ts" as string
+)) as { timerMessage: unknown };
 
 // A mail for a role no user has yet (T5333): the generated outgoing module, the kit's outbox,
 // audit and tellMail as an app has them, on a database of their own.
