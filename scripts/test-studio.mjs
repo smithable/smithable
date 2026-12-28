@@ -5972,17 +5972,25 @@ try {
           }
           await whichAi.click();
           await box.waitFor();
-          // The page has read the finished project before the box is looked at.
+          // The page has read the finished project before the box is looked at: a held app
+          // changes nothing on the screen to wait for.
           const read = reading.waitForResponse(
-            async (response) =>
-              response.url() === `${other}/api/project` &&
-              !(await response.json().catch(() => ({ making: true }))).making,
+            async (response) => {
+              if (response.url() !== `${other}/api/project`) return false;
+              const project = await response.json().catch(() => undefined);
+              return project?.name === "Lotus Pilates" && !project.making;
+            },
             { timeout: 90000 * P },
           );
           read.catch(() => {});
           const sent = await post("/api/making/answer", { answers: ["Yes, they can look"] });
           if (!sent.ok) throw new Error(`the answer was refused: ${sent.status}`);
-          await read;
+          await (await read).finished();
+          // A later read answered to the same page, and two frames: the earlier one is applied.
+          await reading.evaluate(async () => {
+            await (await fetch("/api/project")).text();
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          });
           await reading.waitForTimeout(1000);
           if (!(await screen.isVisible()) || !(await box.isVisible()))
             throw new Error("the app opened over the Which AI? box");
