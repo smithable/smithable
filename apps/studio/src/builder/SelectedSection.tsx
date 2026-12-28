@@ -776,7 +776,10 @@ export function SelectedSection({
       </div>
       {/* Outside what scrolls, so a refused choice or Cancel is always seen (T3988). */}
       {error && (
-        <p role="alert" className="shrink-0 border-t border-line px-3 py-2 text-sm text-red-700">
+        <p
+          role="alert"
+          className="max-h-24 shrink-0 overflow-auto border-t border-line px-3 py-2 text-sm text-red-700"
+        >
           {error}
         </p>
       )}
