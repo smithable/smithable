@@ -14,7 +14,7 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { type Mail, mailConfigured, mailFrom, refusedBy, sendMail } from "./mail";
+import { type Mail, mailAddress, mailConfigured, refusedBy, sendMail } from "./mail";
 import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
@@ -99,7 +99,7 @@ export interface Thread {
 
 /** A new message id at the sender's own domain, with its angle brackets. */
 function messageId(): string {
-  const domain = /@([^>\s]+)/.exec(mailFrom() ?? "")?.[1] ?? "localhost";
+  const domain = /@([^@\s]+)$/.exec(mailAddress() ?? "")?.[1] ?? "localhost";
   return `<${randomUUID()}@${domain}>`;
 }
 

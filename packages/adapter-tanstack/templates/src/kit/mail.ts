@@ -129,6 +129,12 @@ export function mailMode(): "held" | "testers" | "all" | undefined {
 /** MAIL_FROM without quotes round the whole of it: a shell takes them off, an env file may not. */
 export const mailFrom = () => process.env.MAIL_FROM?.replace(/^\s*(["'])(.*)\1\s*$/, "$2");
 
+/** The address in MAIL_FROM alone: the name beside it may have an @ of its own. */
+export const mailAddress = () => {
+  const from = mailFrom();
+  return (from && /^.*<([^<>]*)>/.exec(from)?.[1])?.trim() ?? from?.replace(/\(.*\)/, "").trim();
+};
+
 /** The mail library refuses a sender that is not an address: the log says which setting it is. */
 function sayRefused(error: unknown): never {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };

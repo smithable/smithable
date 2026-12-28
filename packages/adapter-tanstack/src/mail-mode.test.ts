@@ -37,6 +37,7 @@ vi.mock("../templates/src/kit/visitor", () => ({ ownDataDir: () => "/data" }));
 type Kit = {
   sendMail(mail: { to: string; subject: string; text: string }): Promise<void>;
   mailMode(): string | undefined;
+  mailAddress(): string | undefined;
 };
 const kit = async () => {
   vi.resetModules();
@@ -106,6 +107,20 @@ test("quotes round the whole of MAIL_FROM come off, as a shell would take them; 
     vi.stubEnv("MAIL_FROM", set);
     await k.sendMail(mail);
     expect(m.smtp.at(-1)).toMatchObject({ from });
+  }
+});
+
+test("the address of MAIL_FROM is the mailbox alone, also beside a name with an @ in it", async () => {
+  const k = await kit();
+  for (const [set, address] of [
+    ['"Support@Acme" <support@acme.example>', "support@acme.example"],
+    ["Acme < support@acme.example >", "support@acme.example"],
+    ["support@acme.example", "support@acme.example"],
+    ["support@acme.example (Support@Work)", "support@acme.example"],
+    [undefined, undefined],
+  ]) {
+    vi.stubEnv("MAIL_FROM", set);
+    expect(k.mailAddress()).toBe(address);
   }
 });
 
