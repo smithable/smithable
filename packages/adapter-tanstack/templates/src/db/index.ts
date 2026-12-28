@@ -353,9 +353,15 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const name = names.get(key);
     if (name) goes.push(name);
     // What the owner's own made in a table of the app's is named as well: nothing else tells of it.
-    if (name && !extra.has(name))
-      goes.push(...under(key).flatMap(([, n]) => (extra.has(n) ? [n] : [])));
+    if (name && known.includes(name))
+      goes.push(...under(key).flatMap(([, n]) => (known.includes(n) ? [] : [n])));
     for (const [k] of under(key)) names.delete(k);
+  };
+  const takesPlace = (sql: string, table: string, all: string[]) => {
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const filled = (s: string) =>
+      s.startsWith(`insert into ${made} `) && s.endsWith(` from ${table}`);
+    return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   const temporary = new Set<string>();
   for (const i of open) {
@@ -381,10 +387,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       }
       if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
-        drop(table);
-      // One the database had already is the owner's own, whatever its name.
-      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
+      if (dropped && !all.some((s) => takesPlace(s, table, all))) drop(table);
+      // One these migrations made holds nothing that was there before, but what it was given.
+      if (dropped || !names.has(table)) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -431,6 +436,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       }
     }
     const says = [...lost].filter(([, n]) => n > 0);
+    // Under another name it has another list of the used ones.
+    if (says.length > 0 && statSync(join(dataDir, "db", "app.db")).nlink > 1)
+      throw new Error(
+        "This version deletes what people have saved, and the database file has a second name (a hard link), so a yes to it could be used twice. Nothing has changed. Remove the other name, or make a copy of the file, and start again.",
+      );
     const list = says
       .map(([name, n]) => `${decodeURIComponent(name)} (${n === 1 ? "1 record" : `${n} records`})`)
       .join(", ");
