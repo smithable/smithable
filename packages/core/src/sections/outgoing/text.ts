@@ -59,6 +59,8 @@ function listText(
       : `When the timer “${humanize(timer)}” comes`;
   const many = plural(one);
   const within = list.within ?? DUE_WITHIN;
+  // A span of days or weeks has no lower bound (today and tomorrow are that day alone).
+  const span = !list.query && list.when && typeof within !== "string" ? within : undefined;
   const what = list.query
     ? `the ${many} of “${humanize(list.query)}”`
     : !list.when
@@ -67,8 +69,8 @@ function listText(
         ? `the day's ${many}`
         : within === "tomorrow"
           ? `tomorrow's ${many}`
-          : `the ${many} whose ${list.when.path.map((p) => humanize(p).toLowerCase()).join("'s ")} comes within ${withinText(within)}`;
-  const only = list.where ? ` where ${conditionText(list.where)}` : "";
+          : `the ${many} whose ${list.when.path.map((p) => humanize(p).toLowerCase()).join("'s ")} is due within ${withinText(within)}, or earlier`;
+  const only = list.where ? `${span ? "," : ""} where ${conditionText(list.where)}` : "";
   const first = list.limit ? `, the first ${list.limit}` : "";
   const columns = list.columns.map((c) => humanize(c).toLowerCase()).join(", ");
   const role = o.recipient?.kind === "role" ? o.recipient.role : "";
