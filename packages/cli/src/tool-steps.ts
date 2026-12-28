@@ -32,6 +32,7 @@ import {
   renameModelSql,
   wholeReferences,
 } from "@smithable/adapter-tanstack";
+import { addedByHandHere } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { refusedAtStart } from "./publish-drops.js";
@@ -388,7 +389,11 @@ export function applyMigrations(
       io.err(`${before}\n`);
       return false;
     }
-    applyAll(db, files(), migration?.trial ? undefined : tags, () => {
+    const start = () => {
+      // Again under the lock: it may have come while this waited, and only the app's own start looks.
+      if (addedByHandHere(dir)) throw new ByHand();
+    };
+    applyAll(db, files(), migration?.trial ? undefined : tags, start, () => {
       const after = check(true);
       if (after) throw new Refused(after);
       const broken = sqlite?.pragma("foreign_key_check") as unknown[];
@@ -397,6 +402,7 @@ export function applyMigrations(
     });
     return true;
   } catch (error) {
+    if (error instanceof ByHand) return undefined;
     if (error instanceof Refused) {
       io.err(`${error.message}\n`);
       return false;
@@ -421,7 +427,7 @@ interface Ledger {
     get(): unknown;
     run(...values: unknown[]): unknown;
   };
-  transaction(run: () => void): () => void;
+  transaction(run: () => void): { immediate(): void };
 }
 
 /** A migration as the installed migrator reads it. */
@@ -433,16 +439,19 @@ interface MigrationFile {
 
 /** What the migrations left is not right: nothing of them stays, and the app's own start is not tried. */
 class Refused extends Error {}
+/** The database has something made by hand, which these migrations may delete. */
+class ByHand extends Error {}
 
 /**
- * Applies what is still to come as the app's own start does: in one transaction with what `check`
- * looks at afterwards. A change and the undo that takes it back, both still to come, are listed as
+ * Applies what is still to come as the app's own start does: in one transaction, which no other
+ * writer gets into, with what `start` looks at before and `check` afterwards. A change and the undo that takes it back, both still to come, are listed as
  * applied and not run (taken-back.ts); without `tags` everything runs.
  */
 function applyAll(
   db: Ledger,
   files: MigrationFile[],
   tags: string[] | undefined,
+  start: () => void,
   check: () => void,
 ): void {
   const rows = appliedRows(db);
@@ -452,7 +461,8 @@ function applyAll(
         rows.length,
       ).skipped
     : new Set<number>();
-  db.transaction(() => {
+  const apply = db.transaction(() => {
+    start();
     db.exec(
       "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
     );
@@ -463,7 +473,8 @@ function applyAll(
       list.run(file.hash, file.folderMillis);
     }
     check();
-  })();
+  });
+  apply.immediate();
 }
 
 const appliedRows = (db: Ledger) =>

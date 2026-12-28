@@ -615,7 +615,7 @@ export async function applyPending(
   }
   // What was added by hand (a trigger, a column) the change's own SQL knows nothing of and may
   // delete: then always the app's own, which looks. Else only what the change is about can go.
-  const hand = addedByHand(dir);
+  let hand = addedByHand(dir);
   const applied = hand ? undefined : await steps.applyMigrations(migration);
   // A dev server that met the migration first refused to start on it, and stays so until told.
   if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
@@ -623,6 +623,8 @@ export async function applyPending(
   // What was there before the change has run or was refused (pending-first.ts): this is the change's
   // own, which its owner agreed to.
   let ran = startApp(dir);
+  // Looked at again: it may have been added since. What comes after this changes the list, and is refused.
+  if (typeof ran === "object") hand = addedByHand(dir);
   if (typeof ran === "object" && hand) {
     const own = new Set([
       ...publishDrops(dir, hand.applied).flatMap((d) => (d.some ? [] : [keyOf(d)])),

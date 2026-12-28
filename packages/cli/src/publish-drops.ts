@@ -113,8 +113,9 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   };
   const takesPlace = (sql: string, table: string, all: string[]) => {
     const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const starts = [`insert into ${made} `, `create table ${made} as `];
     const filled = (s: string) =>
-      s.startsWith(`insert into ${made} `) && s.endsWith(` from ${table}`);
+      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
     return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   const temporary = new Set<string>();
