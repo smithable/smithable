@@ -252,6 +252,8 @@ models:
   });
 
   test("SUMIF is a computed field and SUM", () => {
-    expect(hint('SUMIF(lines.status, "open", lines.amount)')).toContain("use SUM(lines.open)");
+    expect(hint('SUMIF(lines.status, "open", lines.amount)')).toContain(
+      `open: { type: money, formula: 'IF(status = "open", amount, 0)' }, and use SUM(lines.open)`,
+    );
   });
 });
