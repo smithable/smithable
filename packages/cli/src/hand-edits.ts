@@ -46,14 +46,16 @@ function retyped(dir: string, ir: SpecIR): string[] {
       ? treeText(join(dir, path))
       : showAt(dir, "HEAD", path);
     if (!text) return [];
-    // However it is indented or quoted since; the model's own fields stand the furthest out.
-    const found = [
-      ...text
-        .replaceAll("\r\n", "\n")
-        .matchAll(
-          /^([ \t]+)name: ["']([^"']+)["'],\n(?:\1label: .*\n)?\1kind: ["']([a-z]+)["'],\n\1required: \w+,\n(?!\1computed: true)/gm,
-        ),
-    ].map(([, indent = "", name, kind]) => ({ depth: indent.length, name, kind }));
+    // However it is laid out or quoted since; the model's own fields stand the furthest out.
+    const found: { depth: number; name?: string; kind?: string }[] = [];
+    let open = 0;
+    for (const [token, name, kind] of text.matchAll(
+      /\bname: ["']([^"']+)["'],\s*(?:label: (?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'),\s*)?kind: ["']([a-z]+)["'],\s*required: \w+\b(?!,\s*computed: true)|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[[{\]}]/g,
+    )) {
+      if (name) found.push({ depth: open, name, kind });
+      else if (token === "{" || token === "[") open += 1;
+      else if (token === "}" || token === "]") open -= 1;
+    }
     const depth = Math.min(...found.map((f) => f.depth));
     const kinds = new Map(
       found.filter((f) => f.depth === depth).map(({ name, kind }) => [name, kind]),

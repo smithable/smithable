@@ -96,7 +96,7 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     for (const [k] of under(key)) names.delete(k);
   };
   // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
-  let temporary = false;
+  const temporary = new Set<string>();
   for (const i of open) {
     // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql ?? "")
@@ -112,9 +112,10 @@ export function publishLosses(dir: string, published: number): Dropped[] {
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "")
       .toLowerCase();
-    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
-      sql,
-    );
+    for (const [, name = ""] of sql.matchAll(
+      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
+    ))
+      temporary.add(name);
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
@@ -124,7 +125,10 @@ export function publishLosses(dir: string, published: number): Dropped[] {
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       // One on the name went before the rename.
       drop(now);
-      if (temporary) drop(from);
+      if (temporary.has(table)) {
+        drop(from);
+        if (!column) temporary.add(to);
+      }
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);

@@ -176,13 +176,10 @@ function applyPending(): boolean {
     const list = sqlite.prepare(
       "insert into main.__drizzle_migrations (hash, created_at) values (?, ?)",
     );
-    // In development the change itself asked, about the project's own database; not about any other.
-    const here =
-      realpathSync(join(folder, "app.db")) === join(realpathSync("."), "data", "db", "app.db");
-    const check = import.meta.env?.DEV && here ? undefined : deletes(run);
+    const check = deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
-      const ran = skipped.has(i) ? undefined : check?.watch(i);
+      const ran = skipped.has(i) ? undefined : check.watch(i);
       for (const statement of skipped.has(i) ? [] : file.sql) {
         if (endsIt(statement))
           throw new Error(
@@ -195,7 +192,7 @@ function applyPending(): boolean {
     }
     checkMigrations(true);
     checkReferences();
-    const agreed = check?.agreed();
+    const agreed = check.agreed();
     // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
     keepCopy(earlier);
@@ -266,7 +263,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   // Each migration's columns, by their names after it, before it and in the database.
   const steps = new Map<number, Step>();
   // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
-  let temporary = false;
+  const temporary = new Set<string>();
   for (const i of open) {
     const were = new Map([...names].map(([name, saved]) => [saved, name]));
     // Without texts and comments, and each name written plainly.
@@ -282,9 +279,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "")
       .toLowerCase();
-    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
-      sql,
-    );
+    for (const [, name = ""] of sql.matchAll(
+      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
+    ))
+      temporary.add(name);
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
@@ -295,7 +293,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       drop(now);
-      if (temporary) drop(from);
+      if (temporary.has(table)) {
+        drop(from);
+        if (!column) temporary.add(to);
+      }
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);

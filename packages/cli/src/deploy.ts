@@ -153,7 +153,9 @@ export async function deploy(
   if (hadOne) docker(["stop", previous]);
   const putBack = (why: string, asked = false) => {
     // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
-    const made = Date.parse(docker(["inspect", "-f", "{{.Created}}", name]).stdout.trim());
+    const seen = docker(["inspect", "-f", "{{.Created}}", name]);
+    const none = /no such/i.test(seen.stderr);
+    const made = Date.parse(seen.stdout.trim());
     docker(["rm", "-f", name]);
     if (!hadOne) {
       io.err(`${why}\n`);
@@ -161,11 +163,14 @@ export async function deploy(
     }
     // The new version copied the database before migrating it (src/db/index.ts); the copy goes
     // back, so the previous version never runs on a schema it does not know. One that stopped to
-    // ask has changed nothing, and the copy there is an earlier one.
+    // ask has changed nothing, and the copy there is an earlier one. With no time to go by it is not
+    // known which copy this is, and the previous version is not started on what may not be its own.
     const copy =
-      asked || Number.isNaN(made)
+      asked || none
         ? "kept"
-        : restoreBeforeMigration(docker, name, `${name}-data`, made);
+        : Number.isNaN(made)
+          ? undefined
+          : restoreBeforeMigration(docker, name, `${name}-data`, made);
     docker(["rename", previous, name]);
     if (!copy) {
       io.err(

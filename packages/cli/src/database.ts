@@ -178,6 +178,18 @@ function migratedSinceHere(dir: string, id: string): boolean {
   }
 }
 
+/** Whether the project has migrations its development database, which has run some, has yet to run. */
+function migrationsWaitHere(dir: string): boolean {
+  if (!existsSync(databasePath(dir))) return false;
+  try {
+    const { length } = appliedIn(databasePath(dir));
+    return length > 0 && length < projectMigrations(dir).length;
+  } catch {
+    // No list of them, or none that can be read: the change itself says why it cannot go on.
+    return false;
+  }
+}
+
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
 export interface ImportedRows {
   table: string;
@@ -699,6 +711,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);
