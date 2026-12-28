@@ -8,12 +8,13 @@ import { TEMPLATES } from "./templates.gen.js";
  * (src/kit/words/), which grow with what the app can say.
  */
 const LINES: Record<string, number> = {
+  "announce.ts": 63, // Texts told close together are told together.
   "ActionButton.tsx": 250,
   "ActivityLog.tsx": 300,
   "AiMark.tsx": 250,
   "AppCard.tsx": 450,
   "AppLink.tsx": 50,
-  "AppShell.tsx": 700,
+  "AppShell.tsx": 726, // The skip link, and groups and counts told in words.
   "AppearancePicker.tsx": 100,
   "Articles.tsx": 200,
   "Ask.tsx": 700,
@@ -31,7 +32,7 @@ const LINES: Record<string, number> = {
   "FieldInput.tsx": 350,
   "FileInput.tsx": 400,
   "Film.tsx": 200,
-  "Filters.tsx": 950, // one line: the chosen chip says so to a contrast theme (T5573)
+  "Filters.tsx": 972, // one line: the chosen chip says so to a contrast theme (T5573); a tip is hovered and closed with Escape.
   "ImportDialog.tsx": 300,
   "InlineRows.tsx": 450, // A control reads the parent the save names, and holds only what the row saves.
   "Inspector.tsx": 400,
@@ -58,7 +59,7 @@ const LINES: Record<string, number> = {
   "Reading.tsx": 950,
   "RecordPayments.tsx": 150,
   "RecordSummary.tsx": 100,
-  "Reserve.tsx": 250,
+  "Reserve.tsx": 252, // Tells that the place is booked, or how many are left.
   "Review.tsx": 250,
   "SearchBox.tsx": 100,
   "SelectionBar.tsx": 200,
@@ -66,6 +67,7 @@ const LINES: Record<string, number> = {
   "ShowWindow.tsx": 200,
   "SignIn.tsx": 250, // What a sign-in is refused for, through refusal.ts.
   "Slots.tsx": 400, // The strip scrolls to its chosen day on a phone, again when it narrows.
+  "SkipLink.tsx": 18,
   "SmsChoices.tsx": 150,
   "SoundControls.tsx": 200,
   "SoundInput.tsx": 100,

@@ -145,7 +145,10 @@ export function withArea(
     (seed !== undefined && (THEME_AREAS as readonly unknown[]).includes(starters)
       ? (starters as ThemeArea)
       : undefined);
-  if (!kind) return files;
+  if (!kind) {
+    if (seed !== undefined) say("The seed was not used: this starter has no theme area.\n");
+    return files;
+  }
   const [first] = areaChoices(kind, seed);
   const font = own.has(["theme", "brand", "font"]) || !first.font ? {} : { font: first.font };
   const project = {
@@ -158,7 +161,9 @@ export function withArea(
     { op: "setTheme", args: { preset: first.preset, area: kind, ...font } },
   ]);
   if (!done.ok) {
-    say(`The ${first.preset} look does not fit this starter's pages; it keeps its own.\n`);
+    say(
+      `The ${first.preset} look could not be applied: ${done.message} The starter keeps its own.\n`,
+    );
     done = applyOperations(project, [{ op: "setTheme", args: { area: kind } }]);
   }
   if (!done.ok) throw new Error(done.message);

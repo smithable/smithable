@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { announce } from "./announce";
 import type { FieldControlProps } from "./model";
 import { addDays } from "./slots";
 import { clockText, dateText, shownZone, whenOf } from "./time-text";
@@ -111,6 +112,8 @@ function Slots({
   // The times that could not be read are said so, never as none; each look again counts one.
   const [failed, setFailed] = useState(false);
   const [look, setLook] = useState(0);
+  // The first look of all ends by choosing its day, which looks once more: that one goes on from it.
+  const goesOn = useRef(false);
   // A new choice of what to book keeps the day of the time chosen; with none it looks again from
   // today, for the first day with a free time.
   const [lengthSeen, setLengthSeen] = useState(length);
@@ -127,15 +130,21 @@ function Slots({
       setGone(value);
   }
   useEffect(() => {
+    const told = goesOn.current;
+    goesOn.current = false;
     if (length === null) return setTimes(null);
     let current = true;
     setTimes(undefined);
     setFailed(false);
+    if (!told) announce(w.findingTimes);
     load({ data: { resource, length, date: day ?? today, first: day === undefined, record } }).then(
       (found) => {
         if (!current) return;
         setTimes(found);
-        if (day === undefined) setDay(found.date);
+        if (day === undefined) {
+          goesOn.current = true;
+          setDay(found.date);
+        } else announce(found.times.length ? w.timesFound(found.times.length) : w.noFreeTimes);
       },
       () => {
         if (!current) return;
