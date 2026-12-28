@@ -76,6 +76,7 @@ function needed(words: Element, picture: HTMLImageElement): number {
 export function WordShade({ film }: { film?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [shade, setShade] = useState(FULL);
+  // Each time it is drawn: other words can take another place in a block that keeps its size.
   useEffect(() => {
     const words = ref.current?.parentElement;
     const picture = words
@@ -102,7 +103,7 @@ export function WordShade({ film }: { film?: boolean }) {
       sizes.disconnect();
       picture.removeEventListener("load", measure);
     };
-  }, [film]);
+  });
   return (
     <div
       ref={ref}
