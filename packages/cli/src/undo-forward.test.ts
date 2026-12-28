@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
-import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
+import { conversionFills, conversions, misfits, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
 import { runTools } from "./generate.js";
@@ -1776,4 +1776,54 @@ test("a column in no snapshot that a rebuilt table leaves out is counted, and as
   expect(said).toContain("dishes.hint (1 record)");
   expect(start(dir, "live", word(said))).toBe("");
   expect(values(dir, "due")).toEqual([7, 8]);
+});
+
+test.each([
+  ["cleared", "string", "int", ["8", "nuts", "0401", "", "0"], 2],
+  [
+    "replaced by a default",
+    "string",
+    "{ type: fish | nuts, default: fish }",
+    ["nuts", "milk", ""],
+    1,
+  ],
+  ["cleared, an amount", "money", "int", ["100", "150", "0"], 1],
+  ["cleared, a day", "string", "date", ["2026-01-02", "soon", "2026-02-30"], 2],
+] as const)(
+  "the question here and the start there count the same records: %s (T6248)",
+  async (_, from, to, had, lost) => {
+    const was: Fields = { name: "string!", allergens: from };
+    const rows = had.map((v, i) => `(${i + 1}, 'D', ${from === "money" ? v : `'${v}'`})`);
+    const now: Fields = { name: "string!", allergens: to };
+    const dir = await served(was, rows.join(", "), now, retyped("allergens", to));
+    // A project that has the published records itself.
+    const same = mkdtempSync(join(tmpdir(), "smithable-same-"));
+    roots.push(same);
+    mkdirSync(join(databasePath(same), ".."), { recursive: true });
+    cpSync(join(dir, "live/db/app.db"), databasePath(same));
+    const [before, after] = [specAt(dir, "HEAD^"), specAt(dir, "HEAD")];
+    if (!before || !after) throw new Error("the spec was not read");
+    expect(misfits(same, before, after, {})).toMatchObject([{ lost }]);
+    expect(start(dir)).toContain(`dishes.allergens (${lost} record${lost === 1 ? "" : "s"})`);
+  },
+);
+
+test("the newest change of type is not safe to undo because no record here has a value (T6248)", async () => {
+  const text: Fields = { name: "string!", allergens: "string" };
+  const number: Fields = { name: "string!", allergens: "int" };
+  const dir = await served(number, "(1, 'Soup', 8)", text, retyped("allergens", "string"));
+  expect(start(dir)).toBe("");
+  recordDeployment(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { check: true })).toBe(0);
+  const says =
+    "The next publish gives the allergens values on dishes their type from before in the published app, and clears or changes those that do not fit it.";
+  expect(io.stdout).toBe(`Can undo "changeField": it is the newest change. ${says}\n`);
+  // A no changes nothing.
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  const asked = captureIo();
+  expect(await undoLatest(dir, asked)).toBe(1);
+  expect(asked.stderr).toContain(says);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
 });
