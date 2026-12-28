@@ -617,6 +617,33 @@ function countValuesHere(
   }
 }
 
+/**
+ * What these queries find, each row one text, as one short text that differs when any of it does.
+ * Read at one moment. A table or column that is not there yet holds nothing; anything else throws.
+ */
+function heldRecordsHere(dir: string, queries: string[]): string {
+  const hash = createHash("sha256");
+  if (queries.length && existsSync(databasePath(dir))) {
+    const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+    try {
+      db.exec("BEGIN");
+      for (const query of queries) {
+        hash.update(`${JSON.stringify(query)}\n`);
+        try {
+          for (const row of db.prepare(query).iterate())
+            hash.update(`${JSON.stringify(Object.values(row))}\n`);
+        } catch (error) {
+          if (!/no such (table|column)/.test(error instanceof Error ? error.message : ""))
+            throw error;
+        }
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return hash.digest("hex");
+}
+
 /** The counts of a trashQuery: the records that would go for good (held 0) and those that cannot. */
 function countTrashHere(
   dir: string,
@@ -708,3 +735,4 @@ export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);
 export const countOutside = asProject("countOutside", countOutsideHere);
 export const countTrash = asProject("countTrash", countTrashHere);
+export const heldRecords = asProject("heldRecords", heldRecordsHere);

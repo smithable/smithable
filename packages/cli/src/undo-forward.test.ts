@@ -23,7 +23,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, misfits, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
-import { runTools } from "./generate.js";
+import { type MigrationPlan, runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { publishDrops } from "./publish-drops.js";
 import {
@@ -1344,6 +1344,17 @@ test.each([
     expect(publish(dir, "data")).toBe("");
   },
 );
+
+test("a migration is not applied once the records are not those the yes was given for (T6248)", async () => {
+  const dir = await project();
+  write(dir, app({ name: "string!" }));
+  const plan: MigrationPlan = { name: "removeField", renames: [], apply: true, still: () => false };
+  expect(await runTools(dir, captureIo(), plan, ["smithable.yml", "src/db/schema.ts"])).toBe(1);
+  expect(plan.outcome).toBe("stale");
+  expect(sql(join(dir, "data/db/app.db"), "SELECT allergens FROM dishes")).toEqual([
+    { allergens: "fish" },
+  ]);
+});
 
 test("a move that fails once the journal is in place leaves what it lists (T5796)", async () => {
   const dir = await madeBy(true);

@@ -134,7 +134,9 @@ export interface MigrationPlan {
   /** Run a change and its undo as well, which are else not run: a trial on real records. */
   trial?: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
-  outcome?: "applied" | "failed";
+  outcome?: "applied" | "failed" | "stale";
+  /** Whether the records are still those the yes was given for, asked just before it is applied. */
+  still?: () => boolean;
   /**
    * Set by the tools when the refusal is that the applied list has its end twice
    * (repeated-migrations.ts): how many migrations the journal had before this change.
@@ -589,6 +591,10 @@ export async function runTools(
   }
   lap("route generator");
   if (schema && migration?.apply) {
+    if (migration.still && !migration.still()) {
+      migration.outcome = "stale";
+      return 1;
+    }
     const applied = await applyPending(dir, io, steps, migration);
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;

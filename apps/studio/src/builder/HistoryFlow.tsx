@@ -411,21 +411,34 @@ export function useHistoryFlow({
     };
     for (const [at, id] of c.ids.entries()) {
       // The question named what the first of them does to the records; another's is asked for itself.
-      const check = at > 0 ? await api.undoCheck(id).catch(() => undefined) : undefined;
-      if (check?.ok && check.summary) {
-        const e = entries.find((x) => x.id === id);
-        return askAgain(at, e ? label([e]) : id, check.summary);
-      }
-      const result = await api
-        .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
-        .catch((e: Error) => ({
+      // Without an answer to that nothing more is undone: nobody has seen what it would take.
+      let agreed = c.undoConfirmation;
+      if (at > 0) {
+        const check = await api.undoCheck(id).catch((e: Error) => ({
           ok: false,
           output: e.message,
-          needsConfirm: false,
+          summary: undefined,
           undoPreview: undefined,
-          signInsGone: undefined,
-          undoWarning: undefined,
         }));
+        if (!check.ok) {
+          refused = byNumbers(check.output, entries);
+          break;
+        }
+        agreed = check.undoPreview?.confirmation;
+        const warning = check.undoPreview?.warning || check.summary;
+        if (warning) {
+          const e = entries.find((x) => x.id === id);
+          return askAgain(at, e ? label([e]) : id, warning, agreed);
+        }
+      }
+      const result = await api.undoChange(id, true, agreed).catch((e: Error) => ({
+        ok: false,
+        output: e.message,
+        needsConfirm: false,
+        undoPreview: undefined,
+        signInsGone: undefined,
+        undoWarning: undefined,
+      }));
       if (result.needsConfirm && result.undoPreview) {
         const { subject, warning, confirmation } = result.undoPreview;
         return askAgain(at, subject, warning, confirmation);

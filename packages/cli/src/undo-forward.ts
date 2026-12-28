@@ -33,7 +33,7 @@ import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded
 import { publishedMigrations } from "./release-review.js";
 import { specOf } from "./spec-of.js";
 import { migrationsOf, named, projectMigrations, tablesAt } from "./taken-back.js";
-import { trashGoes, trashImpact } from "./trash-off.js";
+import { trashGoes, trashImpact, trashRecords } from "./trash-off.js";
 
 /** Whether a commit wrote a migration. */
 export function carriesMigration(dir: string, sha: string): boolean {
@@ -212,6 +212,7 @@ const storedAs = (key: string) => (key === "sound" ? "file" : key);
  * not be empty. `taken` is what the names and the change's own values do (takenBack). An app that is
  * or may be `published` runs the same migration on records that are not here, so a type that goes
  * back is asked about there too. `keeps` are the choices that go while no record here holds them.
+ * `records` finds each record that loses a value, with that value: what a yes is given for.
  */
 export function heldBeyond(
   dir: string,
@@ -219,7 +220,12 @@ export function heldBeyond(
   after: SpecIR,
   taken: Effect[],
   published: boolean,
-): { effects: Effect[]; asks: { key: string; says: string }[]; keeps: string[] } {
+): {
+  effects: Effect[];
+  asks: { key: string; says: string }[];
+  keeps: string[];
+  records: string[];
+} {
   const effects: Effect[] = [];
   const asks: { key: string; says: string }[] = [];
   const keeps: string[] = [];
@@ -235,6 +241,7 @@ export function heldBeyond(
   });
   effects.push(...off);
   const going = [...taken, ...off];
+  const records = trashRecords(dir, going);
   // One question for all of them; trashMayLose names what the data check may find fewer of.
   if (trashGoes(dir, today, going).some((c) => c.n > 0))
     asks.push({ key: "", says: trashImpact(dir, today, going) ?? "" });
@@ -246,13 +253,19 @@ export function heldBeyond(
           e.kind === "rename-field" && e.model === back && e.from === field.name ? [e.to] : [],
         )[0] ?? field.name;
       const then = stored(fieldOf(after, back, name));
-      if (!then) continue;
-      const key = `${model.name}.${field.name}`;
       const { table, column } = columnOf(model.name, field.name, storageOf(field) === "reference");
+      const holding = (which: string) =>
+        `SELECT quote("id") || ' ' || quote("${column}") FROM "${table}" WHERE ${which} ORDER BY "id"`;
+      if (!then) {
+        records.push(holding(`"${column}" IS NOT NULL`));
+        continue;
+      }
+      const key = `${model.name}.${field.name}`;
       const was = storedAs(typeKey(field.type)).replace(/^\w+/, (t) => modelNow.get(t) ?? t);
       if (was !== storedAs(typeKey(then.type))) {
         if (storageOf(field) === "value" && storageOf(then) === "value") {
           const fit = converted.find((c) => c.model === back && c.field.name === name);
+          if (fit) records.push(fit.records);
           if (fit?.lost || (published && !keepsAll(field, then)))
             asks.push({
               key,
@@ -266,6 +279,7 @@ export function heldBeyond(
             });
           continue;
         }
+        records.push(holding(`"${column}" IS NOT NULL`));
         const held = countValues(dir, table, column);
         if (held?.filled)
           asks.push({
@@ -283,6 +297,10 @@ export function heldBeyond(
       );
       const instead = then.required ? String(then.default ?? values[0]) : "";
       const gone = field.type.values.filter((v) => !values.includes(v) && !replaced.includes(v));
+      if (gone.length)
+        records.push(
+          holding(`"${column}" IN (${gone.map((v) => `'${v.replaceAll("'", "''")}'`).join(", ")})`),
+        );
       const inUse = gone.flatMap((value) => {
         const n = countValue(dir, table, column, value);
         return n ? [{ value, n }] : [];
@@ -306,7 +324,7 @@ export function heldBeyond(
         });
     }
   }
-  return { effects, asks, keeps };
+  return { effects, asks, keeps, records };
 }
 
 export interface StudioUndoLoss {

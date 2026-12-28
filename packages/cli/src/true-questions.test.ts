@@ -14,7 +14,7 @@ import type { Outcome } from "./op-flags.js";
 import { specOf } from "./spec-of.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { undoChange } from "./undo.js";
+import { type UndoPreview, undoChange } from "./undo.js";
 
 vi.mock("./generate.js", async (actual) => ({
   ...(await actual<typeof import("./generate.js")>()),
@@ -180,12 +180,31 @@ async function older(dir: string, change: [name: string, args: Record<string, un
   return {
     check: async () => {
       const io = captureIo();
-      const outcome: Outcome = {};
-      expect(await undoChange(dir, io, sha, { check: true, outcome })).toBe(0);
-      // Studio asks with these words.
-      if (outcome.summary) expect(io.stdout).toContain(outcome.summary);
-      expect(Boolean(outcome.summary)).toBe(/asks first/.test(io.stdout));
+      expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
       return io.stdout;
+    },
+    /** As Studio asks: what is shown, and the token its yes comes back with. */
+    preview: async () => {
+      const io = captureIo();
+      let shown: UndoPreview | undefined;
+      const onPreview = (p: UndoPreview) => (shown = p);
+      const flags = { check: true, requirePreview: true, onPreview };
+      expect(await undoChange(dir, io, sha, flags), io.stderr).toBe(0);
+      if (!shown) throw new Error("nothing was shown");
+      return shown;
+    },
+    yes: async (confirmation?: string) => {
+      const io = captureIo();
+      let again: UndoPreview | undefined;
+      const outcome: Outcome = {};
+      const code = await undoChange(dir, io, sha, {
+        yes: true,
+        requirePreview: true,
+        outcome,
+        onPreview: (p) => (again = p),
+        ...(confirmation ? { confirmation } : {}),
+      });
+      return { code, again: again as UndoPreview | undefined, outcome, said: io.stderr };
     },
     undo: async (yes = false) => {
       const io = captureIo();
@@ -232,4 +251,108 @@ test("of two choices that go, only the one in use is changed, and the other is s
   expect(vi.mocked(generate).mock.lastCall?.[2]?.migration?.values).toEqual([
     { model: "Ticket", field: "due", from: "top", to: "" },
   ]);
+});
+
+/** What a person does in the running app while Studio's question is open. */
+function edit(dir: string, sql: string) {
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(sql);
+  db.close();
+}
+const kept = (dir: string) => readFileSync(join(dir, "smithable.yml"), "utf8");
+const MORE = "low | mid | top | urgent";
+const moreChoices = (values: unknown[]) => {
+  const dir = project(levels("low | mid"), values);
+  const change = { path: ["models", "Ticket", "fields", "due", "type"], value: MORE };
+  return older(dir, ["editSpec", change]).then((undo) => ({ dir, ...undo }));
+};
+
+test("Studio's yes to an earlier change's undo holds only while the same records lose a value", async () => {
+  const { dir, preview, yes } = await moreChoices(["top", "low"]);
+  const shown = await preview();
+  expect(shown.warning).toContain('"urgent" can no longer be chosen in Ticket.due; no record here');
+  const before = kept(dir);
+  // Saved while the question was open: no change came between, and yet it is another question.
+  edit(dir, `INSERT INTO "${table}" (title, due) VALUES ('New', 'urgent')`);
+  const refused = await yes(shown.confirmation);
+  expect(refused).toMatchObject({ code: 1, outcome: { needsConfirm: true } });
+  expect(refused.again?.warning).toContain('takes the choice "urgent" out of Ticket.due; 1 record');
+  expect(refused.outcome.summary).toBe(refused.again?.warning);
+  expect(kept(dir)).toBe(before);
+  expect((await yes(refused.again?.confirmation)).code).toBe(0);
+  const { generate } = await import("./generate.js");
+  expect(vi.mocked(generate).mock.lastCall?.[2]?.migration?.values).toEqual([
+    { model: "Ticket", field: "due", from: "top", to: "" },
+    { model: "Ticket", field: "due", from: "urgent", to: "" },
+  ]);
+});
+
+test.each([
+  ["another record holds the choice, as many as before", levels("low | mid"), MORE, ["top", "low"]],
+  ["another record holds what does not fit", "int", "string", ["x", "12"]],
+])("the same words for other records are another question: %s", async (_, was, now, values) => {
+  const dir = project(was, values);
+  const undo = await older(dir, [
+    "editSpec",
+    { path: ["models", "Ticket", "fields", "due", ...(now === MORE ? ["type"] : [])], value: now },
+  ]);
+  const shown = await undo.preview();
+  const before = kept(dir);
+  edit(
+    dir,
+    `UPDATE "${table}" SET due = CASE id WHEN 1 THEN '${values[1]}' ELSE '${values[0]}' END`,
+  );
+  const { code, again } = await undo.yes(shown.confirmation);
+  expect(code).toBe(1);
+  expect(again?.warning).toBe(shown.warning);
+  expect(again?.confirmation).not.toBe(shown.confirmation);
+  expect(kept(dir)).toBe(before);
+});
+
+test("a value that changes to another that does not fit is asked about again, one that fits is not", async () => {
+  const dir = project("int", ["x", "12"]);
+  const field = { path: ["models", "Ticket", "fields", "due"], value: "string" };
+  const { preview, yes } = await older(dir, ["editSpec", field]);
+  const shown = await preview();
+  edit(dir, `UPDATE "${table}" SET due = 'y' WHERE id = 1`);
+  expect((await yes(shown.confirmation)).code).toBe(1);
+  // Edits that take nothing more: another field, a value that fits, a new record.
+  const again = await preview();
+  edit(
+    dir,
+    `UPDATE "${table}" SET title = 'Other'; UPDATE "${table}" SET due = '13' WHERE id = 2;
+     INSERT INTO "${table}" (title, due) VALUES ('New', NULL)`,
+  );
+  expect((await yes(again.confirmation)).code).toBe(0);
+});
+
+test("a yes without what was shown is asked, and one from before another change too", async () => {
+  const { dir, preview, yes } = await moreChoices(["top"]);
+  expect(await yes()).toMatchObject({ code: 1, outcome: { needsConfirm: true } });
+  const shown = await preview();
+  const io = captureIo();
+  const args = { path: ["app", "name"], value: "Again" };
+  expect(await runOperation(dir, io, "editSpec", args, { yes: true }), io.stderr).toBe(0);
+  expect((await yes(shown.confirmation)).code).toBe(1);
+  expect((await yes((await preview()).confirmation)).code).toBe(0);
+});
+
+test("a record that changes while the undo is prepared stops it before the migration", async () => {
+  const { dir, preview, yes } = await moreChoices(["top", "low"]);
+  const { confirmation } = await preview();
+  const before = kept(dir);
+  const { generate } = await import("./generate.js");
+  vi.mocked(generate).mockImplementationOnce(async (_dir, _io, { migration }) => {
+    expect(migration?.still?.()).toBe(true);
+    edit(dir, `UPDATE "${table}" SET due = 'urgent' WHERE id = 2`);
+    if (migration?.still?.()) return 0;
+    if (migration) migration.outcome = "stale";
+    return 1;
+  });
+  const { code, outcome, said } = await yes(confirmation);
+  expect(code).toBe(1);
+  expect(said).toContain("was changed while it was prepared. Review it again.");
+  expect(outcome.failed).toBeUndefined();
+  expect(kept(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
 });

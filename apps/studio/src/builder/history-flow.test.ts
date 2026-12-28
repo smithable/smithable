@@ -20,8 +20,11 @@ const daemon = vi.hoisted(() => ({
   warning: "",
   /** What the check says an earlier change's undo does to the records, by its id. */
   loses: {} as Record<string, string>,
+  /** The changes whose check does not come through, or refuses, by their id. */
+  unchecked: {} as Record<string, "error" | "refused">,
   check: vi.fn(),
   undo: vi.fn(),
+  token: vi.fn(),
   redo: vi.fn(),
 }));
 vi.mock("../api", () => ({
@@ -33,10 +36,17 @@ vi.mock("../api", () => ({
     undoCheck: async (id: string) => {
       daemon.check(id);
       if (daemon.refusal) return { ok: false, output: daemon.refusal };
+      if (daemon.unchecked[id] === "error") throw new Error("The connection was lost.");
+      if (daemon.unchecked[id]) return { ok: false, output: "The connection was lost." };
       return {
         ok: true,
         output: "",
-        ...(daemon.loses[id] ? { summary: daemon.loses[id] } : {}),
+        ...(daemon.loses[id]
+          ? {
+              summary: daemon.loses[id],
+              undoPreview: { warning: daemon.loses[id], confirmation: `for ${id}` },
+            }
+          : {}),
         ...(daemon.warning
           ? {
               undoPreview: { warning: daemon.warning, confirmation: "shown" },
@@ -50,8 +60,9 @@ vi.mock("../api", () => ({
         ? { ok: true, output: "" }
         : { ok: false, output: "", confirmation: { digest: "seen", impact: "this deletes notes" } };
     },
-    undoChange: async (id: string) => {
+    undoChange: async (id: string, _confirm?: boolean, token?: string) => {
       daemon.undo(id);
+      daemon.token(token);
       return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
     },
   },
@@ -91,7 +102,15 @@ const settled = () => new Promise((done) => setTimeout(done, 0));
 
 beforeEach(() => {
   kept.values = [];
-  Object.assign(daemon, { trace: before, offline: false, refusal: "", warning: "", loses: {} });
+  Object.assign(daemon, {
+    trace: before,
+    offline: false,
+    refusal: "",
+    warning: "",
+    loses: {},
+    unchecked: {},
+  });
+  daemon.token.mockClear();
   daemon.check.mockClear();
   daemon.undo.mockClear();
   daemon.redo.mockClear();
@@ -235,4 +254,26 @@ test("of several changes undone at once, one that changes records is asked about
   flow(before).interrupt("yes");
   await settled();
   expect(daemon.undo.mock.calls).toEqual([[id(92)], [id(91)]]);
+  // Each yes goes with what was shown for that change.
+  expect(daemon.token.mock.calls).toEqual([[undefined], [`for ${id(91)}`]]);
 });
+
+test.each(["error", "refused"] as const)(
+  "of several changes undone at once, a check that does not come through (%s) stops the rest",
+  async (how) => {
+    flow(before).take("undo #91 to #92");
+    await settled();
+    daemon.unchecked = { [id(91)]: how };
+    flow(before).interrupt("yes");
+    await settled();
+    expect(daemon.undo.mock.calls).toEqual([[id(92)]]);
+    expect(said(before)).toMatch(/Undid: #92.*Not undone: The connection was lost\./);
+    // Asked for again, it is checked anew before anything is undone.
+    daemon.unchecked = {};
+    daemon.check.mockClear();
+    flow(before).take("undo #91");
+    await settled();
+    expect(daemon.check).toHaveBeenCalledWith(id(91));
+    expect(daemon.undo).toHaveBeenCalledTimes(1);
+  },
+);

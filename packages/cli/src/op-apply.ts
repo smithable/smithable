@@ -530,7 +530,11 @@ export async function applyAndCheckpoint(
   const destructive =
     destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0 || joined.length > 0;
   const reviewedRevision =
-    flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
+    flags.confirmation &&
+    (destructive ||
+      replacesFile ||
+      flags.confirmation.only ||
+      flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
       : undefined;
   const names = namesIn(result.effects);
@@ -656,7 +660,13 @@ export async function applyAndCheckpoint(
     );
     return 1;
   }
-  if ((destructive && (confirmation || !flags.yes)) || confirmation?.digest !== undefined) {
+  // The records the yes is given for, and the last look at them before the migration.
+  let agreedOn: string | undefined;
+  if (
+    (destructive && (confirmation || !flags.yes)) ||
+    confirmation?.only ||
+    confirmation?.digest !== undefined
+  ) {
     // A stored file taken out of its place (media-storage.md §2): each place named; the photo
     // library keeps the file, and undo puts it back.
     const places = (result.lostMedia ?? []).map(slotName);
@@ -694,6 +704,14 @@ export async function applyAndCheckpoint(
     if (confirmation && !alreadyShown) {
       countConsequences(dir, before, result.effects, consequences);
       const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
+      try {
+        agreedOn = plan?.records?.();
+      } catch {
+        io.err(
+          "The records this change takes values from could not be read. Nothing was changed.\n",
+        );
+        return 1;
+      }
       const digest = createHash("sha256")
         .update(
           JSON.stringify([
@@ -706,11 +724,12 @@ export async function applyAndCheckpoint(
               path,
               createHash("sha256").update(bytes).digest("hex"),
             ]),
+            ...(agreedOn === undefined ? [] : [agreedOn]),
           ]),
         )
         .digest("hex")
         .slice(0, 12);
-      if (!flags.yes || digest !== confirmation.digest) {
+      if (confirmation.only || !flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown, {
           opens: opens.length > 0,
           inNames: sentences([
@@ -724,6 +743,7 @@ export async function applyAndCheckpoint(
             ]) || "This takes nothing away.",
             ...besides(consequences, result.effects),
           ]),
+          asks: effect,
         });
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(
@@ -1007,6 +1027,7 @@ export async function applyAndCheckpoint(
       ...(plan?.recorded.op === "undo"
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
+      ...(agreedOn === undefined ? {} : { still: () => plan?.records?.() === agreedOn }),
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -1016,6 +1037,13 @@ export async function applyAndCheckpoint(
       migration,
       ...(writes ? { writes } : {}),
     });
+    if (code !== 0 && migration.outcome === "stale") {
+      // The app was in use meanwhile: nobody's fault to report, and the yes was for other records.
+      fail(
+        "A record this change takes a value from was changed while it was prepared. Review it again.",
+      );
+      return 1;
+    }
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
       setCheck(

@@ -134,10 +134,23 @@ export interface Misfits {
   always: boolean;
   /** What a required field gets where nothing fits, as SQL; none: it is left without. */
   instead?: string;
+  /** Those that lose something, each with its value now, as a query for heldRecords. */
+  records: string;
 }
 
 const COUNTS = ["filled", "lost", "replaced", "cut", "given", "without"] as const;
 type Counts = Pick<Misfits, (typeof COUNTS)[number]>;
+
+/** Every record's value before ("was"), what fits of it ("fit") and what it gets ("now"), judged. */
+const judged = (
+  table: string,
+  column: string,
+  rule: string,
+  lost: string,
+  instead: string | undefined,
+) => `WITH fits AS (SELECT "id", "${column}" AS "was", ${rule} AS "fit" FROM "${table}"),
+          both AS (SELECT "id", "was", "fit", ${instead === undefined ? '"fit"' : `coalesce("fit", ${instead})`} AS "now" FROM fits),
+          judged AS (SELECT *, (${lost}) AS "lost" FROM both)`;
 
 /**
  * Counts by the condition a published app's start finds its losses with, on "was" and "now", the
@@ -157,9 +170,7 @@ function countRule(
   try {
     const row = db
       .prepare(
-        `WITH fits AS (SELECT "${column}" AS "was", ${rule} AS "fit" FROM "${table}"),
-          both AS (SELECT "was", "fit", ${instead === undefined ? '"fit"' : `coalesce("fit", ${instead})`} AS "now" FROM fits),
-          judged AS (SELECT *, (${lost}) AS "lost" FROM both)
+        `${judged(table, column, rule, lost, instead)}
         SELECT (SELECT count(*) FROM (SELECT "was", NULL AS "now" FROM fits) WHERE ${lost}) AS filled,
           sum("lost") AS lost,
           sum("lost" AND "fit" IS NULL AND "now" IS NOT NULL) AS replaced,
@@ -188,8 +199,9 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
     const now = columnOf(c.model, c.field.name);
     const instead = fills.find((f) => f.table === now.table && f.column === now.column)?.value;
     const lost = valueCheck(c.was.field, c.field)?.lost;
-    const counts =
-      lost && countMisfits(dir, table, column, ruleFor(c, `"${column}"`), lost, instead);
+    if (!lost) return [];
+    const rule = ruleFor(c, `"${column}"`);
+    const counts = countMisfits(dir, table, column, rule, lost, instead);
     return counts
       ? [
           {
@@ -197,6 +209,7 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
             field: c.field,
             ...counts,
             always: keepsAll(c.was.field, c.field),
+            records: `${judged(table, column, rule, lost, instead)} SELECT quote("id") || ' ' || quote("was") FROM judged WHERE "lost" ORDER BY "id"`,
             ...(instead === undefined ? {} : { instead }),
           },
         ]
