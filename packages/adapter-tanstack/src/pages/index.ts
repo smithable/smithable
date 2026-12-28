@@ -191,11 +191,14 @@ function withParts(page: PageIR, route: string, name: string, module: string): s
     if (!found.test(text)) throw new Error(`The route of page "${page.id}" takes no parts.`);
     return text.replace(found, (...match) => to(...(match as string[])));
   };
+  // A filtered list takes every key of the address it does not know as a filter: not the parts'.
+  const filtered = searches && /\.\.\.values \} = Route\.useSearch\(\);/.test(route);
   const imported = [
     "After as PartsAfter",
     "Before as PartsBefore",
     ...(loads ? ["loadParts"] : []),
     ...(searches ? ["partsSearch"] : []),
+    ...(filtered ? ["pageSearch"] : []),
   ];
   let out = swap(
     route,
@@ -217,6 +220,14 @@ function withParts(page: PageIR, route: string, name: string, module: string): s
           gap === "\n" ? `${found}    ...partsSearch(s),\n` : `${found}...partsSearch(s), `,
         )
       : swap(out, /\n {2}component: /, (found) => `\n  validateSearch: partsSearch,${found}`);
+  }
+  if (filtered) {
+    out = swap(out, /Route\.useSearch\(\);/, () => "pageSearch(Route.useSearch());");
+    out = swap(
+      out,
+      /(\n {2}loaderDeps: \(\{ search(?:: \{ _read, \.\.\.search \})? \}\) => )search,/,
+      (_, deps = "") => `${deps}pageSearch(search),`,
+    );
   }
   if (loads)
     out = swap(

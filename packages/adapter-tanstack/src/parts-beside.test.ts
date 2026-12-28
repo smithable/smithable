@@ -54,6 +54,24 @@ describe("records beside a page's own section", () => {
     expect(parts).toContain("const search = useSearch(");
   });
 
+  test("a kind's route keeps the check of its own address, whatever its shape", () => {
+    const all = files();
+    for (const [page, own] of [
+      ["finder", "q: text(s.q)"],
+      ["periods", "period: text(s.period)"],
+    ]) {
+      const route = all.find((f) => f.path === `src/routes/${page}/index.tsx`)?.content;
+      expect(route?.match(/\n {2}validateSearch:/g)).toHaveLength(1);
+      expect(route).toContain("...partsSearch(s)");
+      expect(route).toContain(own);
+      expect(route).toContain("parts: await loadParts(search)");
+    }
+    // The filtered list reads its filters without the parts' keys.
+    const list = all.find((f) => f.path === "src/routes/finder/index.tsx")?.content;
+    expect(list).toContain("...values } = pageSearch(Route.useSearch());");
+    expect(list).toContain("=> pageSearch(search),");
+  });
+
   test("a part of your own with a load file is loaded the same way", () => {
     const ir = validateSpec({
       path: "smithable.yml",

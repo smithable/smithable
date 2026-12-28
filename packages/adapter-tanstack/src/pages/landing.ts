@@ -1272,6 +1272,15 @@ ${
 export const partsSearch = (s: Search) => optional({
   ${calendars.flatMap((c) => c.search).join(",\n  ")},
 });
+
+/** The address without the parts' keys, for a list that takes every other key as its filter. */
+export function pageSearch<S extends object>(search: S) {
+  const { ${calendars
+    .flatMap((c) => c.search)
+    .map((entry, i) => `${entry.split(": ")[0]}: _${i}`)
+    .join(", ")}, ...own } = search as S & ReturnType<typeof partsSearch>;
+  return own;
+}
 `
       : "";
     const values = [

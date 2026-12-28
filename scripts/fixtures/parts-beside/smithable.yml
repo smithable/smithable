@@ -103,3 +103,17 @@ pages:
     sections:
       team: { records: Person }
       diary: { records: Visit, view: calendar }
+  # Routes of other shapes, and the other ways a part is drawn.
+  finder:
+    crud: Post
+    search: [title]
+    filters: [day]
+    sections:
+      diary: { records: Visit, view: calendar }
+      roster: { records: Person, view: table }
+  periods:
+    dashboard: { posts: { count: Post } }
+    period: day
+    sections:
+      top: { hero: }
+      diary: { records: Visit, view: calendar }
