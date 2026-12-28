@@ -150,6 +150,10 @@ export async function deploy(
   const previous = `${name}-previous`;
   docker(["rm", "-f", previous]);
   const hadOne = docker(["rename", name, previous]).status === 0;
+  if (!hadOne && docker(["container", "inspect", name]).status === 0) {
+    io.err(`Not deployed: the running version could not be put aside. It runs on as it was.\n`);
+    return 1;
+  }
   if (hadOne) docker(["stop", previous]);
   const putBack = (why: string, asked = false) => {
     // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
@@ -240,10 +244,11 @@ export async function deploy(
 
 /** What a version that stopped to ask about the app's records says, and how it is answered here. */
 export function askedBy(logs: string): string | undefined {
-  const asks = /This version [^\n]*start it with (MIGRATION_DELETES=\S+)/.exec(logs);
+  const said = /(?:This|What this) version [^\n]*Nothing has changed yet\.[^\n]*/.exec(logs)?.[0];
+  const word = /start it with (MIGRATION_DELETES=\S+)/.exec(said ?? "")?.[1];
   return (
-    asks?.[1] &&
-    `${asks[0]}\nNot deployed: nothing in the app was changed. To deploy it anyway, run the command again with ${asks[1]} before it.`
+    said &&
+    `${said}\nNot deployed: nothing in the app was changed.${word ? ` To deploy it anyway, run the command again with ${word} before it.` : ""}`
   );
 }
 

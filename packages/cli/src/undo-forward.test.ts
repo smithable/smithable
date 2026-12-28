@@ -1134,6 +1134,12 @@ test("a deploy says what it may delete, and passes on what the new version asks"
     `${said}\nNot deployed: nothing in the app was changed. To deploy it anyway, run the command again with MIGRATION_DELETES=${word(said)} before it.`,
   );
   expect(askedBy("Error: something else")).toBeUndefined();
+  // One that cannot be agreed to has changed nothing either, and says what to do instead.
+  const needs =
+    "This version needs a value in dishes.due that 1 record does not have: what is there does not fit. Nothing has changed yet. Start the version from before again and correct it there.";
+  expect(askedBy(`Error: ${needs}\n${"    at x\n".repeat(50)}`)).toBe(
+    `${needs}\nNot deployed: nothing in the app was changed.`,
+  );
   // A deploy that did not finish does not make the version there forgotten.
   beginDeployment(dir);
   expect(says(dir)).toEqual(["the budget values on dishes"]);
@@ -1942,6 +1948,24 @@ test("a table that goes, or loses some of its records, is agreed to with what th
   expect(again).toContain("This version deletes dishes (1 record)");
   expect(start(dir, "live", word(again))).toBe("");
   expect(live(dir)).toHaveLength(1);
+});
+
+test("what a trigger on the list of migrations clears is asked about, in a column the migration speaks of too", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const says = JSON.stringify({ column: "dishes.allergens", lost: '"now" IS NOT "was"' });
+  writeFileSync(
+    path,
+    `ALTER TABLE \`dishes\` ADD \`place\` text;--> statement-breakpoint\n-- Changes ${says}\nUPDATE dishes SET allergens = 'none' WHERE allergens = 'gone';`,
+  );
+  sql(
+    join(dir, "live/db/app.db"),
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN UPDATE dishes SET allergens = 'gone'; END",
+  );
+  const had = live(dir);
+  expect(start(dir)).toContain("dishes.allergens (");
+  expect(live(dir)).toEqual(had);
 });
 
 test("a column in no snapshot that a rebuilt table leaves out is counted, and asked about", async () => {

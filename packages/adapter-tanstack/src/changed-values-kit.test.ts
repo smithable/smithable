@@ -644,3 +644,56 @@ test("a required field asks nothing of the records a migration made itself", () 
     "This version needs a value in cases.due that 1 record does not have",
   );
 });
+
+test("an id written in capitals finds its record, and the yes is for what it had", () => {
+  const mark = (first: string, second: string) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE cases (ID integer PRIMARY KEY, due text, updated_at integer DEFAULT 0)");
+    db.prepare("INSERT INTO cases (due) VALUES (?), (?)").run(first, second);
+    const lost = run(db, [["UPDATE cases SET due = NULL WHERE id = 2"]]);
+    expect(without(lost)).toEqual([["cases.due", 1]]);
+    return lost[0]?.mark;
+  };
+  expect(mark("a", "b")).toBe(mark("c", "b"));
+  expect(mark("a", "b")).not.toBe(mark("a", "c"));
+});
+
+test("a text with a character 0 in it is no number, day or time", () => {
+  const end = "\0kg";
+  for (const [to, type, value] of [
+    ["int", "integer", "8"],
+    ["decimal", "real", "8.5"],
+    ["money", "integer", "8.50"],
+    ["date", "text", "2026-12-25"],
+    ["datetime", "integer", "2026-12-25T10:00"],
+  ] as const) {
+    const db = app("text", [value, value + end]);
+    const change = migration(field("string"), field(to), type);
+    expect(without(run(db, [change])), to).toEqual([["~cases.due", 1]]);
+    expect(due(db)[1], to).toBeNull();
+  }
+});
+
+test("an amount of more than fifteen digits is asked about: its last cents are not kept", () => {
+  for (const [to, type] of [
+    ["decimal", "real"],
+    ["string", "text"],
+  ] as const) {
+    const db = app("integer", [7036874417766401, 999999999999999]);
+    const change = migration(field("money"), field(to), type);
+    expect(without(run(db, [change])), to).toEqual([["~cases.due", 1]]);
+  }
+});
+
+test("a table of the owner's with a name like the comparison's own is changed as it says", () => {
+  const db = app("text", ["8", "many"]);
+  db.exec("CREATE TABLE __lost (name, id); INSERT INTO __lost VALUES ('a', 1)");
+  const change = migration(field("string"), field("int"), "integer");
+  expect(without(run(db, [change, ["UPDATE __lost SET name = 'b'"]]))).toEqual([["~cases.due", 1]]);
+  expect(
+    db
+      .prepare("SELECT name FROM __lost")
+      .all()
+      .map((row) => row.name),
+  ).toEqual(["b"]);
+});

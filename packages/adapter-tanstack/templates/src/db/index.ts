@@ -187,8 +187,9 @@ function applyPending(): boolean {
           );
         sqlite.exec(statement);
       }
-      ran?.();
       list.run(file.hash, file.folderMillis);
+      // After the list: a trigger on it is part of what the migration did.
+      ran?.();
     }
     checkMigrations(true);
     checkReferences();
