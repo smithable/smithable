@@ -43,7 +43,9 @@ export function ImportDialog({
     mapping?: (string | null)[];
     digest?: string;
   }) => Promise<ImportAnswer>;
-  undo: (id: number) => Promise<{ undone: number; changed: number; kept: string[] }>;
+  undo: (
+    id: number,
+  ) => Promise<{ undone: number; changed: number; kept: string[]; blocked: string[] }>;
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -111,7 +113,7 @@ export function ImportDialog({
   const takeBack = (id: number) =>
     step(async () => {
       const result = await undo(id);
-      setUndone(w.importUndone(result.undone, result.kept));
+      setUndone(w.importUndone(result.undone, result.kept, result.blocked));
       if (!done) setPreview((p) => p && { ...p, stopped: undefined });
     }, true);
   const fields = ui.fields.filter(importable);
