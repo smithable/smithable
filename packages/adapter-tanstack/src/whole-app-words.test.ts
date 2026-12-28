@@ -174,7 +174,7 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "the database's queries, and what stops a start or a migration: for who runs the app",
-    in: /^src\/db\/(index|schema)\.ts$/,
+    in: /^src\/db\/(index|schema|changed-values)\.ts$/,
   },
   {
     why: "a setting that is missing or a fault of the app's own, for its log",
