@@ -191,6 +191,21 @@ test("the line that quotes the description goes once it has been sent", () => {
   expect(s.now.line).toBeUndefined();
 });
 
+test("the line that quotes a link's offer goes on a change of project", async () => {
+  const s = studio();
+  s.open("?ask=tidy-up");
+  await s.answer("tidy-up", "Tidy up.");
+  s.took(false);
+  s.project(undefined, "arrived");
+  s.followed();
+  expect(s.now.line).toBe("Tidy up.");
+  s.project(undefined, "b");
+  expect(s.now.line).toBeUndefined();
+  s.left();
+  s.project(undefined, "arrived");
+  expect(s.now.line).toBeUndefined();
+});
+
 test("typing in Smith's box is reported", () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.body.appendChild(document.createElement("div"));
