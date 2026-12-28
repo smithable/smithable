@@ -42,11 +42,18 @@ export function dropsBetween(
   });
 }
 
+/** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
+const plain = (name: string) =>
+  encodeURIComponent(name).replace(
+    /[.!~*'()]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
 /** The names of a shape: each table, and each column as `table.column`. */
 const namesIn = (tables: Tables): string[] =>
   Object.values(tables).flatMap(({ name, columns }) => [
-    name,
-    ...Object.values(columns).map((c) => `${name}.${c.name}`),
+    plain(name),
+    ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
   ]);
 
 const MOVES =
@@ -79,16 +86,22 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   const lost: Dropped[] = [];
   const along: Dropped[] = [];
   const drop = (key: string) => {
-    const [table = "", column] = names.get(key)?.split(".") ?? [];
+    const [table = "", column] = names.get(key)?.split(".").map(decodeURIComponent) ?? [];
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    // Without texts, comments and quotes round names.
+    // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql ?? "")
       .replaceAll("--> statement-breakpoint", ";")
-      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-      .replace(/["`[\]]/g, "")
+      .replace(
+        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
+        (_, a?: string, b?: string, c?: string) => {
+          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
+          return name === undefined ? " " : plain(name);
+        },
+      )
+      .replace(/[^ -~\s]+/g, encodeURIComponent)
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
@@ -107,7 +120,11 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     }
     // What a trash or a kind of record takes along: rows of other tables, and what pointed to it.
     for (const [, rows, table, cleared] of sql.matchAll(ALONG)) {
-      const [had = "", column] = names.get(rows ?? `${table}.${cleared}`)?.split(".") ?? [];
+      const [had = "", column] =
+        names
+          .get(rows ?? `${table}.${cleared}`)
+          ?.split(".")
+          .map(decodeURIComponent) ?? [];
       if (had) along.push({ table: had, ...(column ? { column } : {}), some: true });
     }
     const left = new Set(shape(i));
@@ -132,7 +149,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
  * more that goes, is not agreed to.
  */
 export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
-  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
+  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(({ table, column }) => (column ? `${plain(table)}.${plain(column)}` : plain(table))).join(",")}`;
 
 /**
  * Whether a yes is for this plan. The app itself, which knows what each holds, sees to that it names

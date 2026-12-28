@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -138,6 +138,18 @@ function checkReferences() {
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
 }
 
+// The earlier copy waits under the number of migrations the database had. Still that many: the start
+// that put it there did not get through, so it is put back. What else a start left goes.
+function putBack(applied: number) {
+  const folder = join(dataDir, "db");
+  const copy = join(folder, "before-migration.db");
+  const earlier = `${copy}.${applied}`;
+  if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, copy);
+  else if (existsSync(earlier)) rmSync(copy, { force: true }); // There was none.
+  for (const name of readdirSync(folder))
+    if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
+}
+
 // Applies what is to come on a database that has migrations; false when it has none yet. In one
 // transaction that holds off every other writer, so what is checked and copied is what is migrated.
 function applyPending(): boolean {
@@ -145,21 +157,8 @@ function applyPending(): boolean {
   const { applied, files, skipped } = run;
   if (applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations"))
     return false;
-  // The earlier copy waits under the number of migrations the database had. Still that many: the
-  // start that put it there did not get through, so it is put back.
   const folder = join(dataDir, "db");
-  const copy = join(folder, "before-migration.db");
-  const earlier = `${copy}.${applied}`;
-  const putBack = () => {
-    if (!existsSync(earlier)) return;
-    if (statSync(earlier).size > 0) return renameSync(earlier, copy);
-    // There was none.
-    rmSync(copy, { force: true });
-    rmSync(earlier);
-  };
-  putBack();
-  for (const name of readdirSync(folder))
-    if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
+  const earlier = join(folder, `before-migration.db.${applied}`);
   if (files.length <= applied) return true;
   const apply = sqlite.transaction(() => {
     sqlite.exec(
@@ -168,9 +167,9 @@ function applyPending(): boolean {
     const list = sqlite.prepare(
       "insert into main.__drizzle_migrations (hash, created_at) values (?, ?)",
     );
-    // In development the change itself asked, about the project's own data; not about any other.
-    const data = join(realpathSync("."), "data");
-    const here = !relative(data, realpathSync(join(folder, "app.db"))).startsWith("..");
+    // In development the change itself asked, about the project's own database; not about any other.
+    const here =
+      realpathSync(join(folder, "app.db")) === join(realpathSync("."), "data", "db", "app.db");
     const check = import.meta.env?.DEV && here ? undefined : deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
@@ -194,7 +193,7 @@ function applyPending(): boolean {
     apply.immediate();
   } catch (error) {
     // The last step can fail too (a full disk).
-    putBack();
+    putBack(applied);
     throw error;
   }
   rmSync(earlier, { force: true });
@@ -216,8 +215,14 @@ const tablesIn = (handle: Database.Database) =>
 const columnsOf = (handle: Database.Database, table: string) =>
   handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
 
-/** A column's key: its table's name and its own, parted by what no name has. */
-const columnKey = (table: string, column: string) => `${table}\0${column}`;
+// A table's name, or a column's after its table's and a dot, with what is not a plain letter, digit
+// or line written as in a link: so no name reads as another, in the SQL, the counts or the setting.
+const plain = (name: string) =>
+  encodeURIComponent(name).replace(
+    /[.!~*'()]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+const columnKey = (table: string, column: string) => `${plain(table)}.${plain(column)}`;
 
 // What the tables hold: their records, and the values (not blank) in each column.
 function held(): Map<string, number> {
@@ -229,7 +234,7 @@ function held(): Map<string, number> {
         `select count(*) as n${columns.map((c, i) => `, count(nullif(${quoted(c)}, '')) as c${i}`).join("")} from main.${quoted(table)}`,
       )
       .get() as Record<string, number>;
-    found.set(table, row.n ?? 0);
+    found.set(plain(table), row.n ?? 0);
     for (const [i, column] of columns.entries())
       found.set(columnKey(table, column), row[`c${i}`] ?? 0);
   }
@@ -247,27 +252,27 @@ function survivors(table: string, now: string, trash: boolean) {
     const apart = (handle: Database.Database, name: string) =>
       (
         handle
-          .prepare(`select count(*) = count(distinct id) as apart from main.${quoted(name)}`)
+          .prepare(`select count(*) = count(distinct quote(id)) as apart from main.${quoted(name)}`)
           .get() as { apart: number }
       ).apart === 1;
     if (!apart(reader, table) || !apart(sqlite, now)) return undefined;
     const left = new Set(
       sqlite
-        .prepare(`select id from main.${quoted(now)}`)
+        .prepare(`select quote(id) as id from main.${quoted(now)}`)
         .pluck()
         .iterate(),
     );
-    const values = new Map(columns.map((column) => [column, 0]));
+    const values = new Map(columns.map((column) => [plain(column), 0]));
     let gone = 0;
     const flags = columns.map((c, i) => `, nullif(${quoted(c)}, '') is not null as c${i}`).join("");
     for (const row of reader
       .prepare(
-        `select id, ${trash ? "deleted_at is not null" : "0"} as trashed${flags} from main.${quoted(table)}`,
+        `select quote(id) as id, ${trash ? "nullif(deleted_at, '') is not null" : "0"} as trashed${flags} from main.${quoted(table)}`,
       )
       .iterate() as Iterable<Record<string, unknown>>) {
       if (left.has(row.id))
         for (const [i, c] of columns.entries())
-          values.set(c, (values.get(c) ?? 0) + Number(row[`c${i}`]));
+          values.set(plain(c), (values.get(plain(c)) ?? 0) + Number(row[`c${i}`]));
       else if (!row.trashed) gone += 1;
     }
     return { gone, values };
@@ -291,7 +296,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       readFileSync(`drizzle/meta/${String(i).padStart(4, "0")}_snapshot.json`, "utf8"),
     ) as { tables: Record<string, { name: string; columns: Record<string, { name: string }> }> };
     return Object.values(tables).flatMap(({ name, columns }) => [
-      name,
+      plain(name),
       ...Object.values(columns).map((column) => columnKey(name, column.name)),
     ]);
   };
@@ -301,12 +306,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   // What the owner's own migrations made is in no snapshot.
   const extra = new Set(
     [...before.keys()].filter(
-      (key) => !known.includes(key) && key.split("\0")[0] !== "__drizzle_migrations",
+      (key) => !known.includes(key) && key.split(".")[0] !== "__drizzle_migrations",
     ),
   );
   const names = new Map([...known, ...extra].map((name) => [name, name]));
-  const under = (key: string) =>
-    [...names].filter(([k]) => k === key || k.startsWith(columnKey(key, "")));
+  const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const goes: string[] = [];
   const drop = (key: string) => {
     const name = names.get(key);
@@ -314,10 +318,16 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    // Without texts, comments and quotes round names.
+    // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql.join(";") ?? "")
-      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-      .replace(/["`[\]]/g, "")
+      .replace(
+        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
+        (_, a?: string, b?: string, c?: string) => {
+          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
+          return name === undefined ? " " : plain(name);
+        },
+      )
+      .replace(/[^ -~\s]+/g, encodeURIComponent)
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
@@ -326,9 +336,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
-      if (gone) drop(columnKey(table, gone));
+      if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
-      const [from, now] = column ? [columnKey(table, column), columnKey(table, to)] : [table, to];
+      const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
@@ -343,10 +353,16 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const after = held();
     const lost = new Map(goes.map((name) => [name, before.get(name) ?? 0]));
     for (const [now, name] of names) {
-      if (now.includes("\0")) continue;
+      if (now.includes(".")) continue;
       const fewer = (before.get(name) ?? 0) - (after.get(now) ?? 0);
       const kept =
-        fewer > 0 ? survivors(name, now, goes.includes(columnKey(name, "deleted_at"))) : undefined;
+        fewer > 0
+          ? survivors(
+              decodeURIComponent(name),
+              decodeURIComponent(now),
+              goes.includes(`${name}.deleted_at`),
+            )
+          : undefined;
       lost.set(name, kept?.gone ?? fewer);
       for (const [column, was] of under(now)) {
         if (column === now) continue;
@@ -354,17 +370,6 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
         lost.set(was, had - (after.get(column) ?? 0));
       }
     }
-    // In the setting, what is not a plain letter, digit or line in a name is written as in a link.
-    const plain = (name: string) =>
-      name
-        .split("\0")
-        .map((part) =>
-          encodeURIComponent(part).replace(
-            /[.!~*'()]/g,
-            (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-          ),
-        )
-        .join(".");
     const says = [...lost].filter(([, n]) => n > 0);
     const plan = createHash("sha256")
       .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
@@ -372,11 +377,12 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       .slice(0, 32);
     const [yes = "", agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
     const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
-    const counts = yes.startsWith(`${plan}.`) && !used.includes(yes);
-    if (says.every(([name]) => counts && agreed.split(",").includes(plain(name))))
+    const counts =
+      yes.startsWith(`${plan}.`) && /^[0-9a-f]{8}$/.test(yes.slice(33)) && !used.includes(yes);
+    if (says.every(([name]) => counts && agreed.split(",").includes(name)))
       return counts ? yes : undefined;
     throw new Error(
-      `This version deletes ${says.map(([name, n]) => `${name.replace("\0", ".")} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => plain(name)).join(",")}`,
+      `This version deletes ${says.map(([name, n]) => `${decodeURIComponent(name)} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
     );
   };
 }
@@ -428,6 +434,7 @@ const turn = new Database(join(dataDir, "db", "migrating.lock"), { timeout: 60_0
 sqlite.pragma("foreign_keys = OFF");
 try {
   turn.exec("BEGIN EXCLUSIVE");
+  putBack(appliedCount() ?? 0);
   checkMigrations(false);
   if (!applyPending()) migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);
