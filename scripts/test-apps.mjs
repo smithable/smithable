@@ -11984,11 +11984,14 @@ const dirOption = (args, dir) => (["new", "clarify"].includes(args[0]) ? [] : ["
 
 /** Runs the CLI without blocking, so a stand-in model in this process can answer it. */
 function smithableAsync(dir, env, ...args) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn("node", [cli, ...args, ...dirOption(args, dir)], {
       cwd: repo,
       env: { ...process.env, ...env },
     });
+    // A command that cannot start (EAGAIN, no node). Heard before the streams are read: with no
+    // file handles left there are none, and an unheard error would end the whole run.
+    child.on("error", reject);
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
