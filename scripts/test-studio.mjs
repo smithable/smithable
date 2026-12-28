@@ -3811,13 +3811,24 @@ try {
       const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
       if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
         throw new Error("Look does not keep the page menu's choice while the bar is hidden");
-      await barSwitch.click();
+      // Each of these loads the preview again, and a page that loads closes what was selected on the
+      // one before it: the pick below waits for the new page, not for what the old one shows (T6396).
+      const loadedAnew = async (change) => {
+        const frame = page.locator('iframe[title="App preview"]');
+        await frame.evaluate((node) => node.setAttribute("data-walk-before", ""));
+        await change();
+        await page
+          .locator('iframe[title="App preview"]:not([data-walk-before])')
+          .waitFor({ timeout: 60000 * P });
+        await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
+      };
+      await loadedAnew(() => barSwitch.click());
       await topBar.waitFor();
       if (barHides().join() !== "menu" || (await menuInBar.count()))
         throw new Error(
           `the bar came back without the saved choice: ${barHides().join() || "none"}`,
         );
-      await menuSwitch.click();
+      await loadedAnew(() => menuSwitch.click());
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
       await closeLookPanel(page);
