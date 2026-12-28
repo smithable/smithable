@@ -29,7 +29,7 @@ Each record goes on the import's line together with the record itself. So when a
 
 Where the app does something of its own after a new record (code in `src/custom/hooks.ts`) and that fails, the record is in all the same: it is counted as added, and the panel names its line.
 
-Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox goes all the same.
+Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox stays in the queue.
 
 ## Which one to use
 
