@@ -3813,14 +3813,20 @@ try {
         throw new Error("Look does not keep the page menu's choice while the bar is hidden");
       // Each of these loads the preview again, and a page that loads closes what was selected on the
       // one before it: the pick below waits for the new page, not for what the old one shows (T6396).
+      // Studio answers a new page's "ready" with select mode in the same turn that it closes the
+      // selection, so a new page in select mode has nothing left to close.
       const loadedAnew = async (change) => {
+        const select = page.getByRole("button", { name: "Select", exact: true });
+        if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
         const frame = page.locator('iframe[title="App preview"]');
         await frame.evaluate((node) => node.setAttribute("data-walk-before", ""));
         await change();
         await page
           .locator('iframe[title="App preview"]:not([data-walk-before])')
           .waitFor({ timeout: 60000 * P });
-        await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
+        await preview
+          .locator("html[data-sm-selecting] body[data-hydrated=true]")
+          .waitFor({ timeout: 60000 * P });
       };
       await loadedAnew(() => barSwitch.click());
       await topBar.waitFor();
