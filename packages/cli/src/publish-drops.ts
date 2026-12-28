@@ -7,7 +7,7 @@ import { columnOf, plural } from "@smithable/adapter-tanstack";
 import { humanize, type SpecIR, storageOf, validateContent } from "@smithable/core";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
-import { projectMigrations, type Tables, tablesAt, takenBack } from "./taken-back.js";
+import { keyOf, madeAt, plain, projectMigrations, type Tables, takenBack } from "./taken-back.js";
 
 export interface Dropped {
   table: string;
@@ -43,25 +43,51 @@ export function dropsBetween(
   });
 }
 
-/** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
-const plain = (name: string) =>
-  encodeURIComponent(name)
-    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
-    .toLowerCase();
+// One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
+// parameter's sign, or another sign.
+const TOKEN =
+  /([ \t\n\v\f\r\uFEFF]+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|'((?:[^']|'')*)'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|([\w\u0080-\uFFFF][\w$\u0080-\uFFFF]*)|([$@#:])|[\s\S]/g;
 
-/** The names of a shape: each table, and each column as `table.column`. */
-const namesIn = (tables: Tables): string[] =>
-  Object.values(tables).flatMap(({ name, columns }) => [
-    plain(name),
-    ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
-  ]);
+// The statements in SQL, each on one line with its words and names written plainly and one space
+// between them. A trigger's own statements are part of it: it ends where SQLite ends it, at an END
+// that begins a statement. A parameter is a ?: what follows one is not read as SQLite does.
+function statements(sql: string): string[] {
+  const all: string[] = [];
+  let words: string[] = [];
+  const end = () => {
+    if (words.length) all.push(words.join(" ").replaceAll(" . ", "."));
+    words = [];
+  };
+  for (const [sign, space, text, a, b, c, word, parameter] of sql.matchAll(TOKEN)) {
+    if (space !== undefined) continue;
+    const name =
+      text?.replaceAll("''", "'") ??
+      a?.replaceAll('""', '"') ??
+      b?.replaceAll("``", "`") ??
+      c ??
+      word;
+    if (parameter) words.push("?");
+    else if (sign !== ";") words.push(name === undefined ? sign : plain(name) || "''");
+    else if (
+      /^create (?:temp(?:orary)? )?trigger /.test(words.slice(0, 4).join(" ")) &&
+      words.slice(-2).join(" ") !== "; end"
+    )
+      words.push(sign);
+    else end();
+  }
+  end();
+  return all;
+}
 
-const MOVES =
-  /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi;
+/** Whether a migration ends the transaction it runs in, or opens another database: the app's own start refuses it. */
+export const refusedAtStart = (sql: string): boolean =>
+  statements(sql).some((s) =>
+    /^(?:begin|commit|end|rollback|attach|detach)\b|(?:^| )\?(?: |$)/.test(s),
+  );
 
 // A counter (sequences) is only ever moved to the kind's new name.
 const ALONG =
-  /\bDELETE FROM (?!sequences\b)([^\s;]+)|\bUPDATE (\S+) SET (\S+) = NULL WHERE [^;]*(?:\b__trash\b|\(SELECT k\.id )/gi;
+  /^delete from (?!sequences(?: |$))(\S+)|^update (\S+) set (\S+) = null where .*(?:\b__trash\b|\( select k\.id )/;
 
 /**
  * What an app that has run the first `published` migrations loses when it runs the rest, by the
@@ -77,11 +103,7 @@ export const publishDrops = (dir: string, published: number): Dropped[] =>
 export function publishLosses(dir: string, published: number): Dropped[] {
   if (published < 1) return [];
   const files = projectMigrations(dir);
-  const shape = (i: number) => {
-    const tables = tablesAt(dir, i);
-    if (!tables) throw new Error(`The project has no snapshot of migration ${files[i]?.tag}.`);
-    return namesIn(tables);
-  };
+  const shape = (i: number) => madeAt(dir, i);
   const { open } = takenBack(files, published);
   if (!open.length) return [];
   // Each name on the way, and the one the published app has it under.
@@ -95,47 +117,49 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     if (table) lost.push(column === undefined ? { table } : { table, column });
     for (const [k] of under(key)) names.delete(k);
   };
-  // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
   const temporary = new Set<string>();
+  const theirs = new Set<string>();
   for (const i of open) {
-    // Without texts and comments, and each name written plainly.
-    const sql = (files[i]?.sql ?? "")
-      .replaceAll("--> statement-breakpoint", ";")
-      .replace(
-        /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]/g,
-        (_, a?: string, b?: string, c?: string) => {
-          const name = a?.replaceAll('""', '"') ?? b?.replaceAll("``", "`") ?? c;
-          return name === undefined ? " " : plain(name);
-        },
-      )
-      .replace(/[^ -~\s]+/g, encodeURIComponent)
-      .replace(/\s+/g, " ")
-      .replace(/\bmain ?\. ?/gi, "")
-      .toLowerCase();
-    for (const [, name = ""] of sql.matchAll(
-      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
-    ))
-      temporary.add(name);
-    for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
+    const moved = new Set<string>();
+    const all = (files[i]?.sql ?? "").split("--> statement-breakpoint").flatMap(statements);
+    for (const sql of all) {
+      const made =
+        /^create (?:temp(?:orary)? table (?:if not exists )?(?:temp\.)?|(?:virtual )?table (?:if not exists )?temp\.)(\S+)/.exec(
+          sql,
+        )?.[1];
+      if (made) temporary.add(made);
+      const [, dropped, altered, column, to, gone] =
+        /^drop table (?:if exists )?(\S+)$|^alter table (\S+) (?:rename (?:(?:column )?(\S+) )?to (\S+)|drop (?:column )?(\S+))$/.exec(
+          sql,
+        ) ?? [];
+      const [table = "", schema] = (dropped ?? altered ?? "").split(".").reverse();
+      // A temporary table goes before the one of its name, as in SQLite, and holds nothing kept.
+      if (schema ? schema === "temp" : temporary.has(table)) {
+        if (dropped || (to && !column)) temporary.delete(table);
+        if (to && !column) temporary.add(to);
+        continue;
+      }
+      if (!table || (schema && schema !== "main")) continue;
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
-      if (dropped && !sql.includes(`alter table __new_${dropped} rename to`)) drop(dropped);
-      if (dropped || table.startsWith("__new_")) continue;
+      if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
+        drop(table);
+      // One the database had already is the owner's own, whatever its name.
+      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
-      // One on the name went before the rename.
-      drop(now);
-      if (temporary.has(table)) {
-        drop(from);
-        if (!column) temporary.add(to);
-      }
+      // One on the name went before the rename; a rename may be of capitals only.
+      if (now !== from) drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
+        moved.add(now + key.slice(from.length));
       }
     }
     // What a trash or a kind of record takes along: rows of other tables, and what pointed to it.
-    for (const [, rows, table, cleared] of sql.matchAll(ALONG)) {
+    for (const sql of all) {
+      const [, rows, table, cleared] = ALONG.exec(sql) ?? [];
+      if (!rows && !table) continue;
       const [had = "", column] =
         names
           .get(rows ?? `${table}.${cleared}`)
@@ -144,7 +168,12 @@ export function publishLosses(dir: string, published: number): Dropped[] {
       if (had) along.push({ table: had, ...(column ? { column } : {}), some: true });
     }
     const left = new Set(shape(i));
-    for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
+    for (const [key, name] of [...names]) {
+      if (left.has(key)) continue;
+      // Renamed by the owner's own SQL, which no snapshot tells of: followed as what is theirs.
+      if (moved.has(key)) theirs.add(name);
+      if (!theirs.has(name)) drop(key);
+    }
     for (const [, line = ""] of (files[i]?.sql ?? "").matchAll(/^-- Changes (\{.*\})$/gm)) {
       const { column } = JSON.parse(line) as { column: string };
       const name = names.get(column.split(".").map(plain).join("."));
@@ -158,10 +187,10 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     if (stays.has(name)) lost.push({ table, column, changes: true });
   }
   const all = new Set<string>();
-  const trash = (d: Dropped) => !d.column && all.has(`${d.table}.deleted_at`);
+  const trash = (d: Dropped) => !d.column && all.has(keyOf({ ...d, column: "deleted_at" }));
   return [...lost, ...along].filter((d) => {
-    const name = d.column ? `${d.table}.${d.column}` : d.table;
-    if (all.has(name) || (d.some && (all.has(d.table) || trash(d)))) return false;
+    const name = keyOf(d);
+    if (all.has(name) || (d.some && (all.has(plain(d.table)) || trash(d)))) return false;
     all.add(name);
     return true;
   });

@@ -191,8 +191,16 @@ module.exports = class { constructor(f, o) { this.db = new DatabaseSync(f, { tim
   pragma(s) { return s === "foreign_key_check" ? [] : []; }
   exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); }
   transaction(run) {
-    const immediate = () => { this.db.exec("BEGIN IMMEDIATE"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
-    return { immediate };
+    const immediate = () => {
+      // Between the look and BEGIN: with MEET each waits here for the other.
+      if (process.env.MEET) {
+        const fs = require("node:fs");
+        fs.writeFileSync(process.env.MEET + "/" + process.pid, "");
+        for (let i = 0; i < 30 && fs.readdirSync(process.env.MEET).length < 2; i++)
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      }
+      this.db.exec("BEGIN IMMEDIATE"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
+    return Object.assign(() => immediate(), { immediate });
   }
   function(...a) { this.db.function(...a); } close() { this.db.close(); } };`,
   );
@@ -207,36 +215,11 @@ exports.readMigrationFiles = ({ migrationsFolder: m }) =>
   });`,
   );
   put(
-    "node_modules/drizzle-orm/better-sqlite3/migrator.js",
-    `const { readMigrationFiles } = require("../migrator.js");
-exports.migrate = (db, c) => {
-  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
-  const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
-  // Between the look and BEGIN, as in the real one: with MEET each waits here for the other.
-  if (process.env.MEET) {
-    const fs = require("node:fs");
-    fs.writeFileSync(process.env.MEET + "/" + process.pid, "");
-    for (let i = 0; i < 30 && fs.readdirSync(process.env.MEET).length < 2; i++)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  }
-  db.exec("BEGIN");
-  try {
-    for (const m of readMigrationFiles(c))
-      if (!last || Number(last.created_at) < m.folderMillis) {
-        for (const s of m.sql) db.exec(s);
-        db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
-      }
-    db.exec("COMMIT");
-  } catch (e) { db.exec("ROLLBACK"); throw e; }
-};`,
-  );
-  put(
     "node_modules/drizzle-orm/package.json",
     JSON.stringify({
       name: "drizzle-orm",
       exports: {
         "./better-sqlite3": "./better-sqlite3/index.js",
-        "./better-sqlite3/migrator": "./better-sqlite3/migrator.js",
         "./migrator": "./migrator.js",
       },
     }),
@@ -470,6 +453,22 @@ test("a list with a migration twice is refused as it is, wherever the copy stand
     expect(rows()).toEqual(before);
     db.close();
   }
+});
+
+test("what only the app's own start can put right or refuse is left to it", () => {
+  const dir = app([["a", 100]]);
+  const { io, lines } = said();
+  mkdirSync(join(dir, "data/db"), { recursive: true });
+  const cut = join(dir, "data/db/before-migration.db.1");
+  writeFileSync(cut, "");
+  expect(applyMigrations(dir, io)).toBeUndefined();
+  rmSync(cut);
+  const path = join(dir, "drizzle/a.sql");
+  const own = readFileSync(path, "utf8");
+  writeFileSync(path, `${own}--> statement-breakpoint\nATTACH 'other.db' AS o;`);
+  expect(applyMigrations(dir, io)).toBeUndefined();
+  writeFileSync(path, own);
+  expect([applyMigrations(dir, io), lines]).toEqual([true, []]);
 });
 
 test("an interior gap with a later entry applied is refused; a ledger longer than the journal too", async () => {

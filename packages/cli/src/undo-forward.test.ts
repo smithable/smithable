@@ -3,6 +3,7 @@
 // own src/db/index.ts starts each time and has its records. The database packages are stubs
 // (node:sqlite, the migrator's own rule, a drizzle-kit that adds and drops columns).
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -24,7 +25,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
-import { runTools } from "./generate.js";
+import { applyPending, type GenerateFlags, generateStandalone, runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
@@ -114,7 +115,6 @@ module.exports = class {
     name: "drizzle-orm",
     exports: {
       "./better-sqlite3": "./index.js",
-      "./better-sqlite3/migrator": "./migrate.js",
       "./migrator": "./migrator.js",
     },
   }),
@@ -125,16 +125,6 @@ exports.readMigrationFiles = ({ migrationsFolder: f }) =>
     const text = fs.readFileSync(f + "/" + e.tag + ".sql", "utf8");
     return { sql: text.split("--> statement-breakpoint"), folderMillis: e.when, hash: createHash("sha256").update(text).digest("hex") };
   });`,
-  "drizzle-orm/migrate.js": `const { readMigrationFiles } = require("./migrator.js");
-exports.migrate = (db, c) => {
-  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
-  const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
-  for (const m of readMigrationFiles(c))
-    if (!last || Number(last.created_at) < m.folderMillis) {
-      for (const s of m.sql) db.exec(s);
-      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
-    }
-};`,
   "drizzle-kit/package.json": '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
   "drizzle-kit/api.js": `let n = 0;
 exports.generateSQLiteDrizzleJson = async (s, prevId) => ({ version: "6", dialect: "sqlite", id: "id" + ++n, prevId, tables: s.tables, views: {}, enums: {}, _meta: { tables: {}, columns: {} }, internal: {} });
@@ -995,6 +985,238 @@ test("what somebody else added runs before a change, unasked", async () => {
   ]);
 });
 
+test("a trigger of the owner's own deletes nothing along with a change", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  const clears = "UPDATE dishes SET allergens = NULL";
+  sql(file, `CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN ${clears}; END`);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("this change also deletes dishes.allergens (1 record)");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  // One that touches nothing lets the change's own deletion through, which was agreed to.
+  sql(file, "DROP TRIGGER t");
+  sql(file, "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN SELECT 1; END");
+  expect(await applyPending(dir, captureIo())).toBe(true);
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  await pulled(dir, { name: "string!", place: "string" });
+  const own = captureIo();
+  expect(await applyPending(dir, own), own.stderr).toBe(true);
+  expect(JSON.stringify(sql(file, "SELECT * FROM dishes"))).not.toContain("fish");
+});
+
+test("a column added by hand is not lost to a change that rebuilds its table", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  sql(file, "ALTER TABLE dishes ADD COLUMN notes text");
+  sql(file, "UPDATE dishes SET notes = 'by hand'");
+  await pulled(dir, { ...EXTRA, allergens: "string!" });
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("this change also deletes dishes.notes (1 record)");
+  expect(sql(file, "SELECT allergens, notes FROM dishes")).toEqual([
+    { allergens: "fish", notes: "by hand" },
+  ]);
+});
+
+test("a model removed in development stops at what was added to it by hand", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  sql(file, "ALTER TABLE dishes ADD notes text");
+  sql(file, "UPDATE dishes SET notes = 'by hand' WHERE id = 1");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const tag = projectMigrations(dir).at(-1)?.tag;
+  writeFileSync(join(dir, `drizzle/${tag}.sql`), "DROP TABLE `dishes`;");
+  const shape = join(
+    dir,
+    `drizzle/meta/${String(projectMigrations(dir).length - 1).padStart(4, "0")}_snapshot.json`,
+  );
+  writeFileSync(shape, JSON.stringify({ ...JSON.parse(readFileSync(shape, "utf8")), tables: {} }));
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("dishes.notes (1 record)");
+  expect(io.stderr).toContain("Something was added there by hand");
+  expect(sql(file, "SELECT notes FROM dishes")).toEqual([{ notes: "by hand" }]);
+});
+
+test("a yes is used once, also when the one before it was cut short as it was written down", async () => {
+  const dir = await filled(true);
+  await pulled(dir, START);
+  const file = join(dir, "live/db/app.db");
+  const before = readFileSync(file);
+  const used = join(dir, "live/db/agreed-deletes");
+  const said = start(dir);
+  writeFileSync(used, "0123456789abcdef");
+  expect(start(dir, "live", word(said))).toBe("");
+  for (const end of ["-wal", "-shm"]) rmSync(file + end, { force: true });
+  writeFileSync(file, before);
+  expect(start(dir, "live", word(said))).toContain("they do not come back");
+});
+
+test("a new database is left whole by a migration that ends its transaction", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  rmSync(file);
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  writeFileSync(
+    path,
+    `${readFileSync(path, "utf8")}--> statement-breakpoint\nCOMMIT;--> statement-breakpoint\nNOT SQL;`,
+  );
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("begins or ends a transaction");
+  expect(sql(file, "SELECT name FROM sqlite_master")).toEqual([]);
+});
+
+test("what an owner keeps in the list of migrations is asked about as well", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "ALTER TABLE __drizzle_migrations ADD notes text");
+  sql(file, "UPDATE __drizzle_migrations SET notes = 'mine' WHERE rowid = 1");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  writeFileSync(
+    path,
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nALTER TABLE `__drizzle_migrations` DROP COLUMN `notes`;",
+  );
+  expect(start(dir)).toContain("deletes __drizzle_migrations.notes (1 record)");
+  expect(sql(file, "SELECT notes FROM __drizzle_migrations WHERE rowid = 1")).toEqual([
+    { notes: "mine" },
+  ]);
+});
+
+test("a new database whose migrations fail holds nothing of them, in the app and in a change", async () => {
+  const dir = await project();
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  const first = readFileSync(path, "utf8");
+  writeFileSync(
+    path,
+    `${first}--> statement-breakpoint\nCREATE TABLE owners (id integer PRIMARY KEY);--> statement-breakpoint\nCREATE TABLE pets (owner integer REFERENCES owners(id));--> statement-breakpoint\nINSERT INTO pets VALUES (9);`,
+  );
+  const tables = (file: string) =>
+    sql(file, "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence'");
+  expect(start(dir, "fresh")).toContain("left 1 broken references");
+  expect(tables(join(dir, "fresh/db/app.db"))).toEqual([]);
+  rmSync(join(dir, "data/db/app.db"));
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("left 1 broken references");
+  expect(tables(join(dir, "data/db/app.db"))).toEqual([]);
+  // Told where the project's own data is, by its whole path, a change works on that and nothing else.
+  writeFileSync(path, first);
+  vi.stubEnv("DATA_DIR", join(dir, "data"));
+  const applied = await applyPending(dir, io);
+  vi.unstubAllEnvs();
+  expect([applied, existsSync(join(dir, dir))]).toEqual([true, false]);
+  expect(tables(join(dir, "data/db/app.db")).length).toBeGreaterThan(1);
+});
+
+test("starts by different links to one database wait for one another", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  mkdirSync(join(dir, "linked/db"), { recursive: true });
+  symlinkSync(join(dir, "live/db/app.db"), join(dir, "linked/db/app.db"));
+  rmSync(join(dir, "live/db/migrating.lock"), { force: true });
+  expect(start(dir, "linked")).toBe("");
+  expect(existsSync(join(dir, "live/db/migrating.lock"))).toBe(true);
+  expect(existsSync(join(dir, "linked/db/migrating.lock"))).toBe(false);
+});
+
+test("a development database with tables and an empty list of migrations is looked at too", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  rmSync(file);
+  sql(
+    file,
+    "CREATE TABLE __drizzle_migrations (id SERIAL PRIMARY KEY, hash text, created_at numeric)",
+  );
+  sql(file, "CREATE TABLE notes (body TEXT)");
+  sql(file, "INSERT INTO notes VALUES ('by hand')");
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  writeFileSync(path, `${readFileSync(path, "utf8")}--> statement-breakpoint\nDROP TABLE notes;`);
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("this change also deletes notes (1 record)");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([{ body: "by hand" }]);
+});
+
+test("a change stops when the app is told of another data folder, before it writes", async () => {
+  const dir = await pulledLoss();
+  const args = { path: ["models", "Dish", "label"], text: "Meal" };
+  vi.stubEnv("DATA_DIR", "alternate");
+  const io = captureIo();
+  const code = await runOperation(dir, io, "setText", args, { yes: true });
+  const straight = captureIo();
+  const applied = await applyPending(dir, straight);
+  const bare = captureIo();
+  const generated = await generateStandalone(dir, bare, {} as GenerateFlags);
+  vi.unstubAllEnvs();
+  expect([code, applied, generated]).toEqual([1, false, 1]);
+  for (const said of [io.stderr, straight.stderr, bare.stderr])
+    expect(said).toContain("data is in alternate");
+  expect(existsSync(join(dir, "alternate"))).toBe(false);
+  // Nor with it empty, which the app reads as the project's own folder.
+  vi.stubEnv("DATA_DIR", "");
+  const empty = captureIo();
+  const ran = await applyPending(dir, empty);
+  vi.unstubAllEnvs();
+  expect(ran).toBe(false);
+  expect(empty.stderr).toContain("data is in the project's own folder");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+test("a migration that attaches another database is refused, and one the owner renamed a column in is followed", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  const other = join(dir, "live/other.db");
+  sql(other, "CREATE TABLE saved (x TEXT)");
+  sql(other, "INSERT INTO saved VALUES ('a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(path, `${first}/* a */ ATTACH '${other}' AS o; DELETE FROM o.saved;`);
+  expect(start(dir)).toContain("attaches another database");
+  expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
+  // Nor on a new database.
+  const elsewhere = start(dir, "fresh");
+  expect(elsewhere).toContain("attaches another database");
+  expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
+  writeFileSync(path, `${first}ALTER TABLE dishes RENAME COLUMN allergens TO contents;`);
+  expect(publishDrops(dir, projectMigrations(dir).length - 1)).toEqual([]);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT contents FROM dishes WHERE id = 1")).toEqual([{ contents: "fish" }]);
+});
+
+test("a yes for a database with fewer migrations holds on one with more, never the other way", async () => {
+  const dir = await filled(true);
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  const agree = word(start(dir));
+  const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  const from = (n: number) =>
+    `${sha256([n, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}${agree.slice(32)}`;
+  expect(from(2)).toBe(agree);
+  expect(start(dir, "live", from(3))).toContain("This version deletes");
+  // As a start asked before an older version was put back on the same database.
+  expect(start(dir, "live", from(1))).toBe("");
+});
+
+test("an owner's own table named as a rebuild's new one is followed", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE __new_notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO __new_notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(path, `${first}ALTER TABLE __new_notes RENAME TO archive; DELETE FROM archive;`);
+  expect(start(dir)).toContain("This version deletes __new_notes (1 record)");
+  writeFileSync(path, `${first}ALTER TABLE __new_notes RENAME TO archive;`);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT body FROM archive")).toEqual([{ body: "a" }]);
+});
+
 test("a temporary table, a changed id and capital letters hide nothing, and a rename in capitals asks nothing", async () => {
   const dir = await filled(false);
   const file = join(dir, "live/db/app.db");
@@ -1007,7 +1229,7 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
     path,
     `${first}CREATE TEMP TABLE notes (id INTEGER PRIMARY KEY, body TEXT); ALTER TABLE notes RENAME TO archive; CREATE TABLE main.archive (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO main.archive SELECT * FROM main.notes; UPDATE main.notes SET body = NULL;`,
   );
-  expect(start(dir)).toContain("This version deletes notes (2 records)");
+  expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
   writeFileSync(
     path,
     `${first}DELETE FROM notes WHERE id = 1; UPDATE notes SET id = 3, body = NULL WHERE id = 2;`,
@@ -1025,6 +1247,116 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
   expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
   writeFileSync(path, `${first}ALTER TABLE NOTES RENAME COLUMN BODY TO words;`);
   expect(start(dir)).toBe("");
+});
+
+test("the command line and the app's start read SQL the same way", () => {
+  const read = (path: string) => {
+    const text = readFileSync(new URL(path, import.meta.url), "utf8");
+    return text.slice(
+      text.indexOf("// One SQL token"),
+      text.indexOf("\n}\n", text.indexOf("function statements")),
+    );
+  };
+  expect(read("./publish-drops.ts").length).toBeGreaterThan(500);
+  expect(read("./publish-drops.ts")).toBe(read("../../adapter-tanstack/templates/src/db/index.ts"));
+});
+
+test("SQL is read as SQLite reads it: an end of the transaction, a trigger, a quoted name and a temporary table", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a'), (2, 'b')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  const all = () => sql(file, "SELECT count(body) AS n FROM notes");
+  for (const ends of [
+    "CREATE TABLE scratch (x$create TRIGGER);\nDELETE FROM notes;\nEND;",
+    "DELETE FROM notes; /* a */ \uFEFFCoMmIt",
+    "CREATE TRIGGER t AFTER INSERT ON notes BEGIN SELECT CASE WHEN 1 THEN 2 END; END; DELETE FROM notes; COMMIT;",
+    "/* open --> statement-breakpoint\nDELETE FROM notes; END;",
+    "DELETE FROM notes; SELECT $x(/*); COMMIT;",
+    "DELETE FROM notes; SELECT @x::y(--); COMMIT;",
+    "DELETE FROM notes; \v COMMIT",
+  ]) {
+    writeFileSync(path, `${first}${ends}`);
+    expect(start(dir), ends).toContain("begins or ends a transaction");
+    expect(all(), ends).toEqual([{ n: 2 }]);
+  }
+  const copy =
+    "CREATE TABLE main.archive AS SELECT * FROM main.notes; UPDATE main.notes SET body = NULL;";
+  for (const temp of [
+    "TEMP TABLE 'notes'",
+    "TABLE temp.notes",
+    "TEMPORARY TABLE IF NOT EXISTS [notes]",
+  ]) {
+    writeFileSync(
+      path,
+      `${first}CREATE ${temp} (id INTEGER, body TEXT); ALTER TABLE notes RENAME TO archive; ${copy}`,
+    );
+    expect(start(dir), temp).toContain("This version deletes notes.body (2 records), and");
+  }
+  // A trigger whose body has a CASE, and a temporary table that goes, take nothing.
+  writeFileSync(
+    path,
+    `${first}CREATE TRIGGER t AFTER INSERT ON notes BEGIN SELECT CASE WHEN 1 THEN 2 END; END; CREATE TEMP TABLE notes (id INTEGER); DROP TABLE notes;`,
+  );
+  expect(start(dir)).toBe("");
+  expect(all()).toEqual([{ n: 2 }]);
+});
+
+test("a column renamed by its capitals only deletes nothing", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  writeFileSync(
+    join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`),
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nALTER TABLE notes RENAME COLUMN body TO Body;",
+  );
+  expect(start(dir)).toBe("");
+  expect(sql(file, 'SELECT "Body" AS b FROM notes')).toEqual([{ b: "a" }]);
+});
+
+test("a table named as SQLite's own list, and a column that takes spaces to be nothing, hide nothing", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE pragma_table_list (schema TEXT, type TEXT, name TEXT)");
+  sql(file, "CREATE TABLE pragma_table_info (name TEXT)");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT COLLATE RTRIM)");
+  sql(file, "INSERT INTO notes VALUES (1, '   '), (2, '')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  for (const clears of ["UPDATE notes SET body = NULL;", "ALTER TABLE notes DROP COLUMN body;"]) {
+    writeFileSync(path, `${first}${clears}`);
+    expect(start(dir), clears).toContain("This version deletes notes.body (1 record), and");
+  }
+  expect(sql(file, "SELECT quote(body) AS b FROM notes")).toEqual([{ b: "'   '" }, { b: "''" }]);
+});
+
+test("a yes whose start failed on the copy is still good", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  writeFileSync(
+    path,
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nDELETE FROM notes;",
+  );
+  const yes = /MIGRATION_DELETES=(\S+)/.exec(start(dir))?.[1] ?? "";
+  // The copy cannot be written, as on a full disk.
+  const index = join(dir, "src/db/index.ts");
+  const text = readFileSync(index, "utf8");
+  writeFileSync(index, text.replace("VACUUM INTO", "VACUUM INTO nowhere"));
+  expect(start(dir, "live", yes)).not.toBe("");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([{ body: "a" }]);
+  writeFileSync(index, text);
+  expect(start(dir, "live", yes)).toBe("");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([]);
 });
 
 test("names with a dot, a comma or a colon are asked about and agreed to, and records no id tells apart are counted", async () => {
@@ -1988,4 +2320,30 @@ test("a column in no snapshot that a rebuilt table leaves out is counted, and as
   expect(said).toContain("dishes.hint (1 record)");
   expect(start(dir, "live", word(said))).toBe("");
   expect(values(dir, "due")).toEqual([7, 8]);
+});
+
+test("a change's own conversion goes through in development beside what was added by hand", async () => {
+  for (const added of [
+    "ALTER TABLE dishes ADD hint text",
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN SELECT 1; END",
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN UPDATE dishes SET name = ''; END",
+  ]) {
+    const dir = await served(
+      { name: "string!", due: "string" },
+      "(1, 'Soup', '7'), (2, 'Stew', 'soon')",
+      { name: "string!", due: "int" },
+      retyped("due", "int"),
+    );
+    cpSync(join(dir, "live"), join(dir, "data"), { recursive: true });
+    sql(databasePath(dir), added);
+    const io = captureIo();
+    const takes = added.includes("UPDATE");
+    expect(await applyPending(dir, io), io.stderr).toBe(!takes);
+    // SQLite itself stops at a trigger on a table that is made anew.
+    if (takes) expect(io.stderr).toContain("error in trigger t");
+    expect(sql(databasePath(dir), "SELECT name, due FROM dishes")).toEqual([
+      { name: "Soup", due: takes ? "7" : 7 },
+      { name: "Stew", due: takes ? "soon" : null },
+    ]);
+  }
 });

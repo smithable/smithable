@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,19 +22,13 @@ async function pictureLibrary() {
     "UklGRlAAAABXRUJQVlA4TEQAAAAvCcABEB8gECByREsSY0dAQrwx2U85ICQgTpnsnAmagKDg/+jiA2SfgoI2kpS7Z351a3JNPoqI6H8CHvBrzbWmfGQhCw==",
     "base64",
   );
-  const imageFiles = [
-    "working",
-    "proud",
-    "excited",
-    "impatient",
-    "pointing",
-    "angry",
-    "sad",
-    "happy",
-  ];
-  const bytes = imageFiles.map((name) =>
-    readFileSync(join(repo, `apps/studio/src/brand/smith/smith-${name}.webp`)),
-  );
+  // Eight different pictures for the fixture library: an example app's samples.
+  const samples = join(repo, "examples/marketplace/public/images/samples");
+  const bytes = readdirSync(samples)
+    .filter((name) => name.endsWith(".webp"))
+    .sort()
+    .slice(0, 8)
+    .map((name) => readFileSync(join(samples, name)));
   const files = new Map();
   let latest = "v1",
     offline = false;

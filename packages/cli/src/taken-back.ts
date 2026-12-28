@@ -125,3 +125,30 @@ export function sayTakenBack(dir: string, known: number, back: string[] | undefi
   const line = takesBackLine(dir, known, back, after, tags);
   if (line) writeTreeFile(join(dir, "drizzle", `${undo.tag}.sql`), line + undo.sql);
 }
+
+/** A name as the app's own start writes it (plain in templates/src/db/index.ts): none reads as another. */
+export const plain = (name: string) =>
+  encodeURIComponent(name)
+    .replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+    .toLowerCase();
+
+/** A deletion as the start names it: a table, or a column of one. */
+export const keyOf = ({ table, column }: { table: string; column?: string }): string =>
+  column ? `${plain(table)}.${plain(column)}` : plain(table);
+
+/** The names of a shape: each table, and each column as `table.column`. */
+export const namesIn = (tables: Tables): string[] =>
+  Object.values(tables).flatMap(({ name, columns }) => [
+    plain(name),
+    ...Object.values(columns).map((c) => `${plain(name)}.${plain(c.name)}`),
+  ]);
+
+/** The tables and columns the project's migrations up to that one made, by those names. */
+export function madeAt(dir: string, last: number): string[] {
+  const tables = tablesAt(dir, last);
+  if (!tables)
+    throw new Error(
+      `The project has no snapshot of migration ${projectMigrations(dir)[last]?.tag}.`,
+    );
+  return namesIn(tables);
+}

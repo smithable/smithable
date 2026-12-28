@@ -90,6 +90,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -12631,6 +12632,7 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+
 export const Route = createFileRoute("/admin/activity")({
   beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["admin"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
@@ -14451,6 +14453,7 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+
 export const Route = createFileRoute("/team/activity")({
   beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
@@ -15225,7 +15228,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ec83c00c generated",
+  "README.md": "69d91c49 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -15241,8 +15244,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
   "src/generated/access.test.ts": "d6b21f0c generated",
@@ -15289,7 +15292,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "96b9d7be generated",
   "src/generated/users.test.ts": "1e19fee1 generated",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -15303,7 +15306,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
@@ -15380,8 +15383,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -15395,7 +15398,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "72d84148 generated",
-  "src/routes/admin/activity.tsx": "1018d75c generated",
+  "src/routes/admin/activity.tsx": "75a5823a generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
   "src/routes/admin/index.tsx": "91240e86 generated",
   "src/routes/admin/notes/$id.tsx": "13f78129 generated",
@@ -15436,7 +15439,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/mcp.ts": "911cee15 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "d327f8ac generated",
-  "src/routes/team/activity.tsx": "4c8ebca2 generated",
+  "src/routes/team/activity.tsx": "d25f6218 generated",
   "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -15539,6 +15542,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -24308,6 +24312,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -25295,6 +25300,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -25368,7 +25374,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ab651561 generated",
+  "README.md": "fa95056a generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -25384,8 +25390,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "ca453544 generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "a46a035f generated",
@@ -25436,7 +25442,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "22dcb255 generated",
   "src/generated/users.test.ts": "44abdbfe generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -25450,7 +25456,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -25464,7 +25470,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "1edd739d kit",
+  "src/kit/Slots.tsx": "78df77b5 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
@@ -25502,7 +25508,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -25514,18 +25520,19 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -25563,7 +25570,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/services/new.tsx": "ab9e49ec generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/team/activity.tsx": "c2e92d1b generated",
+  "src/routes/team/activity.tsx": "c0925371 generated",
   "src/routes/team/index.tsx": "9decebc7 generated",
   "src/routes/time-off/$id.tsx": "3ab68b31 generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
@@ -25669,6 +25676,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -26044,7 +26052,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -29291,7 +29299,7 @@ export const bookingData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<BookingSettable>>(viewer: Viewer | null, given: V, current: typeof schema.bookings.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<BookingSettable>, current: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     return (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))) ? { ...given, attendeeId: given.attendeeId === undefined ? current.attendeeId : given.attendeeId } : { ...given, attendeeId: current.attendeeId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -35313,12 +35321,13 @@ import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
 import { outsideTrace } from "#/kit/trace.server";
-import { latestDue, type Clock } from "#/kit/clock";
+import { latestMoment, tooSoonAfterRecovery, type Clock } from "#/kit/clock";
 import { inRange } from "#/kit/filter";
-import { earlier, instantOf, wallTime, withinRange } from "#/kit/zoned";
+import { earlier, instantOf, timerNoticeExpired, wallTime, withinRange } from "#/kit/zoned";
 import { publish_fits } from "./actions/publish";
 import { runPublish as publish_run } from "./actions/publish.server";
 import { app } from "./app";
+import { bookingName } from "./booking.name";
 import { bookingData } from "./booking.server";
 import { listMail, outgoing } from "./outgoing.server";
 import { postData } from "./post.server";
@@ -35337,15 +35346,23 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
-type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
+type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
+
+const emptyRecovery = (): Recovery => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] });
+const isRecovery = (scheduled?: Scheduled): scheduled is Scheduled =>
+  scheduled != null && scheduled.at < scheduled.ordinaryFrom;
+function singleRecovery(outcome: string | undefined, scheduled?: Scheduled): Recovery {
+  return { ...emptyRecovery(), madeUp: Number(outcome === "done" && isRecovery(scheduled)) };
+}
+
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).get() !== undefined;
-
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -35407,7 +35424,8 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
-type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
@@ -35416,7 +35434,8 @@ type Once = (action: () => Promise<unknown>) => Promise<void>;
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
  * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
  */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE, scheduled?: Scheduled) {
+  if (scheduled && skipAfterRecovery(run, model, scheduled)) return;
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -35441,8 +35460,17 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    const finished = db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
+      if (outcome === "done" && isRecovery(scheduled))
+        rememberRecovery(tx, run, scheduled);
+      return true;
+    });
+    if (!finished) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -35485,19 +35513,70 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = sighting(timer);
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
 }
+const RULES = new Map<string, string>([
+  ["morning", JSON.stringify([{"name":"morning","schedule":{"kind":"every","every":"day","at":"06:30"}}, app.timeZone])],
+  ["remind", JSON.stringify([{"name":"remind","schedule":{"kind":"record","path":["session","startsAt"],"offset":{"amount":1,"unit":"day","direction":"before"}},"on":"Booking"}, app.timeZone])],
+  ["publish", JSON.stringify([{"name":"publish","schedule":{"kind":"record","path":["publishedOn"]},"on":"Post","where":{"status":"draft"},"run":"publish"}, app.timeZone])],
+]);
+
+/** A completed recovery's clock time, kept beside its ordinary runs for the next scheduled check. */
+const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
+function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
+  const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
+  }).run();
+}
+
+function skipAfterRecovery(run: Due, model: string | undefined, scheduled: Scheduled): boolean {
+  const marker = at(recoveryOf(run));
+  const ended = lt(runs.ranAt, new Date(scheduled.at));
+  if (!db.select({ id: runs.id }).from(runs).where(and(marker, ended)).get()) return false;
+  const previousClockTime = scheduled.previous?.();
+  return db.transaction((tx) => {
+    // Take the marker once, and record a skipped run in that same transaction.
+    const madeUp = tx.delete(runs).where(and(marker, ended)).returning({ at: runs.ranAt, outcome: runs.outcome }).get();
+    if (!madeUp) return false;
+    const [due, rule] = madeUp.outcome.split("\\n");
+    if (rule !== (RULES.get(run.timer) ?? "")) return false;
+    const previous = previousClockTime ?? Number(due);
+    if (!tooSoonAfterRecovery(previous, madeUp.at.getTime(), scheduled.at)) return false;
+    if (tx.insert(runs).values({ ...run, outcome: "skipped", ranAt: scheduled.now }).onConflictDoNothing().run().changes === 0)
+      return false;
+    audit(tx, as(run.timer), {
+      action: "timer skipped",
+      model,
+      record: run.record || undefined,
+      details: { due: run.due, reason: "too soon after making up a missed run" },
+    });
+    return true;
+  });
+}
+
 
 /** morning: on its clock, raises its event, its list mails going out. */
 const morningTimer: ClockTimer = {
   clock: {"every":"day","at":"06:30"},
-  async run(due) {
-    await attempt({ timer: "morning", record: 0, due }, undefined, async (owned) => {
+  async run(due, scheduled) {
+    const outcome = await attempt({ timer: "morning", record: 0, due }, undefined, async (owned) => {
       const mail_todaysBookings_at = new Map(db.select({ id: schema.sessions.id, at: schema.sessions.startsAt }).from(schema.sessions).where(inRange(schema.sessions.startsAt, withinRange(due.slice(0, 10), "today"), "instant", 1, app.timeZone)).all().map((r) => [r.id, r.at]));
       const mail_todaysBookings = (await bookingData.list(as("morning"), inArray(schema.bookings.sessionId, [...mail_todaysBookings_at.keys()]))).sort((a, b) => earlier(mail_todaysBookings_at.get(a.sessionId as number), mail_todaysBookings_at.get(b.sessionId as number)));
       db.transaction((tx) => {
@@ -35505,34 +35584,52 @@ const morningTimer: ClockTimer = {
         listMail(tx, "todaysBookings", mail_todaysBookings, due.slice(0, 10));
       });
       return "done";
-    });
+    }, undefined, scheduled);
+    return singleRecovery(outcome, scheduled);
   },
 };
 
 /** remind: for each record whose time has come, in the window since \`from\`. */
-const remindTimer: RecordTimer = async (now, from, late) => {
-  let missed = 0;
-  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
+const remindTimer: RecordTimer = async (now, from, ordinaryFrom, actualNow, automatic = true) => {
+  const summary = emptyRecovery();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt, createdAt: schema.bookings.createdAt, updatedAt: schema.bookings.updatedAt, relatedCreatedAt: schema.sessions.createdAt, relatedUpdatedAt: schema.sessions.updatedAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(from - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return row.at.getTime() - 86400000;
   };
+  const arrivedAfter = (row: ReturnType<typeof rows>[number], due: number) =>
+    [row.createdAt, row.updatedAt, row.relatedCreatedAt, row.relatedUpdatedAt].some((time) => time && time.getTime() > due);
   for (const row of rows()) {
     if (row.at == null) continue;
     const due = dueOf(row.at);
-    if (due > now.getTime()) continue;
+    if (due <= from || due > now.getTime()) continue;
     const run = { timer: "remind", record: row.id, due: new Date(due).toISOString() };
-    if (due <= from) {
-      if (due > late && !ran(run)) missed++;
-      continue;
-    }
-    await attempt(run, "Booking", (owned) => {
+    let expired = false;
+    let arrivedLate = false;
+    let label = \`#\${row.id}\`;
+    const deadline = row.at.getTime();
+    const canTell = () => {
+      expired = timerNoticeExpired(deadline, actualNow());
+      return !expired;
+    };
+    const outcome = await attempt(run, "Booking", async (owned) => {
+      if (summary.records.length < 20) {
+        const named = await bookingData.get(as("remind"), row.id);
+        if (named) label = bookingName(named);
+      }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
+      const current = rows(row.id)[0];
+      if (current?.at != null && dueOf(current.at) === due && arrivedAfter(current, due)) {
+        arrivedLate = true;
+        return "skipped";
+      }
+      if (!canTell()) return "skipped";
+
       // Read through the action's own transaction when inside it (T2272).
       const still = (q?: Pick<typeof db, "select">) => {
         const again = rows(row.id, q)[0];
-        return again?.at != null && dueOf(again.at) === due;
+        return again?.at != null && dueOf(again.at) === due && !arrivedAfter(again, due);
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
@@ -35540,24 +35637,30 @@ const remindTimer: RecordTimer = async (now, from, late) => {
       return remindRecord(row.id, (tx) => {
         owned(tx);
         if (!still(tx)) throw new NotOurs();
-      }, owned);
-    });
+      }, owned, canTell);
+    }, undefined, automatic ? { at: due, now, ordinaryFrom, actualNow } : undefined);
+    if (!outcome) continue;
+    const madeUp = outcome === "done" && due < ordinaryFrom && !expired;
+    if (madeUp) summary.madeUp++;
+    if (expired) summary.expired++;
+    if (arrivedLate) summary.arrivedLate++;
+    if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
-  return missed;
+  return summary;
 };
 
-async function remindRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
+async function remindRecord(id: number, owned: Owned, _claim: Owned = owned, canTell = () => true): Promise<string> {
   db.transaction((tx) => {
     owned(tx);
     const now = tx.select().from(schema.bookings).where(eq(schema.bookings.id, id)).get();
-    if (now) outgoing(tx, as("remind"), "Booking", "timer:remind", now);
+    if (now && canTell()) outgoing(tx, as("remind"), "Booking", "timer:remind", now);
   });
   return "done";
 }
 
 /** publish: for each record whose time has come, in the window since \`from\`. */
-const publishTimer: RecordTimer = async (now, from, late) => {
-  let missed = 0;
+const publishTimer: RecordTimer = async (now, from, ordinaryFrom, actualNow, automatic = true) => {
+  const summary = emptyRecovery();
   const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.posts.id, at: schema.posts.publishedOn }).from(schema.posts).where(and(only === undefined ? undefined : eq(schema.posts.id, only), eq(schema.posts.status, "draft"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
@@ -35566,15 +35669,19 @@ const publishTimer: RecordTimer = async (now, from, late) => {
   for (const row of rows()) {
     if (row.at == null) continue;
     const due = dueOf(row.at);
-    if (due > now.getTime()) continue;
+    if (due <= from || due > now.getTime()) continue;
     const run = { timer: "publish", record: row.id, due: new Date(due).toISOString() };
-    if (due <= from) {
-      if (due > late && !ran(run)) missed++;
-      continue;
-    }
-    await attempt(run, "Post", (owned) => {
+    const expired = false;
+    const arrivedLate = false;
+    let label = \`#\${row.id}\`;
+    const outcome = await attempt(run, "Post", async (owned) => {
+      if (summary.records.length < 20 && due < ordinaryFrom) {
+        const named = await postData.get(as("publish"), row.id);
+        if (named) label = String(named.title ?? label);
+      }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
+
       // Read through the action's own transaction when inside it (T2272).
       const still = (q?: Pick<typeof db, "select">) => {
         const again = rows(row.id, q)[0];
@@ -35587,9 +35694,15 @@ const publishTimer: RecordTimer = async (now, from, late) => {
         owned(tx);
         if (!still(tx)) throw new NotOurs();
       }, owned);
-    });
+    }, undefined, automatic ? { at: due, now, ordinaryFrom, actualNow } : undefined);
+    if (!outcome) continue;
+    const madeUp = outcome === "done" && due < ordinaryFrom;
+    if (madeUp) summary.madeUp++;
+    if (expired) summary.expired++;
+    if (arrivedLate) summary.arrivedLate++;
+    if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
-  return missed;
+  return summary;
 };
 
 async function publishRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
@@ -35621,19 +35734,74 @@ const MODELS: Record<string, string> = {
   "publish": "Post",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
+function reportRecovery(name: string, recovered: Recovery): void {
+  if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+    audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
+}
+
+function addRecovery(summary: Recovery, current: Recovery): void {
+  summary.madeUp += current.madeUp;
+  summary.expired += current.expired;
+  summary.arrivedLate += current.arrivedLate;
+  summary.records.push(...current.records.slice(0, 20 - summary.records.length));
+}
+
+function clockSchedule(
+  clock: Clock,
+  due: { wall: string; at: number },
+  first: Date,
+  now: Date,
+  ordinaryFrom: number,
+  actualNow: () => number,
+): Scheduled {
+  let previous: { at: number | undefined } | undefined;
+  return {
+    at: due.at,
+    now,
+    ordinaryFrom,
+    actualNow,
+    previous: () => {
+      if (previous) return previous.at;
+      let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
+      // The repeated occurrence of a wall minute is the same scheduled run.
+      while (earlier?.wall === due.wall)
+        earlier = latestMoment(clock, first, new Date(earlier.at - 1), app.timeZone);
+      previous = { at: earlier?.at };
+      if (earlier) {
+        const firstOccurrence = instantOf(earlier.wall, app.timeZone);
+        if (wallTime(firstOccurrence, app.timeZone) === earlier.wall)
+          previous.at = firstOccurrence.getTime();
+      }
+      return previous.at;
+    },
+  };
+}
+
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -35641,9 +35809,11 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
-      const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
-      if (due) await timer.run(due);
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const since = new Date(Math.max(first, last));
+      const due = latestMoment(timer.clock, since, now, app.timeZone);
+      const summary = emptyRecovery();
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -35651,7 +35821,14 @@ export async function tick(now = clockNow()): Promise<void> {
         .from(runs)
         .where(and(eq(runs.timer, name), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, new Date(now.getTime() - STALE))))))
         .all();
-      for (const run of again) if (run.due !== due && run.due !== "seen") await timer.run(run.due);
+      for (const run of again) {
+        if (run.due === due?.wall) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
+        addRecovery(summary, await timer.run(run.due, scheduled));
+      }
+      reportRecovery(name, summary);
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -35668,7 +35845,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -35694,7 +35871,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -35706,6 +35883,45 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
+
+test("the first ordinary run after recovery is skipped only within half its gap", async () => {
+  const timer = \`timer-recovery-\${RUN}\`;
+  const prior = Date.parse("2026-01-02T18:00:00Z");
+  const next = Date.parse("2026-01-03T18:00:00Z");
+  const later = Date.parse("2026-01-04T18:00:00Z");
+  const madeUpAt = new Date("2026-01-03T17:00:00Z");
+  let calls = 0;
+  const work = async () => { calls++; return "done"; };
+  const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  expect(calls).toBe(1);
+  expect(db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(and(
+    eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
+  )).get()?.outcome).toBe("skipped");
+  await attempt(run(2, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
+  expect(calls).toBe(3);
+});
+
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -38560,6 +38776,7 @@ const forget = createServerFn({ method: "POST" })
 const resend = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -42883,6 +43100,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -43684,6 +43902,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -43794,7 +44013,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "4420d965 generated",
+  "README.md": "07c0d156 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -43810,9 +44029,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
-  "src/db/schema.ts": "f2e7165d generated",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
+  "src/db/schema.ts": "86147422 generated",
   "src/db/seed.ts": "cd2ef3d3 generated",
   "src/generated/access.test.ts": "da4e6099 generated",
   "src/generated/actions/publish.server.ts": "e73a6138 generated",
@@ -43824,7 +44043,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "f8864157 generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "91256d20 generated",
+  "src/generated/booking.server.ts": "c3f1445b generated",
   "src/generated/booking.ts": "03f23317 generated",
   "src/generated/class-type.import.server.ts": "389fb3a5 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
@@ -43866,8 +44085,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "4c904000 generated",
-  "src/generated/timers.test.ts": "b9a4b057 generated",
+  "src/generated/timers.server.ts": "3f3ba827 generated",
+  "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -43881,7 +44100,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "80e200b1 generated",
   "src/generated/users.test.ts": "191c6bb8 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -43899,7 +44118,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -43932,7 +44151,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/clock.ts": "0fb76fbc kit",
+  "src/kit/clock.ts": "f7e0fb06 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -43961,7 +44180,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "a14fa9ab kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -43977,10 +44196,11 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -43990,8 +44210,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -44006,7 +44226,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "8f01d0c9 generated",
   "src/routes/about/index.tsx": "633e56ee generated",
-  "src/routes/admin/activity.tsx": "fff22b82 generated",
+  "src/routes/admin/activity.tsx": "887ba4b2 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "6462a36b generated",
   "src/routes/admin/bookings/new.tsx": "3caaccb6 generated",
@@ -44066,7 +44286,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sessions/new.tsx": "2cd16009 generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
-  "src/routes/team/activity.tsx": "4b480688 generated",
+  "src/routes/team/activity.tsx": "be204ff8 generated",
   "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -44169,6 +44389,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -52619,6 +52840,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -53321,6 +53543,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -53390,7 +53613,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a6eeb7b7 generated",
+  "README.md": "bef5e144 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -53406,8 +53629,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "8eeb8cba generated",
   "src/db/seed.ts": "263f799f generated",
   "src/generated/access.test.ts": "b2c83203 generated",
@@ -53458,7 +53681,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "ce45fa14 generated",
   "src/generated/users.test.ts": "926064eb generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -53473,7 +53696,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
@@ -53526,7 +53749,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -53540,14 +53763,15 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -53584,7 +53808,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "b91e384f generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
-  "src/routes/team/activity.tsx": "f5835b50 generated",
+  "src/routes/team/activity.tsx": "8d5da7a0 generated",
   "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -53687,6 +53911,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -59567,6 +59792,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -60239,6 +60465,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -60307,7 +60534,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "8b0a453d generated",
+  "README.md": "ddfd6f3e generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -60323,8 +60550,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "c6424542 generated",
   "src/db/seed.ts": "fc579d34 generated",
   "src/generated/access.test.ts": "60de5c33 generated",
@@ -60362,7 +60589,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/users.server.ts": "fd82cd48 generated",
   "src/generated/users.test.ts": "ef373789 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -60375,7 +60602,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -60426,7 +60653,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "a14fa9ab kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -60439,18 +60666,19 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -60486,7 +60714,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/services/index.tsx": "5d3e5c5c generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
-  "src/routes/team/activity.tsx": "35c2ed5b generated",
+  "src/routes/team/activity.tsx": "cc90ec21 generated",
   "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -60589,6 +60817,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -60945,7 +61174,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -63678,7 +63907,7 @@ export const customerData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<CustomerSettable>>(viewer: Viewer | null, given: V, current: typeof schema.customers.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<CustomerSettable>, current: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
     return (!!viewer && (!!viewer.system || customerAccess.write.roles.includes(viewer.role))) ? { ...given, accountManagerId: given.accountManagerId === undefined ? current.accountManagerId : given.accountManagerId } : { ...given, accountManagerId: current.accountManagerId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -67474,7 +67703,7 @@ export const ROLE_LABELS: Record<string, string> = { admin: "Admin", sales: "Sal
 
 exports[`../../../examples/crm/smithable.yml > file list and generated code > src/generated/timers.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { Conflict, type Viewer } from "#/kit/access";
@@ -67482,9 +67711,9 @@ import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
 import { outsideTrace } from "#/kit/trace.server";
-import { latestDue, type Clock } from "#/kit/clock";
+import { latestMoment, tooSoonAfterRecovery, type Clock } from "#/kit/clock";
 import { inRange } from "#/kit/filter";
-import { earlier, wallTime, withinRange } from "#/kit/zoned";
+import { earlier, instantOf, wallTime, withinRange } from "#/kit/zoned";
 import { app } from "./app";
 import { followUpData } from "./follow-up.server";
 import { listMail } from "./outgoing.server";
@@ -67503,14 +67732,23 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
-type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
+type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
+
+const emptyRecovery = (): Recovery => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] });
+const isRecovery = (scheduled?: Scheduled): scheduled is Scheduled =>
+  scheduled != null && scheduled.at < scheduled.ordinaryFrom;
+function singleRecovery(outcome: string | undefined, scheduled?: Scheduled): Recovery {
+  return { ...emptyRecovery(), madeUp: Number(outcome === "done" && isRecovery(scheduled)) };
+}
+
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -67572,7 +67810,8 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
-type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
@@ -67581,7 +67820,8 @@ type Once = (action: () => Promise<unknown>) => Promise<void>;
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
  * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
  */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE, scheduled?: Scheduled) {
+  if (scheduled && skipAfterRecovery(run, model, scheduled)) return;
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -67606,8 +67846,17 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    const finished = db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
+      if (outcome === "done" && isRecovery(scheduled))
+        rememberRecovery(tx, run, scheduled);
+      return true;
+    });
+    if (!finished) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -67650,26 +67899,76 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = sighting(timer);
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
 }
+const RULES = new Map<string, string>([
+  ["mondaySummary", JSON.stringify([{"name":"mondaySummary","schedule":{"kind":"every","every":"monday","at":"08:00"}}, app.timeZone])],
+]);
+
+/** A completed recovery's clock time, kept beside its ordinary runs for the next scheduled check. */
+const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
+function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
+  const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
+  }).run();
+}
+
+function skipAfterRecovery(run: Due, model: string | undefined, scheduled: Scheduled): boolean {
+  const marker = at(recoveryOf(run));
+  const ended = lt(runs.ranAt, new Date(scheduled.at));
+  if (!db.select({ id: runs.id }).from(runs).where(and(marker, ended)).get()) return false;
+  const previousClockTime = scheduled.previous?.();
+  return db.transaction((tx) => {
+    // Take the marker once, and record a skipped run in that same transaction.
+    const madeUp = tx.delete(runs).where(and(marker, ended)).returning({ at: runs.ranAt, outcome: runs.outcome }).get();
+    if (!madeUp) return false;
+    const [due, rule] = madeUp.outcome.split("\\n");
+    if (rule !== (RULES.get(run.timer) ?? "")) return false;
+    const previous = previousClockTime ?? Number(due);
+    if (!tooSoonAfterRecovery(previous, madeUp.at.getTime(), scheduled.at)) return false;
+    if (tx.insert(runs).values({ ...run, outcome: "skipped", ranAt: scheduled.now }).onConflictDoNothing().run().changes === 0)
+      return false;
+    audit(tx, as(run.timer), {
+      action: "timer skipped",
+      model,
+      record: run.record || undefined,
+      details: { due: run.due, reason: "too soon after making up a missed run" },
+    });
+    return true;
+  });
+}
+
 
 /** mondaySummary: on its clock, raises its event, its list mails going out. */
 const mondaySummaryTimer: ClockTimer = {
   clock: {"every":"monday","at":"08:00"},
-  async run(due) {
-    await attempt({ timer: "mondaySummary", record: 0, due }, undefined, async (owned) => {
+  async run(due, scheduled) {
+    const outcome = await attempt({ timer: "mondaySummary", record: 0, due }, undefined, async (owned) => {
       const mail_followUpsThisWeek = (await followUpData.list(as("mondaySummary"), inRange(schema.followUps.dueOn, withinRange(due.slice(0, 10), {"amount":1,"unit":"week"}), "date", 1, app.timeZone))).sort((a, b) => earlier(a.dueOn, b.dueOn));
       db.transaction((tx) => {
         owned(tx);
         listMail(tx, "followUpsThisWeek", mail_followUpsThisWeek, due.slice(0, 10));
       });
       return "done";
-    });
+    }, undefined, scheduled);
+    return singleRecovery(outcome, scheduled);
   },
 };
 
@@ -67682,19 +67981,74 @@ const CLOCK_TIMERS: Record<string, ClockTimer> = {
 const MODELS: Record<string, string> = {
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
+function reportRecovery(name: string, recovered: Recovery): void {
+  if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+    audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
+}
+
+function addRecovery(summary: Recovery, current: Recovery): void {
+  summary.madeUp += current.madeUp;
+  summary.expired += current.expired;
+  summary.arrivedLate += current.arrivedLate;
+  summary.records.push(...current.records.slice(0, 20 - summary.records.length));
+}
+
+function clockSchedule(
+  clock: Clock,
+  due: { wall: string; at: number },
+  first: Date,
+  now: Date,
+  ordinaryFrom: number,
+  actualNow: () => number,
+): Scheduled {
+  let previous: { at: number | undefined } | undefined;
+  return {
+    at: due.at,
+    now,
+    ordinaryFrom,
+    actualNow,
+    previous: () => {
+      if (previous) return previous.at;
+      let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
+      // The repeated occurrence of a wall minute is the same scheduled run.
+      while (earlier?.wall === due.wall)
+        earlier = latestMoment(clock, first, new Date(earlier.at - 1), app.timeZone);
+      previous = { at: earlier?.at };
+      if (earlier) {
+        const firstOccurrence = instantOf(earlier.wall, app.timeZone);
+        if (wallTime(firstOccurrence, app.timeZone) === earlier.wall)
+          previous.at = firstOccurrence.getTime();
+      }
+      return previous.at;
+    },
+  };
+}
+
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -67702,9 +68056,11 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
-      const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
-      if (due) await timer.run(due);
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const since = new Date(Math.max(first, last));
+      const due = latestMoment(timer.clock, since, now, app.timeZone);
+      const summary = emptyRecovery();
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -67712,7 +68068,14 @@ export async function tick(now = clockNow()): Promise<void> {
         .from(runs)
         .where(and(eq(runs.timer, name), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, new Date(now.getTime() - STALE))))))
         .all();
-      for (const run of again) if (run.due !== due && run.due !== "seen") await timer.run(run.due);
+      for (const run of again) {
+        if (run.due === due?.wall) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
+        addRecovery(summary, await timer.run(run.due, scheduled));
+      }
+      reportRecovery(name, summary);
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -67729,7 +68092,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -67755,7 +68118,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -67767,6 +68130,45 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
+
+test("the first ordinary run after recovery is skipped only within half its gap", async () => {
+  const timer = \`timer-recovery-\${RUN}\`;
+  const prior = Date.parse("2026-01-02T18:00:00Z");
+  const next = Date.parse("2026-01-03T18:00:00Z");
+  const later = Date.parse("2026-01-04T18:00:00Z");
+  const madeUpAt = new Date("2026-01-03T17:00:00Z");
+  let calls = 0;
+  const work = async () => { calls++; return "done"; };
+  const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  expect(calls).toBe(1);
+  expect(db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(and(
+    eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
+  )).get()?.outcome).toBe("skipped");
+  await attempt(run(2, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
+  expect(calls).toBe(3);
+});
+
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -71434,6 +71836,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -72233,6 +72636,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -72307,7 +72711,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "e02f478e generated",
+  "README.md": "6965e377 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -72325,9 +72729,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/queries/quiet-customers.ts": "d30f84d5 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
-  "src/db/schema.ts": "fe1ae7c9 generated",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
+  "src/db/schema.ts": "b96a4f00 generated",
   "src/db/seed.ts": "fb8dddd9 generated",
   "src/generated/access.test.ts": "01f38674 generated",
   "src/generated/actions/merge-customers.server.ts": "ed719e49 generated",
@@ -72343,7 +72747,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "43419307 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "3f99b501 generated",
+  "src/generated/customer.server.ts": "a2e8ae3f generated",
   "src/generated/customer.ts": "0bbf280d generated",
   "src/generated/dev-door.server.ts": "72e51e44 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
@@ -72366,8 +72770,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "961da72d generated",
-  "src/generated/timers.test.ts": "b9a4b057 generated",
+  "src/generated/timers.server.ts": "8c703a15 generated",
+  "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/trash.server.ts": "c9f0567e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/customer.server.ts": "15a9bba9 generated",
@@ -72378,7 +72782,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/users.server.ts": "d73875c5 generated",
   "src/generated/users.test.ts": "c9a2695d generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -72393,7 +72797,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -72424,7 +72828,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/clock.ts": "0fb76fbc kit",
+  "src/kit/clock.ts": "f7e0fb06 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -72452,7 +72856,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -72465,10 +72869,11 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -72478,8 +72883,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -72517,7 +72922,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/privacy/index.tsx": "626454a9 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "4e726947 generated",
-  "src/routes/team/activity.tsx": "93e8d99b generated",
+  "src/routes/team/activity.tsx": "eed1baeb generated",
   "src/routes/team/index.tsx": "6c6d8142 generated",
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
@@ -72615,6 +73020,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -72980,7 +73386,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -80552,7 +80958,7 @@ export const site: LandingSite = {
 
 exports[`../../../examples/invoicing/smithable.yml > file list and generated code > src/generated/timers.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { Conflict, type Viewer } from "#/kit/access";
@@ -80560,7 +80966,7 @@ import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
 import { outsideTrace } from "#/kit/trace.server";
-import { latestDue, type Clock } from "#/kit/clock";
+import { latestMoment, tooSoonAfterRecovery, type Clock } from "#/kit/clock";
 import { instantOf, wallTime } from "#/kit/zoned";
 import { markOverdue_fits } from "./actions/mark-overdue";
 import { runMarkOverdue as markOverdue_run } from "./actions/mark-overdue.server";
@@ -80581,15 +80987,20 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
-type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
+type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
+
+const emptyRecovery = (): Recovery => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] });
+const isRecovery = (scheduled?: Scheduled): scheduled is Scheduled =>
+  scheduled != null && scheduled.at < scheduled.ordinaryFrom;
+
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).get() !== undefined;
-
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -80651,7 +81062,8 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
-type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
@@ -80660,7 +81072,8 @@ type Once = (action: () => Promise<unknown>) => Promise<void>;
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
  * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
  */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE, scheduled?: Scheduled) {
+  if (scheduled && skipAfterRecovery(run, model, scheduled)) return;
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -80685,8 +81098,17 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    const finished = db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
+      if (outcome === "done" && isRecovery(scheduled))
+        rememberRecovery(tx, run, scheduled);
+      return true;
+    });
+    if (!finished) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -80729,17 +81151,66 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = sighting(timer);
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
+}
+const RULES = new Map<string, string>([
+  ["markOverdue", JSON.stringify([{"name":"markOverdue","schedule":{"kind":"record","path":["dueOn"],"offset":{"amount":7,"unit":"day","direction":"after"}},"on":"Invoice","where":{"status":"sent"},"run":"markOverdue"}, app.timeZone])],
+]);
+
+/** A completed recovery's clock time, kept beside its ordinary runs for the next scheduled check. */
+const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
+function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
+  const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
+  }).run();
 }
 
+function skipAfterRecovery(run: Due, model: string | undefined, scheduled: Scheduled): boolean {
+  const marker = at(recoveryOf(run));
+  const ended = lt(runs.ranAt, new Date(scheduled.at));
+  if (!db.select({ id: runs.id }).from(runs).where(and(marker, ended)).get()) return false;
+  const previousClockTime = scheduled.previous?.();
+  return db.transaction((tx) => {
+    // Take the marker once, and record a skipped run in that same transaction.
+    const madeUp = tx.delete(runs).where(and(marker, ended)).returning({ at: runs.ranAt, outcome: runs.outcome }).get();
+    if (!madeUp) return false;
+    const [due, rule] = madeUp.outcome.split("\\n");
+    if (rule !== (RULES.get(run.timer) ?? "")) return false;
+    const previous = previousClockTime ?? Number(due);
+    if (!tooSoonAfterRecovery(previous, madeUp.at.getTime(), scheduled.at)) return false;
+    if (tx.insert(runs).values({ ...run, outcome: "skipped", ranAt: scheduled.now }).onConflictDoNothing().run().changes === 0)
+      return false;
+    audit(tx, as(run.timer), {
+      action: "timer skipped",
+      model,
+      record: run.record || undefined,
+      details: { due: run.due, reason: "too soon after making up a missed run" },
+    });
+    return true;
+  });
+}
+
+
 /** markOverdue: for each record whose time has come, in the window since \`from\`. */
-const markOverdueTimer: RecordTimer = async (now, from, late) => {
-  let missed = 0;
+const markOverdueTimer: RecordTimer = async (now, from, ordinaryFrom, actualNow, automatic = true) => {
+  const summary = emptyRecovery();
   const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.invoices.id, at: schema.invoices.dueOn }).from(schema.invoices).where(and(only === undefined ? undefined : eq(schema.invoices.id, only), eq(schema.invoices.status, "sent"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
@@ -80748,15 +81219,19 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
   for (const row of rows()) {
     if (row.at == null) continue;
     const due = dueOf(row.at);
-    if (due > now.getTime()) continue;
+    if (due <= from || due > now.getTime()) continue;
     const run = { timer: "markOverdue", record: row.id, due: new Date(due).toISOString() };
-    if (due <= from) {
-      if (due > late && !ran(run)) missed++;
-      continue;
-    }
-    await attempt(run, "Invoice", (owned) => {
+    const expired = false;
+    const arrivedLate = false;
+    let label = \`#\${row.id}\`;
+    const outcome = await attempt(run, "Invoice", async (owned) => {
+      if (summary.records.length < 20 && due < ordinaryFrom) {
+        const named = await invoiceData.get(as("markOverdue"), row.id);
+        if (named) label = String(named.number ?? label);
+      }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
+
       // Read through the action's own transaction when inside it (T2272).
       const still = (q?: Pick<typeof db, "select">) => {
         const again = rows(row.id, q)[0];
@@ -80769,9 +81244,15 @@ const markOverdueTimer: RecordTimer = async (now, from, late) => {
         owned(tx);
         if (!still(tx)) throw new NotOurs();
       }, owned);
-    });
+    }, undefined, automatic ? { at: due, now, ordinaryFrom, actualNow } : undefined);
+    if (!outcome) continue;
+    const madeUp = outcome === "done" && due < ordinaryFrom;
+    if (madeUp) summary.madeUp++;
+    if (expired) summary.expired++;
+    if (arrivedLate) summary.arrivedLate++;
+    if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
-  return missed;
+  return summary;
 };
 
 async function markOverdueRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
@@ -80800,19 +81281,74 @@ const MODELS: Record<string, string> = {
   "markOverdue": "Invoice",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
+function reportRecovery(name: string, recovered: Recovery): void {
+  if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+    audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
+}
+
+function addRecovery(summary: Recovery, current: Recovery): void {
+  summary.madeUp += current.madeUp;
+  summary.expired += current.expired;
+  summary.arrivedLate += current.arrivedLate;
+  summary.records.push(...current.records.slice(0, 20 - summary.records.length));
+}
+
+function clockSchedule(
+  clock: Clock,
+  due: { wall: string; at: number },
+  first: Date,
+  now: Date,
+  ordinaryFrom: number,
+  actualNow: () => number,
+): Scheduled {
+  let previous: { at: number | undefined } | undefined;
+  return {
+    at: due.at,
+    now,
+    ordinaryFrom,
+    actualNow,
+    previous: () => {
+      if (previous) return previous.at;
+      let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
+      // The repeated occurrence of a wall minute is the same scheduled run.
+      while (earlier?.wall === due.wall)
+        earlier = latestMoment(clock, first, new Date(earlier.at - 1), app.timeZone);
+      previous = { at: earlier?.at };
+      if (earlier) {
+        const firstOccurrence = instantOf(earlier.wall, app.timeZone);
+        if (wallTime(firstOccurrence, app.timeZone) === earlier.wall)
+          previous.at = firstOccurrence.getTime();
+      }
+      return previous.at;
+    },
+  };
+}
+
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -80820,9 +81356,11 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
-      const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
-      if (due) await timer.run(due);
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const since = new Date(Math.max(first, last));
+      const due = latestMoment(timer.clock, since, now, app.timeZone);
+      const summary = emptyRecovery();
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -80830,7 +81368,14 @@ export async function tick(now = clockNow()): Promise<void> {
         .from(runs)
         .where(and(eq(runs.timer, name), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, new Date(now.getTime() - STALE))))))
         .all();
-      for (const run of again) if (run.due !== due && run.due !== "seen") await timer.run(run.due);
+      for (const run of again) {
+        if (run.due === due?.wall) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
+        addRecovery(summary, await timer.run(run.due, scheduled));
+      }
+      reportRecovery(name, summary);
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -80847,7 +81392,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -80873,7 +81418,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -80885,6 +81430,45 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
+
+test("the first ordinary run after recovery is skipped only within half its gap", async () => {
+  const timer = \`timer-recovery-\${RUN}\`;
+  const prior = Date.parse("2026-01-02T18:00:00Z");
+  const next = Date.parse("2026-01-03T18:00:00Z");
+  const later = Date.parse("2026-01-04T18:00:00Z");
+  const madeUpAt = new Date("2026-01-03T17:00:00Z");
+  let calls = 0;
+  const work = async () => { calls++; return "done"; };
+  const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  expect(calls).toBe(1);
+  expect(db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(and(
+    eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
+  )).get()?.outcome).toBe("skipped");
+  await attempt(run(2, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
+  expect(calls).toBe(3);
+});
+
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -84499,6 +85083,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -84571,7 +85156,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "f0a0b4ab generated",
+  "README.md": "5c2b5a20 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -84587,9 +85172,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
-  "src/db/schema.ts": "bdee32e3 generated",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
+  "src/db/schema.ts": "a85b5622 generated",
   "src/db/seed.ts": "460fe8e6 generated",
   "src/generated/access.test.ts": "e72aad86 generated",
   "src/generated/actions/duplicate.server.ts": "0c7654d7 generated",
@@ -84636,8 +85221,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "eab5c21e generated",
-  "src/generated/timers.test.ts": "b9a4b057 generated",
+  "src/generated/timers.server.ts": "72685d2d generated",
+  "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -84646,7 +85231,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -84663,7 +85248,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -84694,7 +85279,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/clock.ts": "0fb76fbc kit",
+  "src/kit/clock.ts": "f7e0fb06 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -84723,7 +85308,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -84737,10 +85322,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -84750,8 +85336,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -84893,6 +85479,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -96997,6 +97584,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -97787,6 +98375,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -97861,7 +98450,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "457dc9dc generated",
+  "README.md": "44261d39 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -97879,8 +98468,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "2f6a9349 generated",
   "src/db/seed.ts": "e22ae765 generated",
   "src/generated/access.test.ts": "61e49920 generated",
@@ -97952,7 +98541,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "54c7e96c generated",
   "src/generated/users.test.ts": "5b1ef4d5 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -97965,7 +98554,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -98019,7 +98608,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "a14fa9ab kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -98028,7 +98617,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-browser.test.ts": "7b43fe8f kit",
   "src/kit/push-browser.ts": "87ee5e9e kit",
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
-  "src/kit/push.server.ts": "272a9ea1 kit",
+  "src/kit/push.server.ts": "e9419434 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "9d892611 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
@@ -98037,18 +98626,19 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -98089,7 +98679,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/stops/$id.tsx": "68c60616 generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
-  "src/routes/team/activity.tsx": "7d4c6419 generated",
+  "src/routes/team/activity.tsx": "b26d3ca9 generated",
   "src/routes/team/index.tsx": "4acad767 generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
@@ -98187,6 +98777,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -104100,7 +104691,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "a4d2dc42 generated",
+  "README.md": "db90f393 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -104116,8 +104707,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "9107ffae generated",
   "src/db/seed.ts": "c3d62db3 generated",
   "src/generated/access.test.ts": "cff2a74e generated",
@@ -104145,7 +104736,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -104161,7 +104752,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -104243,8 +104834,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -104384,6 +104975,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -111737,6 +112329,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -112427,6 +113020,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -112494,7 +113088,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "667d490f generated",
+  "README.md": "bf114e2c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -112510,8 +113104,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "21d3a928 generated",
   "src/db/seed.ts": "4984c031 generated",
   "src/generated/access.test.ts": "4e47cf52 generated",
@@ -112558,7 +113152,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "269468a2 generated",
   "src/generated/users.test.ts": "3b58d4b7 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -112573,7 +113167,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -112627,7 +113221,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "a14fa9ab kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -112640,18 +113234,19 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -112686,7 +113281,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "b91e384f generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
-  "src/routes/team/activity.tsx": "cd9b615a generated",
+  "src/routes/team/activity.tsx": "4e5f44ac generated",
   "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -112769,6 +113364,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -113993,7 +114589,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c72abdde generated",
+  "README.md": "7cbc13a7 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "088790f5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -114009,8 +114605,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/sections/ReleasePlan.tsx": "960fdbe5 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
   "src/generated/app.ts": "2caf5e98 generated",
@@ -114021,7 +114617,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "6455d46a generated",
   "src/generated/site.ts": "58b54dbf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -114032,7 +114628,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
   "src/kit/ModelTable.tsx": "ecf4d434 kit",
@@ -114088,8 +114684,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
   "src/looks.css": "2bf83922 generated",
@@ -114201,6 +114797,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -118842,7 +119439,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "92baba44 generated",
+  "README.md": "0469eff1 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -118858,8 +119455,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "fd74dcf2 generated",
   "src/db/seed.ts": "979701a0 generated",
   "src/generated/access.test.ts": "e9328548 generated",
@@ -118886,7 +119483,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -118901,7 +119498,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
@@ -118979,8 +119576,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -119112,6 +119709,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -126628,6 +127226,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -127448,7 +128047,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "cd0acb7f generated",
+  "README.md": "8af0f97c generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -127467,8 +128066,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/custom/sections/ServiceMenu.tsx": "4c3329cb custom",
   "src/custom/sections/VisitToday.tsx": "0e7c5b05 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
   "src/generated/access.test.ts": "3fb4d26e generated",
@@ -127511,7 +128110,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.server.ts": "7f0da8f4 generated",
   "src/generated/venue.ts": "8df1923a generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -127523,7 +128122,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "5bba7cb5 kit",
@@ -127586,8 +128185,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -127621,7 +128220,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "4029a925 generated",
-  "src/routes/team/activity.tsx": "9d5d748d generated",
+  "src/routes/team/activity.tsx": "37357e67 generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
@@ -127725,6 +128324,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -128096,7 +128696,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -138350,7 +138950,7 @@ export const site: LandingSite = {
 
 exports[`../../../examples/status/smithable.yml > file list and generated code > src/generated/timers.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { Conflict, type Viewer } from "#/kit/access";
@@ -138358,9 +138958,9 @@ import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
 import { outsideTrace } from "#/kit/trace.server";
-import { latestDue, type Clock } from "#/kit/clock";
+import { latestMoment, tooSoonAfterRecovery, type Clock } from "#/kit/clock";
 import { inRange } from "#/kit/filter";
-import { earlier, wallTime, withinRange } from "#/kit/zoned";
+import { earlier, instantOf, wallTime, withinRange } from "#/kit/zoned";
 import { app } from "./app";
 import { incidentData } from "./incident.server";
 import { listMail } from "./outgoing.server";
@@ -138379,14 +138979,23 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
-type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
+type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
+
+const emptyRecovery = (): Recovery => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] });
+const isRecovery = (scheduled?: Scheduled): scheduled is Scheduled =>
+  scheduled != null && scheduled.at < scheduled.ordinaryFrom;
+function singleRecovery(outcome: string | undefined, scheduled?: Scheduled): Recovery {
+  return { ...emptyRecovery(), madeUp: Number(outcome === "done" && isRecovery(scheduled)) };
+}
+
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -138448,7 +139057,8 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
-type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
@@ -138457,7 +139067,8 @@ type Once = (action: () => Promise<unknown>) => Promise<void>;
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
  * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
  */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE, scheduled?: Scheduled) {
+  if (scheduled && skipAfterRecovery(run, model, scheduled)) return;
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -138482,8 +139093,17 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    const finished = db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
+      if (outcome === "done" && isRecovery(scheduled))
+        rememberRecovery(tx, run, scheduled);
+      return true;
+    });
+    if (!finished) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -138526,26 +139146,76 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = sighting(timer);
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
 }
+const RULES = new Map<string, string>([
+  ["openIncidents", JSON.stringify([{"name":"openIncidents","schedule":{"kind":"cron","cron":"0 8,16 * * *"}}, app.timeZone])],
+]);
+
+/** A completed recovery's clock time, kept beside its ordinary runs for the next scheduled check. */
+const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
+function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
+  const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
+  }).run();
+}
+
+function skipAfterRecovery(run: Due, model: string | undefined, scheduled: Scheduled): boolean {
+  const marker = at(recoveryOf(run));
+  const ended = lt(runs.ranAt, new Date(scheduled.at));
+  if (!db.select({ id: runs.id }).from(runs).where(and(marker, ended)).get()) return false;
+  const previousClockTime = scheduled.previous?.();
+  return db.transaction((tx) => {
+    // Take the marker once, and record a skipped run in that same transaction.
+    const madeUp = tx.delete(runs).where(and(marker, ended)).returning({ at: runs.ranAt, outcome: runs.outcome }).get();
+    if (!madeUp) return false;
+    const [due, rule] = madeUp.outcome.split("\\n");
+    if (rule !== (RULES.get(run.timer) ?? "")) return false;
+    const previous = previousClockTime ?? Number(due);
+    if (!tooSoonAfterRecovery(previous, madeUp.at.getTime(), scheduled.at)) return false;
+    if (tx.insert(runs).values({ ...run, outcome: "skipped", ranAt: scheduled.now }).onConflictDoNothing().run().changes === 0)
+      return false;
+    audit(tx, as(run.timer), {
+      action: "timer skipped",
+      model,
+      record: run.record || undefined,
+      details: { due: run.due, reason: "too soon after making up a missed run" },
+    });
+    return true;
+  });
+}
+
 
 /** openIncidents: on its clock, raises its event, its list mails going out. */
 const openIncidentsTimer: ClockTimer = {
   clock: {"cron":"0 8,16 * * *"},
-  async run(due) {
-    await attempt({ timer: "openIncidents", record: 0, due }, undefined, async (owned) => {
+  async run(due, scheduled) {
+    const outcome = await attempt({ timer: "openIncidents", record: 0, due }, undefined, async (owned) => {
       const mail_stillOpen = (await incidentData.list(as("openIncidents"), inRange(schema.incidents.detectedAt, withinRange(due.slice(0, 10), {"amount":1,"unit":"day"}), "instant", 1, app.timeZone))).sort((a, b) => earlier(a.detectedAt, b.detectedAt));
       db.transaction((tx) => {
         owned(tx);
         listMail(tx, "stillOpen", mail_stillOpen, due.slice(0, 10));
       });
       return "done";
-    });
+    }, undefined, scheduled);
+    return singleRecovery(outcome, scheduled);
   },
 };
 
@@ -138558,19 +139228,74 @@ const CLOCK_TIMERS: Record<string, ClockTimer> = {
 const MODELS: Record<string, string> = {
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
+function reportRecovery(name: string, recovered: Recovery): void {
+  if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+    audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
+}
+
+function addRecovery(summary: Recovery, current: Recovery): void {
+  summary.madeUp += current.madeUp;
+  summary.expired += current.expired;
+  summary.arrivedLate += current.arrivedLate;
+  summary.records.push(...current.records.slice(0, 20 - summary.records.length));
+}
+
+function clockSchedule(
+  clock: Clock,
+  due: { wall: string; at: number },
+  first: Date,
+  now: Date,
+  ordinaryFrom: number,
+  actualNow: () => number,
+): Scheduled {
+  let previous: { at: number | undefined } | undefined;
+  return {
+    at: due.at,
+    now,
+    ordinaryFrom,
+    actualNow,
+    previous: () => {
+      if (previous) return previous.at;
+      let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
+      // The repeated occurrence of a wall minute is the same scheduled run.
+      while (earlier?.wall === due.wall)
+        earlier = latestMoment(clock, first, new Date(earlier.at - 1), app.timeZone);
+      previous = { at: earlier?.at };
+      if (earlier) {
+        const firstOccurrence = instantOf(earlier.wall, app.timeZone);
+        if (wallTime(firstOccurrence, app.timeZone) === earlier.wall)
+          previous.at = firstOccurrence.getTime();
+      }
+      return previous.at;
+    },
+  };
+}
+
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -138578,9 +139303,11 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
-      const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
-      if (due) await timer.run(due);
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const since = new Date(Math.max(first, last));
+      const due = latestMoment(timer.clock, since, now, app.timeZone);
+      const summary = emptyRecovery();
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -138588,7 +139315,14 @@ export async function tick(now = clockNow()): Promise<void> {
         .from(runs)
         .where(and(eq(runs.timer, name), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, new Date(now.getTime() - STALE))))))
         .all();
-      for (const run of again) if (run.due !== due && run.due !== "seen") await timer.run(run.due);
+      for (const run of again) {
+        if (run.due === due?.wall) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
+        addRecovery(summary, await timer.run(run.due, scheduled));
+      }
+      reportRecovery(name, summary);
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -138605,7 +139339,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -138631,7 +139365,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -138643,6 +139377,45 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
+
+test("the first ordinary run after recovery is skipped only within half its gap", async () => {
+  const timer = \`timer-recovery-\${RUN}\`;
+  const prior = Date.parse("2026-01-02T18:00:00Z");
+  const next = Date.parse("2026-01-03T18:00:00Z");
+  const later = Date.parse("2026-01-04T18:00:00Z");
+  const madeUpAt = new Date("2026-01-03T17:00:00Z");
+  let calls = 0;
+  const work = async () => { calls++; return "done"; };
+  const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  expect(calls).toBe(1);
+  expect(db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(and(
+    eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
+  )).get()?.outcome).toBe("skipped");
+  await attempt(run(2, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
+  expect(calls).toBe(3);
+});
+
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -143069,6 +143842,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -144098,6 +144872,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -144184,7 +144959,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3ff65651 generated",
+  "README.md": "e24928ba generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -144201,9 +144976,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
-  "src/db/schema.ts": "a4d0b81f generated",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
+  "src/db/schema.ts": "ad9a6224 generated",
   "src/db/seed.ts": "5ed3d956 generated",
   "src/generated/access.test.ts": "f26f2a71 generated",
   "src/generated/actions/identified.server.ts": "f836a6f9 generated",
@@ -144249,8 +145024,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "b83eaa54 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "d5e668fd generated",
-  "src/generated/timers.server.ts": "0adcff3d generated",
-  "src/generated/timers.test.ts": "b9a4b057 generated",
+  "src/generated/timers.server.ts": "3914679d generated",
+  "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/component.server.ts": "e674546a generated",
   "src/generated/use/incident-update.server.ts": "7e0f02f4 generated",
@@ -144260,7 +145035,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/users.server.ts": "5b2b201c generated",
   "src/generated/users.test.ts": "2d41d4a7 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -144276,7 +145051,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
@@ -144309,7 +145084,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/clock.ts": "0fb76fbc kit",
+  "src/kit/clock.ts": "f7e0fb06 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -144338,7 +145113,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -144351,10 +145126,11 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -144363,8 +145139,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -144413,7 +145189,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/robots[.]txt.ts": "d8aaee69 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "b7bd55db generated",
-  "src/routes/team/activity.tsx": "7e6ef95f generated",
+  "src/routes/team/activity.tsx": "fa5d002d generated",
   "src/routes/team/index.tsx": "152b4c8e generated",
   "src/routes/updates/$id.tsx": "b0c9361f generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
@@ -144519,6 +145295,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -152844,6 +153621,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -153523,6 +154301,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -153590,7 +154369,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3e873eb7 generated",
+  "README.md": "379f9644 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -153606,8 +154385,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
   "src/db/schema.ts": "36410e26 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "39c01f70 generated",
@@ -153651,7 +154430,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "b46cd4a2 generated",
   "src/generated/users.test.ts": "2f2533fd generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -153666,7 +154445,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
@@ -153723,7 +154502,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "aec300d8 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -153737,10 +154516,11 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -153750,8 +154530,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -153783,7 +154563,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "db5268d4 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e20d50fd generated",
-  "src/routes/team/activity.tsx": "39cef141 generated",
+  "src/routes/team/activity.tsx": "a3986e31 generated",
   "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "73e0bde0 kit",
@@ -153888,6 +154668,7 @@ Records, as the person asking may read and change them:
 
 - \`#/generated/use/<model>.server\`: \`<records>\`, \`<Model>Record\`, \`<Model>Values\`, \`<Model>Where\`, \`<Model>Sort\`
 - \`#/generated/use/together.server\`: \`together\`, \`Use\`, \`Claim\`
+- \`#/kit/timer-work.server\` (in an app with a clock timer that runs a custom action): \`step\`
 
 Who is asking, and where:
 
@@ -154355,7 +155136,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** A run's outcome, or the timer rule on its first-sighting row. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -176384,7 +177165,7 @@ export const repairData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<RepairSettable>>(viewer: Viewer | null, given: V, current: typeof schema.repairs.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<RepairSettable>, current: typeof schema.repairs.$inferSelect): Partial<RepairSettable> {
     return { ...given, memberEmail: given.memberEmail === undefined || !chooses(viewer) ? current.memberEmail : ownerFor(viewer, given.memberEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -179914,9 +180695,11 @@ import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
 import { outsideTrace } from "#/kit/trace.server";
-import { latestDue, type Clock } from "#/kit/clock";
-import { wallTime } from "#/kit/zoned";
+import { latestMoment, tooSoonAfterRecovery, type Clock } from "#/kit/clock";
+import { instantOf, timerNoticeExpired, wallTime } from "#/kit/zoned";
 import { app } from "./app";
+import { bookingName } from "./booking.name";
+import { bookingData } from "./booking.server";
 import { outgoing } from "./outgoing.server";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -179933,15 +180716,20 @@ interface Due {
   record: number;
   due: string;
 }
-/** A record timer: runs what is due after \`from\`; counts what fell due before it and after \`late\` without running. */
-type RecordTimer = (now: Date, from: number, late: number) => Promise<number>;
+type Recovery = { madeUp: number; expired: number; arrivedLate: number; records: string[] };
+/** A record timer runs from its first sighting and reports late work once per tick. */
+type RecordTimer = (now: Date, from: number, ordinaryFrom: number, actualNow: () => number, automatic?: boolean) => Promise<Recovery>;
+type Scheduled = { at: number; now: Date; ordinaryFrom: number; actualNow: () => number; previous?: () => number | undefined };
 /** A clock timer: its clock, and its run for one due time. */
-type ClockTimer = { clock: Clock; run: (due: string) => Promise<void> };
+type ClockTimer = { clock: Clock; run: (due: string, scheduled?: Scheduled) => Promise<Recovery> };
+
+const emptyRecovery = (): Recovery => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] });
+const isRecovery = (scheduled?: Scheduled): scheduled is Scheduled =>
+  scheduled != null && scheduled.at < scheduled.ordinaryFrom;
+
 
 const runs = schema.timerRuns;
 const at = (run: Due) => and(eq(runs.timer, run.timer), eq(runs.record, run.record), eq(runs.due, run.due));
-const ran = (run: Due) => db.select({ id: runs.id }).from(runs).where(at(run)).get() !== undefined;
-
 /**
  * Takes a run, by one tick only: a new one, a failed one to try again, or one left running by a
  * process that stopped (counted as a failed try). The claim's time is the attempt's own: its
@@ -180003,7 +180791,8 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
-type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
+type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
@@ -180012,7 +180801,8 @@ type Once = (action: () => Promise<unknown>) => Promise<void>;
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
  * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
  */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE, scheduled?: Scheduled) {
+  if (scheduled && skipAfterRecovery(run, model, scheduled)) return;
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -180037,8 +180827,17 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   try {
     // Part of no request, also when one started the clock.
     const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
-    if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
+    const finished = db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
+      if (outcome === "done" && isRecovery(scheduled))
+        rememberRecovery(tx, run, scheduled);
+      return true;
+    });
+    if (!finished) {
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
+      return;
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
@@ -180081,38 +180880,104 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
-/** When a timer was first seen, written then: a new timer never runs for a time before it. */
-function seen(timer: string, now: Date): number {
-  const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
-  if (row) return row.ranAt.getTime();
-  db.insert(runs).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: now }).onConflictDoNothing().run();
-  return now.getTime();
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
+/** A new or changed timer only becomes due from when the app first saw its current rule. */
+export function firstSeen(timer: string, rule: string, now: Date): number {
+  const marker = sighting(timer);
+  const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
+  if (row?.outcome === rule) return row.ranAt.getTime();
+  // A legacy sighting keeps its original date on upgrade. If another tick registered the same
+  // rule between the read and the insert, keep that tick's date too.
+  const saved = db.insert(runs).values({ ...marker, outcome: rule, ranAt: now }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome: rule, ranAt: sql\`case when \${runs.outcome} in ('seen', \${rule}) then \${runs.ranAt} else excluded.ran_at end\` },
+  }).returning({ ranAt: runs.ranAt }).get();
+  return saved.ranAt.getTime();
+}
+const RULES = new Map<string, string>([
+  ["remindBeforeClass", JSON.stringify([{"name":"remindBeforeClass","schedule":{"kind":"record","path":["session","startsAt"],"offset":{"amount":1,"unit":"day","direction":"before"}},"on":"Booking","where":{"status":"confirmed"}}, app.timeZone])],
+]);
+
+/** A completed recovery's clock time, kept beside its ordinary runs for the next scheduled check. */
+const recoveryOf = (run: Due) => ({ ...run, due: "made up" });
+function rememberRecovery(tx: TimerTx, run: Due, scheduled: Scheduled): void {
+  const outcome = \`\${scheduled.at}\\n\${RULES.get(run.timer) ?? ""}\`;
+  const ranAt = new Date(scheduled.actualNow());
+  tx.insert(runs).values({ ...recoveryOf(run), outcome, ranAt }).onConflictDoUpdate({
+    target: [runs.timer, runs.record, runs.due],
+    set: { outcome, ranAt },
+    setWhere: lte(runs.ranAt, ranAt),
+  }).run();
 }
 
+function skipAfterRecovery(run: Due, model: string | undefined, scheduled: Scheduled): boolean {
+  const marker = at(recoveryOf(run));
+  const ended = lt(runs.ranAt, new Date(scheduled.at));
+  if (!db.select({ id: runs.id }).from(runs).where(and(marker, ended)).get()) return false;
+  const previousClockTime = scheduled.previous?.();
+  return db.transaction((tx) => {
+    // Take the marker once, and record a skipped run in that same transaction.
+    const madeUp = tx.delete(runs).where(and(marker, ended)).returning({ at: runs.ranAt, outcome: runs.outcome }).get();
+    if (!madeUp) return false;
+    const [due, rule] = madeUp.outcome.split("\\n");
+    if (rule !== (RULES.get(run.timer) ?? "")) return false;
+    const previous = previousClockTime ?? Number(due);
+    if (!tooSoonAfterRecovery(previous, madeUp.at.getTime(), scheduled.at)) return false;
+    if (tx.insert(runs).values({ ...run, outcome: "skipped", ranAt: scheduled.now }).onConflictDoNothing().run().changes === 0)
+      return false;
+    audit(tx, as(run.timer), {
+      action: "timer skipped",
+      model,
+      record: run.record || undefined,
+      details: { due: run.due, reason: "too soon after making up a missed run" },
+    });
+    return true;
+  });
+}
+
+
 /** remindBeforeClass: for each record whose time has come, in the window since \`from\`. */
-const remindBeforeClassTimer: RecordTimer = async (now, from, late) => {
-  let missed = 0;
-  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(Math.min(from, late) - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all();
+const remindBeforeClassTimer: RecordTimer = async (now, from, ordinaryFrom, actualNow, automatic = true) => {
+  const summary = emptyRecovery();
+  const rows = (only?: number, q: Pick<typeof db, "select"> = db) => q.select({ id: schema.bookings.id, at: schema.sessions.startsAt, createdAt: schema.bookings.createdAt, updatedAt: schema.bookings.updatedAt, relatedCreatedAt: schema.sessions.createdAt, relatedUpdatedAt: schema.sessions.updatedAt }).from(schema.bookings).innerJoin(schema.sessions, eq(schema.bookings.sessionId, schema.sessions.id)).where(and(only === undefined ? undefined : eq(schema.bookings.id, only), gt(schema.sessions.startsAt, new Date(from - (-86400000))), lte(schema.sessions.startsAt, new Date(now.getTime() - (-86400000))), eq(schema.bookings.status, "confirmed"))).all();
   const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {
     const row = { at };
     return row.at.getTime() - 86400000;
   };
+  const arrivedAfter = (row: ReturnType<typeof rows>[number], due: number) =>
+    [row.createdAt, row.updatedAt, row.relatedCreatedAt, row.relatedUpdatedAt].some((time) => time && time.getTime() > due);
   for (const row of rows()) {
     if (row.at == null) continue;
     const due = dueOf(row.at);
-    if (due > now.getTime()) continue;
+    if (due <= from || due > now.getTime()) continue;
     const run = { timer: "remindBeforeClass", record: row.id, due: new Date(due).toISOString() };
-    if (due <= from) {
-      if (due > late && !ran(run)) missed++;
-      continue;
-    }
-    await attempt(run, "Booking", (owned) => {
+    let expired = false;
+    let arrivedLate = false;
+    let label = \`#\${row.id}\`;
+    const deadline = row.at.getTime();
+    const canTell = () => {
+      expired = timerNoticeExpired(deadline, actualNow());
+      return !expired;
+    };
+    const outcome = await attempt(run, "Booking", async (owned) => {
+      if (summary.records.length < 20) {
+        const named = await bookingData.get(as("remindBeforeClass"), row.id);
+        if (named) label = bookingName(named);
+      }
       // Read again at the claimed run: earlier runs were awaited, and a record moved or no longer
       // fitting since is skipped for this due time (T2187).
+      const current = rows(row.id)[0];
+      if (current?.at != null && dueOf(current.at) === due && arrivedAfter(current, due)) {
+        arrivedLate = true;
+        return "skipped";
+      }
+      if (!canTell()) return "skipped";
+
       // Read through the action's own transaction when inside it (T2272).
       const still = (q?: Pick<typeof db, "select">) => {
         const again = rows(row.id, q)[0];
-        return again?.at != null && dueOf(again.at) === due;
+        return again?.at != null && dueOf(again.at) === due && !arrivedAfter(again, due);
       };
       if (!still()) return Promise.resolve("skipped");
       // Inside the action's write as well: the claim still this attempt's, the record still due then (T2245).
@@ -180120,17 +180985,23 @@ const remindBeforeClassTimer: RecordTimer = async (now, from, late) => {
       return remindBeforeClassRecord(row.id, (tx) => {
         owned(tx);
         if (!still(tx)) throw new NotOurs();
-      }, owned);
-    });
+      }, owned, canTell);
+    }, undefined, automatic ? { at: due, now, ordinaryFrom, actualNow } : undefined);
+    if (!outcome) continue;
+    const madeUp = outcome === "done" && due < ordinaryFrom && !expired;
+    if (madeUp) summary.madeUp++;
+    if (expired) summary.expired++;
+    if (arrivedLate) summary.arrivedLate++;
+    if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
-  return missed;
+  return summary;
 };
 
-async function remindBeforeClassRecord(id: number, owned: Owned, _claim: Owned = owned): Promise<string> {
+async function remindBeforeClassRecord(id: number, owned: Owned, _claim: Owned = owned, canTell = () => true): Promise<string> {
   db.transaction((tx) => {
     owned(tx);
     const now = tx.select().from(schema.bookings).where(eq(schema.bookings.id, id)).get();
-    if (now) outgoing(tx, as("remindBeforeClass"), "Booking", "timer:remindBeforeClass", now);
+    if (now && canTell()) outgoing(tx, as("remindBeforeClass"), "Booking", "timer:remindBeforeClass", now);
   });
   return "done";
 }
@@ -180145,19 +181016,74 @@ const MODELS: Record<string, string> = {
   "remindBeforeClass": "Booking",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
+function reportRecovery(name: string, recovered: Recovery): void {
+  if (recovered.madeUp || recovered.expired || recovered.arrivedLate)
+    audit(db, as(name), { action: "timer caught up", model: MODELS[name], details: recovered });
+}
+
+function addRecovery(summary: Recovery, current: Recovery): void {
+  summary.madeUp += current.madeUp;
+  summary.expired += current.expired;
+  summary.arrivedLate += current.arrivedLate;
+  summary.records.push(...current.records.slice(0, 20 - summary.records.length));
+}
+
+function clockSchedule(
+  clock: Clock,
+  due: { wall: string; at: number },
+  first: Date,
+  now: Date,
+  ordinaryFrom: number,
+  actualNow: () => number,
+): Scheduled {
+  let previous: { at: number | undefined } | undefined;
+  return {
+    at: due.at,
+    now,
+    ordinaryFrom,
+    actualNow,
+    previous: () => {
+      if (previous) return previous.at;
+      let earlier = latestMoment(clock, first, new Date(due.at - 1), app.timeZone);
+      // The repeated occurrence of a wall minute is the same scheduled run.
+      while (earlier?.wall === due.wall)
+        earlier = latestMoment(clock, first, new Date(earlier.at - 1), app.timeZone);
+      previous = { at: earlier?.at };
+      if (earlier) {
+        const firstOccurrence = instantOf(earlier.wall, app.timeZone);
+        if (wallTime(firstOccurrence, app.timeZone) === earlier.wall)
+          previous.at = firstOccurrence.getTime();
+      }
+      return previous.at;
+    },
+  };
+}
+
+/** Use the same elapsed clock for every deadline in the tick, even with a supplied wall time. */
+function tickingTime(now: Date): () => number {
+  const started = performance.now();
+  return () => now.getTime() + (performance.now() - started);
+}
+
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
+  const actualNow = tickingTime(now);
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
+  const ordinaryFrom = Math.max(last, now.getTime() - 60_000);
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const first = seen(name, now);
-      // Due within the last day runs late; older is skipped, said once per tick.
-      const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
-      if (missed) audit(db, as(name), { action: "timer skipped", details: { late: missed } });
+      const first = firstSeen(name, RULES.get(name)!, now);
+      reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -180165,9 +181091,11 @@ export async function tick(now = clockNow()): Promise<void> {
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
       leftActing(name, MODELS[name]);
-      const since = Math.max(seen(name, now), last);
-      const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
-      if (due) await timer.run(due);
+      const first = firstSeen(name, RULES.get(name)!, now);
+      const since = new Date(Math.max(first, last));
+      const due = latestMoment(timer.clock, since, now, app.timeZone);
+      const summary = emptyRecovery();
+      if (due) addRecovery(summary, await timer.run(due.wall, clockSchedule(timer.clock, due, new Date(first), now, ordinaryFrom, actualNow)));
       // A run that failed (or was left running) at an earlier time is tried again by its time:
       // the next ticks look only after the last one.
       const again = db
@@ -180175,7 +181103,14 @@ export async function tick(now = clockNow()): Promise<void> {
         .from(runs)
         .where(and(eq(runs.timer, name), lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, new Date(now.getTime() - STALE))))))
         .all();
-      for (const run of again) if (run.due !== due && run.due !== "seen") await timer.run(run.due);
+      for (const run of again) {
+        if (run.due === due?.wall) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
+        const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
+        addRecovery(summary, await timer.run(run.due, scheduled));
+      }
+      reportRecovery(name, summary);
     } catch (error) {
       log.error("A timer could not run", { timer: name, error });
     }
@@ -180192,7 +181127,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   const began = new Date();
   const record = RECORD_TIMERS[name];
   const clock = CLOCK_TIMERS[name];
-  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY, tickingTime(now), false);
   else if (clock) await clock.run(wallTime(now, app.timeZone));
   else throw new Error(\`There is no timer \${name}.\`);
   return db
@@ -180218,7 +181153,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, timerRuns } from "#/db/schema";
-import { attempt, leftActing, NotOurs } from "./timers.server";
+import { attempt, firstSeen, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -180230,6 +181165,45 @@ const outcome = (due: string) => db.select({ outcome: timerRuns.outcome }).from(
 const effects = (due: string) => db.select().from(timerRuns).where(and(eq(timerRuns.timer, EFFECT), eq(timerRuns.due, due))).all().length;
 let made = 0;
 const effect = (tx: Tx, due: string) => { tx.insert(timerRuns).values({ timer: EFFECT, record: ++made, due, outcome: "done" }).run(); };
+
+test("a timer has a new starting time when its rule changes, without losing its earlier runs", () => {
+  const timer = \`timer-rule-\${RUN}\`;
+  const before = new Date("2026-01-01T10:00:00Z");
+  const next = new Date("2026-01-03T10:00:00Z");
+  const rule = "day at 10:00";
+  // Adopt a sighting made by an app built before rule identities were stored.
+  db.insert(timerRuns).values({ timer, record: 0, due: "seen", outcome: "seen", ranAt: before }).run();
+  db.insert(timerRuns).values({ timer, record: 0, due: "2026-01-02T10:00", outcome: "done", ranAt: next }).run();
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, rule, next)).toBe(before.getTime());
+  expect(firstSeen(timer, "day at 11:00", next)).toBe(next.getTime());
+  expect(firstSeen(timer, "day at 11:00", new Date("2026-01-04T10:00:00Z"))).toBe(next.getTime());
+  expect(db.select().from(timerRuns).where(and(eq(timerRuns.timer, timer), eq(timerRuns.outcome, "done"))).all()).toHaveLength(1);
+});
+
+test("the first ordinary run after recovery is skipped only within half its gap", async () => {
+  const timer = \`timer-recovery-\${RUN}\`;
+  const prior = Date.parse("2026-01-02T18:00:00Z");
+  const next = Date.parse("2026-01-03T18:00:00Z");
+  const later = Date.parse("2026-01-04T18:00:00Z");
+  const madeUpAt = new Date("2026-01-03T17:00:00Z");
+  let calls = 0;
+  const work = async () => { calls++; return "done"; };
+  const run = (record: number, when: number) => ({ timer, record, due: new Date(when).toISOString() });
+  const began = new Date("2026-01-03T05:30:00Z");
+  await attempt(run(1, prior), undefined, work, undefined, { at: prior, now: began, ordinaryFrom: began.getTime(), actualNow: () => madeUpAt.getTime() });
+  const ordinary = { at: next, now: new Date(next), ordinaryFrom: next, actualNow: () => next };
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, next), undefined, work, undefined, ordinary);
+  expect(calls).toBe(1);
+  expect(db.select({ outcome: timerRuns.outcome }).from(timerRuns).where(and(
+    eq(timerRuns.timer, timer), eq(timerRuns.record, 1), eq(timerRuns.due, run(1, next).due),
+  )).get()?.outcome).toBe("skipped");
+  await attempt(run(2, next), undefined, work, undefined, ordinary);
+  await attempt(run(1, later), undefined, work, undefined, { at: later, now: new Date(later), ordinaryFrom: later, actualNow: () => later });
+  expect(calls).toBe(3);
+});
+
 
 test("a timer's recheck that fails inside its write commits neither the effect nor the run's acting mark (T2274)", async () => {
   const due = \`t2274-changed-\${RUN}\`;
@@ -190837,6 +191811,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -191367,6 +192342,7 @@ const forget = createServerFn({ method: "POST" })
 const resend = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -195345,6 +196321,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -195520,7 +196497,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "02cf0d04 generated",
+  "README.md": "46d9b7b1 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -195536,9 +196513,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/changed-values.ts": "730ff411 kit",
-  "src/db/index.ts": "74f010f8 kit",
-  "src/db/schema.ts": "51504245 generated",
+  "src/db/changed-values.ts": "916af13e kit",
+  "src/db/index.ts": "3b07bd36 kit",
+  "src/db/schema.ts": "5b8a80f4 generated",
   "src/db/seed.ts": "d3fad000 generated",
   "src/generated/access.test.ts": "795feecd generated",
   "src/generated/actions/answered.server.ts": "24b7ef88 generated",
@@ -195642,7 +196619,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "cac478a6 generated",
   "src/generated/repair.schema.ts": "5488665a generated",
-  "src/generated/repair.server.ts": "d5d609f9 generated",
+  "src/generated/repair.server.ts": "c5e27e02 generated",
   "src/generated/repair.ts": "c8cc8990 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -195654,8 +196631,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "ff77ca8e generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "dc0329c4 generated",
-  "src/generated/timers.test.ts": "b9a4b057 generated",
+  "src/generated/timers.server.ts": "126a7347 generated",
+  "src/generated/timers.test.ts": "0daf73cf generated",
   "src/generated/trash.server.ts": "783e3d01 generated",
   "src/generated/uploads.ts": "6b461a2d generated",
   "src/generated/use/appointment.server.ts": "12d270e2 generated",
@@ -195678,7 +196655,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "87476166 generated",
   "src/generated/users.test.ts": "f886f4fb generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -195699,7 +196676,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/FileInput.tsx": "70f5fe24 kit",
   "src/kit/Filters.tsx": "853a7cb0 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
-  "src/kit/InlineRows.tsx": "6b640911 kit",
+  "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
   "src/kit/Landing.tsx": "63c63aaf kit",
@@ -195724,7 +196701,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "1edd739d kit",
+  "src/kit/Slots.tsx": "78df77b5 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -195744,7 +196721,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "37cb8339 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/clock.ts": "0fb76fbc kit",
+  "src/kit/clock.ts": "f7e0fb06 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -195775,7 +196752,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "a14fa9ab kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -195796,10 +196773,11 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -195810,8 +196788,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "21d0802b kit",
-  "src/kit/zoned.ts": "b96d2dcc kit",
+  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -195901,13 +196879,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "06cfa291 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "0ec9c9f9 generated",
-  "src/routes/team/activity.tsx": "d77dc57e generated",
+  "src/routes/team/activity.tsx": "a2424a4e generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "6498ecc8 generated",
   "src/routes/upload-review/file.$id.ts": "399f4942 generated",
   "src/routes/upload-review/index.tsx": "eea0f69d generated",
   "src/routes/welcome/index.tsx": "03cd23e7 generated",
-  "src/routes/workshop-data/activity.tsx": "676f31aa generated",
+  "src/routes/workshop-data/activity.tsx": "eef8c23a generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "32e34b8a generated",
   "src/routes/workshop-data/appointments/new.tsx": "dd5f9027 generated",

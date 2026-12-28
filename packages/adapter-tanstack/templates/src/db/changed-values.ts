@@ -65,12 +65,14 @@ type Row = Record<string, string | number | null>;
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 // Only plain letters are the same to SQLite in capitals: Å is not å.
-const columnsOf = (db: Reads, table: string) =>
+// Asked as a PRAGMA statement: a table of the owner's can bear the name pragma_table_info.
+const infoOf = (db: Reads, table: string) =>
   (
-    db.prepare("SELECT name FROM pragma_table_info(?, 'main')").all(table) as { name: string }[]
-  ).map(({ name }) => name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
-const count = (db: Reads, table: string, where = "") =>
-  (db.prepare(`SELECT count(*) AS n FROM main.${quoted(table)}${where}`).get() as { n: number }).n;
+    db.prepare(`PRAGMA main.table_info(${quoted(table)})`).all() as { name: string; pk: number }[]
+  ).map(({ name, pk }) => ({ name: name.replace(/[A-Z]/g, (c) => c.toLowerCase()), pk }));
+const columnsOf = (db: Reads, table: string) => infoOf(db, table).map(({ name }) => name);
+/** A value, or none for a blank one: byte by byte, whatever the column takes to be the same. */
+const filled = (value: string) => `nullif(${value} COLLATE BINARY, '')`;
 /** Whether an id of its own, one that is read as it is, finds each record, whatever the table says of its ids. */
 function apart(db: Reads, table: string) {
   if (!columnsOf(db, table).includes("id")) return false;
@@ -85,9 +87,7 @@ function apart(db: Reads, table: string) {
 }
 /** Whether a record is found by its id without reading the whole table. */
 const keyed = (db: Reads, table: string) =>
-  db
-    .prepare("SELECT 1 FROM pragma_table_info(?, 'main') WHERE pk = 1 AND lower(name) = 'id'")
-    .get(table) !== undefined;
+  infoOf(db, table).some(({ name, pk }) => name === "id" && pk === 1);
 const rows = (db: Reads, sql: string) => db.prepare(sql).iterate() as IterableIterator<Row>;
 
 function tally() {
@@ -136,7 +136,7 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       for (const { now, saved, was } of kept) {
         const [table, column] = parts(now);
         const check = said.get(now) ?? ANY;
-        const both = `WITH "__both" AS (SELECT k.id AS id, k.was AS "was", t.${quoted(column)} AS "now", t.id IS NULL AS away FROM ${was} k LEFT JOIN main.${quoted(table)} t ON t.id = k.id)`;
+        const both = `WITH "__both" AS (SELECT k.id AS id, k.was AS "was", t.${quoted(column)} COLLATE BINARY AS "now", t.id IS NULL AS away FROM ${was} k LEFT JOIN main.${quoted(table)} t ON t.id = k.id)`;
         try {
           // Those too whose value an earlier one of this start's migrations has cleared.
           if (check.without)
@@ -170,7 +170,7 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       `CASE typeof(${c}) WHEN 'text' THEN 'x' || hex(${c}) ELSE quote(${c}) END AS ${as}`;
     const what = (table: string, columns: string[]) =>
       `SELECT ${columns.map((c) => exact(quoted(c))).join(", ")} FROM main.${quoted(table)}`;
-    const some = (column: string) => `nullif(${quoted(column)}, '') IS NOT NULL`;
+    const some = (column: string) => `${filled(quoted(column))} IS NOT NULL`;
     /** The saved values of the records listed there, without those a migration put in itself: they were nobody's. */
     function* listed(list: string, name: string) {
       const [table, column] = parts(name);
@@ -232,12 +232,13 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
           ? [{ key, column, left: quoted(left) }]
           : [];
       });
-      if (has.length === 0) continue;
+      // One that is no longer there is said above; one that was not there had nothing.
+      if (has.length === 0 || had.length === 0) continue;
       if (apart(was, from) && apart(db, table)) {
         // Its trash goes, and is asked about as that.
         const trash = out.has(`${saved}.deleted_at`) ? some("deleted_at") : "0";
         const text = (values: string[]) =>
-          values.map((v, i) => `, ${asText(`nullif(${v}, '')`)} AS c${i}`).join("");
+          values.map((v, i) => `, ${asText(filled(v))} AS c${i}`).join("");
         const now = `SELECT id AS id${text(columns.map((c) => c.left))} FROM main.${quoted(table)}`;
         const quick = keyed(db, table);
         if (!quick)
@@ -273,7 +274,7 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
           Object.values(
             reads
               .prepare(
-                `SELECT count(*) AS n${values.map((v, i) => `, count(nullif(${v}, '')) AS c${i}`).join("")} FROM main.${quoted(name)}`,
+                `SELECT count(*) AS n${values.map((v, i) => `, count(${filled(v)}) AS c${i}`).join("")} FROM main.${quoted(name)}`,
               )
               .get() as Record<string, number>,
           );

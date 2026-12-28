@@ -1,20 +1,27 @@
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   linkSync,
+  mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import {
+  copyThere,
   deploy,
   incomingWarnings,
   mailWarning,
   passedSettings,
+  restoreBeforeMigration,
   targetLimits,
   targetWarnings,
 } from "./deploy.js";
@@ -325,4 +332,68 @@ test.skipIf(process.platform === "win32").each([
   expect(existsSync(join(dir, "compose.yaml"))).toBe(false);
   expect(said()).toContain("its mode cannot be changed, so nothing was written");
   expect(said()).toContain("put BETTER_AUTH_SECRET and BETTER_AUTH_URL in it yourself");
+});
+
+test("a deploy puts back only a copy the new version wrote, whatever the clock says", () => {
+  const dir = tempDir("smithable-deploy-copy-");
+  mkdirSync(join(dir, "db"));
+  const at = (name: string) => join(dir, "db", name);
+  // The one-off container, as a process of our own on the same folder.
+  const docker = (args: string[]) =>
+    spawnSync(
+      process.execPath,
+      [
+        "-e",
+        (args.at(-1) ?? "").replaceAll("/data/", `${dir}/`).replace(/fs\.chownSync\([^)]*\);/, ""),
+      ],
+      { encoding: "utf8" },
+    );
+  const db = (name: string, text?: string) => {
+    const file = new DatabaseSync(at(name));
+    try {
+      if (text) {
+        file.exec("PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS t (x)");
+        file.prepare("INSERT INTO t VALUES (?)").run(text);
+      }
+      return file.prepare("SELECT x FROM t ORDER BY rowid DESC").get()?.x;
+    } finally {
+      file.close();
+    }
+  };
+  db("app.db", "saved since");
+  const none = copyThere(docker, "i", "v") ?? "";
+  expect(none).toBe("there");
+  expect(restoreBeforeMigration(docker, "i", "v", none)).toBe("kept");
+  // An earlier copy, newer than any clock says, stays where it is.
+  writeFileSync(at("before-migration.db"), "earlier");
+  utimesSync(at("before-migration.db"), new Date(2100, 0), new Date(2100, 0));
+  const earlier = copyThere(docker, "i", "v") ?? "";
+  expect(restoreBeforeMigration(docker, "i", "v", earlier)).toBe("kept");
+  expect(db("app.db")).toBe("saved since");
+  // A start cut off left a newer copy in place of it; the next start puts the earlier one back.
+  renameSync(at("before-migration.db"), at("before-migration.db.3"));
+  writeFileSync(at("before-migration.db"), "of the start cut off");
+  const both = copyThere(docker, "i", "v") ?? "";
+  renameSync(at("before-migration.db.3"), at("before-migration.db"));
+  expect(restoreBeforeMigration(docker, "i", "v", both)).toBe("kept");
+  expect(db("app.db")).toBe("saved since");
+  // A new one, older than any clock says, goes back.
+  db("before-migration.db.new", "just before");
+  utimesSync(at("before-migration.db.new"), new Date(2000, 0), new Date(2000, 0));
+  renameSync(at("before-migration.db.new"), at("before-migration.db"));
+  // Cut off before the last step, what the log still held is in the database itself.
+  const open = new DatabaseSync(at("app.db"));
+  open.exec("INSERT INTO t VALUES ('in the log')");
+  const cut = (args: string[]) =>
+    docker([
+      ...args.slice(0, -1),
+      (args.at(-1) ?? "").replace("fs.renameSync(", "process.exit(9);("),
+    ]);
+  expect(restoreBeforeMigration(cut, "i", "v", earlier)).toBeUndefined();
+  open.close();
+  expect(db("app.db")).toBe("in the log");
+  expect(restoreBeforeMigration(docker, "i", "v", earlier)).toBe("restored");
+  expect(db("app.db")).toBe("just before");
+  // Data that cannot be read is not taken for data without a copy.
+  expect(copyThere(() => ({ status: 1, stdout: "" }), "i", "v")).toBeUndefined();
 });

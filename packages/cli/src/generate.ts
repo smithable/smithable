@@ -31,21 +31,22 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
-import { reopenDatabase } from "./database.js";
+import { addedByHand, reopenDatabase } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
-import { startApp } from "./pending-first.js";
+import { otherData, startApp } from "./pending-first.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
+import { publishLosses } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
-import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
+import { keyOf, nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import {
   changeTree,
@@ -152,8 +153,9 @@ export function generateProject(dir: string, io: Io, flags: GenerateFlags): Prom
 /** A CLI writer without an authored operation must first take the explicit upgrade path. */
 export function generateStandalone(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   const instruction = runtimeUpgradeInstruction(dir);
-  if (!instruction) return generate(dir, io, flags);
-  io.err(`${instruction}\n`);
+  const stops = instruction ?? otherData(dir);
+  if (!stops) return generate(dir, io, flags);
+  io.err(`${stops}\n`);
   return Promise.resolve(1);
 }
 
@@ -607,13 +609,37 @@ export async function applyPending(
   migration?: MigrationPlan,
 ): Promise<boolean> {
   // Here, or (undefined) by the app's own database module, in a process of its own.
-  const applied = await steps.applyMigrations(migration);
+  const other = otherData(dir);
+  if (other) {
+    io.err(`${other}\n`);
+    return false;
+  }
+  // What was added by hand (a trigger, a column) the change's own SQL knows nothing of and may
+  // delete: then always the app's own, which looks. Else only what the change is about can go.
+  const hand = addedByHand(dir);
+  const applied = hand ? undefined : await steps.applyMigrations(migration);
   // A dev server that met the migration first refused to start on it, and stays so until told.
   if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
   if (applied !== undefined) return applied;
   // What was there before the change has run or was refused (pending-first.ts): this is the change's
   // own, which its owner agreed to.
   let ran = startApp(dir);
+  if (typeof ran === "object" && hand) {
+    // As the start names them: a column whose values change with a ~ before it, and a mark after each.
+    const own = new Set([
+      ...publishLosses(dir, hand.applied).flatMap((d) =>
+        d.some ? [] : [`${d.changes ? "~" : ""}${keyOf(d)}`],
+      ),
+      ...(hand.what === "a column" ? hand.made.flatMap((name) => [name, `~${name}`]) : []),
+    ]);
+    const names = (ran.word.split(":")[1] ?? "").split(",").map((name) => name.split("=")[0] ?? "");
+    if (!names.every((name) => own.has(name))) {
+      io.err(
+        `In your development database this change also ${ran.says}. Something was added there by hand (${hand.what}) that the change knows nothing of. The change is stopped and nothing was changed there. Take that out of the database, or make it part of the app, and try again.\n`,
+      );
+      return false;
+    }
+  }
   if (typeof ran === "object") ran = startApp(dir, ran.word);
   if (ran !== true) {
     io.err(

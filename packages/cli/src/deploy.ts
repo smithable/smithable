@@ -155,30 +155,29 @@ export async function deploy(
     return 1;
   }
   if (hadOne) docker(["stop", previous]);
+  const earlier = hadOne ? copyThere(docker, name, `${name}-data`) : "there";
+  if (!earlier) {
+    docker(["rename", previous, name]);
+    docker(["start", name]);
+    io.err(
+      "Not deployed: the app's data could not be read, so nothing was changed. The previous version runs again.\n",
+    );
+    return 1;
+  }
   const putBack = (why: string, asked = false) => {
-    // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
-    const seen = docker(["container", "inspect", "-f", "{{.Created}}", name]);
-    const none = /no such/i.test(seen.stderr);
-    const made = Date.parse(seen.stdout.trim());
     docker(["rm", "-f", name]);
     if (!hadOne) {
       io.err(`${why}\n`);
       return 1;
     }
     // The new version copied the database before migrating it (src/db/index.ts); the copy goes
-    // back, so the previous version never runs on a schema it does not know. One that stopped to
-    // ask has changed nothing, and the copy there is an earlier one. With no time to go by it is not
-    // known which copy this is, and the previous version is not started on what may not be its own.
-    const copy =
-      asked || none
-        ? "kept"
-        : Number.isNaN(made)
-          ? undefined
-          : restoreBeforeMigration(docker, name, `${name}-data`, made);
+    // back, so the previous version never runs on a schema it does not know: when that fails, it
+    // is not started. One that stopped to ask has changed nothing.
+    const copy = asked ? "kept" : restoreBeforeMigration(docker, name, `${name}-data`, earlier);
     const named = docker(["rename", previous, name]);
     if (!copy) {
       io.err(
-        `${why} The database could not be put back as it was before the migration (db/before-migration.db in the volume ${name}-data), so the previous version was not started.\n`,
+        `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${name}-data. Nothing in the volume was deleted.\n`,
       );
       return 1;
     }
@@ -252,17 +251,10 @@ export function askedBy(logs: string): string | undefined {
   );
 }
 
-/**
- * Puts back db/before-migration.db over the database when the new version wrote it during this
- * deploy (its time is after `since`): a one-off container of the new image, as root, so the file
- * goes to the image's own user. Undefined when that failed.
- */
-function restoreBeforeMigration(
-  docker: (args: string[]) => { status: number | null; stdout: string },
-  image: string,
-  volume: string,
-  since: number,
-): "restored" | "kept" | undefined {
+type Docker = (args: string[]) => { status: number | null; stdout: string };
+
+/** Runs a script on an app's data in a one-off container, as root; what it said, if it went well. */
+function onData(docker: Docker, image: string, volume: string, script: string): string | undefined {
   const result = docker([
     "run",
     "--rm",
@@ -274,10 +266,42 @@ function restoreBeforeMigration(
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";if(!fs.existsSync(c)||fs.statSync(c).mtimeMs<${since}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+    `const fs=require("fs");const c="/data/db/before-migration.db";const id=(f)=>{const s=fs.statSync(f,{bigint:true});return s.size+"."+s.mtimeNs};const there=()=>fs.existsSync("/data/db")?fs.readdirSync("/data/db").filter((n)=>/^before-migration\\.db(\\.\\d+)?$/.test(n)).map((n)=>id("/data/db/"+n)):[];${script}`,
   ]);
-  const said = result.stdout.trim();
-  return result.status === 0 && (said === "restored" || said === "kept") ? said : undefined;
+  return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+/**
+ * Which copies of the database from before a migration are there, read before a new version starts:
+ * the one in place, and an earlier one that a start cut off left beside it, which the next puts back.
+ */
+export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
+  const said = onData(docker, image, volume, "console.log(['there',...there()].join(' '))");
+  return said && /^there(?: \d+\.\d+)*$/.test(said) ? said : undefined;
+};
+
+/**
+ * Puts back db/before-migration.db over the database when the new version wrote it: when it is
+ * none of the files in `earlier`, those there before that version started. No time is taken for
+ * later than another, since a clock can be set back: a file is known by its size and its own time to
+ * the nanosecond. Not by its number, which a sandbox (gVisor) gives anew in each container. The file
+ * goes to the image's own user. What the database still has in its log is written into it first, so a
+ * restore cut off at any step loses nothing.
+ * Undefined when it failed.
+ */
+export function restoreBeforeMigration(
+  docker: Docker,
+  image: string,
+  volume: string,
+  earlier: string,
+): "restored" | "kept" | undefined {
+  const said = onData(
+    docker,
+    image,
+    volume,
+    `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}const a="/data/db/app.db";if(fs.existsSync(a)){const{DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(a);if(d.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)throw new Error("busy");d.close()}for(const f of ["-wal","-shm"])fs.rmSync(a+f,{force:true});fs.renameSync(c,a);fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+  );
+  return said === "restored" || said === "kept" ? said : undefined;
 }
 
 /**
