@@ -93,10 +93,13 @@ interface OrderPageProps<S extends z.ZodType> {
   ) => Promise<{ number: unknown; lines: PlacedLine[]; pay?: string }>;
   /** Paid to be placed (payments.md §4.1): the button pays, and the provider's page follows. */
   pays?: boolean;
+  /** Visitors order here: their browser may offer their own details (ModelForm). */
+  ownDetails?: boolean;
 }
 
 export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
-  const { title, menu, sections, app, ui, schema, least, most, wanted, place, pays } = props;
+  const { title, menu, sections, app, ui, schema, least, most, wanted, place, pays, ownDetails } =
+    props;
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [placed, setPlaced] = useState<{ number: string; lines: PlacedLine[] }>();
   const router = useRouter();
@@ -200,6 +203,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
               app={app}
               schema={schema}
               submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}
+              ownDetails={ownDetails}
               onCancel={() => goTo()}
               onSubmit={async (values, once) => {
                 if (!lines.length) throw new Error(w.orderEmpty);

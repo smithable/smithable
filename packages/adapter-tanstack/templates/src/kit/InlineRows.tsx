@@ -41,6 +41,7 @@ export function InlineRows({
   options,
   sum,
   beside,
+  under,
 }: {
   // biome-ignore lint/suspicious/noExplicitAny: the related model's rows, of whichever model
   ui: RecordUi<any>;
@@ -61,6 +62,8 @@ export function InlineRows({
   sum?: { label: string; value: string };
   /** The page's rows (useRows), which its form asks before it saves and before the page is left. */
   beside?: RowsBeside;
+  /** The record the rows stand under, as a save fills it in: a row's controls read it too. */
+  under?: Record<string, string>;
 }) {
   const shown = fields
     .map((name) => ui.fields.find((f) => f.name === name))
@@ -103,6 +106,7 @@ export function InlineRows({
               label={label}
               options={options}
               beside={beside}
+              under={under}
               save={
                 editable && update && !closed[row.id]
                   ? (values) => update(row.id, values)
@@ -121,6 +125,7 @@ export function InlineRows({
               label={label}
               options={options}
               beside={beside}
+              under={under}
               save={create}
               hasRemove={Boolean(remove)}
             />
@@ -156,6 +161,7 @@ function InlineRow({
   closed,
   options,
   beside,
+  under,
 }: {
   row?: Row;
   fields: FieldUi[];
@@ -169,6 +175,7 @@ function InlineRow({
   closed?: string;
   options?: Options;
   beside?: RowsBeside;
+  under?: Record<string, string>;
 }) {
   // The row's own: two lists on a page may show the same record, and each has an empty row.
   const id = useId();
@@ -183,7 +190,11 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // The empty row's records so far: its controls start over after each, and ask the server anew.
+  const [added, setAdded] = useState(0);
   const first = fields.find((f) => !f.computed)?.name ?? "";
+  // The refusal itself, for a field's control that asks the server again (the free times).
+  const [refused, setRefused] = useState<{ error: unknown; sent: Inputs }>();
   /** The fields the last save found wrong. */
   const [wrong, setWrong] = useState<string[]>([]);
   // The empty row adds a record once something is written in it.
@@ -227,10 +238,16 @@ function InlineRow({
         once.current,
       );
       once.current = undefined;
+      // Saved: an earlier refusal is not of anything written from now on.
+      setRefused(undefined);
       if (row) setSaved(inputs);
-      else setInputs(start());
+      else {
+        setInputs(start());
+        setAdded((n) => n + 1);
+      }
     } catch (e) {
       const names = Object.keys(wrongFields(fields, e, label));
+      setRefused({ error: e, sent: inputs });
       setError(
         refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone, changes: true }),
       );
@@ -296,12 +313,24 @@ function InlineRow({
                   {f.label}
                 </label>
                 <FieldInput
+                  // A control of its own starts over; a plain input stays, and the focus in it.
+                  key={f.input ? added : 0}
                   field={f}
                   id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
                   invalid={wrong.includes(f.name)}
                   options={options}
+                  record={row?.id}
                   currency={app.currency}
+                  // What a control reads of the record's other fields, those the row does not show too.
+                  values={{ ...(row as Inputs | undefined), ...inputs, ...under }}
+                  // Only what the row saves: a choice made beside a column is kept in that column.
+                  set={(name, value) => {
+                    if (fields.some((x) => x.name === name && !x.computed))
+                      setInputs((now) => ({ ...now, [name]: value }));
+                  }}
+                  // Not of a value written since the save went, which nobody has refused.
+                  refused={refused?.sent[f.name] === inputs[f.name] ? refused?.error : undefined}
                   timeZone={app.timeZone}
                   onChange={(value) => {
                     unanswered.current = false;

@@ -113,6 +113,11 @@ export function earlier(a: unknown, b: unknown): number {
   return at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0;
 }
 
+/** A reminder about a future time ceases to be true once that time arrives. */
+export function timerNoticeExpired(deadline: number | undefined, now: number): boolean {
+  return deadline !== undefined && deadline <= now;
+}
+
 /**
  * The days a list mail reaches from the day its timer fires (docs/design/reports.md §2.2), as a
  * range for inRange: that day, the next, or everything up to the end of a span, as a due list has it.

@@ -39,6 +39,7 @@ import {
 import {
   removeLookOverride,
   setAppLook,
+  setBuiltWith,
   setFrame,
   setLandingWidth,
   setSectionLook,
@@ -85,6 +86,7 @@ export const uxOperations: AnyOperation[] = [
   setSectionLook,
   setFrame,
   setSiteHeader,
+  setBuiltWith,
   setColumns,
   setPhoneCards,
   setTotals,

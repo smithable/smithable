@@ -25,6 +25,8 @@ import { capitalize } from "../../naming.js";
 import { called, plainly } from "../../plain.js";
 import {
   type FieldShorthand,
+  formulaHint,
+  isFormula,
   needsType,
   parseDefault,
   parseFieldShorthand,
@@ -428,13 +430,18 @@ function buildField(
     field.default = raw;
     return field;
   }
-  if (typeof raw === "string" && raw.includes("(")) {
+  if (isFormula(raw)) {
     try {
       field.defaultFormula = parseFormula(raw);
       ctx.mark(`default:${where}`, rawAt);
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
-      ctx.error(rawAt, "invalid-formula", `The default of ${where}: ${error.message}`, error.hint);
+      ctx.error(
+        rawAt,
+        "invalid-formula",
+        `The default of ${where}: ${error.message}`,
+        formulaHint(field, error.hint),
+      );
       field.default = raw;
     }
     return field;

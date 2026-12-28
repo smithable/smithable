@@ -4,6 +4,7 @@ import type { CustomActionIR, ModelIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { noField, noSuch, plainMissingIn, taken } from "../plain.js";
 import { nearOrNames } from "../suggest.js";
+import { isFormula } from "./field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import { checkNewName, writtenOf } from "./written-code.js";
 
@@ -32,7 +33,7 @@ function typed(of: ModelIR, field: string, value: Value): Value {
   if (typeof value !== "string") return value;
   if (value === "") return null;
   const type = of.fields.find((f) => f.name === field)?.type;
-  if (value.includes("(") || type?.kind !== "scalar") return value;
+  if (isFormula(String(value)) || type?.kind !== "scalar") return value;
   if (type.name === "bool" && (value === "true" || value === "false")) return value === "true";
   if (
     ["int", "decimal", "money"].includes(type.name) &&

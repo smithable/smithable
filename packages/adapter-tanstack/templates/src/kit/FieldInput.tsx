@@ -28,6 +28,8 @@ interface FieldInputProps {
   timeZone?: string;
   /** What the form's last save was refused with. */
   refused?: unknown;
+  /** What the browser may offer of the person's own details, in a plain input. */
+  autoComplete?: string;
   onChange: (value: string | boolean) => void;
 }
 
@@ -54,6 +56,7 @@ export function FieldInput({
   working,
   timeZone,
   refused,
+  autoComplete,
   onChange,
 }: FieldInputProps) {
   const skipped = field.kind === "datetime" ? skippedTime(field, value, timeZone) : undefined;
@@ -263,6 +266,7 @@ export function FieldInput({
       min={field.earliest && String(toInput(field, field.earliest, timeZone))}
       inputMode={numeric ? (field.kind === "int" ? "numeric" : "decimal") : undefined}
       value={text}
+      autoComplete={autoComplete}
       onChange={(e) => onChange(e.target.value)}
     />
   );

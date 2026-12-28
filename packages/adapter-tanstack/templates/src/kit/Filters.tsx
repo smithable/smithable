@@ -323,11 +323,40 @@ export function Filters({
 
 /** What an icon does, in words, under it: on hover and when the keyboard reaches it. */
 function Tip({ children, end = false }: { children: React.ReactNode; end?: boolean }) {
+  const tip = useRef<HTMLSpanElement>(null);
+  // Escape closes the one that shows (its icon has the pointer or the keyboard), no other; leaving
+  // the icon, with both the pointer and the keyboard, lets it show again.
+  useEffect(() => {
+    const icon = tip.current?.parentElement;
+    if (!icon) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && icon.matches(":hover, :focus-within"))
+        tip.current?.setAttribute("data-closed", "");
+    };
+    const open = () => tip.current?.removeAttribute("data-closed");
+    const left = () => {
+      if (!icon.matches(":focus-visible, :has(:focus-visible)")) open();
+    };
+    const blurred = (event: Event) => {
+      const next = (event as FocusEvent).relatedTarget as Node | null;
+      if (!icon.contains(next) && !icon.matches(":hover")) open();
+    };
+    document.addEventListener("keydown", close);
+    icon.addEventListener("pointerleave", left);
+    icon.addEventListener("focusout", blurred);
+    return () => {
+      document.removeEventListener("keydown", close);
+      icon.removeEventListener("pointerleave", left);
+      icon.removeEventListener("focusout", blurred);
+    };
+  }, []);
   return (
     <span
+      ref={tip}
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
+        // The pointer may move onto it: the strip before it bridges the gap under the icon.
+        "data-closed:hidden! before:absolute before:inset-x-0 before:-top-1.5 before:h-1.5 absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
         end && "right-0",
       )}
     >
@@ -579,7 +608,7 @@ function Own({ alone, ...field }: FieldProps & { alone: boolean }) {
 }
 
 const CHIP =
-  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm pointer-coarse:min-h-11";
+  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-input px-3 py-1 text-sm pointer-coarse:min-h-11";
 const CHOSEN = "border-primary bg-primary text-primary-foreground";
 
 /** One of a few, as chips: arrow keys move between them, as between any radio buttons. */

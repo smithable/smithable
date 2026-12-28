@@ -14,7 +14,7 @@ import {
 import type { FieldExample, FieldIR, FieldValue, ModelIR } from "../../ir.js";
 import { capitalize } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
-import { exampleKind } from "../field-type.js";
+import { exampleKind, formulaHint } from "../field-type.js";
 
 /** Parses a formula, reporting problems at the formula's position. */
 function readFormula(ctx: ParseContext, node: ParsedNode | null, where: string): Expr | undefined {
@@ -121,7 +121,8 @@ export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: Mo
           ctx.at(`${kind}:${where}`),
           "invalid-formula",
           `${capitalize(where)}: ${error.message}`,
-          error.hint,
+          // A default that is one name in brackets, "(mobile)", may be meant as a text.
+          kind === "default" && expr.kind === "field" ? formulaHint(field, error.hint) : error.hint,
         );
       }
     }
