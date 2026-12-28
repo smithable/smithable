@@ -118,11 +118,13 @@ function Slots({
     setLengthSeen(length);
     setDay(chosen.slice(0, 10) || undefined);
   }
-  // A refused save looks again (below), and a time refused as not free is not shown as one.
+  // A refused save looks again, and a time refused as not free is not shown as one. Another value
+  // chosen has no refusal, and nothing to look for.
   const [refusedSeen, setRefusedSeen] = useState(refused);
   const [gone, setGone] = useState<string>();
   if (refused !== refusedSeen) {
     setRefusedSeen(refused);
+    if (refused) setLook((n) => n + 1);
     if (refused instanceof Error && /^(not-free:|time-passed$)/.test(refused.message))
       setGone(value);
   }
@@ -146,7 +148,7 @@ function Slots({
     return () => {
       current = false;
     };
-  }, [load, resource, length, day, today, look, refused, record]);
+  }, [load, resource, length, day, today, look, record]);
 
   /** A time as the person's clock shows it ("2026-10-21T10:15"), beside the app's wall time. */
   const clock = (own: string, wall: string) => {

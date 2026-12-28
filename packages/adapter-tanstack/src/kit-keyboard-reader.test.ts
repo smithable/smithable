@@ -581,3 +581,50 @@ test("two questions about deleting together on a page are each named by their ow
   hooks.cursor = 0;
   expect(one()).not.toBe(one());
 });
+
+test("a form's refusal is of what was sent, not of a value written while it was saving", async () => {
+  const { ModelForm } = await kit("ModelForm");
+  const { FieldInput } = await kit("FieldInput");
+  const refusal = new Error("not-free:");
+  let answer: (saved: boolean) => void = () => {};
+  const onSubmit = vi.fn(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        answer = (saved) => (saved ? resolve() : reject(refusal));
+      }),
+  );
+  const draw = () =>
+    render(ModelForm as Component, {
+      ui: {
+        label: "Booking",
+        pluralLabel: "Bookings",
+        titleField: "startsAt",
+        fields: [{ name: "startsAt", label: "Time", kind: "string", required: false }],
+      },
+      app: {},
+      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      submitLabel: "Save",
+      onSubmit,
+    });
+  const time = () => all(draw()).find((e) => e.type === FieldInput)?.props as Props;
+  const write = (value: string) => (time().onChange as (value: string) => void)(value);
+  /** Saves, writes something else meanwhile, and gives the answer. */
+  const save = async (meanwhile: string | undefined, saved: boolean) => {
+    const form = all(draw()).find((e) => e.type === "form") as Element;
+    const done = (form.props.onSubmit as (event: unknown) => Promise<void>)({
+      preventDefault() {},
+    });
+    if (meanwhile) write(meanwhile);
+    answer(saved);
+    await done;
+  };
+  write("09:00");
+  await save("10:00", false);
+  expect(time()).toMatchObject({ value: "10:00", refused: undefined });
+  // The one that was refused still is.
+  write("09:00");
+  expect(time().refused).toBe(refusal);
+  // Until a save goes through.
+  await save(undefined, true);
+  expect(time().refused).toBeUndefined();
+});

@@ -257,7 +257,13 @@ test("a time somebody else has just taken is no longer offered once the save is 
 
   // A second refusal in the same words looks again too.
   look().button("10:00").press();
+  look();
+  look();
+  // Another time chosen is no reason to.
+  expect(load).toHaveBeenCalledTimes(asked + 1);
   await submit();
+  // Twice, since a state set while drawing is seen here at the next look (React draws again).
+  look();
   look();
   expect(load).toHaveBeenCalledTimes(asked + 2);
 });

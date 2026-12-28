@@ -170,7 +170,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   );
   const [failure, setFailure] = useState<string>();
   // The refusal itself, for a field's control that asks the server again (the free times).
-  const [refused, setRefused] = useState<unknown>();
+  const [refused, setRefused] = useState<{ error: unknown; sent: typeof inputs }>();
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const [busy, setBusy] = useState(false);
@@ -356,9 +356,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     setFailure(undefined);
     try {
       await action();
+      // Saved: an earlier refusal is not of anything written from now on.
+      setRefused(undefined);
       return true;
     } catch (error) {
-      setRefused(error);
+      setRefused({ error, sent: inputs });
       const facts = inUseFacts(error);
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
@@ -417,7 +419,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         set={(name, value) => setInputs((current) => ({ ...current, [name]: value }))}
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
-        refused={refused}
+        // Not of a value written since the save went, which nobody has refused.
+        refused={refused?.sent[field.name] === inputs[field.name] ? refused?.error : undefined}
         onChange={(value) => change(field, value)}
       />
     );
