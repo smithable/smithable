@@ -1467,7 +1467,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -15257,7 +15257,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/complete.ts": "a1382050 generated",
   "src/generated/actions/reopen.server.ts": "bd5fe3b1 generated",
   "src/generated/actions/reopen.ts": "e9318f4c generated",
-  "src/generated/activity.server.ts": "1820e92a generated",
+  "src/generated/activity.server.ts": "745b5c44 generated",
   "src/generated/api.server.ts": "d304e796 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "3dcd6db3 generated",
@@ -15349,7 +15349,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -17154,7 +17154,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -22971,7 +22971,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, appointmentUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -23336,7 +23336,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, barberUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -23859,7 +23859,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, serviceUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -24551,7 +24551,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, timeOffUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -25409,7 +25409,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/actions/cancel.ts": "5c3be570 generated",
   "src/generated/actions/confirm.server.ts": "84daefbf generated",
   "src/generated/actions/confirm.ts": "cbe93ad1 generated",
-  "src/generated/activity.server.ts": "ba83b41b generated",
+  "src/generated/activity.server.ts": "6696b6e1 generated",
   "src/generated/app.ts": "97916622 generated",
   "src/generated/appointment.closes.ts": "9a979db4 generated",
   "src/generated/appointment.import.server.ts": "37592195 generated",
@@ -25505,7 +25505,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -25561,10 +25561,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/appointments/$id.tsx": "a906db7e generated",
+  "src/routes/appointments/$id.tsx": "f5cd524c generated",
   "src/routes/appointments/index.tsx": "36492ff2 generated",
   "src/routes/appointments/new.tsx": "40621ed8 generated",
-  "src/routes/barbers/$id.tsx": "974d78ec generated",
+  "src/routes/barbers/$id.tsx": "606f0d7e generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "31a2f33b generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -25577,14 +25577,14 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "495421bc generated",
   "src/routes/privacy/index.tsx": "1f872ae9 generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
-  "src/routes/services/$id.tsx": "72f44ed6 generated",
+  "src/routes/services/$id.tsx": "b3ed724c generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "ab9e49ec generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/team/activity.tsx": "c0925371 generated",
   "src/routes/team/index.tsx": "9decebc7 generated",
-  "src/routes/time-off/$id.tsx": "3ab68b31 generated",
+  "src/routes/time-off/$id.tsx": "42a0d283 generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
   "src/start.ts": "b0988775 kit",
@@ -27489,7 +27489,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -40459,7 +40459,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, bookingUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -40769,7 +40769,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, classTypeUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -41227,7 +41227,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, instructorUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -41498,7 +41498,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, messageUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -41748,7 +41748,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, bookingUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -42029,7 +42029,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, postUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -42535,7 +42535,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, sessionUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -44053,7 +44053,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "da4e6099 generated",
   "src/generated/actions/publish.server.ts": "e73a6138 generated",
   "src/generated/actions/publish.ts": "f09e1398 generated",
-  "src/generated/activity.server.ts": "953789a3 generated",
+  "src/generated/activity.server.ts": "41c16739 generated",
   "src/generated/app.ts": "7320a04b generated",
   "src/generated/ask.server.ts": "c48fd066 generated",
   "src/generated/booking.import.server.ts": "919f2200 generated",
@@ -44183,7 +44183,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -44271,10 +44271,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "f7b3bfba generated",
-  "src/routes/bookings/$id.tsx": "8f473e54 generated",
+  "src/routes/bookings/$id.tsx": "4b397e1e generated",
   "src/routes/bookings/index.tsx": "949093c9 generated",
   "src/routes/bookings/new.tsx": "c6059370 generated",
-  "src/routes/class-types/$id.tsx": "1cff48b5 generated",
+  "src/routes/class-types/$id.tsx": "a87002ef generated",
   "src/routes/class-types/index.tsx": "79d86137 generated",
   "src/routes/class-types/new.tsx": "8ed142ad generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -44284,23 +44284,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "7dd35e7f generated",
-  "src/routes/instructors/$id.tsx": "c2420b46 generated",
+  "src/routes/instructors/$id.tsx": "3cdacf94 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "b4a0ee72 generated",
-  "src/routes/messages/$id.tsx": "e1b5497a generated",
+  "src/routes/messages/$id.tsx": "88a9ca34 generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "b09cb310 generated",
-  "src/routes/my-bookings/$id.tsx": "1610fe96 generated",
+  "src/routes/my-bookings/$id.tsx": "3435ea48 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "da74a396 generated",
-  "src/routes/posts/$id.tsx": "168d0bc4 generated",
+  "src/routes/posts/$id.tsx": "56acae2e generated",
   "src/routes/posts/index.tsx": "0dd5bcac generated",
   "src/routes/posts/new.tsx": "9c08883c generated",
   "src/routes/privacy/index.tsx": "c52f0466 generated",
   "src/routes/robots[.]txt.ts": "cdc68cb7 generated",
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
-  "src/routes/sessions/$id.tsx": "a9c33740 generated",
+  "src/routes/sessions/$id.tsx": "181cfde6 generated",
   "src/routes/sessions/index.tsx": "aa657e0f generated",
   "src/routes/sessions/new.tsx": "2cd16009 generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
@@ -46423,7 +46423,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -51305,7 +51305,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, enquiryUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -51957,7 +51957,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, projectUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -52323,7 +52323,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, serviceUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -53668,7 +53668,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/actions/visited.ts": "dde30ad1 generated",
   "src/generated/actions/won.server.ts": "321bf88a generated",
   "src/generated/actions/won.ts": "3a226efe generated",
-  "src/generated/activity.server.ts": "832b3997 generated",
+  "src/generated/activity.server.ts": "a80bafa5 generated",
   "src/generated/app.ts": "a910cef8 generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -53761,7 +53761,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -53813,7 +53813,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/enquiries/$id.tsx": "5645e63f generated",
+  "src/routes/enquiries/$id.tsx": "cfc0e285 generated",
   "src/routes/enquiries/index.tsx": "e089abce generated",
   "src/routes/enquiries/new.tsx": "33622e98 generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -53824,11 +53824,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "7425c5c0 generated",
   "src/routes/privacy/index.tsx": "f43a7eb7 generated",
-  "src/routes/projects/$id.tsx": "7ff5213d generated",
+  "src/routes/projects/$id.tsx": "44dd441f generated",
   "src/routes/projects/index.tsx": "af31ecbf generated",
   "src/routes/projects/new.tsx": "913b7acd generated",
   "src/routes/robots[.]txt.ts": "762fa18b generated",
-  "src/routes/services/$id.tsx": "cdccafbf generated",
+  "src/routes/services/$id.tsx": "ffbd3649 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "ab9e49ec generated",
   "src/routes/sign-in.tsx": "b91e384f generated",
@@ -55120,7 +55120,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -58848,7 +58848,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, messageUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -59211,7 +59211,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, employeeUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -60591,7 +60591,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/actions/answered.ts": "df0b2ddc generated",
   "src/generated/actions/write-note.server.ts": "d329d4cf generated",
   "src/generated/actions/write-note.ts": "8c0e68b9 generated",
-  "src/generated/activity.server.ts": "813c034b generated",
+  "src/generated/activity.server.ts": "d1221251 generated",
   "src/generated/app.ts": "c1c059ca generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -60672,7 +60672,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -60737,10 +60737,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "d0652e6f generated",
-  "src/routes/messages/$id.tsx": "c9c0b6c0 generated",
+  "src/routes/messages/$id.tsx": "0ece1372 generated",
   "src/routes/messages/index.tsx": "e04b844b generated",
   "src/routes/messages/new.tsx": "b09cb310 generated",
-  "src/routes/people/$id.tsx": "664b3aae generated",
+  "src/routes/people/$id.tsx": "a6baf6bc generated",
   "src/routes/people/index.tsx": "04537732 generated",
   "src/routes/people/new.tsx": "59a7a0c5 generated",
   "src/routes/privacy/index.tsx": "e35ace0c generated",
@@ -62318,7 +62318,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -70278,7 +70278,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, customerUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -70780,7 +70780,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, followUpUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -71258,7 +71258,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, orderUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -72777,7 +72777,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.input.ts": "4fea12d4 generated",
   "src/generated/actions/schedule-follow-ups.server.ts": "fd0bc1c9 generated",
   "src/generated/actions/schedule-follow-ups.ts": "e9ae5f6d generated",
-  "src/generated/activity.server.ts": "65621299 generated",
+  "src/generated/activity.server.ts": "090a1b8b generated",
   "src/generated/app.ts": "4f89cb6c generated",
   "src/generated/ask.server.ts": "22c960a6 generated",
   "src/generated/clocks.server.ts": "ddb1123c generated",
@@ -72881,7 +72881,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -72942,12 +72942,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/customers/$id.tsx": "fab6779f generated",
+  "src/routes/customers/$id.tsx": "4b462181 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "f76fdad9 generated",
   "src/routes/customers/index.tsx": "e665f5f3 generated",
   "src/routes/customers/new.tsx": "00559c87 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
-  "src/routes/follow-ups/$id.tsx": "8dbe981e generated",
+  "src/routes/follow-ups/$id.tsx": "776f25b0 generated",
   "src/routes/follow-ups/index.tsx": "189296cd generated",
   "src/routes/follow-ups/new.tsx": "272ed512 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
@@ -72955,7 +72955,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "5f3f6b90 generated",
-  "src/routes/orders/$id.tsx": "c78c5053 generated",
+  "src/routes/orders/$id.tsx": "8a7f4931 generated",
   "src/routes/orders/index.tsx": "6b4ec735 generated",
   "src/routes/orders/new.tsx": "9248ba2c generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
@@ -75199,7 +75199,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -83241,7 +83241,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, clientUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -83627,7 +83627,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, invoiceUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -85231,7 +85231,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/mark-sent.ts": "cd301a78 generated",
   "src/generated/actions/send-invoice.server.ts": "d9a00ac5 generated",
   "src/generated/actions/send-invoice.ts": "cc790134 generated",
-  "src/generated/activity.server.ts": "22c86b16 generated",
+  "src/generated/activity.server.ts": "00f54fe0 generated",
   "src/generated/app.ts": "db99fe6c generated",
   "src/generated/ask.server.ts": "09b40ef7 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
@@ -85338,7 +85338,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -85401,7 +85401,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/api/live.ts": "88f06afe generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/clients/$id.tsx": "954bbd0b generated",
+  "src/routes/clients/$id.tsx": "c0ddd1c9 generated",
   "src/routes/clients/index.tsx": "a222aaeb generated",
   "src/routes/clients/new.tsx": "30434ede generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -85411,7 +85411,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "7d2981f5 generated",
-  "src/routes/invoices/$id.tsx": "dbb4e493 generated",
+  "src/routes/invoices/$id.tsx": "b605cce1 generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "8d6c845c generated",
   "src/routes/invoices/new.tsx": "f9252689 generated",
@@ -88589,7 +88589,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -95718,7 +95718,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, dishUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -96071,7 +96071,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, cateringEnquiryUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -96614,7 +96614,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, orderUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -97289,7 +97289,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, stopUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -98544,7 +98544,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/actions/ready.ts": "a050c344 generated",
   "src/generated/actions/sold-out.server.ts": "41f6cb8e generated",
   "src/generated/actions/sold-out.ts": "dc0b6c25 generated",
-  "src/generated/activity.server.ts": "cb618d1a generated",
+  "src/generated/activity.server.ts": "d145a02c generated",
   "src/generated/app.ts": "26d2d3d8 generated",
   "src/generated/catering-enquiry.formulas.ts": "959c625b generated",
   "src/generated/catering-enquiry.import.server.ts": "a610ddc6 generated",
@@ -98647,7 +98647,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/hours.ts": "f719b43a kit",
@@ -98711,10 +98711,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/catering/index.tsx": "8fd5277c generated",
-  "src/routes/dishes/$id.tsx": "7dedfab4 generated",
+  "src/routes/dishes/$id.tsx": "b6b38da2 generated",
   "src/routes/dishes/index.tsx": "8c45ba57 generated",
   "src/routes/dishes/new.tsx": "88f58887 generated",
-  "src/routes/enquiries/$id.tsx": "0033ae4f generated",
+  "src/routes/enquiries/$id.tsx": "c949f5cd generated",
   "src/routes/enquiries/index.tsx": "16949b59 generated",
   "src/routes/enquiries/new.tsx": "df4593e5 generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -98724,14 +98724,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "9f110ed1 generated",
-  "src/routes/orders/$id.tsx": "1f85fc9c generated",
+  "src/routes/orders/$id.tsx": "2c02eb62 generated",
   "src/routes/orders/index.tsx": "4d5d823a generated",
   "src/routes/orders/new.tsx": "1fcf1aaf generated",
   "src/routes/privacy/index.tsx": "1158b724 generated",
   "src/routes/robots[.]txt.ts": "eec1e7c0 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "dffce935 generated",
-  "src/routes/stops/$id.tsx": "68c60616 generated",
+  "src/routes/stops/$id.tsx": "f1b5aa10 generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
   "src/routes/team/activity.tsx": "b26d3ca9 generated",
@@ -99489,7 +99489,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -102552,7 +102552,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, itemUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -103255,7 +103255,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, itemUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -103684,7 +103684,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, itemUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -104771,7 +104771,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/db/schema.ts": "9107ffae generated",
   "src/db/seed.ts": "c3d62db3 generated",
   "src/generated/access.test.ts": "cff2a74e generated",
-  "src/generated/activity.server.ts": "68da8048 generated",
+  "src/generated/activity.server.ts": "3b053ad6 generated",
   "src/generated/app.ts": "258fe0b9 generated",
   "src/generated/ask.server.ts": "ef1e0c9c generated",
   "src/generated/clocks.server.ts": "10633648 generated",
@@ -104855,7 +104855,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -104905,7 +104905,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
   "src/router.tsx": "08b1e0e1 kit",
-  "src/routes/$id.tsx": "bc4614f2 generated",
+  "src/routes/$id.tsx": "a1031690 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -104921,7 +104921,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "0e7abae2 generated",
-  "src/routes/my-items/$id.tsx": "a3b4274b generated",
+  "src/routes/my-items/$id.tsx": "2ce9d7d9 generated",
   "src/routes/my-items/index.tsx": "765ec785 generated",
   "src/routes/my-items/new.tsx": "88a27c42 generated",
   "src/routes/new.tsx": "27761d23 generated",
@@ -104929,7 +104929,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "140885e9 generated",
-  "src/routes/saved/$id.tsx": "61074426 generated",
+  "src/routes/saved/$id.tsx": "ae1596a8 generated",
   "src/routes/saved/index.tsx": "d67e3b31 generated",
   "src/routes/saved/new.tsx": "2e1b765a generated",
   "src/routes/sign-in.tsx": "cfff9bdd generated",
@@ -107003,7 +107003,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -111099,7 +111099,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, enquiryUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -111743,7 +111743,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, jobUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -113188,7 +113188,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/won.ts": "3a226efe generated",
   "src/generated/actions/write-note.server.ts": "2a7b0962 generated",
   "src/generated/actions/write-note.ts": "134f141d generated",
-  "src/generated/activity.server.ts": "0c75f176 generated",
+  "src/generated/activity.server.ts": "11141940 generated",
   "src/generated/app.ts": "4ee03e5c generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -113275,7 +113275,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -113332,7 +113332,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/enquiries/$id.tsx": "1a5f6f11 generated",
+  "src/routes/enquiries/$id.tsx": "e415b6cb generated",
   "src/routes/enquiries/index.tsx": "8bb6266b generated",
   "src/routes/enquiries/new.tsx": "18012e1c generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -113342,7 +113342,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "0eb7b5b5 generated",
-  "src/routes/jobs/$id.tsx": "db717376 generated",
+  "src/routes/jobs/$id.tsx": "0a7aca10 generated",
   "src/routes/jobs/index.tsx": "ea1c28d4 generated",
   "src/routes/jobs/new.tsx": "cb9ed579 generated",
   "src/routes/privacy/index.tsx": "fb614639 generated",
@@ -114730,7 +114730,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -115476,7 +115476,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -118529,7 +118529,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, itemUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -119539,7 +119539,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/db/schema.ts": "fd74dcf2 generated",
   "src/db/seed.ts": "979701a0 generated",
   "src/generated/access.test.ts": "e9328548 generated",
-  "src/generated/activity.server.ts": "b67585a1 generated",
+  "src/generated/activity.server.ts": "02274d23 generated",
   "src/generated/app.ts": "2da3a528 generated",
   "src/generated/ask.server.ts": "b5e7cde4 generated",
   "src/generated/clocks.server.ts": "10633648 generated",
@@ -119618,7 +119618,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -119682,7 +119682,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "771c28b1 generated",
-  "src/routes/items/$id.tsx": "bae61c14 generated",
+  "src/routes/items/$id.tsx": "3881f82a generated",
   "src/routes/items/index.tsx": "91e1b4fa generated",
   "src/routes/items/new.tsx": "8db7507c generated",
   "src/routes/privacy/index.tsx": "9938e289 generated",
@@ -120892,7 +120892,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -126051,7 +126051,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, dishUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -126457,7 +126457,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, menuUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -126816,7 +126816,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, serviceHourUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -128156,7 +128156,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
   "src/generated/access.test.ts": "3fb4d26e generated",
-  "src/generated/activity.server.ts": "491da052 generated",
+  "src/generated/activity.server.ts": "850a053c generated",
   "src/generated/app.ts": "460919da generated",
   "src/generated/clocks.server.ts": "2a6338dd generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -128242,7 +128242,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "c0d61255 kit",
@@ -128289,7 +128289,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/dishes/$id.tsx": "eff96027 generated",
+  "src/routes/dishes/$id.tsx": "a8c85e55 generated",
   "src/routes/dishes/index.tsx": "65608512 generated",
   "src/routes/dishes/new.tsx": "c7a28eec generated",
   "src/routes/health.ts": "a6094274 kit",
@@ -128297,12 +128297,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "f3c9fe97 generated",
-  "src/routes/menus/$id.tsx": "ee59d6ee generated",
+  "src/routes/menus/$id.tsx": "44b4fafc generated",
   "src/routes/menus/index.tsx": "4d2d2ada generated",
   "src/routes/menus/new.tsx": "8036d97a generated",
   "src/routes/privacy/index.tsx": "8748dfeb generated",
   "src/routes/robots[.]txt.ts": "475384d2 generated",
-  "src/routes/service-hours/$id.tsx": "cfce8d2d generated",
+  "src/routes/service-hours/$id.tsx": "b6bb48db generated",
   "src/routes/service-hours/index.tsx": "91097e50 generated",
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
@@ -130201,7 +130201,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -142099,7 +142099,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, componentUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -142622,7 +142622,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, incidentUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -143320,7 +143320,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, maintenanceUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -144186,7 +144186,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, incidentUpdateUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -145078,7 +145078,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/monitoring.ts": "6f27f6cc generated",
   "src/generated/actions/resolve.server.ts": "abf8e972 generated",
   "src/generated/actions/resolve.ts": "b645b202 generated",
-  "src/generated/activity.server.ts": "2ff8e6d6 generated",
+  "src/generated/activity.server.ts": "718e7708 generated",
   "src/generated/api.server.ts": "72e99522 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "21658616 generated",
@@ -145190,7 +145190,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -145260,7 +145260,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/components/$id.tsx": "4c435e7a generated",
+  "src/routes/components/$id.tsx": "436a7efc generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "66d9f68c generated",
   "src/routes/health.ts": "a6094274 kit",
@@ -145268,12 +145268,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/history/index.tsx": "08f4707f generated",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/incidents/$id.tsx": "3b848d2e generated",
+  "src/routes/incidents/$id.tsx": "118bd4ac generated",
   "src/routes/incidents/index.tsx": "cdf1c003 generated",
   "src/routes/incidents/new.tsx": "66a90aac generated",
   "src/routes/incoming/chatCommand.ts": "5ac25f76 generated",
   "src/routes/index.tsx": "219643eb generated",
-  "src/routes/maintenance/$id.tsx": "fde27484 generated",
+  "src/routes/maintenance/$id.tsx": "317e84da generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "ee26648d generated",
   "src/routes/mcp.ts": "0d8813db generated",
@@ -145284,7 +145284,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/sitemap[.]xml.ts": "b7bd55db generated",
   "src/routes/team/activity.tsx": "fa5d002d generated",
   "src/routes/team/index.tsx": "152b4c8e generated",
-  "src/routes/updates/$id.tsx": "b0c9361f generated",
+  "src/routes/updates/$id.tsx": "a65646ad generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "e0612017 generated",
   "src/start.ts": "b0988775 kit",
@@ -147242,7 +147242,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -152579,7 +152579,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, supportCaseUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -154497,7 +154497,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/reopen.ts": "1832dcfd generated",
   "src/generated/actions/start-work.server.ts": "65682762 generated",
   "src/generated/actions/start-work.ts": "58e1578d generated",
-  "src/generated/activity.server.ts": "e6128683 generated",
+  "src/generated/activity.server.ts": "438bf019 generated",
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "28f9bf6a generated",
   "src/generated/clocks.server.ts": "fe2f292e generated",
@@ -154585,7 +154585,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -154648,7 +154648,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/cases/$id.tsx": "2f58ba48 generated",
+  "src/routes/cases/$id.tsx": "69d5bcb6 generated",
   "src/routes/cases/index.tsx": "13186179 generated",
   "src/routes/cases/new.tsx": "89289c45 generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
@@ -159408,7 +159408,7 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did, r.action),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
@@ -186178,7 +186178,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, appointmentUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -186621,7 +186621,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, benchMaintenanceUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -186936,7 +186936,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, benchUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -187214,7 +187214,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, bookingUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -187637,7 +187637,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, guideUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -188513,7 +188513,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, kitOrderUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -188930,7 +188930,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, repairKitUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -189257,7 +189257,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, messageUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -189685,7 +189685,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, employeeUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -190284,7 +190284,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, repairUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -190799,7 +190799,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, sessionUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -191190,7 +191190,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, sessionUi.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -196637,7 +196637,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/pack-order.ts": "40f1fa59 generated",
   "src/generated/actions/record-collection.server.ts": "08d93b60 generated",
   "src/generated/actions/record-collection.ts": "aed81f5a generated",
-  "src/generated/activity.server.ts": "fae987f4 generated",
+  "src/generated/activity.server.ts": "6328990a generated",
   "src/generated/api.server.ts": "c923bcec generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "2db51984 generated",
@@ -196843,7 +196843,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
   "src/kit/focus.ts": "1d058115 kit",
-  "src/kit/format.ts": "41cc28b8 kit",
+  "src/kit/format.ts": "18afb112 kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -196923,24 +196923,24 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/appointments/$id.tsx": "a643ac34 generated",
+  "src/routes/appointments/$id.tsx": "b6569e1e generated",
   "src/routes/appointments/index.tsx": "2e89df1d generated",
   "src/routes/appointments/new.tsx": "b261904b generated",
   "src/routes/bench-calendar/index.tsx": "f60f7f40 generated",
-  "src/routes/bench-maintenance/$id.tsx": "22b5c4bb generated",
+  "src/routes/bench-maintenance/$id.tsx": "f988eed1 generated",
   "src/routes/bench-maintenance/index.tsx": "30a8bcc5 generated",
   "src/routes/bench-maintenance/new.tsx": "b3c5ab00 generated",
-  "src/routes/benches/$id.tsx": "3fffef8d generated",
+  "src/routes/benches/$id.tsx": "1fc27e6b generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
   "src/routes/benches/new.tsx": "641c207b generated",
-  "src/routes/bookings/$id.tsx": "2e050a76 generated",
+  "src/routes/bookings/$id.tsx": "1f821ff4 generated",
   "src/routes/bookings/index.tsx": "bec16330 generated",
   "src/routes/bookings/new.tsx": "8c61079b generated",
   "src/routes/calendar/index.tsx": "c75796a5 generated",
   "src/routes/files/$model.$field.ts": "4a817f3f kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
-  "src/routes/guide-desk/$id.tsx": "e0e02e03 generated",
+  "src/routes/guide-desk/$id.tsx": "f96d258d generated",
   "src/routes/guide-desk/index.tsx": "e9801888 generated",
   "src/routes/guide-desk/new.tsx": "5b52cfd0 generated",
   "src/routes/guide-desk/trash.tsx": "faef78a4 generated",
@@ -196952,37 +196952,37 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/incoming/partnerEnquiry.ts": "46c07e80 generated",
   "src/routes/incoming/payments-fake.ts": "517bba58 generated",
   "src/routes/index.tsx": "036909ad generated",
-  "src/routes/kit-orders/$id.tsx": "9a00145f generated",
+  "src/routes/kit-orders/$id.tsx": "9840bec5 generated",
   "src/routes/kit-orders/$id_.document.tsx": "68294d80 generated",
   "src/routes/kit-orders/index.tsx": "77ceeebe generated",
   "src/routes/kit-orders/new.tsx": "7d52945f generated",
-  "src/routes/kits/$id.tsx": "93e6c655 generated",
+  "src/routes/kits/$id.tsx": "e16d2573 generated",
   "src/routes/kits/index.tsx": "e650a375 generated",
   "src/routes/kits/new.tsx": "d3c16b12 generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
-  "src/routes/messages/$id.tsx": "e502f088 generated",
+  "src/routes/messages/$id.tsx": "5da20caa generated",
   "src/routes/messages/index.tsx": "a576a327 generated",
   "src/routes/messages/new.tsx": "b09cb310 generated",
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
   "src/routes/payments/index.tsx": "edae8a1f generated",
-  "src/routes/people/$id.tsx": "47d46507 generated",
+  "src/routes/people/$id.tsx": "bbe9e5bd generated",
   "src/routes/people/index.tsx": "04537732 generated",
   "src/routes/people/new.tsx": "59a7a0c5 generated",
   "src/routes/privacy/index.tsx": "3b37f43b generated",
   "src/routes/profile/index.tsx": "c6bf5d72 generated",
   "src/routes/repair-desk/index.tsx": "fdff62aa generated",
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
-  "src/routes/repairs/$id.tsx": "4a7bf0b9 generated",
+  "src/routes/repairs/$id.tsx": "272df627 generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
   "src/routes/repairs/index.tsx": "8e3f4332 generated",
   "src/routes/repairs/new.tsx": "d6808a03 generated",
   "src/routes/robots[.]txt.ts": "74ffc87d generated",
-  "src/routes/saved-sessions/$id.tsx": "5afa3f94 generated",
+  "src/routes/saved-sessions/$id.tsx": "af750bae generated",
   "src/routes/saved-sessions/index.tsx": "f29dae9a generated",
   "src/routes/saved-sessions/new.tsx": "8b571102 generated",
   "src/routes/services/index.tsx": "f425c810 generated",
-  "src/routes/sessions/$id.tsx": "231bce87 generated",
+  "src/routes/sessions/$id.tsx": "0a1b0a4d generated",
   "src/routes/sessions/index.tsx": "b3237f12 generated",
   "src/routes/sessions/new.tsx": "08dfd250 generated",
   "src/routes/sign-in.tsx": "06cfa291 generated",

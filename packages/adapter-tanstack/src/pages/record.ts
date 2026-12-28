@@ -815,7 +815,7 @@ const getHistory = createServerFn()
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
         fields: fieldTexts(r.fields, ${n.ui}.fields),
-        details: detailTexts(r.details, did),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
