@@ -943,7 +943,8 @@ async function personTimeFlow(dir, base) {
     const when = page.locator('[data-kit="activity-log"], [data-part="last-change"]').first();
     await when.waitFor({ timeout: 10000 * P });
     const before = await when.innerText();
-    const name = page.locator('[data-kit="app-shell"] button[title]').first();
+    // The name under the menu is the button above the email.
+    const name = page.locator('[data-kit="app-shell"] button:has(+ p)').first();
     const choose = async (fill) => {
       await name.click();
       const dialog = page.getByRole("dialog", { name: "Your name" });

@@ -1,0 +1,9 @@
+id: nodemailer-11
+title: The mail library is renewed to its newest version.
+severity: security
+exposure: No case is known. The app gets the mail library's newest version.
+owner_action: Only if you run the app on your own server and the name in its MAIL_FROM setting has an @ in it, put that name in double quotes, as in "Acme @ Work" <hello@acme.example>, or the app sends no mail.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none

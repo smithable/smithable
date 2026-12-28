@@ -1,0 +1,8 @@
+id: timer-catch-up
+title: Timers catch up after a stop and list the affected records in Activity.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers]
+migration: none

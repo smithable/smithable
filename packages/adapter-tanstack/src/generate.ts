@@ -750,7 +750,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
-        files: ["src/kit/outgoing.ts", "src/kit/outgoing.server.ts", "src/kit/call.server.ts"],
+        files: [
+          "src/kit/outgoing.ts",
+          "src/kit/outgoing.server.ts",
+          "src/kit/call.server.ts",
+          "src/kit/timer-work.server.ts",
+        ],
         used: ({ ir }) => hasOutbox(ir),
       },
       {

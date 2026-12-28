@@ -7,6 +7,8 @@ type Element = { type: unknown; props: Props; key?: unknown };
 type Drawn = { type: string; props: Props };
 type Held = { deps?: unknown[]; stop?: unknown };
 const hooks = vi.hoisted(() => ({ values: new Map<string, unknown>(), at: "", cursor: 0 }));
+const told = vi.hoisted(() => vi.fn<(text: string) => void>());
+vi.mock("../templates/src/kit/announce", () => ({ announce: told }));
 
 vi.mock("react", () => {
   function useState(initial?: unknown) {
@@ -143,6 +145,7 @@ afterEach(() => {
   hooks.values.clear();
   taken.clear();
   load.mockClear();
+  told.mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -298,6 +301,51 @@ test("a save refused for something else keeps the time chosen", async () => {
   await submit();
   look();
   await vi.waitFor(() => expect(look().time).toEqual(["09:00"]));
+});
+
+const words = () => told.mock.calls.map(([text]) => text);
+const settled = async (look: () => unknown, count: number) =>
+  vi.waitFor(() => {
+    look();
+    expect(told.mock.calls).toHaveLength(count);
+  });
+
+test("a day already chosen tells that it looks, and then what it found", async () => {
+  const { form, look } = picker("2026-10-07T09:00");
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  expect(words()).toEqual(["Looking for free times…", "2 free times."]);
+});
+
+test("with no day chosen the two looks of the first are told as one", async () => {
+  const { form, look } = picker();
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(words()).toEqual(["Looking for free times…", "2 free times."]);
+});
+
+test("a day with none free is told so", async () => {
+  taken.add("2026-10-07T09:00:00.000Z").add("2026-10-07T10:00:00.000Z");
+  const { form, look } = picker("2026-10-07T11:00");
+  form.values = { serviceId: "1" };
+  look();
+  await settled(look, 2);
+  expect(words()).toEqual(["Looking for free times…", "No free times this day."]);
+});
+
+test("a look that failed tells no count, and the next one is told", async () => {
+  load.mockRejectedValueOnce(new Error("offline"));
+  const { form, look } = picker();
+  form.values = { serviceId: "1" };
+  look();
+  await vi.waitFor(() => expect(() => look().button("Look again")).not.toThrow());
+  expect(words()).toEqual(["Looking for free times…"]);
+  look().button("Look again").press();
+  await settled(look, 3);
+  expect(words().slice(1)).toEqual(["Looking for free times…", "2 free times."]);
 });
 
 test("the strip scrolls sideways to a chosen day that is out of sight", async () => {
