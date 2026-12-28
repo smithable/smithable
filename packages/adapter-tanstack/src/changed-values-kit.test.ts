@@ -81,7 +81,7 @@ const columns = (...names: string[]) =>
 const same = (columns: Column[]) =>
   new Map(
     columns.flatMap(({ now, saved }) => [
-      [now.split(".")[0] ?? "", saved.split(".")[0] ?? ""],
+      [now.split("\0")[0] ?? "", saved.split("\0")[0] ?? ""],
       [now, saved],
     ]),
   );
@@ -97,15 +97,28 @@ function follow(db: DatabaseSync, steps: Step[]): Loss[] {
   was.deserialize(db.serialize());
   db.exec("BEGIN IMMEDIATE");
   try {
-    const values = changedValues(db, steps);
-    for (const step of steps) {
+    // A table's name and a column's are parted by what no name has.
+    const key = (name: string) => name.replace(".", "\0");
+    const keyed = steps.map(({ statements, columns }) => ({
+      statements,
+      columns: columns.map((c) => ({
+        now: key(c.now),
+        before: key(c.before),
+        saved: key(c.saved),
+      })),
+    }));
+    const values = changedValues(db, keyed);
+    for (const step of keyed) {
       const check = values.watch(step);
       for (const statement of step.statements) db.exec(statement);
       check();
     }
-    const { deletes, changes } = values.losses(was, same(steps.at(-1)?.columns ?? []), []);
+    const { deletes, changes } = values.losses(was, same(keyed.at(-1)?.columns ?? []), []);
     db.exec("COMMIT");
-    return [...deletes, ...changes.map((c) => ({ ...c, name: `~${c.name}` }))];
+    return [...deletes, ...changes.map((c) => ({ ...c, name: `~${c.name}` }))].map((c) => ({
+      ...c,
+      name: c.name.replace("\0", "."),
+    }));
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -365,5 +378,18 @@ test("an amount finer than a cent is cut, and noon before 1970 is no time that i
   const days = migration(field("datetime"), field("date"), "text");
   expect(without(run(app("integer", [-43200000, 43200000, -1]), [days]))).toEqual([
     ["~cases.due", 1],
+  ]);
+});
+
+test("records that no id tells apart are told by the totals", () => {
+  const db = app("text", []);
+  db.exec(
+    "CREATE TABLE tags (id integer, name text); INSERT INTO tags VALUES (1, 'a'), (1, 'b'), (NULL, 'c')",
+  );
+  const ran = ["tags.id", "tags.name"].map((now) => ({ now, before: now, saved: now }));
+  expect(without(run(db, [["DELETE FROM tags WHERE name = 'b'"]], ran))).toEqual([
+    ["tags", 1],
+    ["tags.id", 1],
+    ["tags.name", 1],
   ]);
 });
