@@ -270,7 +270,7 @@ export function parseFormula(source: string): Expr {
         `Unknown function ${name}.`,
         at,
         name === "SUMIF"
-          ? 'Give each related record a computed field, like open: IF(status = "paid", 0, amount), and use SUM(lines.open). To count, use COUNTIF.'
+          ? `Give each related record a computed field, like open: { type: money, formula: 'IF(status = "paid", 0, amount)' }, and use SUM(lines.open). To count, use COUNTIF.`
           : (didYouMean(name, [...FUNCTIONS, ...AGGREGATES]) ??
               `Available: ${[...new Set([...FUNCTIONS, ...AGGREGATES])].join(", ")}.`),
       );
