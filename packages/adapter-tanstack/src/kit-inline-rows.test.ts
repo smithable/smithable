@@ -472,7 +472,11 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   await vi.waitFor(() => expect(draw().refused).toBe(refusal));
   // Another time written since is not the one refused, and the control is told which was.
   (draw().onChange as (value: string) => void)("2026-10-05T10:00");
-  expect(draw()).toMatchObject({ value: "2026-10-05T10:00", sent: "2026-10-05T09:00" });
+  expect(draw()).toMatchObject({
+    value: "2026-10-05T10:00",
+    refused: refusal,
+    sent: "2026-10-05T09:00",
+  });
   // What the row does not save, it does not hold.
   (draw().set as (name: string, value: string) => void)("barberId", "9");
   expect((draw().values as Props).barberId).toBe(3);
