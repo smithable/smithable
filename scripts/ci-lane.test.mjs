@@ -347,16 +347,17 @@ test("nothing in this repository starts a release of smithable.ai", () => {
 });
 
 // T6295: a short fault at GitHub is tried again, and nothing that tests the change is.
+const whole = (step) =>
+  step.uses?.startsWith("actions/checkout@") && String(step.with?.["fetch-depth"]).includes("0");
+
 test("only a checkout, an upload tried again and figures to read may fail without failing their job", () => {
   const allowed = Object.entries(jobs).flatMap(([job, { steps = [], ...rest }]) => {
     assert.equal(rest["continue-on-error"], undefined, job);
     return steps
-      .filter((step) => step["continue-on-error"] !== undefined)
+      .filter((step) => step["continue-on-error"] !== undefined && !whole(step))
       .map((step) => `${job}: ${step.id ?? step.name}`);
   });
   assert.deepEqual(allowed, [
-    "scope: checkout",
-    "full-plan: checkout",
     "full-apps: spec1",
     "full-apps: spec2",
     "full-studio: Save burst timings",
@@ -381,15 +382,30 @@ test("a lost upload of the spec checks is tried under new names, and all three l
   assert.equal(uploads[2]["continue-on-error"], undefined);
 });
 
-test("a fetch that stalls ends, and the checkouts of the whole history have one more try", () => {
-  const { env } = parse(text(".github/workflows/ci.yml"));
-  assert.deepEqual(env, { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60" });
-  for (const job of [jobs.scope, jobs["full-plan"]]) {
+test("every checkout of the whole history has a limit and one more try", () => {
+  const seen = [];
+  for (const [name, job] of Object.entries(jobs)) {
+    const at = (job.steps ?? []).flatMap((step, i) => (whole(step) ? [i] : []));
+    if (!at.length) continue;
+    seen.push(name);
+    assert.deepEqual(at, [0, 1], name);
     const [first, second] = job.steps;
-    assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`);
-    assert.equal(second.uses, first.uses);
-    assert.deepEqual(second.with, first.with);
-    assert.equal(second["continue-on-error"], undefined);
-    assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < job["timeout-minutes"]);
+    assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`, name);
+    assert.equal(first.if, undefined, name);
+    assert.equal(first["continue-on-error"], true, name);
+    assert.equal(second["continue-on-error"], undefined, name);
+    assert.equal(second.uses, first.uses, name);
+    assert.deepEqual(second.with, first.with, name);
+    assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < job["timeout-minutes"], name);
   }
+  assert.deepEqual(seen, [
+    "scope",
+    "secrets",
+    "policy",
+    "lint",
+    "build",
+    "units",
+    "site",
+    "full-plan",
+  ]);
 });
