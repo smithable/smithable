@@ -139,7 +139,10 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
 export interface ValueCheck {
   /** Something was there, and what stands now is not that value in the new type, or only a part of it. */
   lost: string;
-  /** A required field is left without a value of its type; not asked where it has one to put there. */
+  /**
+   * A required field is left without a value of its type; not asked where it has one to put there. One
+   * that had none before is asked for in its form, as after any field that becomes required.
+   */
   without?: string;
 }
 
@@ -158,9 +161,7 @@ export function valueCheck(from: FieldIR, to: FieldIR): ValueCheck | undefined {
   const cut = cutValue(was, is);
   return {
     lost: `${some} AND ("now" IS NULL OR "now" IS NOT (${value})${cut ? ` OR ${cut}` : ""})`,
-    ...(to.required
-      ? { without: `"was" IS NOT NULL AND ("now" IS NULL OR (${value}) IS NULL)` }
-      : {}),
+    ...(to.required ? { without: `${some} AND ("now" IS NULL OR (${value}) IS NULL)` } : {}),
   };
 }
 

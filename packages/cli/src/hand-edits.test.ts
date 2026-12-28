@@ -282,6 +282,9 @@ test("what the spec still has, what is new, and a project without a migration ar
 test("the type a field had is read however its module is written, and when it was taken away", () => {
   for (const spoil of [
     (path: string) => writeFileSync(path, readFileSync(path, "utf8").replaceAll("\n", "\r\n")),
+    // Laid out by another tool.
+    (path: string) =>
+      writeFileSync(path, readFileSync(path, "utf8").replaceAll("  ", "    ").replaceAll('"', "'")),
     (path: string) => rmSync(path),
   ]) {
     const dir = project(SPEC.replace("place: string", "place: money"));

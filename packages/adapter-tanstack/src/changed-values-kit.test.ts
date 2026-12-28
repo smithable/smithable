@@ -86,12 +86,18 @@ const same = (columns: Column[]) =>
     ]),
   );
 /** What the migrations take: `deletes` for what is gone, `changes` (with ~) for what was made into something else. */
-const run = (db: DatabaseSync, migrations: string[][], ran = columns("cases.due")): Loss[] =>
+const run = (
+  db: DatabaseSync,
+  migrations: string[][],
+  ran = columns("cases.due"),
+  goes: string[] = [],
+): Loss[] =>
   follow(
     db,
     migrations.map((statements) => ({ statements, columns: ran })),
+    goes,
   );
-function follow(db: DatabaseSync, steps: Step[]): Loss[] {
+function follow(db: DatabaseSync, steps: Step[], goes: string[] = []): Loss[] {
   // As another connection reads it while the migrations' transaction is open.
   const was = new DatabaseSync(":memory:");
   was.deserialize(db.serialize());
@@ -113,7 +119,11 @@ function follow(db: DatabaseSync, steps: Step[]): Loss[] {
       for (const statement of step.statements) db.exec(statement);
       check();
     }
-    const { deletes, changes } = values.losses(was, same(keyed.at(-1)?.columns ?? []), []);
+    const { deletes, changes } = values.losses(
+      was,
+      same((keyed.at(-1)?.columns ?? []).filter((c) => !goes.map(key).includes(c.saved))),
+      goes.map(key),
+    );
     db.exec("COMMIT");
     return [...deletes, ...changes.map((c) => ({ ...c, name: `~${c.name}` }))].map((c) => ({
       ...c,
@@ -392,4 +402,87 @@ test("records that no id tells apart are told by the totals", () => {
     ["tags.id", 1],
     ["tags.name", 1],
   ]);
+});
+
+test("one statement that hides another in a comment or a name is not taken for a harmless one", () => {
+  for (const sql of [
+    "ALTER TABLE cases/**/ADD/**/note;DELETE/**/FROM/**/cases;-- ADD",
+    "ALTER TABLE cases ADD note text; DELETE FROM cases",
+    "/* ALTER TABLE cases ADD note */ DELETE FROM cases",
+  ])
+    expect(without(run(app("text", ["8"]), [[sql]]))).toEqual([["cases", 1]]);
+});
+
+test("a column that is gone counts, however the statement that took it wrote its name", () => {
+  const db = app("text", ["8", null]);
+  db.exec(`ALTER TABLE cases ADD "old price" integer`);
+  db.exec(`UPDATE cases SET "old price" = 42`);
+  const ran = columns("cases.due", "cases.old price");
+  expect(without(run(db, [[`ALTER TABLE cases DROP COLUMN "old price"`]], ran))).toEqual([
+    ["cases.old price", 2],
+  ]);
+});
+
+test("a record taken out and put in again between two migrations has lost what it had", () => {
+  const change = migration(field("string"), field("int"), "integer");
+  const steps = (due: string) => [
+    change,
+    ["DELETE FROM cases WHERE id = 1"],
+    [`INSERT INTO cases (id, due) VALUES (1, ${due})`],
+  ];
+  expect(without(run(app("text", ["8", "9"]), steps("NULL")))).toEqual([["~cases.due", 1]]);
+  expect(without(run(app("text", ["8", "9"]), steps("7")))).toEqual([["~cases.due", 1]]);
+  // One that stays away is said as a record, not once more as a value.
+  expect(without(run(app("text", ["8", "9"]), steps("7").slice(0, 2)))).toEqual([["cases", 1]]);
+});
+
+test("a trash that goes is marked by the records in it, and an empty time is no trash", () => {
+  const mark = (name: string) => {
+    const db = app("text", [name, "in use", "in use"]);
+    db.exec("ALTER TABLE cases ADD deleted_at integer");
+    db.exec("UPDATE cases SET deleted_at = CASE id WHEN 1 THEN 5 WHEN 2 THEN '' END");
+    const sql = ["DELETE FROM cases WHERE id < 3", "ALTER TABLE cases DROP COLUMN deleted_at"];
+    return run(db, [sql], columns("cases.due", "cases.deleted_at"), ["cases.deleted_at"]);
+  };
+  expect(without(mark("a"))).toEqual([
+    ["cases.deleted_at", 1],
+    ["cases", 1],
+  ]);
+  expect(mark("a")[0]?.mark).toBe(mark("a")[0]?.mark);
+  expect(mark("a")[0]?.mark).not.toBe(mark("b")[0]?.mark);
+});
+
+test("a mark is of the whole text, past a character 0 in it", () => {
+  const mark = (end: string) => {
+    const db = app("text", []);
+    db.exec(`INSERT INTO cases (due) VALUES ('abc' || char(0) || '${end}')`);
+    return run(db, [["UPDATE cases SET due = NULL"]])[0]?.mark;
+  };
+  expect(mark("first")).not.toBe(mark("second"));
+});
+
+test("records whose numbers are too large to be read as they are, are told by the totals", () => {
+  const big = () => {
+    const db = app("text", []);
+    db.exec("INSERT INTO cases (id, due) VALUES (9007199254740992, 'a'), (9007199254740993, 'b')");
+    return db;
+  };
+  const [rebuilt = ""] = migration(field("string"), field("email"), "text");
+  expect(run(big(), [[rebuilt]])).toEqual([]);
+  expect(without(run(big(), [["UPDATE cases SET due = NULL WHERE due = 'a'"]]))).toEqual([
+    ["cases.due", 1],
+  ]);
+});
+
+test("values changed in a table that loses its times are asked about too", () => {
+  const sql = ["UPDATE cases SET due = 'x'", "ALTER TABLE cases DROP COLUMN updated_at"];
+  const db = app("text", ["8"]);
+  db.exec("UPDATE cases SET updated_at = NULL");
+  expect(without(run(db, [sql], columns("cases.due")))).toEqual([["~cases.due", 1]]);
+});
+
+test("nothing written in a field that becomes required, does not stop the start", () => {
+  const db = app("text", ["8", "", null]);
+  expect(run(db, [migration(field("string"), field("int", true), "integer")])).toEqual([]);
+  expect(due(db)).toEqual([8, null, null]);
 });

@@ -399,8 +399,8 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
   if (!json)
     io.out(
       found.deletes.length
-        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}The app's start says how many records and asks for MIGRATION_DELETES.\n`
-        : "This version takes out no table or column, and changes no field's type or choices.\n",
+        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first.\n`
+        : "This version's migrations name no table, column or values that go or change. The app's start compares the records itself, and asks before any is lost.\n",
     );
   return 0;
 }
