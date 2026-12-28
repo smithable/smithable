@@ -172,7 +172,10 @@ test("kit templates select the generation snapshot and explain how to refresh it
   const options = { args: [], extra: [[snapshotTest, "// snapshot test\n"]] };
   const passed = run(changed, options);
   assert.equal(passed.status, 0, passed.err);
-  assert.match(passed.out, /kit templates changed: running the generated-code snapshot test/);
+  assert.match(
+    passed.out,
+    /kit templates or snapshots changed: running the generated-code snapshot test/,
+  );
   assert.deepEqual(
     passed.calls.filter((call) => call.startsWith("exec vitest")),
     [`exec vitest run --maxWorkers=4 ${snapshotTest}`],
@@ -352,6 +355,15 @@ test("the unit tests are the test files the change touched, never a package's wh
   });
   assert.deepEqual(vitest(touched), [`exec vitest run --maxWorkers=4 ${snapshotTest}`]);
   assert.ok(touched.calls.includes("marked-tests"), touched.calls.join());
+  const shard = run(
+    "packages/adapter-tanstack/src/__snapshots__/generated/src/routes/index.tsx.snap",
+    {
+      args: [],
+      extra,
+    },
+  );
+  assert.deepEqual(vitest(shard), [`exec vitest run --maxWorkers=4 ${snapshotTest}`]);
+  assert.ok(shard.calls.includes("marked-tests"), shard.calls.join());
   const asked = run("packages/cli/src/a.ts", { args: [], extra, envx: { VERIFY_SNAPSHOT: "1" } });
   assert.deepEqual(vitest(asked), [`exec vitest run --maxWorkers=4 ${snapshotTest}`]);
   assert.ok(asked.calls.includes("marked-tests"), asked.calls.join());
