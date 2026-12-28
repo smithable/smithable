@@ -118,10 +118,11 @@ export function publishLosses(dir: string, published: number): Dropped[] {
     for (const [k] of under(key)) names.delete(k);
   };
   const takesPlace = (sql: string, table: string, all: string[]) => {
-    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const bare = (s: string) => s.replaceAll(" main.", " ");
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(bare(sql)) ?? [];
     const starts = [`insert into ${made} `, `create table ${made} as `];
     const filled = (s: string) =>
-      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
+      starts.some((start) => bare(s).startsWith(start)) && bare(s).endsWith(` from ${table}`);
     return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   const temporary = new Set<string>();
@@ -246,3 +247,6 @@ export function journalOf(dir: string): { tag: string; when: number }[] {
   if (!existsSync(path)) return [];
   return (JSON.parse(treeText(path)) as { entries: { tag: string; when: number }[] }).entries;
 }
+
+// Said here: the function itself is written as in the app's start, which a test compares.
+export { statements };

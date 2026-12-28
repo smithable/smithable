@@ -142,7 +142,7 @@ function checkReferences() {
 // The earlier copy waits under the number of migrations the database had. Still that many: the start
 // that put it there did not get through, so it is put back. What else a start left goes.
 function putBack(applied: number) {
-  const folder = join(dataDir, "db");
+  const folder = dirname(AGREED);
   const copy = join(folder, "before-migration.db");
   const earlier = `${copy}.${applied}`;
   if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, copy);
@@ -156,6 +156,7 @@ function putBack(applied: number) {
 function applyPending() {
   const run = toRun();
   const { applied, files, skipped } = run;
+  const expected = process.env.SMITHABLE_CHANGE_MIGRATIONS;
   // Another database is neither looked at nor copied, so none is opened: said before anything runs.
   for (const [i, file] of files.entries())
     if (
@@ -166,11 +167,30 @@ function applyPending() {
       throw new Error(
         `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
       );
-  const folder = join(dataDir, "db");
+  const folder = dirname(AGREED);
   const earlier = join(folder, `before-migration.db.${applied}`);
   if (files.length <= applied) return;
-  const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
   const apply = sqlite.transaction(() => {
+    const fresh =
+      applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
+    if (expected !== undefined) {
+      const { from, hashes } = JSON.parse(expected) as { from: number; hashes: string[] };
+      const live = appliedCount() ?? 0;
+      if (live !== applied || (!fresh && live < from))
+        throw new Error(
+          "The development database has not applied the migrations before this change. Nothing was applied; make the change again.",
+        );
+      if (
+        files
+          .slice(from)
+          .map((file) => file.hash)
+          .join() !== hashes.join()
+      )
+        throw new Error(
+          "The change's migration was edited while the change was being made. Nothing was applied; make the change again.",
+        );
+      checkMigrations(false);
+    }
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS main.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
     );
@@ -303,10 +323,11 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   const takesPlace = (sql: string, table: string, all: string[]) => {
-    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(sql) ?? [];
+    const bare = (s: string) => s.replaceAll(" main.", " ");
+    const [, made = "", to] = /^alter table (\S+) rename to (\S+)$/.exec(bare(sql)) ?? [];
     const starts = [`insert into ${made} `, `create table ${made} as `];
     const filled = (s: string) =>
-      starts.some((start) => s.startsWith(start)) && s.endsWith(` from ${table}`);
+      starts.some((start) => bare(s).startsWith(start)) && bare(s).endsWith(` from ${table}`);
     return to === table && !names.has(made) && (made === `__new_${table}` || all.some(filled));
   };
   // Each migration's columns, by their names after it, before it and in the database.
@@ -442,7 +463,7 @@ function checkColumns(last: number) {
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
 function keepCopy(earlier: string) {
-  const copy = join(dataDir, "db", "before-migration.db");
+  const copy = join(dirname(AGREED), "before-migration.db");
   rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
   const reader = connect(join(dataDir, "db", "app.db"));

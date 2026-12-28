@@ -379,7 +379,7 @@ export function applyMigrations(
     // back. It also refuses a migration that opens another database or ends its transaction.
     const db = sqlite as unknown as Ledger;
     if (
-      readdirSync(join(data, "db")).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
+      readdirSync(beside).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
       files()
         .slice(appliedRows(db).length)
         .some((f) => f.sql.some(refusedAtStart))
@@ -395,7 +395,10 @@ export function applyMigrations(
       // Again under the lock: it may have come while this waited, and only the app's own start looks.
       if (addedByHandHere(dir)) throw new ByHand();
     };
-    applyAll(db, files(), migration?.trial ? undefined : tags, start, () => {
+    const read = files();
+    const changed = migration?.listed && notAsListed(migration.listed, read);
+    if (changed) throw new Refused(changed);
+    applyAll(db, read, tags, migration, start, () => {
       const after = check(true);
       if (after) throw new Refused(after);
       const broken = sqlite?.pragma("foreign_key_check") as unknown[];
@@ -439,6 +442,17 @@ interface MigrationFile {
   folderMillis: number;
 }
 
+/** Why a change does not apply its own migrations: they are no longer as they were written. */
+function notAsListed(
+  listed: NonNullable<MigrationPlan["listed"]>,
+  files: { hash: string }[],
+): string | undefined {
+  const same = files.slice(listed.from).map((f) => f.hash);
+  return same.join() === listed.hashes.join()
+    ? undefined
+    : "The change's migration was edited while the change was being made. Nothing was applied; make the change again.";
+}
+
 /** What the migrations left is not right: nothing of them stays, and the app's own start is not tried. */
 class Refused extends Error {}
 /** The database has something made by hand, which these migrations may delete. */
@@ -452,19 +466,39 @@ class ByHand extends Error {}
 function applyAll(
   db: Ledger,
   files: MigrationFile[],
-  tags: string[] | undefined,
+  tags: string[],
+  migration: MigrationPlan | undefined,
   start: () => void,
   check: () => void,
 ): void {
-  const rows = appliedRows(db);
-  const skipped = tags
-    ? takenBack(
-        files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
-        rows.length,
-      ).skipped
-    : new Set<number>();
   const apply = db.transaction(() => {
+    const rows = appliedRows(db);
+    const before = migrationProblem(
+      rows,
+      files.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` })),
+      false,
+    );
+    if (before) throw new Refused(before);
+    if (migration?.listed && rows.length < migration.listed.from) {
+      const hasData = Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> '__drizzle_migrations' LIMIT 1",
+          )
+          .get(),
+      );
+      if (rows.length > 0 || hasData)
+        throw new Refused(
+          "The development database has not applied the migrations before this change. Nothing was applied; make the change again.",
+        );
+    }
     start();
+    const skipped = migration?.trial
+      ? new Set<number>()
+      : takenBack(
+          files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
+          rows.length,
+        ).skipped;
     db.exec(
       "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
     );

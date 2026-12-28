@@ -46,7 +46,14 @@ import type { ProjectWrites } from "./project-writes.js";
 import { publishLosses } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
-import { keyOf, nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
+import {
+  keyOf,
+  nothingSql,
+  projectMigrations,
+  sayTakenBack,
+  tablesAt,
+  takesBackLine,
+} from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import {
   changeTree,
@@ -136,6 +143,12 @@ export interface MigrationPlan {
   apply: boolean;
   /** Run a change and its undo as well, which are else not run: a trial on real records. */
   trial?: boolean;
+  /** How many migrations the project had when what waited was run (pending-first.ts): no more come with this one. */
+  before?: number;
+  /** Existing migrations verified on both databases when an undo intentionally restores a snapshot. */
+  replay?: { from: number; hashes: string[] };
+  /** Set by the tools: the change's own migrations as they were written, after the `from` before them. */
+  listed?: { from: number; hashes: string[] };
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
   /**
@@ -556,6 +569,12 @@ export async function runTools(
         );
         return 1;
       }
+      if (migration?.before !== undefined && migration.before !== known) {
+        io.err(
+          "Migrations of somebody else came in while the change was being made. Nothing was applied; make the change again.\n",
+        );
+        return 1;
+      }
       const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
       const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
@@ -578,6 +597,18 @@ export async function runTools(
           return true;
         });
         if (!whole) return 1;
+      }
+      if (migration) {
+        const from = migration.replay?.from ?? known;
+        const hashes = migrationHashes(dir);
+        if (
+          migration.replay &&
+          hashes.slice(from, known).join() !== migration.replay.hashes.join()
+        ) {
+          io.err("The snapshot's migrations no longer match the project. Nothing was applied.\n");
+          return 1;
+        }
+        migration.listed = { from, hashes: hashes.slice(from) };
       }
     } finally {
       finish?.();
@@ -623,7 +654,7 @@ export async function applyPending(
   if (applied !== undefined) return applied;
   // What was there before the change has run or was refused (pending-first.ts): this is the change's
   // own, which its owner agreed to.
-  let ran = startApp(dir);
+  let ran = startApp(dir, undefined, migration?.listed);
   // Looked at again: it may have been added since. What comes after this changes the list, and is refused.
   if (typeof ran === "object") hand = addedByHand(dir);
   if (typeof ran === "object" && hand) {
@@ -642,7 +673,7 @@ export async function applyPending(
       return false;
     }
   }
-  if (typeof ran === "object") ran = startApp(dir, ran.word);
+  if (typeof ran === "object") ran = startApp(dir, ran.word, migration?.listed);
   if (ran !== true) {
     io.err(
       `${typeof ran === "string" ? `${ran}\n` : ""}\`pnpm exec tsx src/db/index.ts\` failed.\n`,
@@ -655,6 +686,10 @@ export async function applyPending(
   io.err("Could not confirm that every migration was applied; the change is stopped.\n");
   return false;
 }
+
+/** The project's migrations by their content, as the migrator names them. */
+const migrationHashes = (dir: string) =>
+  projectMigrations(dir).map(({ tag }) => hash(readFileSync(join(dir, "drizzle", `${tag}.sql`))));
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

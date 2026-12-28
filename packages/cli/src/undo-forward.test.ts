@@ -36,6 +36,7 @@ import {
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
+import { pendingStops } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
 import { publishDrops } from "./publish-drops.js";
 import {
@@ -479,6 +480,7 @@ async function pulled(dir: string, fields: Fields): Promise<void> {
 test("an undo gives the database what somebody else's migration added", async () => {
   const dir = await project();
   await pulled(dir, { ...START, place: "string" });
+  expect(pendingStops(dir)).toBeUndefined();
   await note(dir, { ...START, place: "string" });
   const io = captureIo();
   expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
@@ -633,6 +635,7 @@ test("a yes counts for one plan on one database, and a refusal writes nothing, t
   expect(start(dir, "live", agreed)).toBe("");
   expect(readFileSync(copy)).not.toEqual(kept);
   // Left in the settings, it agrees to nothing later.
+  expect(pendingStops(dir)).toBeUndefined();
   await change(dir, { name: "string!", place: "string" }, removed);
   expect(start(dir, "live", agreed)).toContain("This version deletes dishes.allergens (2 records)");
 });
@@ -905,6 +908,12 @@ test("a table rebuilt by the owner's own SQL asks nothing when everything is cop
   expect(start(dir)).toBe("");
   expect(sql(file, "SELECT * FROM notes")).toEqual([{ id: 1, body: "a", mark: "x" }]);
   again();
+  writeFileSync(
+    path,
+    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nCREATE TABLE main.replacement AS SELECT * FROM main.notes;--> statement-breakpoint\nDROP TABLE main.notes;--> statement-breakpoint\nALTER TABLE main.replacement RENAME TO notes;",
+  );
+  expect(start(dir)).toBe("");
+  again();
   sql(file, "ALTER TABLE notes ADD deleted_at INTEGER");
   sql(file, "UPDATE notes SET deleted_at = 5");
   writeFileSync(
@@ -1100,6 +1109,104 @@ test("what is added by hand while a change waits for its turn stops it as well",
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
 });
 
+test("a change applies its own migration as it was written, and no other", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const all = projectMigrations(dir);
+  const path = join(dir, `drizzle/${all.at(-1)?.tag}.sql`);
+  const written = readFileSync(path, "utf8");
+  const hashes = [createHash("sha256").update(written).digest("hex")];
+  const change = async () => {
+    const io = captureIo();
+    const listed = { from: all.length - 1, hashes };
+    const plan = { name: "x", renames: [], apply: true, listed };
+    return [await applyPending(dir, io, undefined, plan), io.stderr];
+  };
+  writeFileSync(path, `${written}\n--> statement-breakpoint\nUPDATE dishes SET allergens = NULL;`);
+  expect(await change()).toEqual([false, expect.stringContaining("was edited while the change")]);
+  // By the app's own start as well, which is asked when something was added by hand.
+  sql(file, "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN SELECT 1; END");
+  expect(await change()).toEqual([false, expect.stringContaining("was edited while the change")]);
+  sql(file, "DROP TRIGGER t");
+  const io = captureIo();
+  const late = { name: "x", renames: [], apply: true, before: all.length - 1 };
+  expect(await runTools(dir, io, late, ["src/db/schema.ts"])).toBe(1);
+  expect(io.stderr).toContain("came in while the change");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  writeFileSync(path, written);
+  expect(await change()).toEqual([true, ""]);
+});
+
+test("a busy migration ledger stops an edit without starting pending migrations", async () => {
+  const dir = await pulledLoss();
+  const ledger = "SELECT count(*) AS n FROM __drizzle_migrations";
+  const before = sql(databasePath(dir), ledger);
+  const db = new DatabaseSync(databasePath(dir));
+  try {
+    db.exec("PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE");
+    expect(pendingStops(dir)).toContain("migration ledger could not be read");
+  } finally {
+    db.close();
+  }
+  expect(sql(databasePath(dir), ledger)).toEqual(before);
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+});
+
+test("an earlier development database cannot apply a change on the strength of a later baseline", async () => {
+  const dir = await pulledLoss();
+  const file = databasePath(dir);
+  const ledger = "SELECT count(*) AS n FROM __drizzle_migrations";
+  const before = sql(file, ledger);
+  const saved = readFileSync(file);
+  const agreed = word(start(dir, "data"));
+  expect(agreed).not.toBe("");
+  expect(start(dir, "data", agreed)).toBe("");
+  expect(pendingStops(dir)).toBeUndefined();
+  await pulled(dir, { ...EXTRA, place: "string", notes: "string" });
+  const migrations = projectMigrations(dir);
+  const from = migrations.length - 1;
+  const plan: MigrationPlan = {
+    name: "add_notes",
+    renames: [],
+    apply: true,
+    listed: {
+      from,
+      hashes: migrations
+        .slice(from)
+        .map(({ sql }) => createHash("sha256").update(sql).digest("hex")),
+    },
+  };
+  writeFileSync(file, saved);
+  for (const fallback of [false, true]) {
+    const io = captureIo();
+    const steps = stepsFor(dir, io);
+    const path = fallback ? { ...steps, applyMigrations: async () => undefined } : steps;
+    expect(await applyPending(dir, io, path, plan)).toBe(false);
+    expect(io.stderr).toContain("has not applied the migrations before this change");
+    expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+    expect(sql(file, ledger)).toEqual(before);
+  }
+});
+
+test("a change does not run what waits by the start of an earlier version, unless it only adds", async () => {
+  const dir = await filled(false);
+  // As an earlier version wrote it: it runs what waits and says nothing.
+  const index = join(dir, "src/db/index.ts");
+  const now = readFileSync(index, "utf8");
+  writeFileSync(index, now.replaceAll("MIGRATION_DELETES", "OTHER"));
+  expect(pendingStops(dir)).toBeUndefined();
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const adds = readFileSync(path, "utf8");
+  writeFileSync(path, `${adds}\n--> statement-breakpoint\nUPDATE dishes SET allergens = NULL;`);
+  expect(pendingStops(dir)).toContain("its start does not say what they delete");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  writeFileSync(path, adds);
+  expect(pendingStops(dir)).toBeUndefined();
+  expect(sql(join(dir, "data/db/app.db"), "SELECT place FROM dishes")).toHaveLength(1);
+});
+
 test("a column added by hand is not lost to a change that rebuilds its table", async () => {
   const dir = await filled(false);
   const file = join(dir, "data/db/app.db");
@@ -1215,6 +1322,9 @@ test("starts by different links to one database wait for one another", async () 
   expect(start(dir, "linked")).toBe("");
   expect(existsSync(join(dir, "live/db/migrating.lock"))).toBe(true);
   expect(existsSync(join(dir, "linked/db/migrating.lock"))).toBe(false);
+  // Nor the copy: a start by the database's own folder finds one that was cut off.
+  expect(existsSync(join(dir, "linked/db/before-migration.db"))).toBe(false);
+  expect(existsSync(join(dir, "live/db/before-migration.db"))).toBe(true);
 });
 
 test("a development database with tables and an empty list of migrations is looked at too", async () => {
