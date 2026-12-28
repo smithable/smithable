@@ -69,7 +69,7 @@ function listText(
         ? `the day's ${many}`
         : within === "tomorrow"
           ? `tomorrow's ${many}`
-          : `the ${many} whose ${list.when.path.map((p) => humanize(p).toLowerCase()).join("'s ")} is due within ${withinText(within)}, or earlier`;
+          : `the ${many} whose ${list.when.path.map((p) => humanize(p).toLowerCase()).join("'s ")} comes within ${withinText(within)}, or earlier`;
   const only = list.where ? `${span ? "," : ""} where ${conditionText(list.where)}` : "";
   const first = list.limit ? `, the first ${list.limit}` : "";
   const columns = list.columns.map((c) => humanize(c).toLowerCase()).join(", ");

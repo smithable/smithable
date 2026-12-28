@@ -131,7 +131,7 @@ pages:
   expect(route(plain)).not.toContain("runningFacts");
 });
 
-test("the privacy page asks the running app for its text provider, never the setting itself", () => {
+test("the text provider is read from the running app through its own function", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1

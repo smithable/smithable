@@ -1,8 +1,8 @@
 id: sms-provider-reason
-title: An unsupported SMS_PROVIDER counts as none, and the app no longer repeats the setting's value.
+title: An unsupported SMS_PROVIDER counts as none.
 severity: security
-exposure: A key put in SMS_PROVIDER by mistake was repeated by the app, also in a text's reason and in Activity.
-owner_action: If a key was ever put in SMS_PROVIDER, replace that key with a new one.
+exposure: An unsupported setting could be displayed.
+owner_action: Replace any credential that may have been exposed.
 introduced: unknown
 affects:
   kit: [src/kit/sms.server.ts]
