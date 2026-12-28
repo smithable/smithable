@@ -345,3 +345,46 @@ test("nothing in this repository starts a release of smithable.ai", () => {
   assert.deepEqual(lines, []);
   assert.match("gh workflow run images.yml --repo smithable/smithable-cloud --ref main", starts);
 });
+
+// T6295: a short fault at GitHub is tried again, and nothing that tests the change is.
+test("only a checkout, an upload tried again and figures to read may fail without failing their job", () => {
+  const allowed = Object.entries(jobs).flatMap(([job, { steps = [], ...rest }]) => {
+    assert.equal(rest["continue-on-error"], undefined, job);
+    return steps
+      .filter((step) => step["continue-on-error"] !== undefined)
+      .map((step) => `${job}: ${step.id ?? step.name}`);
+  });
+  assert.deepEqual(allowed, [
+    "scope: checkout",
+    "full-apps: spec1",
+    "full-apps: spec2",
+    "full-studio: Save burst timings",
+  ]);
+});
+
+test("a lost upload of the spec checks is tried under new names, and all three lost is red", () => {
+  const uploads = jobs["full-apps"].steps.filter((step) => step.with?.name?.startsWith("spec-checks-"));
+  assert.equal(uploads.length, 3);
+  assert.equal(new Set(uploads.map((step) => step.with.name)).size, 3);
+  for (const step of uploads) {
+    assert.equal(step.uses, uploads[0].uses);
+    assert.deepEqual({ ...step.with, name: "" }, { ...uploads[0].with, name: "" });
+    assert.equal(step.with["if-no-files-found"], "error");
+    assert.ok(step["timeout-minutes"] <= 2);
+  }
+  assert.equal(uploads[0].if, undefined);
+  assert.equal(uploads[1].if, `steps.${uploads[0].id}.outcome == 'failure'`);
+  assert.equal(uploads[2].if, `steps.${uploads[1].id}.outcome == 'failure'`);
+  assert.equal(uploads[2]["continue-on-error"], undefined);
+});
+
+test("a fetch that stalls ends, and the scope job's checkout has one more try", () => {
+  const { env } = parse(text(".github/workflows/ci.yml"));
+  assert.deepEqual(env, { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60" });
+  const [first, second] = jobs.scope.steps;
+  assert.equal(second.if, `steps.${first.id}.outcome == 'failure'`);
+  assert.equal(second.uses, first.uses);
+  assert.deepEqual(second.with, first.with);
+  assert.equal(second["continue-on-error"], undefined);
+  assert.ok(first["timeout-minutes"] + second["timeout-minutes"] < jobs.scope["timeout-minutes"]);
+});

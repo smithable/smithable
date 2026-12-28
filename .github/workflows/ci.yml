@@ -70,10 +70,15 @@ on:
 concurrency:
   group: ci-${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Git gives up on a transfer that stays under 1000 bytes a second for 60 s, and actions/checkout then tries
+# again: a fetch that stalls never ends by itself (T6295). Not shorter: GitHub is quiet while it packs.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 jobs:
   scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions: { contents: read, actions: read }
     outputs:
       full: ${{ steps.scope.outputs.full }}
@@ -86,7 +91,15 @@ jobs:
       covers: ${{ steps.covers.outputs.range }}
       main: ${{ steps.main.outputs.commit }}
     steps:
+      # A checkout that hangs where git's limit above does not see it gets one more try (T6295).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 4
         with: { fetch-depth: 0 }
       # A pull request's run is of its merge with main: the first parent is main as it was then.
       - name: The commit of main this is built with
@@ -215,7 +228,7 @@ jobs:
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
-      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has five
+      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has ten
       # minutes. The script takes one at most, and is stopped here if it does not end by itself. Its answer goes to
       # a file: the runner's `timeout` stops the script alone, and what that had started would hold a pipe open.
       - name: The commits this run covers
@@ -497,7 +510,8 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A pull request's fetch of the whole history may take git's three tries (T6295).
+    timeout-minutes: 10
     permissions: { contents: read }
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
@@ -569,10 +583,33 @@ jobs:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
+      # GitHub can hold one artifact for minutes while others upload in a second, so a lost upload is tried
+      # again under a new name. The last try has no continue-on-error: with all three lost the job is red.
       - name: Record the spec checks that passed in these apps
+        id: spec1
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           name: spec-checks-${{ strategy.job-index }}
+          path: test-results/spec/*.json
+          if-no-files-found: error
+      - name: Record them again if that upload was lost
+        id: spec2
+        if: steps.spec1.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          name: spec-checks-${{ strategy.job-index }}-try2
+          path: test-results/spec/*.json
+          if-no-files-found: error
+      - name: Record them a third time if both were lost
+        if: steps.spec2.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        with:
+          name: spec-checks-${{ strategy.job-index }}-try3
           path: test-results/spec/*.json
           if-no-files-found: error
       - if: failure()
@@ -605,8 +642,11 @@ jobs:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
+      # Figures to read by hand, which no check reads: a lost upload does not turn a passed burst red.
       - name: Save burst timings
         if: ${{ !cancelled() && matrix.part == 'burst' }}
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: studio-burst-timings
