@@ -35,6 +35,9 @@ export function announce(text: string) {
   waiting.set(at, texts);
   setTimeout(() => {
     waiting.delete(at);
+    // A dialog closed meanwhile takes its region with it: told again where the page now is.
+    if (at.isConnected === false || at.closest?.("dialog:not([open])"))
+      return texts.forEach(announce);
     at.textContent = texts.join(". ");
   }, 100);
 }

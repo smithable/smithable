@@ -8,7 +8,7 @@ import { TEMPLATES } from "./templates.gen.js";
  * (src/kit/words/), which grow with what the app can say.
  */
 const LINES: Record<string, number> = {
-  "announce.ts": 40, // Texts told close together are told together.
+  "announce.ts": 43, // Texts told close together are told together.
   "ActionButton.tsx": 250,
   "ActivityLog.tsx": 300,
   "AiMark.tsx": 250,

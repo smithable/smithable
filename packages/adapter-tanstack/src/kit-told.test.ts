@@ -43,6 +43,20 @@ test("under an open dialog the words go into the dialog", () => {
   expect([added.map((r) => r.textContent), region.textContent]).toEqual([["Sent"], "before"]);
 });
 
+test("words that waited for a dialog closed meanwhile are told on the page", () => {
+  vi.useFakeTimers();
+  const added: (Region & { isConnected?: boolean })[] = [];
+  const dialogs: unknown[] = [
+    { querySelector: () => null, append: (made: Region) => added.push(made) },
+  ];
+  const region = page(dialogs);
+  announce("Saved");
+  dialogs.length = 0;
+  Object.assign(added[0] as object, { isConnected: false });
+  vi.runAllTimers();
+  expect(region.textContent).toBe("Saved");
+});
+
 test("texts told close together are told together, none over another", () => {
   vi.useFakeTimers();
   const region = page();
