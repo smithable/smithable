@@ -12485,6 +12485,15 @@ async function operationsFlow(dir, port) {
       `insert into customers (${names.join(", ")}) values (${Object.values(row).map(value).join(", ")})`,
     );
     const [doubled, entered] = [list(), customers()];
+    // The database file as bytes; no write-ahead file is read, as in migration-clock.test.ts.
+    const sha = () =>
+      createHash("sha256")
+        .update(readFileSync(join(dir, "data/db/app.db")))
+        .digest("hex");
+    const bytes = sha();
+    const sameFile = (when) => {
+      if (sha() !== bytes) throw new Error(`the database file's bytes changed ${when}`);
+    };
     const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (
       refused.code === 0 ||
@@ -12492,6 +12501,7 @@ async function operationsFlow(dir, port) {
       !refused.out.includes("Undo of the newest change is a way out")
     )
       throw new Error(refused.out);
+    sameFile("in the refusal");
     if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
       throw new Error("the refusal changed the database");
     // The same shape, of a migration this app does not have: refused, with no way out named.
@@ -12504,6 +12514,7 @@ async function operationsFlow(dir, port) {
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
+    sameFile("after Undo");
     // The records as before the change; the list as before it, then the change's migration and the
     // undo's, each once (a published app may have run the first).
     const undone = list();
