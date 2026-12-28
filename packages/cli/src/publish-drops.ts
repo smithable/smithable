@@ -87,7 +87,7 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     // Without texts, comments and quotes round names.
     const sql = (files[i]?.sql ?? "")
       .replaceAll("--> statement-breakpoint", ";")
-      .replace(/'(?:[^']|'')*'|--.*|\/\*[\s\S]*?\*\//g, " ")
+      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
       .replace(/["`[\]]/g, "")
       .replace(/\s+/g, " ");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {

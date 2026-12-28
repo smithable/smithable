@@ -4,10 +4,13 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
+  writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
 import Database from "better-sqlite3";
@@ -51,10 +54,14 @@ function checkMigrations(complete: boolean) {
   const files = readMigrationFiles({ migrationsFolder: "drizzle" });
   const tag = (i: number) => journal.entries[i]?.tag ?? `#${i}`;
   const has = sqlite
-    .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
+    .prepare(
+      "select 1 from main.sqlite_master where type = 'table' and name = '__drizzle_migrations'",
+    )
     .get();
   const rows = has
-    ? (sqlite.prepare("select hash, created_at from __drizzle_migrations order by rowid").all() as {
+    ? (sqlite
+        .prepare("select hash, created_at from main.__drizzle_migrations order by rowid")
+        .all() as {
         hash: string;
         created_at: number | string;
       }[])
@@ -81,11 +88,14 @@ function checkMigrations(complete: boolean) {
 /** How many migrations the database has; undefined when it is new. */
 function appliedCount(): number | undefined {
   const has = sqlite
-    .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
+    .prepare(
+      "select 1 from main.sqlite_master where type = 'table' and name = '__drizzle_migrations'",
+    )
     .get();
   if (!has) return undefined;
-  return (sqlite.prepare("select count(*) as n from __drizzle_migrations").get() as { n: number })
-    .n;
+  return (
+    sqlite.prepare("select count(*) as n from main.__drizzle_migrations").get() as { n: number }
+  ).n;
 }
 
 // A change and the undo that takes it back leave the app, and its records, as they were. An undo's
@@ -99,7 +109,7 @@ function toRun() {
   const files = readMigrationFiles({ migrationsFolder: "drizzle" });
   const open: number[] = [];
   const skipped = new Set<number>();
-  for (let i = applied; applied > 0 && i < files.length; i++) {
+  for (let i = applied; i < files.length; i++) {
     const back = /^-- Takes back ([\w, -]+)\n/.exec(files[i]?.sql[0] ?? "")?.[1]?.split(", ") ?? [];
     const last = open.slice(open.length - back.length);
     if (back.length > 0 && last.map((j) => journal.entries[j]?.tag).join() === back.join()) {
@@ -113,7 +123,7 @@ function toRun() {
 // A statement that begins or ends a transaction, outside texts, names, comments and a trigger's body.
 function endsIt(statement: string): boolean {
   const bare = statement.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--.*|\/\*[\s\S]*?\*\//g,
+    /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g,
     " ",
   );
   const rest = bare.replace(
@@ -133,20 +143,34 @@ function checkReferences() {
 function applyPending(): boolean {
   const run = toRun();
   const { applied, files, skipped } = run;
-  if (applied === 0) return false;
-  const copy = join(dataDir, "db", "before-migration.db");
-  const earlier = `${copy}.old`;
-  if (files.length <= applied) {
-    rmSync(earlier, { force: true });
-    return true;
-  }
-  // Left by a start that was cut off before its migrations were kept: the earlier copy counts.
-  if (existsSync(earlier)) renameSync(earlier, copy);
-  const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
+  if (applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations"))
+    return false;
+  // The earlier copy waits under the number of migrations the database had. Still that many: the
+  // start that put it there did not get through, so it is put back.
+  const folder = join(dataDir, "db");
+  const copy = join(folder, "before-migration.db");
+  const earlier = `${copy}.${applied}`;
+  const putBack = () => {
+    if (!existsSync(earlier)) return;
+    if (statSync(earlier).size > 0) return renameSync(earlier, copy);
+    // There was none.
+    rmSync(copy, { force: true });
+    rmSync(earlier);
+  };
+  putBack();
+  for (const name of readdirSync(folder))
+    if (/^before-migration\.db\.\d+$/.test(name)) rmSync(join(folder, name));
+  if (files.length <= applied) return true;
   const apply = sqlite.transaction(() => {
+    sqlite.exec(
+      "CREATE TABLE IF NOT EXISTS main.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
+    );
+    const list = sqlite.prepare(
+      "insert into main.__drizzle_migrations (hash, created_at) values (?, ?)",
+    );
     // In development the change itself asked, about the project's own data; not about any other.
     const data = join(realpathSync("."), "data");
-    const here = !relative(data, realpathSync(dataDir)).startsWith("..");
+    const here = !relative(data, realpathSync(join(folder, "app.db"))).startsWith("..");
     const check = import.meta.env?.DEV && here ? undefined : deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
@@ -164,34 +188,42 @@ function applyPending(): boolean {
     const agreed = check?.();
     // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
-    keepCopy();
+    keepCopy(earlier);
   });
   try {
     apply.immediate();
   } catch (error) {
-    // The last step can fail too (a full disk): then the earlier copy is put back.
-    if (existsSync(earlier)) renameSync(earlier, copy);
+    // The last step can fail too (a full disk).
+    putBack();
     throw error;
   }
   rmSync(earlier, { force: true });
   return true;
 }
 
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+// The database's own tables: not a temporary one, nor what a search index keeps for itself.
+const tablesIn = (handle: Database.Database) =>
+  (
+    handle
+      .prepare(
+        "select name from pragma_table_list where schema = 'main' and type in ('table', 'virtual') and name not like 'sqlite\\_%' escape '\\'",
+      )
+      .all() as { name: string }[]
+  ).map(({ name }) => name);
+
 const columnsOf = (handle: Database.Database, table: string) =>
-  handle.prepare("select name from pragma_table_info(?)").pluck().all(table) as string[];
+  handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
 
 // What the tables hold: their records, and the values (not blank) in each `table.column`.
 function held(): Map<string, number> {
   const found = new Map<string, number>();
-  const tables = sqlite
-    .prepare("select name from sqlite_master where type = 'table'")
-    .pluck()
-    .all();
-  for (const table of tables as string[]) {
+  for (const table of tablesIn(sqlite)) {
     const columns = columnsOf(sqlite, table);
     const row = sqlite
       .prepare(
-        `select count(*) as n${columns.map((c, i) => `, count(nullif("${c}", '')) as c${i}`).join("")} from "${table}"`,
+        `select count(*) as n${columns.map((c, i) => `, count(nullif(${quoted(c)}, '')) as c${i}`).join("")} from main.${quoted(table)}`,
       )
       .get() as Record<string, number>;
     found.set(table, row.n ?? 0);
@@ -208,13 +240,18 @@ function survivors(table: string, now: string, trash: boolean) {
   try {
     const columns = columnsOf(reader, table);
     if (!columns.includes("id") || !columnsOf(sqlite, now).includes("id")) return undefined;
-    const left = new Set(sqlite.prepare(`select id from "${now}"`).pluck().iterate());
+    const left = new Set(
+      sqlite
+        .prepare(`select id from main.${quoted(now)}`)
+        .pluck()
+        .iterate(),
+    );
     const values = new Map(columns.map((column) => [column, 0]));
     let gone = 0;
-    const flags = columns.map((c, i) => `, nullif("${c}", '') is not null as c${i}`).join("");
+    const flags = columns.map((c, i) => `, nullif(${quoted(c)}, '') is not null as c${i}`).join("");
     for (const row of reader
       .prepare(
-        `select id, ${trash ? "deleted_at is not null" : "0"} as trashed${flags} from "${table}"`,
+        `select id, ${trash ? "deleted_at is not null" : "0"} as trashed${flags} from main.${quoted(table)}`,
       )
       .iterate() as Iterable<Record<string, unknown>>) {
       if (left.has(row.id))
@@ -249,10 +286,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   };
   // Each table and `table.column` by its name on the way, and the one the database has it under.
   const before = held();
-  const known = shape(applied - 1);
+  const known = applied > 0 ? shape(applied - 1) : [];
   // What the owner's own migrations made is in no snapshot.
   const extra = new Set(
-    [...before.keys()].filter((k) => !known.includes(k) && !/^(__|sqlite_)/.test(k)),
+    [...before.keys()].filter((k) => !known.includes(k) && !/^__drizzle_migrations(\.|$)/.test(k)),
   );
   const names = new Map([...known, ...extra].map((name) => [name, name]));
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
@@ -265,7 +302,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   for (const i of open) {
     // Without texts, comments and quotes round names.
     const sql = (files[i]?.sql.join(";") ?? "")
-      .replace(/'(?:[^']|'')*'|--.*|\/\*[\s\S]*?\*\//g, " ")
+      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
       .replace(/["`[\]]/g, "")
       .replace(/\s+/g, " ");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
@@ -339,7 +376,7 @@ function checkColumns(last: number) {
 // A new version with a migration to apply first keeps a copy of the database as it is
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
-function keepCopy() {
+function keepCopy(earlier: string) {
   const copy = join(dataDir, "db", "before-migration.db");
   rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
@@ -349,7 +386,8 @@ function keepCopy() {
   } finally {
     reader.close();
   }
-  if (existsSync(copy)) renameSync(copy, `${copy}.old`);
+  if (existsSync(copy)) renameSync(copy, earlier);
+  else writeFileSync(earlier, "");
   renameSync(`${copy}.new`, copy);
 }
 

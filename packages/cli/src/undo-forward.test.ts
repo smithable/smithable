@@ -768,6 +768,11 @@ test("a migration that cannot be taken back whole is not run, and one that fails
     ["DELETE FROM dishes; COMMIT;", "begins or ends a transaction"],
     ["DELETE FROM dishes;--> statement-breakpoint\n/* done */ commit", "begins or ends"],
     ["DELETE FROM dishes; SELECT 1 AS [a--b]; COMMIT;", "begins or ends"],
+    ["DELETE FROM dishes; -- note\r'\nCOMMIT; SELECT 'ok';", "begins or ends"],
+    [
+      "CREATE TEMP TABLE dishes AS SELECT * FROM main.dishes; DELETE FROM main.dishes;",
+      "deletes dishes (2 records), and",
+    ],
     [
       "CREATE TRIGGER quiet BEFORE INSERT ON __drizzle_migrations BEGIN SELECT RAISE(IGNORE); END;",
       "was not applied",
@@ -776,12 +781,12 @@ test("a migration that cannot be taken back whole is not run, and one that fails
   ] as const) {
     writeFileSync(path, `${adds}--> statement-breakpoint\n${text}`);
     // As a start leaves it that was cut off after its own copy and before its commit.
-    writeFileSync(`${copy}.old`, kept);
+    writeFileSync(`${copy}.2`, kept);
     writeFileSync(copy, "cut off");
     expect(start(dir)).toContain(why);
     expect(live(dir)).toEqual(had);
     expect(readFileSync(copy)).toEqual(kept);
-    expect(existsSync(`${copy}.old`)).toBe(false);
+    expect(existsSync(`${copy}.2`)).toBe(false);
   }
   // A yes that cannot be written down is not used, and the copy stays the one from before.
   writeFileSync(path, "DELETE FROM dishes WHERE id = 2;--> statement-breakpoint\n".concat(adds));
@@ -808,20 +813,41 @@ test("a table that a migration of the owner's own made, in no snapshot, is asked
     writeFileSync(join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`), sql);
   await pulled(dir, { ...EXTRA, place: "string" });
   note(
-    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nCREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);--> statement-breakpoint\nINSERT INTO notes VALUES (1, 'a'), (2, 'b');",
+    "ALTER TABLE dishes ADD place text;--> statement-breakpoint\nCREATE TABLE __notes (id INTEGER PRIMARY KEY, body TEXT, \"his\"\"own\" TEXT);--> statement-breakpoint\nINSERT INTO __notes VALUES (1, 'a', NULL), (2, 'b', NULL);",
   );
   expect(start(dir)).toBe("");
   // Another change, then one that empties it, and one that drops it.
   await pulled(dir, { ...EXTRA, place: "string", side: "string" });
   const adds = "ALTER TABLE dishes ADD side text;";
-  note(`${adds}--> statement-breakpoint\nDELETE FROM notes WHERE id = 1;`);
-  expect(start(dir)).toContain("This version deletes notes (1 record), and");
-  note(`${adds}--> statement-breakpoint\nDROP TABLE notes;`);
+  note(`${adds}--> statement-breakpoint\nDELETE FROM __notes WHERE id = 1;`);
+  expect(start(dir)).toContain("This version deletes __notes (1 record), and");
+  note(`${adds}--> statement-breakpoint\nDROP TABLE __notes;`);
   const said = start(dir);
-  expect(said).toContain("This version deletes notes (2 records), and");
+  expect(said).toContain("This version deletes __notes (2 records), and");
   // Renamed, it keeps everything; and what no migration touches is no loss.
-  note(`${adds}--> statement-breakpoint\nALTER TABLE notes RENAME TO remarks;`);
+  note(`${adds}--> statement-breakpoint\nALTER TABLE __notes RENAME TO remarks;`);
   expect(start(dir)).toBe("");
+});
+
+test("a database with tables and no migration of ours is asked about, and a start that fails leaves no copy", async () => {
+  const dir = await project();
+  mkdirSync(join(dir, "live/db"), { recursive: true });
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a')");
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  const first = readFileSync(path, "utf8");
+  writeFileSync(path, `${first}\n--> statement-breakpoint\nDROP TABLE notes;`);
+  // As a start leaves it that was cut off when there was no earlier copy.
+  writeFileSync(join(dir, "live/db/before-migration.db"), "cut off");
+  writeFileSync(join(dir, "live/db/before-migration.db.0"), "");
+  expect(start(dir)).toContain("This version deletes notes (1 record), and");
+  expect(sql(file, "SELECT * FROM notes")).toHaveLength(1);
+  expect(readdirSync(join(dir, "live/db")).filter((n) => n.startsWith("before"))).toEqual([]);
+  writeFileSync(path, first);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT * FROM notes")).toHaveLength(1);
+  expect(existsSync(join(dir, "live/db/before-migration.db"))).toBe(true);
 });
 
 test("a yes given for a column that turned out empty is used up all the same", async () => {
