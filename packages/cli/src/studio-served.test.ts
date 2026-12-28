@@ -1,6 +1,6 @@
 // What Studio's server costs the browser and the machine: the built files are kept, and a read of
 // the project starts few git processes.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -13,14 +13,19 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
-// Off the gates' port ranges (smithable/CLAUDE.md), and new each run.
-const port = 39000 + Math.floor(Math.random() * 500) * 2;
+const port = await studioPort();
 const fakeVite = `#!/usr/bin/env node
 const { createServer } = require("node:http");
 const { existsSync, writeFileSync } = require("node:fs");
@@ -79,8 +84,7 @@ beforeAll(async () => {
     `#!/bin/sh\necho "$*" >> '${join(work, "git.log")}'\nexec '${real}' "$@"\n`,
   );
   chmodSync(join(work, "bin/git"), 0o755);
-  studio = spawn(
-    process.execPath,
+  studio = startStudioFixture(
     [
       join(root, "packages/cli/dist/bin.js"),
       "studio",
@@ -90,8 +94,6 @@ beforeAll(async () => {
       "--replaceable",
     ],
     {
-      stdio: "ignore",
-      detached: true,
       env: {
         ...process.env,
         PATH: `${join(work, "bin")}${delimiter}${process.env.PATH}`,
@@ -99,16 +101,12 @@ beforeAll(async () => {
       },
     },
   );
-  const end = Date.now() + 60_000;
-  while (
-    !(await get("/favicon.svg").then(
+  await studioReady(studio, () =>
+    get("/favicon.svg").then(
       (r) => r.ok,
       () => false,
-    ))
-  ) {
-    if (Date.now() > end) throw new Error("Studio did not start");
-    await new Promise((done) => setTimeout(done, 100));
-  }
+    ),
+  );
 }, 90_000);
 
 afterAll(async () => {
@@ -347,3 +345,83 @@ test("a delayed local replacement and the next external commit each announce the
     await read.catch(() => {});
   }
 }, 12_000);
+
+/** The revisions the pages are told of from now on, until `stop`. */
+const told = async () => {
+  // Not through `get`: its time limit would cut the stream under a slow change.
+  const stream = (await fetch(`http://127.0.0.1:${port}/api/events`)).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  const changes: (string | undefined)[] = [];
+  void (async () => {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (let part = await stream.read(); !part.done; part = await stream.read()) {
+      text += decoder.decode(part.value, { stream: true });
+      const events = text.split("\n\n");
+      text = events.pop() ?? "";
+      for (const event of events)
+        if (event.startsWith("event: changed\ndata: "))
+          changes.push(JSON.parse(event.slice("event: changed\ndata: ".length)).change);
+    }
+  })().catch(() => {});
+  return { changes, stop: () => stream.cancel().catch(() => {}) };
+};
+
+test("a change made through Studio is told once", async () => {
+  const pages = await told();
+  try {
+    // The fixture as a made app, so an operation can write it: committed from outside Studio.
+    execFileSync(
+      process.execPath,
+      [join(root, "packages/cli/dist/bin.js"), "generate", "--force"],
+      {
+        cwd: dir,
+        stdio: "ignore",
+      },
+    );
+    commit("smithable: Made the app");
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    pages.changes.length = 0;
+    const answer = await fetch(`http://127.0.0.1:${port}/api/op`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({
+        name: "addField",
+        args: { model: "Item", field: "shelf", type: "text" },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    expect(await answer.json()).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    // Longer than one look.
+    await new Promise((done) => setTimeout(done, 3500));
+    expect(pages.changes).toHaveLength(1);
+  } finally {
+    await pages.stop();
+  }
+}, 180_000);
+
+test("an open request that changes nothing does not hold back an outside commit", async () => {
+  const pages = await told();
+  // A request whose body is still on its way: answered only when the body has come.
+  const held = httpRequest({
+    host: "127.0.0.1",
+    port,
+    path: "/api/op",
+    method: "POST",
+    headers: { "content-type": "application/json", "x-smithable": "1" },
+  });
+  held.on("error", () => {});
+  try {
+    held.write("{");
+    writeFileSync(join(dir, "note.txt"), "committed while a request is open\n");
+    commit("smithable: Changed a note during a request");
+    await vi.waitFor(() => expect(pages.changes).toHaveLength(1), {
+      timeout: 10_000,
+      interval: 100,
+    });
+  } finally {
+    held.destroy();
+    await pages.stop();
+  }
+}, 30_000);

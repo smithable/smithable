@@ -1,0 +1,8 @@
+id: hover-keeps-text-readable
+title: In some themes the text of a main button, a hovered row, your own message or a button on a landing page's field was too faint.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

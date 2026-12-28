@@ -105,6 +105,11 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="amount"",
     "data-part="radios"",
   ],
+  "src/kit/FileInput.tsx": [
+    "data-part="earlier"",
+    "data-part="later"",
+    "data-part="remove"",
+  ],
   "src/kit/Film.tsx": [
     "data-part="film"",
     "data-part="film-pause"",
@@ -150,6 +155,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="footer"",
     "data-part="footer-name"",
     "data-part={footer?.text === undefined ? "footer-name" : undefined}",
+    "data-part="built-with"",
     "data-kit="section"",
     "data-section=texts?.split(".").at(-1)",
     "data-part="eyebrow"",
@@ -258,6 +264,9 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/PictureInput.tsx": [
     "data-part="picture"",
+    "data-part="earlier"",
+    "data-part="later"",
+    "data-part="remove"",
   ],
   "src/kit/PushChoices.tsx": [
     "data-kit="push-choices"",
@@ -282,6 +291,8 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Review.tsx": [
     "data-kit="review"",
+    "data-part="review-title"",
+    "data-part=review-title]"",
     "data-part="decided"",
     "data-part="waiting"",
     "data-part="review-notice"",

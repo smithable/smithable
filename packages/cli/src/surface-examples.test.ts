@@ -192,18 +192,25 @@ test("the README of an app has the list, with the libraries it declares; a detac
   expect(readme).toContain("- `chart.js`");
 });
 
+/** The one line an app has when its own ux file asks for "Built with Smithable" (builtWith). */
+const ASKED =
+  'src/generated/site.ts: builtWith: { name: "Smithable", href: "https://smithable.ai" },';
+
 // The app walk detaches crm alone (T5785): here is what every example's own files say after it.
-test.each(examples)("$name: detached, nothing generated names Smithable", (example) => {
-  const { ir, auth } = example.loaded;
-  const said = example.files
-    .filter((f) => f.path.startsWith("src/") && !f.path.startsWith("src/custom/"))
-    .map((f) => [f.path, detachedText(f.content)] as const)
-    .concat([["README.md", readme(ir, true, auth)]])
-    .flatMap(([path, text]) =>
-      text
-        .split("\n")
-        .filter((line) => /smithable/i.test(line))
-        .map((line) => `${path}: ${line.trim()}`),
-    );
-  expect(said).toEqual([]);
-});
+test.each(examples)(
+  "$name: detached, nothing generated names Smithable but the line it asks for",
+  (example) => {
+    const { ir, auth } = example.loaded;
+    const said = example.files
+      .filter((f) => f.path.startsWith("src/") && !f.path.startsWith("src/custom/"))
+      .map((f) => [f.path, detachedText(f.content)] as const)
+      .concat([["README.md", readme(ir, true, auth)]])
+      .flatMap(([path, text]) =>
+        text
+          .split("\n")
+          .filter((line) => /smithable/i.test(line))
+          .map((line) => `${path}: ${line.trim()}`),
+      );
+    expect(said).toEqual(example.options.ux?.builtWith ? [ASKED] : []);
+  },
+);

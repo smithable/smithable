@@ -100,6 +100,7 @@ import { sampleSpec } from "./new-site-samples.js";
 import { formAsAnswered } from "./new-visitor-form.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
+import { withBuildSetup } from "./project-mutation.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
@@ -110,6 +111,7 @@ import {
   projectSitePersonal,
   replaceSitePersonalText,
 } from "./site-personal.js";
+import { markBuild, recoverBuild } from "./stale-work.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -673,8 +675,12 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
-  if (lstatSync(join(dir, BUILDING), { throwIfNoEntry: false })) {
-    io.err(foundAside(join(dir, BUILDING)));
+  const previous = join(dir, BUILDING);
+  if (
+    lstatSync(previous, { throwIfNoEntry: false }) &&
+    !withBuildSetup(dir, () => recoverBuild(previous))
+  ) {
+    io.err(foundAside(previous));
     return 1;
   }
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
@@ -1338,11 +1344,21 @@ export async function buildAside(
 ): Promise<number> {
   const at = join(dir, BUILDING);
   mkdirSync(dir, { recursive: true });
-  if (lstatSync(at, { throwIfNoEntry: false })) {
-    err(foundAside(at));
-    return 1;
-  }
-  mkdirSync(at);
+  const ready = withBuildSetup(dir, () => {
+    if (!recoverBuild(at)) {
+      err(foundAside(at));
+      return false;
+    }
+    mkdirSync(at);
+    try {
+      markBuild(at);
+    } catch (error) {
+      rmSync(at, { recursive: true, force: true });
+      throw error;
+    }
+    return true;
+  });
+  if (!ready) return 1;
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
@@ -1398,7 +1414,7 @@ export async function buildAside(
             filter: (path) => copyable(path),
           });
       }
-      for (const path of entriesIn(at, "", PREPARED))
+      for (const path of entriesIn(at, "", [...PREPARED, BUILDING]))
         copied.set(path, { copy: stamp(join(at, path)), was: stamp(join(dir, path)) });
       code = await run(at);
     } catch (error) {
@@ -1470,7 +1486,7 @@ function moveIn(
   const walk = (at: string) => {
     for (const name of readdirSync(join(from, at))) {
       const path = at ? `${at}/${name}` : name;
-      if (path === MOVING) continue;
+      if (path === MOVING || path === BUILDING) continue;
       const [source, target] = [join(from, path), join(to, path)];
       if (!inside(path)) {
         changed(path);

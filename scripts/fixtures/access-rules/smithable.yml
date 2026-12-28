@@ -25,6 +25,14 @@ models:
   # Conditions on whose a record is, on another person and on another record.
   Sheet: { ownedBy: worker, fields: { note: string!, status: draft | approved, worker: User, checker: User, area: Area } }
   Area: { fields: { name: string! } }
+  # An address owner that may be none, and what a formula may leave empty (T5811).
+  Letter: { ownedBy: reply, fields: { name: string!, main: email!, reply: email, second: email, site: url, tel: phone, due: datetime, sent: datetime, day: date, other: date, tone: { type: warm | plain, default: none }, mood: { type: warm | plain, default: none } } }
+  Answer: { ownedBy: to, fields: { body: string!, letter: Letter!, to: email } }
+  # Paid for: what a payment's formula may leave empty, and a required date and time (T6143).
+  Bill: { fields: { name: string!, total: money!, state: open | paid, due: datetime, sent: datetime, day: date, other: date, start: datetime! } }
+  # A conversation a mail's reply adds to, in an app without a ux file: our side is the first choice (T6145).
+  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]" } }
+  Message: { fields: { request: Request!, from: email, body: text!, direction: in | out } }
   Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
 
 actions:
@@ -41,12 +49,26 @@ actions:
   recheck: { on: Sheet, when: { checker: not ME() }, set: { checker: ME() } }
   sort: { on: Sheet, when: { status: draft, area: none }, set: { area: } }
   close: { on: Sheet, when: { area: any }, set: { status: approved } }
+  redirect: { on: Letter, set: { reply: (second) } }
+  tidy: { on: Letter, set: { site: (site), tel: (tel), second: (second), sent: (due), other: 'DATEADD((day), 1, "day")', mood: (tone) } }
+  keepMain: { on: Letter, set: { main: 'IF(name = "None", "", main)' } }
+  answerLetter: { on: Letter, add: { Answer: { body: Thanks, to: (second) } } }
   read: { on: Remark, when: { sheet: any, seen: false }, set: { seen: true } }
 
 payments:
+  billPaid: { on: Bill, amount: total, when: { state: open }, paid: { set: { state: paid, sent: (due), other: (day), start: 'IF(name = "No start", (due), (start))' } } }
   placePayment: { on: Place, amount: total, when: created, paid: { set: { paid: true } } }
 
+incoming:
+  letterCame: { create: Letter, set: { name: "{name}", main: "{main}", due: "{due}", day: "{day}", tone: "{tone}", sent: (due), second: (main) }, id: "{id}" }
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in } }
+
 pages:
+  requests: { crud: Request }
   members: { crud: Member }
   entries: { crud: Entry }
   places: { crud: Place }
@@ -57,6 +79,9 @@ pages:
   sheets: { crud: Sheet }
   areas: { crud: Area }
   remarks: { crud: Remark }
+  letters: { crud: Letter }
+  bills: { crud: Bill }
+  answers: { crud: Answer }
   # The users page for a role that is neither everyone's first nor an administrator, and tiles over
   # rooms, which a guest neither reads nor makes.
   team: { users: manage }

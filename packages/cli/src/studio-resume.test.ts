@@ -1,5 +1,5 @@
 // A Studio stopped while the first app is being made takes the making up again (T4956).
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -16,15 +16,19 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 import { DRAFTS, MAKING, RESUMES, readMark, writeMark } from "./making-mark.js";
 import { DESCRIBED } from "./replace.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const bin = join(root, "packages/cli/dist/bin.js");
 const description = "A booking app for my hair salon";
-// Off the gates' port ranges (smithable/CLAUDE.md), and new each run.
-const port = 38000 + Math.floor(Math.random() * 500) * 2;
+const port = await studioPort();
 const fakeVite = `#!/usr/bin/env node
 const { createServer } = require("node:http");
 const args = process.argv.slice(2);
@@ -63,12 +67,9 @@ const project = async () =>
   };
 
 async function start(replaceable = false) {
-  studio = spawn(
-    process.execPath,
+  studio = startStudioFixture(
     [bin, "studio", dir, "--port", String(port), ...(replaceable ? ["--replaceable"] : [])],
     {
-      stdio: "ignore",
-      detached: true,
       env: {
         ...process.env,
         SMITHABLE_MODEL: "stand-in",
@@ -77,7 +78,7 @@ async function start(replaceable = false) {
       },
     },
   );
-  await until(() =>
+  await studioReady(studio, () =>
     call("/api/project").then(
       (answer) => answer.ok,
       () => false,

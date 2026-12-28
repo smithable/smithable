@@ -2,11 +2,13 @@
 // person books one in a step, sees that they are booked, and cancels; visitors are asked to
 // sign in. The places are checked again where the booking is written: two people cannot both
 // take the last one. To change it, copy this file into src/custom/components/ and edit the copy.
+
 import { useRouter } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
+import { focusAfter } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -88,6 +90,7 @@ export function Reserve({
       (on ? keepButton.current : cancelButtons.current.get(booking))?.focus(),
     );
   };
+  const booked = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
@@ -107,6 +110,7 @@ export function Reserve({
       setAsking(undefined);
       setPlaces(await load({ data: id }).catch(() => null));
       setBusy(false);
+      if (!places.own.length) focusAfter(() => booked.current);
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
     }
@@ -133,7 +137,7 @@ export function Reserve({
       </p>
       {places.own.length ? (
         <div className="space-y-3">
-          <p className="flex items-center gap-2 text-success">
+          <p ref={booked} className="flex items-center gap-2 text-success">
             <CircleCheck aria-hidden className="size-5 shrink-0" />
             <span {...mark("booked")}>{bookedLabel}</span>
           </p>

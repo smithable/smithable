@@ -2,6 +2,7 @@
 // section, each with + and its price; a bar with the count and the total; the customer's
 // details; and the order's number once it is in, with its lines as they were stored. The prices
 // shown before that are for choosing: the server reads them again when the order is placed.
+
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,6 +11,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { PageHeader } from "./AppShell";
+import { useStepFocus } from "./focus";
 import { moneyText } from "./format";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
@@ -117,6 +119,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   });
   // Still the details when the last thing chosen has just sold out: the form says so.
   const step = search.step === "details" && Object.keys(chosen).length ? "details" : "choose";
+  const root = useStepFocus(placed ? "placed" : step, !placed && step === "details" ? "h2" : "h1");
   const count = lines.reduce((sum, [, q]) => sum + q, 0);
   const total = lines.reduce((sum, [c, q]) => sum + c.price * q, 0);
   const change = (id: number, by: 1 | -1) => {
@@ -150,7 +153,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
 
   if (placed)
     return (
-      <div data-kit="order-placed" className="mx-auto max-w-xl space-y-4 p-5">
+      <div ref={root} data-kit="order-placed" className="mx-auto max-w-xl space-y-4 p-5">
         <PageHeader title={w.orderPlaced(placed.number)} />
         <Card>
           <ul className="divide-y">
@@ -181,7 +184,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     ["", menu.choices.filter((c) => !sections.some(([value]) => value === c.section))] as const,
   ].filter(([, cs]) => cs.length);
   return (
-    <div data-kit="order">
+    <div ref={root} data-kit="order">
       <div className="mx-auto max-w-2xl pb-5">
         <PageHeader title={title} />
         {!menu.open && (
