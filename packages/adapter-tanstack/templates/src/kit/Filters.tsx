@@ -325,7 +325,7 @@ export function Filters({
 function Tip({ children, end = false }: { children: React.ReactNode; end?: boolean }) {
   const tip = useRef<HTMLSpanElement>(null);
   // Escape closes the one that shows (its icon has the pointer or the keyboard), no other; leaving
-  // the icon lets it show again.
+  // the icon, with both the pointer and the keyboard, lets it show again.
   useEffect(() => {
     const icon = tip.current?.parentElement;
     if (!icon) return;
@@ -334,13 +334,20 @@ function Tip({ children, end = false }: { children: React.ReactNode; end?: boole
         tip.current?.setAttribute("data-closed", "");
     };
     const open = () => tip.current?.removeAttribute("data-closed");
+    const left = () => {
+      if (!icon.matches(":focus-visible, :has(:focus-visible)")) open();
+    };
+    const blurred = (event: Event) => {
+      const next = (event as FocusEvent).relatedTarget as Node | null;
+      if (!icon.contains(next) && !icon.matches(":hover")) open();
+    };
     document.addEventListener("keydown", close);
-    icon.addEventListener("pointerleave", open);
-    icon.addEventListener("focusout", open);
+    icon.addEventListener("pointerleave", left);
+    icon.addEventListener("focusout", blurred);
     return () => {
       document.removeEventListener("keydown", close);
-      icon.removeEventListener("pointerleave", open);
-      icon.removeEventListener("focusout", open);
+      icon.removeEventListener("pointerleave", left);
+      icon.removeEventListener("focusout", blurred);
     };
   }, []);
   return (
