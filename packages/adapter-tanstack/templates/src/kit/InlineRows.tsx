@@ -313,7 +313,8 @@ function InlineRow({
                   {f.label}
                 </label>
                 <FieldInput
-                  key={added}
+                  // A control of its own starts over; a plain input stays, and the focus in it.
+                  key={f.input ? added : 0}
                   field={f}
                   id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
