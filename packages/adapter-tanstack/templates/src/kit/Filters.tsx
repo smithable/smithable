@@ -324,12 +324,14 @@ export function Filters({
 /** What an icon does, in words, under it: on hover and when the keyboard reaches it. */
 function Tip({ children, end = false }: { children: React.ReactNode; end?: boolean }) {
   const tip = useRef<HTMLSpanElement>(null);
-  // Escape closes it while it shows; leaving its icon lets it show again.
+  // Escape closes the one that shows (its icon has the pointer or the keyboard), no other; leaving
+  // the icon lets it show again.
   useEffect(() => {
     const icon = tip.current?.parentElement;
     if (!icon) return;
     const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") tip.current?.setAttribute("data-closed", "");
+      if (event.key === "Escape" && icon.matches(":hover, :focus-within"))
+        tip.current?.setAttribute("data-closed", "");
     };
     const open = () => tip.current?.removeAttribute("data-closed");
     document.addEventListener("keydown", close);

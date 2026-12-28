@@ -32,7 +32,7 @@ const LINES: Record<string, number> = {
   "FieldInput.tsx": 350,
   "FileInput.tsx": 400,
   "Film.tsx": 200,
-  "Filters.tsx": 963, // one line: the chosen chip says so to a contrast theme (T5573); a tip is hovered and closed with Escape.
+  "Filters.tsx": 965, // one line: the chosen chip says so to a contrast theme (T5573); a tip is hovered and closed with Escape.
   "ImportDialog.tsx": 300,
   "InlineRows.tsx": 450, // A control reads the parent the save names, and holds only what the row saves.
   "Inspector.tsx": 400,

@@ -75,8 +75,6 @@ test("headings skip no level, names are not cut at one line and a tip can be clo
   expect(shell).not.toContain("title={shell.appName}");
   expect(shell).not.toContain("title={viewer.email}");
   const filters = TEMPLATES["src/kit/Filters.tsx"] ?? "";
-  expect(filters).toContain(
-    'if (event.key === "Escape") tip.current?.setAttribute("data-closed", "")',
-  );
+  expect(filters).toContain('event.key === "Escape" && icon.matches(":hover, :focus-within")');
   expect(filters).not.toContain("pointer-events-none absolute top-full");
 });
