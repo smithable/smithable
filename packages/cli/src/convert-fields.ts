@@ -121,6 +121,7 @@ export function requiredFills(before: SpecIR, after: SpecIR, names: Names): Colu
 export interface Misfits {
   model: string;
   field: FieldIR;
+  source: FieldIR;
   /** The records that have a value, and those of them that lose it or a part of it (valueCheck). */
   filled: number;
   lost: number;
@@ -225,6 +226,7 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
           {
             model: c.model,
             field: c.field,
+            source: c.was.field,
             ...counts,
             always: keepsAll(c.was.field, c.field),
             records: `${judged(table, column, rule, lost, instead)} SELECT ${heldColumns("was")} FROM judged WHERE "lost" ORDER BY "id"`,
@@ -243,7 +245,7 @@ export function keepsAll(was: FieldIR, field: FieldIR): boolean {
   if (field.unique) return false;
   const [from, to] = [kindOf(was), kindOf(field)];
   return ["string", "text"].includes(to)
-    ? ["int", "money", "bool", "date"].includes(from)
+    ? ["int", "bool", "date"].includes(from)
     : (from === "picture" && to === "pictures") || (from === "file" && to === "files");
 }
 
@@ -273,9 +275,12 @@ export function requiredMisfits(
 }
 
 /** What a value that is kept in part loses, by the type it gets. */
-function cutWords(field: FieldIR, one: boolean): string {
+function cutWords(source: FieldIR, field: FieldIR, one: boolean): string {
   const verb = (word: string) => (one ? `${word}s` : word);
+  const from = kindOf(source);
   const kind = kindOf(field);
+  if (from === "money" && ["decimal", "string", "text"].includes(kind))
+    return `${verb("lose")} cent precision`;
   if (kind === "date") return `${one ? "loses its" : "lose their"} time of day`;
   if (["datetime", "string", "text"].includes(kind))
     return `${one ? "loses its" : "lose their"} fraction of a second`;
@@ -314,7 +319,7 @@ export function saysMisfits(m: Misfits): string {
       says: (one: boolean) =>
         `${one ? "does not fit and is" : "do not fit and are"} replaced by ${becomes}`,
     },
-    { n: cut, says: (one: boolean) => cutWords(field, one) },
+    { n: cut, says: (one: boolean) => cutWords(m.source, field, one) },
   ].filter(({ n }) => n > 0);
   const each = parts.map(({ n, says }, i) => {
     const which = i > 0 ? `${n}` : n === filled ? all : `${n} of the ${filled} values in it`;

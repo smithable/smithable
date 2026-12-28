@@ -90,6 +90,13 @@ test.each([
     "1 of the 2 values in it loses its time of day.",
   ],
   [
+    "money to text",
+    "money",
+    "string",
+    [9007199254740990, 12],
+    "1 of the 2 values in it loses cent precision.",
+  ],
+  [
     "several files to one",
     "pictures",
     "picture",
@@ -110,8 +117,7 @@ test.each([
   const [m] = misfits(project(was, values), app(was), app(now), {});
   if (!m) throw new Error("nothing was counted");
   expect(saysMisfits(m)).toContain(says);
-  // A number is always a text: no app has one that is lost.
-  if (now === "string") expect(saysMisfits(m)).not.toContain(NOT_COUNTED);
+  if (was === "int" && now === "string") expect(saysMisfits(m)).not.toContain(NOT_COUNTED);
   else expect(saysMisfits(m)).toContain(NOT_COUNTED);
 });
 
@@ -234,6 +240,20 @@ test("an older change of type is never safe to undo because no record here has a
   expect(await undo(true)).toMatchObject({ code: 0 });
 });
 
+test("an empty project still warns that changing money to text can affect published amounts", async () => {
+  const forward = await asked(project("money", []), "string", []);
+  expect(forward.code).toBe(1);
+  expect(forward.said).toContain(`no ticket here has a value in it. ${NOT_COUNTED}`);
+
+  const { check, undo } = await older(project("string", []), [
+    "changeField",
+    { model: "Ticket", field: "due", type: "money" },
+  ]);
+  expect(await check()).toMatch(/^Can undo "/);
+  expect(await check()).toContain(`no ticket here has a value in it. ${NOT_COUNTED}`);
+  expect((await undo()).code).toBe(1);
+});
+
 test("of two choices that go, only the one in use is changed, and the other is said to stay", async () => {
   const dir = project(levels("low | mid"), ["top", "low"]);
   const { check, undo } = await older(dir, [
@@ -279,6 +299,15 @@ test.each([
     renames: ["high=mid"],
     changeValue: "CASE id WHEN 1 THEN 'mid' ELSE 'high' END",
     moveLoss: "CASE id WHEN 1 THEN 'high' ELSE 'mid' END",
+  },
+  {
+    name: "money to text",
+    from: "money",
+    to: "string",
+    values: [9007199254740990, 12],
+    renames: [],
+    changeValue: "CASE id WHEN 1 THEN 9007199254740991 ELSE 12 END",
+    moveLoss: "CASE id WHEN 1 THEN 12 ELSE 9007199254740991 END",
   },
 ])(
   "forward $name needs fresh consent when the same counts cover different records",

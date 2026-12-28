@@ -2189,46 +2189,61 @@ test("a value saved as the migration is listed stops it, and stays (T6248)", asy
   untouched();
 });
 
-test("a forward conversion refuses a concurrent save before applying SQL (T6248)", async () => {
-  const dir = await project();
-  const file = databasePath(dir);
-  const journal = join(dir, "drizzle/meta/_journal.json");
-  const listedBefore = readFileSync(journal, "utf8");
-  const ledger = sql(file, "SELECT * FROM __drizzle_migrations");
-  write(dir, app({ name: "string!", allergens: "int" }));
-  const before = specAt(dir, "HEAD");
-  const after = validateSpec({
-    path: "smithable.yml",
-    text: app({ name: "string!", allergens: "int" })["smithable.yml"],
-  }).ir;
-  if (!before || !after) throw new Error("the spec was not read");
-  const queries = conversionRecords(before, after, {});
-  const plan: MigrationPlan = {
-    name: "changeField",
-    renames: [],
-    converts: conversions(before, after, {}),
-    apply: true,
-    agreed: { queries, held: heldRecords(dir, queries, true), strict: true },
-  };
-  expect(queries).toHaveLength(1);
-  renaming = (to) => {
-    if (to !== journal) return;
-    renaming = undefined;
-    sql(file, SAVE);
-  };
-  const io = captureIo();
-  const run = () => runTools(dir, io, plan, ["smithable.yml", "src/db/schema.ts"]);
-  expect(await run(), io.stderr).toBe(1);
-  expect(plan.outcome).toBe("stale");
-  expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: "urgent" }]);
-  expect(sql(file, "SELECT * FROM __drizzle_migrations")).toEqual(ledger);
-  expect(readFileSync(journal, "utf8")).toBe(listedBefore);
-  expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
-  delete plan.outcome;
-  plan.agreed = { queries, held: heldRecords(dir, queries, true), strict: true };
-  expect(await run(), io.stderr).toBe(0);
-  expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: null }]);
-});
+test.each([
+  ["string", "int", "'fish'", "'urgent'", "urgent", null],
+  [
+    "money",
+    "string",
+    "9007199254740990",
+    "9007199254740991",
+    9007199254740991,
+    "90071992547409.91",
+  ],
+] as const)(
+  "a forward conversion from %s to %s refuses a concurrent save (T6248)",
+  async (from, to, original, saved, current, converted) => {
+    const dir = await project({ name: "string!", allergens: from });
+    const file = databasePath(dir);
+    sql(file, `UPDATE dishes SET allergens = ${original} WHERE id = 1`);
+    const journal = join(dir, "drizzle/meta/_journal.json");
+    const listedBefore = readFileSync(journal, "utf8");
+    const ledger = sql(file, "SELECT * FROM __drizzle_migrations");
+    const result = app({ name: "string!", allergens: to });
+    write(dir, result);
+    const before = specAt(dir, "HEAD");
+    const after = validateSpec({
+      path: "smithable.yml",
+      text: result["smithable.yml"],
+    }).ir;
+    if (!before || !after) throw new Error("the spec was not read");
+    const queries = conversionRecords(before, after, {});
+    const plan: MigrationPlan = {
+      name: "changeField",
+      renames: [],
+      converts: conversions(before, after, {}),
+      apply: true,
+      agreed: { queries, held: heldRecords(dir, queries, true), strict: true },
+    };
+    expect(queries).toHaveLength(1);
+    renaming = (path) => {
+      if (path !== journal) return;
+      renaming = undefined;
+      sql(file, `UPDATE dishes SET allergens = ${saved} WHERE id = 1`);
+    };
+    const io = captureIo();
+    const run = () => runTools(dir, io, plan, ["smithable.yml", "src/db/schema.ts"]);
+    expect(await run(), io.stderr).toBe(1);
+    expect(plan.outcome).toBe("stale");
+    expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: current }]);
+    expect(sql(file, "SELECT * FROM __drizzle_migrations")).toEqual(ledger);
+    expect(readFileSync(journal, "utf8")).toBe(listedBefore);
+    expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
+    delete plan.outcome;
+    plan.agreed = { queries, held: heldRecords(dir, queries, true), strict: true };
+    expect(await run(), io.stderr).toBe(0);
+    expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: converted }]);
+  },
+);
 
 test("once the records are compared, no save comes in before the migration is through (T6248)", async () => {
   const { file, plan, run, io } = await agreedTo();
