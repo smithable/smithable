@@ -577,6 +577,8 @@ export async function checkStudioSelection(browser, base, shot) {
     await loadedAnew(() => choose("Text over picture"));
     await frame.locator('[data-hero][data-layout="centered"]').waitFor();
     await loadedAnew(cancelForm);
+    // Back as it was, not only rid of what was tried.
+    await frame.locator('[data-hero][data-layout="plain"]').waitFor();
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
