@@ -76,7 +76,7 @@ const newestInPlace = (entries: TraceEntry[]) => entries.find((e) => !e.isUndo &
 export function restores(e: TraceEntry, entries: TraceEntry[]): string {
   return e.snapshot && e.id === newestInPlace(entries)?.id
     ? "Undoing it puts back the app's files, and the preview's records as they were before it."
-    : "Undoing it puts back the app's files; the records stay as they are now.";
+    : "Undoing it puts back the app's files, not the records from before it; it asks first where a saved value would change.";
 }
 
 export type Scope =

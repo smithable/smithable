@@ -411,7 +411,7 @@ test("an earlier change nothing depends on is safe; one that drops a column says
   dirs.push(dir);
   const io = captureIo();
   expect(await undoChange(dir, io, shas[0]?.slice(0, 8) ?? "", { check: true })).toBe(0);
-  expect(io.stdout).toContain('Safe to undo "Change 1". It deletes the Customer.phone column');
+  expect(io.stdout).toContain('Can undo "Change 1". It deletes the Customer.phone column');
   // Undone forward, the loss asks as any change's does.
   const outcome: Outcome = {};
   expect(await undoChange(dir, io, shas[0] ?? "", { outcome })).toBe(1);
