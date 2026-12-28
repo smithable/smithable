@@ -905,8 +905,8 @@ export const w = {
   noticeSound: "A sound with each notice",
   smsNotWhole:
     "The number is not in the international form: + and the country's code, then the number.",
-  smsNoProvider: (name: string) =>
-    `Ask the app operator to choose a supported text service. This app cannot use ${name}.`,
+  smsNoProvider:
+    "The text provider in SMS_PROVIDER is not supported (46elks is). Ask the app operator to change it.",
   smsNoSettings: "Ask the app operator to finish setting up text messages.",
   smsRefused: (status: number) => `The text provider answered ${status}.`,
   smsTurnedOff: "Turned off before it was sent.",
