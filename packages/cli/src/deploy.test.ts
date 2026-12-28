@@ -1,25 +1,49 @@
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   linkSync,
+  mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import {
+  copyThere,
   deploy,
   incomingWarnings,
   mailWarning,
   passedSettings,
+  restoreBeforeMigration,
   targetLimits,
   targetWarnings,
 } from "./deploy.js";
 import type { Io } from "./io.js";
 import { tempDir } from "./test-dir.js";
+
+const fakeDocker = vi.hoisted(() => ({
+  run: undefined as
+    | ((args: string[]) => { status: number; stdout: string; stderr: string })
+    | undefined,
+}));
+vi.mock("node:child_process", async (original) => {
+  const child = await original<typeof import("node:child_process")>();
+  return {
+    ...child,
+    spawnSync: (command: string, args: string[], options: object) =>
+      command === "docker" && fakeDocker.run
+        ? fakeDocker.run(args)
+        : child.spawnSync(command, args, options),
+  };
+});
+vi.mock("./security.js", () => ({ security: async () => 0 }));
 
 // A file whose mode this user may not change, or a disk that keeps the old one: neither can be made here.
 const chmod = vi.hoisted(() => ({ as: undefined as (() => void) | undefined }));
@@ -353,3 +377,154 @@ test.skipIf(process.platform === "win32").each([
   expect(said()).toContain("its mode cannot be changed, so nothing was written");
   expect(said()).toContain("put BETTER_AUTH_SECRET and BETTER_AUTH_URL in it yourself");
 });
+
+test("a deploy puts back only a copy the new version wrote, whatever the clock says", () => {
+  const dir = tempDir("smithable-deploy-copy-");
+  mkdirSync(join(dir, "db"));
+  const at = (name: string) => join(dir, "db", name);
+  // The one-off container, as a process of our own on the same folder.
+  const docker = (args: string[]) =>
+    spawnSync(
+      process.execPath,
+      [
+        "-e",
+        (args.at(-1) ?? "").replaceAll("/data/", `${dir}/`).replace(/fs\.chownSync\([^)]*\);/, ""),
+      ],
+      { encoding: "utf8" },
+    );
+  const db = (name: string, text?: string) => {
+    const file = new DatabaseSync(at(name));
+    try {
+      if (text) {
+        file.exec("PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS t (x)");
+        file.prepare("INSERT INTO t VALUES (?)").run(text);
+      }
+      return file.prepare("SELECT x FROM t ORDER BY rowid DESC").get()?.x;
+    } finally {
+      file.close();
+    }
+  };
+  db("app.db", "saved since");
+  const none = copyThere(docker, "i", "v") ?? "";
+  expect(none).toBe("there");
+  expect(restoreBeforeMigration(docker, "i", "v", none)).toBe("kept");
+  // An earlier copy, newer than any clock says, stays where it is.
+  writeFileSync(at("before-migration.db"), "earlier");
+  utimesSync(at("before-migration.db"), new Date(2100, 0), new Date(2100, 0));
+  const earlier = copyThere(docker, "i", "v") ?? "";
+  expect(restoreBeforeMigration(docker, "i", "v", earlier)).toBe("kept");
+  expect(db("app.db")).toBe("saved since");
+  // A start cut off left a newer copy in place of it; the next start puts the earlier one back.
+  renameSync(at("before-migration.db"), at("before-migration.db.3"));
+  writeFileSync(at("before-migration.db"), "of the start cut off");
+  const both = copyThere(docker, "i", "v") ?? "";
+  renameSync(at("before-migration.db.3"), at("before-migration.db"));
+  expect(restoreBeforeMigration(docker, "i", "v", both)).toBe("kept");
+  expect(db("app.db")).toBe("saved since");
+  // A new one, older than any clock says, goes back.
+  db("before-migration.db.new", "just before");
+  utimesSync(at("before-migration.db.new"), new Date(2000, 0), new Date(2000, 0));
+  renameSync(at("before-migration.db.new"), at("before-migration.db"));
+  // Cut off before the last step, what the log still held is in the database itself.
+  const open = new DatabaseSync(at("app.db"));
+  open.exec("INSERT INTO t VALUES ('in the log')");
+  const cut = (args: string[]) =>
+    docker([
+      ...args.slice(0, -1),
+      (args.at(-1) ?? "").replace("fs.renameSync(", "process.exit(9);("),
+    ]);
+  expect(restoreBeforeMigration(cut, "i", "v", earlier)).toBeUndefined();
+  open.close();
+  expect(db("app.db")).toBe("in the log");
+  expect(restoreBeforeMigration(docker, "i", "v", earlier)).toBe("restored");
+  expect(db("app.db")).toBe("just before");
+  // Data that cannot be read is not taken for data without a copy.
+  expect(copyThere(() => ({ status: 1, stdout: "" }), "i", "v")).toBeUndefined();
+});
+
+test.each(["stop", "remove", "neither", "preflight"])(
+  "Docker deploy checks quiescence during %s recovery",
+  async (failure) => {
+    const dir = tempDir("deploy-switch-");
+    writeFileSync(join(dir, "package.json"), '{"name":"app"}');
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: App\nmodels: {}\n");
+    const old = "a".repeat(64),
+      next = "b".repeat(64);
+    let parked = false,
+      running = true,
+      started = false,
+      madeCopy = false;
+    const reply = (status = 0, stdout = "") => ({ status, stdout, stderr: "" });
+    const calls: string[][] = [];
+    fakeDocker.run = (args) => {
+      calls.push(args);
+      const [command, id, third] = args;
+      if (command === "ps") {
+        if (args.includes("volume=app-data"))
+          return reply(0, running || started ? "running" : "exited");
+        if (args.includes("name=^/app-previous$"))
+          return reply(0, parked ? `${old} ${running ? "running" : "exited"}` : "");
+        return reply(0, started ? `${next} running` : parked ? "" : `${old} running`);
+      }
+      if (command === "rename" && id === old) parked = third === "app-previous";
+      if (command === "stop") {
+        if (failure === "stop") return reply(1);
+        running = false;
+        madeCopy = true;
+      }
+      if (command === "run" && args.includes("-d")) {
+        started = true;
+        return reply(failure === "preflight" ? 0 : 1);
+      }
+      if (command === "logs" && failure === "preflight") {
+        return reply(0, "This version clears a saved value. Nothing has changed yet.");
+      }
+      if (command === "rm" && args.includes(next)) {
+        if (failure === "remove") return reply(1);
+        started = false;
+      }
+      if (command === "run" && args.includes("--entrypoint")) {
+        if (args.at(-1)?.includes("console.log(['there'"))
+          return reply(0, madeCopy ? `there 1.${"c".repeat(64)}` : "there");
+        return reply(0, "kept");
+      }
+      return reply();
+    };
+    let messages = "";
+    const io = {
+      out: () => {},
+      err: (s: string) => {
+        messages += s;
+      },
+    } as Io;
+    const health = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 503 }));
+    try {
+      expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
+    } finally {
+      health.mockRestore();
+      fakeDocker.run = undefined;
+    }
+    const reads = calls.filter((args) => args.includes("--entrypoint"));
+    if (failure === "stop") {
+      expect(reads).toHaveLength(0);
+      expect(calls.some((args) => args.includes("-d"))).toBe(false);
+      expect(messages).toContain("could not confirm that the previous container stopped");
+    } else {
+      expect(reads).toHaveLength(failure === "neither" ? 2 : 1);
+      expect(calls.findIndex((args) => args.includes("--entrypoint"))).toBeGreaterThan(
+        calls.findIndex(([cmd]) => cmd === "stop"),
+      );
+      if (failure === "remove") expect(messages).toContain("No data was restored");
+      else if (failure === "preflight") {
+        expect(calls).toContainEqual(["rm", "-f", next]);
+        expect(calls).toContainEqual(["start", old]);
+        expect(messages).toContain("The previous version runs again");
+      } else {
+        expect(reads[1]?.at(-1)).toContain(`1.${"c".repeat(64)}`);
+        expect(calls).toContainEqual(["start", old]);
+      }
+    }
+  },
+);

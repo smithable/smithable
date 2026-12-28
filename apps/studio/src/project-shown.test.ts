@@ -23,7 +23,8 @@ test("with the box open, an app that is done waits, through every read of it", (
   expect(projectShown(held, project(), true)).toBe(building);
 });
 
-test("the box closed, or unmounted while open, lets the app open", () => {
+// That a box unmounted while open tells so is ChatNotice's: Studio's walk holds it (test-studio).
+test("the box closed lets the app open", () => {
   const held = projectShown(building, done, true);
   expect(projectShown(held, done, false)).toBe(done);
 });

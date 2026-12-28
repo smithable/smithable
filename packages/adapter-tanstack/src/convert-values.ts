@@ -47,8 +47,15 @@ function number(text: string, decimals: number): string {
   const shape = decimals
     ? `(${digits}) NOT GLOB '*[^0-9.]*' AND (${digits}) GLOB '[0-9]*' AND (${digits}) GLOB '*[0-9]' AND (${digits}) NOT GLOB '*.*.*'${decimals === 2 ? ` AND (${digits}) NOT GLOB '*.[0-9][0-9][0-9]*'` : ""}`
     : `(${digits}) <> '' AND (${digits}) NOT GLOB '*[^0-9]*'`;
-  return `${shape} AND length(${digits}) <= 15`;
+  // SQLite reads a text as far as a character 0.
+  return `${shape} AND length(${digits}) <= 15 AND instr(${text}, char(0)) = 0`;
 }
+
+/**
+ * An amount a number with decimals holds to the cent: fifteen digits in all. Of more, a cent is not told from
+ * the next, and SQLite makes what it cannot hold into its largest number.
+ */
+const holds = (amount: string) => `abs(${amount}) < 10000000000000`;
 
 /** A text that is a day of the calendar, written 2026-12-25: SQLite moves 30 February on. */
 const day = (text: string) =>
@@ -97,13 +104,16 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
       case "decimal":
         return when(number(text, 15), `CAST(${text} AS REAL)`);
       case "money":
-        return when(number(text, 2), `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`);
+        return when(
+          `${number(text, 2)} AND ${holds(`CAST(${text} AS REAL)`)}`,
+          `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`,
+        );
       case "bool":
         return `CASE WHEN lower(${text}) IN ('true', 'yes', '1') THEN 1 WHEN lower(${text}) IN ('false', 'no', '0') THEN 0 END`;
       case "date":
         return when(day(text), text);
       case "datetime":
-        return `CASE WHEN ${day(text)} THEN ${noon(text)} WHEN ${text} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]*' AND ${day(`substr(${text}, 1, 10)`)} THEN ${ms(text)} END`;
+        return `CASE WHEN ${day(text)} THEN ${noon(text)} WHEN ${text} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]*' AND ${day(`substr(${text}, 1, 10)`)} AND instr(${text}, char(0)) = 0 THEN ${ms(text)} END`;
       default:
         return "NULL";
     }
@@ -122,17 +132,71 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   if (was === "int" && is === "decimal") return when(isNumber, `CAST(${column} AS REAL)`);
   if (was === "decimal" && is === "int")
     return when(`${amount}${whole(column)}`, `CAST(${column} AS INTEGER)`);
-  if (was === "int" && is === "money") return when(isNumber, `${column} * 100`);
+  if (was === "int" && is === "money")
+    return when(`${amount}abs(${column}) <= 90071992547409`, `${column} * 100`);
   if (was === "money" && is === "int")
     return when(`${amount}${column} % 100 = 0`, `${column} / 100`);
   if (was === "money" && is === "decimal") return when(isNumber, `${column} / 100.0`);
   if (was === "decimal" && is === "money")
     return when(
-      `${amount}abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
+      `${amount}${holds(column)} AND abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
       `CAST(round(${column} * 100) AS INTEGER)`,
     );
   // A number is no day, and a day no number.
   return "NULL";
+}
+
+/** What a conversion does to one record, as SQL conditions on "was" and "now", its value before and after. */
+export interface ValueCheck {
+  /** Something was there, and what stands now is not that value in the new type, or only a part of it. */
+  lost: string;
+  /**
+   * A required field is left without a value of its type; not asked where it has one to put there. One
+   * that had none before is asked for in its form, as after any field that becomes required.
+   */
+  without?: string;
+}
+
+/**
+ * How a published app tells which records a change of type took a value from, by the rule that
+ * converts them (convertedValue): cleared, given the default in its place, given to another record
+ * where no two may share it, or cut (a time, all files but the first, the zeros a code begins with).
+ * Nothing and an empty text or list are no value; 0 and false are. Undefined where values stay as
+ * they are stored.
+ */
+export function valueCheck(from: FieldIR, to: FieldIR): ValueCheck | undefined {
+  const value = convertedValue(from, to, '"was"');
+  if (value === undefined) return undefined;
+  const [was, is] = [storedAs(from), storedAs(to)];
+  const some = `"was" IS NOT NULL AND trim("was") <> ''${was === "files" ? ` AND "was" <> '[]'` : ""}`;
+  const cut = cutValue(was, is);
+  return {
+    lost: `${some} AND ("now" IS NULL OR "now" IS NOT (${value})${cut ? ` OR ${cut}` : ""})`,
+    ...(to.required ? { without: `${some} AND ("now" IS NULL OR (${value}) IS NULL)` } : {}),
+  };
+}
+
+/** Where a value that fits is not all of what was there. */
+function cutValue(was?: Stored, is?: Stored): string | undefined {
+  const text = `ltrim(trim("was"), '-')`;
+  const wrote = was === "text" || was === "choice";
+  if (wrote && (is === "int" || is === "decimal" || is === "money"))
+    return `${text} GLOB '0[0-9]*'`;
+  // A text's part of a second, unless it is nothing but zeros.
+  if (wrote && is === "datetime")
+    return `(${text} GLOB '*:[0-9][0-9].[0-9]*' AND CAST('0' || substr(${text}, instr(${text}, '.')) AS REAL) > 0)`;
+  // SQLite can compare the original integer exactly with the rounded floating-point value.
+  if (was === "int" && is === "decimal") return `"was" IS NOT CAST("was" AS REAL)`;
+  if (was === "datetime" && is === "text") return `"was" % 1000 <> 0`;
+  // More than fifteen digits: the last cents are not kept.
+  if (was === "money" && (is === "decimal" || is === "text")) return `abs("was") > 999999999999999`;
+  // What is finer than a cent.
+  if (was === "decimal" && is === "money") return `round("was", 2) <> "was"`;
+  // Noon is what a day without a time was given, and is given again when this is undone.
+  if (was === "datetime" && is === "date")
+    return `("was" % 86400000 + 86400000) % 86400000 <> 43200000`;
+  if (was === "files" && is === "one file") return `json_array_length("was") > 1`;
+  return undefined;
 }
 
 const asText = (field: FieldIR): FieldIR => ({

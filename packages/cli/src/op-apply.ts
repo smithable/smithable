@@ -87,6 +87,7 @@ import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
+import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
@@ -99,7 +100,7 @@ import {
   writtenByUpdate,
 } from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
-import { migrationsOf } from "./taken-back.js";
+import { migrationsOf, projectMigrations } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -641,6 +642,13 @@ export async function applyAndCheckpoint(
     io.err(`${AI_BADGE_OFF_REFUSAL}\n`);
     return 1;
   }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
+    return 1;
+  }
+  const had = projectMigrations(dir).length;
   const confirmation = flags.confirmation;
   if (reviewedRevision && projectRevision(dir) !== reviewedRevision) {
     io.err(
@@ -991,6 +999,7 @@ export async function applyAndCheckpoint(
       ...(plan?.recorded.op === "undo"
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
+      before: had,
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
