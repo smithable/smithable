@@ -716,7 +716,7 @@ export function PageHeader({
       {actions && (
         <div
           data-part="actions"
-          className="flex flex-wrap items-center gap-2 max-sm:[&>*:not([data-part=save])]:flex-1"
+          className="flex flex-wrap items-center gap-2 max-sm:[&>*:not([data-part=save])]:flex-1 print:hidden"
         >
           {actions}
         </div>
