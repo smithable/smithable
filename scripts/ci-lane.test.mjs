@@ -2,7 +2,7 @@
 // scope step on real commits, and the two jobs that report, for every result that can reach them.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -66,6 +66,8 @@ function scope(files, { main = {}, ...env } = {}) {
   git("switch", "-q", "main");
   git("merge", "-q", "--no-ff", "-m", "merge", "change");
   const [out, summary] = ["out", "summary"].map((f) => join(scratch(), f));
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
   for (const f of [out, summary]) writeFileSync(f, "");
   const step = jobs.scope.steps.find((s) => s.id === "scope");
   const run = bash(
@@ -79,6 +81,7 @@ function scope(files, { main = {}, ...env } = {}) {
       LABELLED: "false",
       FORK: "false",
       WIDE_LANE: "true",
+      TMPDIR: temp,
       ...env,
     },
     dir,
@@ -90,10 +93,17 @@ function scope(files, { main = {}, ...env } = {}) {
       .filter((line) => /^\w+=\w*$/.test(line))
       .map((line) => line.split("=")),
   );
-  return { ...said, summary: readFileSync(summary, "utf8") };
+  return { ...said, summary: readFileSync(summary, "utf8"), temporary: readdirSync(temp) };
 }
 
 const ORDINARY = { "apps/studio/src/App.tsx": "x", "packages/core/src/ir.ts": "x" };
+
+test("the scope step leaves no temporary rules directory", () => {
+  assert.deepEqual(scope(ORDINARY).temporary, []);
+  const refused = scope(ORDINARY, { main: { "scripts/lane-scope.mjs": "process.exit(1);\n" } });
+  assert.equal(refused.lane, "false");
+  assert.deepEqual(refused.temporary, []);
+});
 
 test("an ordinary change is in the lane only while the variable is exactly true", () => {
   const said = scope(ORDINARY);

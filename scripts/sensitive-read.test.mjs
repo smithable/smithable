@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -148,8 +149,9 @@ test("a medium read does not approve", () => {
 });
 
 // The command runs however it is reached, and a pass says `ok`: a script that silently did nothing would look like a pass.
-test("the command prints ok on a pass and the reason on a refusal, through a symlink or an encoded path", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sens-read-"));
+test("the command prints ok on a pass and the reason on a refusal, through a symlink or an encoded path", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-sens-read-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const odd = join(dir, "a b#c");
   mkdirSync(odd);
   copyFileSync(new URL("./sensitive-read.mjs", import.meta.url), join(odd, "sensitive-read.mjs"));

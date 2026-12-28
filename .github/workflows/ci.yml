@@ -204,7 +204,10 @@ jobs:
           # The wide lane: main's own copies decide, never the pull request's, and only a plain "true" is one.
           lane=false
           if [ "$WIDE_LANE" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" != true ] && [ "$FORK" = false ] && [ -n "$changed" ]; then
-            rules=$(mktemp -d)
+            rules=
+            trap 'if [ -n "$rules" ]; then rm -rf -- "$rules"; fi' EXIT
+            trap 'exit 130' INT TERM HUP
+            rules=$(mktemp -d "${TMPDIR:-/tmp}/smithable-ci-lane.XXXXXXXXXX")
             if git show HEAD^1:scripts/lane-scope.mjs > "$rules/lane-scope.mjs" && git show HEAD^1:scripts/sensitive-read.mjs > "$rules/sensitive-read.mjs" \
               && git show HEAD^1:scripts/sensitive-paths.txt > "$rules/sensitive-paths.txt" \
               && says=$(node "$rules/lane-scope.mjs" <<< "$changed"); then :; else says="it could not be judged"; fi

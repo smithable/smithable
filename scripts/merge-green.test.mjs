@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -182,6 +183,7 @@ case "$a" in
   # The sensitive list (T2529): none on main unless the test gives one.
   "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
+    [ -z "$HOLD_SENSITIVE" ] || { echo waiting > "$d/watching"; exec /bin/sleep 600; }
     [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
     [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
@@ -281,6 +283,21 @@ function mergeGreen(env = {}) {
   });
   return { run, dir };
 }
+
+test("an unexpected error during the sensitive check leaves no temporary files", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(join(dir, "cut"), '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n');
+  chmodSync(join(dir, "cut"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), SENSITIVE: "LICENSE", TMPDIR: temp },
+  });
+  assert.notEqual(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("merge-green waits for the new head's checks after updating the branch (cloud #587)", () => {
   const { run, dir } = mergeGreen();
@@ -436,6 +453,21 @@ wait $pid; echo $?`;
     out: readFileSync(join(dir, "out"), "utf8"),
   };
 }
+
+test("success, refusal and a signal leave no temporary files", () => {
+  for (const [label, env] of [["success", {}], ["refusal", { LIST_FAILS: "unavailable" }]]) {
+    const temp = scratchDir("smithable-merge-test-temp-");
+    const { run } = mergeGreen({ ...env, TMPDIR: temp });
+    assert.equal(run.status, label === "success" ? 0 : 1, run.stdout + run.stderr);
+    assert.deepEqual(readdirSync(temp), [], label);
+  }
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", { HOLD_SENSITIVE: "1", TMPDIR: temp });
+  assert.equal(stopped.status, "130", stopped.out + stopped.run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });

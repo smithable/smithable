@@ -94,6 +94,8 @@ release() {
 # asking (cloud #625, 2026-11-25).
 watcher=""
 counted=
+rules=
+sensitive_dir=
 on_exit() {
   # A second signal, here, would cut the release short.
   trap '' INT TERM HUP
@@ -101,6 +103,8 @@ on_exit() {
   busy_unmark
   release
   rm -f -- ${counted:+"$counted"}
+  rm -f -- ${rules:+"$rules"}
+  if [ -n "$sensitive_dir" ]; then rm -rf -- "$sensitive_dir"; fi
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
@@ -294,7 +298,7 @@ if plain_docs; then
   take_lock
   [ "$(gh pr view "$pr" --json mergeable -q .mergeable)" = CONFLICTING ] && refuse "it has conflicts: merge main into it."
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
-  rules=$(mktemp)
+  rules=$(mktemp "${TMPDIR:-/tmp}/smithable-merge-rules.XXXXXXXXXX")
   git show origin/main:.github/gitleaks.toml > "$rules"
   # The repository's objects are in the main checkout's .git, whichever worktree this runs in. -m: without it git
   # leaves out what a merge commit itself brings in (T4642).
@@ -462,7 +466,7 @@ need_read() {
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
   no_findings
   # Made here and not at the start: an auto-merge somebody armed is off by now.
-  [ -n "$counted" ] || counted=$(mktemp)
+  [ -n "$counted" ] || counted=$(mktemp "${TMPDIR:-/tmp}/smithable-merge-reads.XXXXXXXXXX")
   standing_reads
 }
 # Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
@@ -482,7 +486,8 @@ plain_merge() {
 sensitive_read() {
   local d into list why branch total seen sha parents msg rc=0
   into=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$into" ] || refuse "the branch it goes into could not be read."
-  d=$(mktemp -d)
+  sensitive_dir=$(mktemp -d "${TMPDIR:-/tmp}/smithable-merge-sensitive.XXXXXXXXXX")
+  d=$sensitive_dir
   # Only GitHub's own answer that there is no such file means no list, and only where the branch's files can be read: it
   # says the same of a file it may not show.
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$into" 2>"$d/said") ||
