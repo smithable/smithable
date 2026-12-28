@@ -10,6 +10,7 @@ import {
   convertedValue,
   emptyValue,
   plural,
+  valueCheck,
 } from "@smithable/adapter-tanstack";
 import { type FieldIR, type SpecIR, storageOf } from "@smithable/core";
 import { asProject } from "./as-project.js";
@@ -65,6 +66,7 @@ export function conversions(before: SpecIR, after: SpecIR, names: Names): Column
       table,
       column,
       value,
+      check: valueCheck(c.was.field, c.field),
       ...(c.field.unique ? { unique: true as const, required: c.field.required } : {}),
     };
   });

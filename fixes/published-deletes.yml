@@ -1,0 +1,8 @@
+id: published-deletes
+title: A new version that deletes values people have saved asks before it starts.
+severity: fix
+exposure: none
+introduced: 2748ccf84
+affects:
+  kit: [src/kit/visitor.ts] # every app: src/db/index.ts, which changed, imports it
+migration: none

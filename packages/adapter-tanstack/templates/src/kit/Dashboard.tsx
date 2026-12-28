@@ -219,7 +219,9 @@ export function BarChart({
                       className="mt-1 w-0 min-w-full text-center text-xs text-muted-foreground"
                       title={bar.name}
                     >
-                      <span className="block truncate">{bar.short}</span>
+                      <span className="line-clamp-2 min-h-8 [overflow-wrap:anywhere]">
+                        {bar.short}
+                      </span>
                       {/* Every bar has the line when one does, so the baselines stay aligned. */}
                       {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
                     </span>
@@ -258,7 +260,7 @@ export function DueList({
     <Card data-kit="tile" data-part="due" className="space-y-3 p-card">
       <h2 className="text-sm font-semibold text-muted-foreground">{label}</h2>
       {rows.length ? (
-        <ul className="divide-y">
+        <ul className="divide-y divide-divider">
           {rows.map((row) => (
             <li
               key={row.id}
@@ -321,7 +323,7 @@ export function RecentChanges({
         </AppLink>
       </div>
       {lines.length ? (
-        <ul className="divide-y text-sm">
+        <ul className="divide-y divide-divider text-sm">
           {lines.map((line) => (
             <li key={line.id} className="flex items-baseline justify-between gap-3 py-2">
               <span className="min-w-0">

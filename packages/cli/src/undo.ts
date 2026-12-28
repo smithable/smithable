@@ -15,13 +15,14 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
+  replayedMigrations,
   restoreDatabase,
   type SnapshotRows,
   signInsGone,
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
-import { applyPending, runTools } from "./generate.js";
+import { applyPending, type MigrationPlan, runTools } from "./generate.js";
 import {
   discardChanges,
   git,
@@ -54,6 +55,7 @@ import {
   runtimeDependencyBackup,
   stillCutOff,
 } from "./op-recovery.js";
+import { pendingStops } from "./pending-first.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -61,10 +63,12 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
 import { scratchPrefix } from "./stale-work.js";
+import { projectMigrations } from "./taken-back.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
   carriesMigration,
+  deletesPublished,
   goesBetween,
   heldBeyond,
   type StudioUndoLoss,
@@ -671,6 +675,8 @@ async function undoLocked(
   let gap: StudioUndoLoss | undefined;
   // What does not come back, in words, where another migration stands after the change.
   let gone: string | undefined;
+  // What the next publish deletes in the published app, which this project's copy cannot show.
+  let deletes: string | undefined;
   try {
     const rows = target.snapshot
       ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
@@ -686,7 +692,10 @@ async function undoLocked(
             flags.studio ? (words) => (gap = words) : undefined,
           )
         : undefined;
-    if (rows && (rows.tables.length || rows.unknown.length || gone)) {
+    deletes = target.runtime ? undefined : deletesPublished(dir, target.sha);
+    const counted = rows && (rows.tables.length || rows.unknown.length || gone) ? rows : undefined;
+    if (counted || deletes) {
+      const rows: SnapshotRows = counted ?? { tables: [], unknown: [], reshaped: [] };
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
@@ -696,7 +705,15 @@ async function undoLocked(
           .map((t) => `${label(t.table)}: ${t[key]}`)
           .join(", ");
       const confirmation = createHash("sha256")
-        .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
+        .update(
+          JSON.stringify([
+            target.sha,
+            target.snapshot,
+            rows,
+            ...(gone ? [gone] : []),
+            ...(deletes ? [deletes] : []),
+          ]),
+        )
         .digest("hex")
         .slice(0, 12);
       const warningFor = (label: (name: string) => string, loss = "") =>
@@ -714,6 +731,7 @@ async function undoLocked(
             ? `Could not count added records in ${rows.unknown.map(label).join(", ")}.`
             : "",
           loss,
+          deletes,
         ]
           .filter(Boolean)
           .join(" ");
@@ -746,7 +764,7 @@ async function undoLocked(
   }
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
+      `${deletes ? "Can undo" : "Safe to undo"} "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
     );
     return 0;
   }
@@ -780,6 +798,13 @@ async function undoLocked(
     );
     return 1;
   }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
+    return 1;
+  }
+  const had = projectMigrations(dir).length;
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
@@ -793,6 +818,7 @@ async function undoLocked(
       target,
       touched.filter(Boolean),
       forward,
+      had,
       flags.studio,
     );
     if (!reverted) return 1;
@@ -859,6 +885,7 @@ async function revertNewest(
   target: Change,
   touched: string[],
   forward: boolean,
+  before: number,
   studio?: StudioUndoWords,
 ): Promise<{ signInsGone: number } | undefined> {
   const id = randomUUID();
@@ -902,6 +929,13 @@ async function revertNewest(
     return undefined;
   }
   try {
+    const replay =
+      forward && copy && database && snapshot ? replayedMigrations(dir, copy, id) : undefined;
+    if (forward && copy && database && !replay)
+      return fail(
+        "The undo could not verify the migrations it would replay from the saved copy.",
+        true,
+      );
     // The migrations stay as they are now. The revert clashes there with any written since (an
     // undo of a later change writes one), which is no clash of the changes themselves.
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
@@ -922,13 +956,21 @@ async function revertNewest(
     if (copy) restoreDatabase(dir, copy, today, warn);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
-      const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
+      const plan: MigrationPlan = {
+        ...undoMigration(dir, target.sha, name, database),
+        before,
+        replay,
+        trial: true,
+      };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
       if (
         copy &&
         database &&
-        !(restoreDatabase(dir, copy, today, warn) && (await applyPending(dir, io)))
+        !(
+          restoreDatabase(dir, copy, today, warn) &&
+          (await applyPending(dir, io, undefined, { ...plan, trial: false }))
+        )
       )
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);

@@ -1,0 +1,8 @@
+id: form-autocomplete
+title: A visitor's forms did not tell the browser which fields ask for their name, e-mail and phone.
+severity: fix
+exposure: A visitor for whom typing is hard was not offered their own details on contact, order and booking forms.
+introduced: unknown
+affects:
+  kit: [src/kit/ContactOwner.tsx, src/kit/ModelForm.tsx, src/kit/FieldInput.tsx]
+migration: none

@@ -107,6 +107,7 @@ import {
   type SectionBackground,
   sectionBackground,
 } from "./preview-background";
+import { type PreviewWait, previewWait } from "./preview-wait";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { Opening, whyFailed } from "./ReadFailed";
@@ -480,23 +481,17 @@ export function App() {
   const [previewVersion, setVersion] = useState({ version: 0, quiet: false });
   const firstLookReload = useRef<FirstLookReload>(undefined);
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
-  const [updating, setUpdating] = useState(false);
+  const [wait, setWait] = useState<PreviewWait>("none");
+  const [waiting] = useState(() => previewWait(setWait));
   const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(null);
   useEffect(() => {
-    // The daemon says "changed" within seconds; a reload that never comes ends the wait anyway.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expect = () => {
-      setUpdating(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setUpdating(false), 15_000);
-    };
-    window.addEventListener(EXPECT_RELOAD, expect);
+    window.addEventListener(EXPECT_RELOAD, waiting.expect);
     return () => {
-      window.removeEventListener(EXPECT_RELOAD, expect);
-      clearTimeout(timer);
+      window.removeEventListener(EXPECT_RELOAD, waiting.expect);
+      waiting.stop();
     };
-  }, []);
+  }, [waiting]);
   const [busy, setBusy] = useState(false);
   // The preview's Select, and where the person was in each window (kept for the tab's session).
   const [selecting, setSelecting] = useState(false);
@@ -938,9 +933,9 @@ export function App() {
         backgroundPreview.reload();
         setVersion(({ version }) => ({ version: version + 1, quiet }));
       }
-      setUpdating(false);
+      waiting.arrived();
     },
-    [noticed, readProject, sinceAsked],
+    [noticed, readProject, sinceAsked, waiting],
   );
 
   useEffect(() => {
@@ -1182,6 +1177,8 @@ export function App() {
   // After a change went through: the spec as it is now, before the app has restarted with it
   // ("changed" later reloads the preview), so the left side never shows the old state.
   const guideDemo = useRef(false);
+  // The tour's own Undo is on its way: a question it asks first does not end the tour.
+  const [guideUndoes, setGuideUndoes] = useState(false);
   const catchUp = async (onRead?: (read: number) => void) => {
     if (onRead) onRead(++lastTextSave.current);
     const next = await readProject().catch(() => undefined);
@@ -1305,7 +1302,7 @@ export function App() {
     welcome.pending ||
     making ||
     message?.ok === false ||
-    Boolean(pending) ||
+    Boolean(pending && !(guideUndoes && pending.undoes)) ||
     spec.diagnostics?.some((d) => d.severity === "error");
   const tour = manual === "code" && slotOf("code") !== undefined && !narrow ? "code" : "nocode";
   // The first tour waits for the preview's page (its second stop points at the running app),
@@ -1372,6 +1369,7 @@ export function App() {
   const skipGuide = useRef<() => void>(null);
   const pauseGuide = () => {
     setGuiding(false);
+    setGuideUndoes(false);
     setGuideLine(undefined);
     setLit(undefined);
   };
@@ -1413,6 +1411,11 @@ export function App() {
     beforeGuide.current = undefined;
     if (narrow) showWindow("smith");
   };
+  // Its Undo is done, or its question was answered no: changes from here on are not the tour's.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked when the work or the question ends
+  useEffect(() => {
+    if (!busy && !pending) setGuideUndoes(false);
+  }, [busy, pending]);
   // Close before an editor's click is handled, keeping Guide mounted with its current stop.
   // Programmatic focus during a tour is not editing; Tab into a control or typing is.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listeners live only during the active tour
@@ -1451,8 +1454,9 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: pause only when the blocking state changes
   useEffect(() => {
     if (!guiding) return;
-    if (guideBlocked || (!guideDemo.current && changeKey !== guideChange.current)) pauseGuide();
-    else if (guideDemo.current) guideChange.current = changeKey;
+    const its = guideDemo.current || guideUndoes;
+    if (guideBlocked || (!its && changeKey !== guideChange.current)) pauseGuide();
+    else if (its) guideChange.current = changeKey;
   }, [guiding, guideBlocked, changeKey]);
   // On a phone too: the guide switches to a stop's window and says it at the window's foot.
   const smithSays = narrow || floating || slotOf("smith") !== undefined;
@@ -2131,6 +2135,7 @@ export function App() {
     end: (keep) => {
       const now = live.current;
       if (!keep) {
+        setGuideUndoes(true);
         guideDemo.current = true;
         void now.undo().finally(() => {
           guideDemo.current = false;
@@ -2670,7 +2675,13 @@ export function App() {
                     quiet={previewVersion.quiet}
                     onQuietReady={keptLookReady}
                     onStuck={setPreviewStuck}
-                    updating={updating || busy}
+                    updating={wait === "updating" || busy}
+                    late={wait === "late" && !busy}
+                    // Only "changed" says the change is in: a reload alone leaves the note.
+                    onReload={() =>
+                      setVersion(({ version }) => ({ version: version + 1, quiet: false }))
+                    }
+                    onDismiss={waiting.arrived}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
                     selecting={selecting}

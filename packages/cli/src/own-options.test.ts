@@ -108,6 +108,7 @@ test("what a host's programs pass is taken", () => {
     ["starters", [], { json: true }],
     ["fixes", [], { json: true }],
     ["affected", ["a-fix"], { json: true }],
+    ["release-deletes", [], { from: "x", json: true }],
     ["clarify", ["a shop"], { json: true }],
     ["media", ["in-use", "x"], { json: true }],
     ["read-page", ["x.html"], { url: "x", facts: true, bundle: true }],

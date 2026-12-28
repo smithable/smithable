@@ -610,6 +610,7 @@ export function detailRoute(
           ui={${tn.ui}}
           app={app}
           beside={beside}
+          under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
           label=${attr(tn.label.toLowerCase())}
@@ -1191,6 +1192,7 @@ ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewe
             app={app}
             schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey || keep?.window ? `\n            options={{ ${[...(linkKey ? [`${linkKey}: null`] : []), ...(keep?.window ? ["windowFrom: null", "windowUntil: null"] : [])].join(", ")} }}` : ""}
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
+            ownDetails
             stickyActions={false}
             submitLabel={button}
             onSubmit={async (values) => sent((await contact${model.name}({ data: { ...values, id: row.id, _once: once } })).kept)}

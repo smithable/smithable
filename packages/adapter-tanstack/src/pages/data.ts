@@ -37,6 +37,7 @@ import {
   SCHEMA_IMPORT,
   type Within,
 } from "../shared.js";
+import { hasTimerSteps } from "../timer-steps.js";
 import { listRoute } from "./list.js";
 import { detailRoute, newRoute } from "./record.js";
 
@@ -137,7 +138,7 @@ ${
           </>
         }
       />
-      <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+      <ul className="divide-y divide-divider rounded-lg border border-border bg-card">
         {MODELS.filter((m) => counts[m.key] !== null).map((m) => (
           <li key={m.key}>
             <Link to={m.to} className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-muted">
@@ -263,6 +264,7 @@ function AskPage() {
  */
 export function activityRoute(page: PageIR, { ir }: Pick<GenContext, "ir">): string {
   const route = `${page.route}/activity`.replace("//", "/");
+  const steps = hasTimerSteps(ir);
   const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
   // The targets outgoing calls go to: Activity filtered to one is its deliveries (integrations.md §4.1).
   const targets = [...new Set(outgoingOf(ir).flatMap((o) => (o.to === "mail" ? [] : [o.to])))];
@@ -277,13 +279,13 @@ import { auditLog } from "#/db/schema";
 import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-import { AccessDenied } from "#/kit/access";
+import { AccessDenied${imports.length ? ", type Viewer" : ""} } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
-${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { type Viewer } from "#/kit/access";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
+${steps ? 'import { continueTimer } from "#/generated/timers.server";\n' : ""}${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length || steps ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** The activity's filters, from the address. */
@@ -353,6 +355,20 @@ const resend = createServerFn({ method: "POST" })
     : ""
 }
 ${
+  steps
+    ? `
+const resumeStep = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.number().int().positive(), name: z.string(), started: z.string() }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+    writeAllowed(viewer, getRequestHeaders());
+    continueTimer(data.id, data.name, data.started);
+  });
+`
+    : ""
+}
+${
   imports.length
     ? `
 /** Takes an import back from its line (A 238), within a day. */
@@ -396,6 +412,14 @@ function ActivityPage() {
           await forget({ data: target });
           await router.invalidate();
         }}${
+          steps
+            ? `
+        onResumeStep={async (step) => {
+          await resumeStep({ data: step });
+          await router.invalidate();
+        }}`
+            : ""
+        }${
           imports.length
             ? `
         onUndoImport={async (line) => {
@@ -426,6 +450,7 @@ function ActivityPage() {
  * §4) both describe their rows with it; each checks first that the viewer may read the activity.
  */
 export function activityModule({ ir, t }: Pick<GenContext, "ir" | "t">, keys: boolean): string {
+  const steps = hasTimerSteps(ir);
   const models = ir.models.map((model) => ({
     model,
     n: names(model, t),
@@ -447,7 +472,9 @@ import { ${["auditLog", "user", ...(keys ? ["apiKey"] : [])].sort().join(", ")} 
 ${plain ? `${SCHEMA_IMPORT}\n` : ""}${models.map(({ n }) => `import { ${n.ui} } from "${n.module}";\n`).join("")}${models
   .filter(({ model }) => composedName(model))
   .map(({ model, n }) => `import { ${nameFunction(model)} } from "${n.module}.name";\n`)
-  .join("")}import { detailTexts, didText, fieldTexts } from "#/kit/format";
+  .join(
+    "",
+  )}${steps ? 'import { canContinueTimer } from "#/generated/timers.server";\n' : ""}import { detailTexts, didText, fieldTexts } from "#/kit/format";
 import { ${t.translated ? "tx, " : ""}w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -519,7 +546,14 @@ ${
     const label = r.model ? LABELS[r.model] : undefined;
     const now = r.model && r.recordId != null ? titles.get(r.model)?.get(r.recordId) : undefined;
     const gone = label && r.recordId != null && now === undefined;
-    const removed = r.action === "user removed" ? String(r.details?.user ?? "") : "";
+    const removed = r.action === "user removed" ? String(r.details?.user ?? "") : "";${
+      steps
+        ? `
+    const run = r.action === "timer stopped at a step" && Array.isArray(r.details?.ids)
+      ? r.details.ids[0]
+      : undefined;`
+        : ""
+    }
     return {
       id: r.id,
       at: r.at,
@@ -534,7 +568,18 @@ ${
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),
+      details: detailTexts(r.details, did),${
+        steps
+          ? `
+      resumeStep:
+        typeof run === "number" &&
+        typeof r.details?.step === "string" &&
+        typeof r.details.started === "string" &&
+        canContinueTimer(run, r.details.step, r.details.started)
+          ? { id: run, name: r.details.step, started: r.details.started }
+          : undefined,`
+          : ""
+      }
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:

@@ -42,6 +42,9 @@ const snapshot = {
     offers: { columns: { id: {}, customer_id: {} }, foreignKeys: key("set null") },
   },
 };
+const migration = `CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, deleted_at INTEGER);
+CREATE TABLE orders (id INTEGER PRIMARY KEY, title TEXT, customer_id INTEGER, deleted_at INTEGER);
+CREATE TABLE offers (id INTEGER PRIMARY KEY, status TEXT, customer_id INTEGER);`;
 
 function project(rows: string) {
   const dir = tempDir("smithable-trash-off-");
@@ -49,14 +52,16 @@ function project(rows: string) {
   writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   mkdirSync(join(dir, "drizzle/meta"), { recursive: true });
-  writeFileSync(join(dir, "drizzle/meta/_journal.json"), '{"entries":[{"idx":3}]}');
+  writeFileSync(
+    join(dir, "drizzle/meta/_journal.json"),
+    '{"entries":[{"idx":3,"tag":"0003_trash"}]}',
+  );
+  writeFileSync(join(dir, "drizzle/0003_trash.sql"), migration);
   writeFileSync(join(dir, "drizzle/meta/0003_snapshot.json"), JSON.stringify(snapshot));
   ensureRepository(dir);
   mkdirSync(dirname(databasePath(dir)), { recursive: true });
   const db = new DatabaseSync(databasePath(dir));
-  db.exec(`CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, deleted_at INTEGER);
-    CREATE TABLE orders (id INTEGER PRIMARY KEY, title TEXT, customer_id INTEGER, deleted_at INTEGER);
-    CREATE TABLE offers (id INTEGER PRIMARY KEY, status TEXT, customer_id INTEGER);
+  db.exec(`${migration}
     INSERT INTO customers VALUES (1,'Live',null), (2,'Gone',5), (3,'Gone too',5);
     ${rows}`);
   db.close();
