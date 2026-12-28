@@ -2677,10 +2677,11 @@ export function App() {
                     onStuck={setPreviewStuck}
                     updating={wait === "updating" || busy}
                     late={wait === "late" && !busy}
-                    onReload={() => {
-                      waiting.arrived();
-                      setVersion(({ version }) => ({ version: version + 1, quiet: false }));
-                    }}
+                    // Only "changed" says the change is in: a reload alone leaves the note.
+                    onReload={() =>
+                      setVersion(({ version }) => ({ version: version + 1, quiet: false }))
+                    }
+                    onDismiss={waiting.arrived}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
                     selecting={selecting}

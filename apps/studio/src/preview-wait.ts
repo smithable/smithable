@@ -14,7 +14,7 @@ export function previewWait(say: (wait: PreviewWait) => void, ms = 15_000) {
       clearTimeout(timer);
       timer = setTimeout(() => say("late"), ms);
     },
-    /** The daemon took a change in, or the person reloaded the preview. */
+    /** The daemon took a change in, or the person dismissed the note. */
     arrived() {
       clearTimeout(timer);
       say("none");
