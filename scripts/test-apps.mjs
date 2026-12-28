@@ -11993,8 +11993,8 @@ function smithableAsync(dir, env, ...args) {
     // file handles left there are none, and an unheard error would end the whole run.
     child.on("error", reject);
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (out += d));
     child.on("close", (code) => resolve({ code, out }));
   });
 }
