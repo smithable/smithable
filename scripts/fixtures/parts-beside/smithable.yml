@@ -45,6 +45,7 @@ pages:
       diary: { records: Visit, view: calendar }
   crudpage:
     crud: Visit
+    search: [title]
     sections:
       team: { records: Person }
       diary: { records: Visit, view: calendar }
