@@ -81,6 +81,8 @@ export interface LandingSite {
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
+  /** What the app says it was built with, a line in the footer: none unless named. */
+  builtWith?: { name: string; href: string };
 }
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
@@ -1036,6 +1038,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
@@ -1051,6 +1054,7 @@ function LandingLayoutView({
             </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
@@ -1076,6 +1080,21 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
         </Link>
       ))}
     </>
+  );
+}
+
+/** The footer's line about what the app was built with: a plain link, nothing loaded from there. */
+function BuiltWith({ by }: { by?: LandingSite["builtWith"] }) {
+  if (!by) return null;
+  return (
+    <a
+      href={by.href}
+      rel="noopener"
+      data-part="built-with"
+      className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline"
+    >
+      {w.builtWith(by.name)}
+    </a>
   );
 }
 
@@ -2433,7 +2452,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-input px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>

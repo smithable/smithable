@@ -1420,6 +1420,7 @@ export const site: LandingSite = ${literal({
     menu,
     ...(legal.length ? { legal } : {}),
     ...(Object.keys(contact).length ? { contact } : {}),
+    ...(ux.builtWith ? { builtWith: { name: "Smithable", href: "https://smithable.ai" } } : {}),
   })};
 `;
 }

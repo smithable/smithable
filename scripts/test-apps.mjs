@@ -738,6 +738,14 @@ async function calendarFlow(base) {
     const slot = page.getByRole("button", { name: /^New session, .* at \d\d:00$/ }).first();
     const label = await slot.getAttribute("aria-label");
     const hour = /at (\d\d:00)$/.exec(label ?? "")?.[1];
+    // A day's free hours are one tab stop: the arrow moves among them, and Tab leaves them.
+    await slot.focus();
+    await page.keyboard.press("ArrowDown");
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    if ((await focused()) === label) throw new Error("the arrow does not move to the next hour");
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.matches('[data-hour][tabindex="-1"]')))
+      throw new Error("Tab stops at each of a day's hours");
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
     const begins = await page.getByLabel("Starts at").inputValue();
@@ -3090,9 +3098,15 @@ async function languagesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   let added = false;
+  // The footer's line follows the page's language (the words are the kit's, the name is not).
+  const builtWith = (text) =>
+    page.locator('footer [data-part="built-with"]', { hasText: text }).waitFor({
+      timeout: 15000 * P,
+    });
   try {
     ok(smithable(dir, "op", "addLanguage", "sv"));
     added = true;
+    ok(smithable(dir, "op", "setBuiltWith", "on"));
     ok(
       smithable(
         dir,
@@ -3130,8 +3144,10 @@ async function languagesFlow(dir, base) {
     // The switch, in a browser: from Swedish to English and back.
     await open(page, `${base}/sv`);
     await page.getByRole("heading", { name: "Hitta ditt lugn" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Byggd med Smithable$/);
     await page.locator('[data-kit="languages"]').getByRole("link", { name: "English" }).click();
     await page.getByRole("heading", { name: "Find your calm" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Built with Smithable$/);
     if (new URL(page.url()).pathname !== "/") throw new Error(`the switch went to ${page.url()}`);
     // Signed in, the switch keeps the choice with the person (languages.md §3.2): another
     // browser of theirs, with no choice of its own, opens their pages in it.
@@ -3146,7 +3162,7 @@ async function languagesFlow(dir, base) {
     await open(other, `${base}/my-bookings`);
     await other.locator('html[lang="sv"]').waitFor({ timeout: 15000 * P });
     console.log(
-      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them; signed in, the choice is kept with the person and another browser of theirs opens in it",
+      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them, the footer's Built with line too; signed in, the choice is kept with the person and another browser of theirs opens in it",
     );
   } catch (error) {
     console.log(
@@ -3155,7 +3171,10 @@ async function languagesFlow(dir, base) {
     failures.push("languages");
   } finally {
     await browser.close();
-    if (added) smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    if (added) {
+      smithable(dir, "op", "setBuiltWith", "off");
+      smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    }
   }
 }
 
@@ -10329,7 +10348,11 @@ async function rowMenuFlow(dir, base) {
   }
 }
 
-/** Formula defaults fill a new invoice. */
+/** Today where the example apps are (their timezone): from 22:00 UTC, tomorrow's date there. */
+function appDay() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(new Date());
+}
+
 /**
  * A dashboard's period (reports.md §2.4) on the invoicing overview: all time unsaid; Last month
  * scopes its list to the invoices of last month, and takes the chip off to give all time again.
@@ -10338,14 +10361,15 @@ async function rowMenuFlow(dir, base) {
 async function periodFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const now = new Date();
+  const today = appDay();
+  const now = new Date(today);
   const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15))
     .toISOString()
     .slice(0, 10);
   write(
     dir,
     `CREATE TABLE kept_days AS SELECT id, issued_on FROM invoices;
-     UPDATE invoices SET issued_on = '${now.toISOString().slice(0, 10)}';
+     UPDATE invoices SET issued_on = '${today}';
      UPDATE invoices SET issued_on = '${lastMonth}' WHERE id = (SELECT MIN(id) FROM invoices);`,
   );
   try {
@@ -10390,13 +10414,14 @@ async function periodFlow(dir, base) {
   }
 }
 
+/** Formula defaults fill a new invoice. */
 async function formulaFlow(base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   try {
     await signInAs(page, base, "member");
-    const today = new Date().toISOString().slice(0, 10);
-    const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const today = appDay();
+    const due = new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
     await open(page, `${base}/invoices/new`);
     const issued = await page.getByLabel("Issued on *").inputValue();
     const dueOn = await page.getByLabel("Due on *").inputValue();
@@ -10989,6 +11014,59 @@ async function legalCheck(dir, base) {
     `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, ${where}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
   if (!ok) failures.push("privacy page");
+}
+
+/**
+ * The footer's line "Built with Smithable" (builtWith in smithable.ux.yml): on every public page, a
+ * plain link that a phone can tap, on one line, and nothing asked of its address until it is followed.
+ */
+async function builtWithFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const asked = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).hostname.endsWith("smithable.ai")) asked.push(r.url());
+  });
+  try {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ["", "/services", "/about", "/privacy"]) {
+        await open(page, `${base}${path}`);
+        const links = await page.locator('footer [data-part="built-with"]').evaluateAll((all) =>
+          all.map((a) => {
+            const range = document.createRange();
+            range.selectNodeContents(a);
+            const box = a.getBoundingClientRect();
+            return {
+              text: a.textContent,
+              href: a.href,
+              rel: a.rel,
+              lines: range.getClientRects().length,
+              height: box.height,
+              inside: box.left >= 0 && box.right <= innerWidth,
+            };
+          }),
+        );
+        const [link] = links;
+        if (
+          specFailed(
+            "built-with",
+            links.length !== 1 ||
+              link.text !== "Built with Smithable" ||
+              link.href !== "https://smithable.ai/" ||
+              link.rel !== "noopener",
+          )
+        )
+          throw new Error(`the footer of ${path || "/"} at ${width}: ${JSON.stringify(links)}`);
+        if (link.lines !== 1 || !link.inside || (width === 390 && link.height < 44))
+          throw new Error(`the line on ${path || "/"} at ${width}: ${JSON.stringify(link)}`);
+      }
+    }
+    if (asked.length) throw new Error(`asked of smithable.ai unfollowed: ${asked.join(", ")}`);
+    console.log("  ✓ browser: every public page's footer says what the app was built with");
+  } finally {
+    await browser.close();
+  }
 }
 
 /**
@@ -15007,6 +15085,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "ultra") {
         await workshopAccessFlow(base);
         await siteHeaderFlow(base);
+        await builtWithFlow(base);
         await pictureDialogFlow(base);
         await heroLabelFlow(dir, base);
         await cardWordsFlow(base);

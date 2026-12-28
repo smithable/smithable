@@ -34,8 +34,16 @@ export async function tell(target: Target, body: unknown): Promise<void> {
     throw new Error(`"${target}" is not a target of the spec's outgoing section.`);
   const viewer = await viewerNow();
   db.transaction((tx) => {
-    queueCall(tx, { entry: "tell", model: null, record: null, target, body: JSON.stringify(body) });
-    audit(tx, viewer, { action: "told", details: { target } });
+    if (
+      queueCall(tx, {
+        entry: "tell",
+        model: null,
+        record: null,
+        target,
+        body: JSON.stringify(body),
+      })
+    )
+      audit(tx, viewer, { action: "told", details: { target } });
   });
 }
 
@@ -58,8 +66,11 @@ export async function tellMail(to: string, subject: string, body: string): Promi
     const mail = { ...about, subject, text: body, fields: [] };
     const told = address ? "an address" : to;
     // Said as mailed only when a mail waits to be sent.
-    if (!queueMail(tx, visitor ? null : (viewer ?? APP), mail, recipients, true))
-      return mailedNobody(tx, viewer, about, told);
-    audit(tx, viewer, { action: "mailed", details: { to: told } });
+    let fresh = false;
+    const count = queueMail(tx, visitor ? null : (viewer ?? APP), mail, recipients, true, () => {
+      fresh = true;
+    });
+    if (!count) return mailedNobody(tx, viewer, about, told);
+    if (fresh) audit(tx, viewer, { action: "mailed", details: { to: told } });
   });
 }

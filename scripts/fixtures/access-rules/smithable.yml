@@ -30,6 +30,9 @@ models:
   Answer: { ownedBy: to, fields: { body: string!, letter: Letter!, to: email } }
   # Paid for: what a payment's formula may leave empty, and a required date and time (T6143).
   Bill: { fields: { name: string!, total: money!, state: open | paid, due: datetime, sent: datetime, day: date, other: date, start: datetime! } }
+  # A conversation a mail's reply adds to, in an app without a ux file: our side is the first choice (T6145).
+  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]" } }
+  Message: { fields: { request: Request!, from: email, body: text!, direction: in | out } }
   Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
 
 actions:
@@ -58,8 +61,14 @@ payments:
 
 incoming:
   letterCame: { create: Letter, set: { name: "{name}", main: "{main}", due: "{due}", day: "{day}", tone: "{tone}", sent: (due), second: (main) }, id: "{id}" }
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in } }
 
 pages:
+  requests: { crud: Request }
   members: { crud: Member }
   entries: { crud: Entry }
   places: { crud: Place }
