@@ -12,14 +12,15 @@ function studio() {
   const read = (id: string) =>
     new Promise<string | undefined>((resolve) => answers.set(id, resolve));
   let now!: ReturnType<typeof useAsked>;
-  const Probe = ({ described }: { described?: string | undefined }) => {
-    now = useAsked(described, read);
+  const Probe = ({ described, open }: { described?: string | undefined; open: string }) => {
+    now = useAsked(described, read, open);
     return null;
   };
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const root = createRoot(document.createElement("div"));
   onTestFinished(() => act(() => root.unmount()));
-  const project = (described?: string) => act(() => root.render(<Probe described={described} />));
+  const project = (described?: string, open = "a") =>
+    act(() => root.render(<Probe described={described} open={open} />));
   project();
   return {
     project,
@@ -29,6 +30,8 @@ function studio() {
     open: (search: string) => act(() => now.open(search)),
     answer: (id: string, text: string) => act(async () => answers.get(id)?.(text)),
     typed: () => act(() => now.pass()),
+    left: () => act(() => now.leave()),
+    followed: () => act(() => now.follow()),
     took: (put: boolean) => act(() => now.taken(put)),
   };
 }
@@ -44,12 +47,68 @@ test("the link's words wait for the box until it takes them", async () => {
 });
 
 test("an answer after the person typed, or opened another project, is dropped", async () => {
+  for (const passed of ["typed", "left"] as const) {
+    const s = studio();
+    s.open("?ask=tidy-up");
+    s[passed]();
+    await s.answer("tidy-up", "Tidy up.");
+    expect(s.now.asked).toBeUndefined();
+    expect(s.now.line).toBeUndefined();
+  }
+});
+
+test("a waiting answer is not put into another project's empty box", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let answer!: (text: string) => void;
+  const read = () => new Promise<string>((resolve) => (answer = resolve));
+  let now!: ReturnType<typeof useAsked>;
+  // As Studio holds it: a box of each project's own. The first one takes nothing yet.
+  const Studio = ({ open }: { open: string }) => {
+    now = useAsked(undefined, read, open);
+    return (
+      <Ask
+        key={open}
+        making={open === "a"}
+        asked={now.asked}
+        onAsked={now.taken}
+        onDone={() => {}}
+      />
+    );
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  onTestFinished(() => act(() => root.unmount()));
+  act(() => root.render(<Studio open="a" />));
+  act(() => now.open("?ask=tidy-up"));
+  await act(async () => answer("Tidy up."));
+  expect(now.asked).toBe("Tidy up.");
+  act(() => root.render(<Studio open="b" />));
+  expect(host.querySelector("textarea")?.value).toBe("");
+  expect(now.asked).toBeUndefined();
+});
+
+test("a waiting answer is dropped on a change of project, and follows an arrived app", async () => {
   const s = studio();
   s.open("?ask=tidy-up");
-  s.typed();
   await s.answer("tidy-up", "Tidy up.");
+  s.project(undefined, "arrived");
+  s.followed();
+  expect(s.now.asked).toBe("Tidy up.");
+  s.project(undefined, "b");
+  s.left();
+  s.project(undefined, "arrived");
   expect(s.now.asked).toBeUndefined();
-  expect(s.now.line).toBeUndefined();
+});
+
+test("an answer before any project is open is for the first one", async () => {
+  const s = studio();
+  s.project(undefined, "");
+  s.open("?ask=tidy-up");
+  await s.answer("tidy-up", "Tidy up.");
+  s.project(undefined, "a");
+  expect(s.now.asked).toBe("Tidy up.");
+  s.project(undefined, "b");
+  expect(s.now.asked).toBeUndefined();
 });
 
 test("an earlier id's answer is dropped once another id is opened, whichever comes first", async () => {

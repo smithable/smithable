@@ -298,7 +298,8 @@ export function App() {
   }, []);
   // A request offered by the hosting service, ?ask=<id> (asked.ts): read once, then gone from the
   // address. It waits here for Smith's box; with words of the person's own there, it is only shown.
-  const offered = useAsked(project?.described);
+  const identity = project?.lookProject ?? (project ? onboardingProject(project) : "");
+  const offered = useAsked(project?.described, undefined, identity);
   const { asked, open: openAsked } = offered;
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -1494,7 +1495,6 @@ export function App() {
     welcome.visible,
     (heard) => speechInput.current?.interim(heard),
   );
-  const identity = project?.lookProject ?? projectKey;
   const previousProject = useRef<{
     identity: string;
     app: string | undefined;
@@ -1528,6 +1528,7 @@ export function App() {
       if (welcomeInMaking && welcomeInMaking.since === previous.makingSince)
         setWelcomeInMaking({ ...welcomeInMaking, ready: welcomeKey });
       arrivingBuild.current = undefined;
+      offered.follow();
       const text =
         sharedDraft.current?.key === draftFrom ? sharedDraft.current.text : readAskDraft(draftFrom);
       sharedDraft.current = {
@@ -1544,7 +1545,7 @@ export function App() {
         keepSmithAsks({ ...smithAsks, app });
       return;
     }
-    if (previous.identity !== identity) offered.pass();
+    if (previous.identity !== identity) offered.leave();
     if (previous.identity === identity && Boolean(previous.makingSince) === making) return;
     arrivingBuild.current = undefined;
     audio.stopSpeaking();

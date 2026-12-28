@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { askedId, readAsked } from "./asked";
 
 /**
@@ -6,13 +6,21 @@ import { askedId, readAsked } from "./asked";
  * ?ask=<id> link offers (asked.ts). The link's answer is read once and may be slow: one that comes
  * after the person typed, or after another project or another ask id was opened, is dropped. The
  * description waits only until it is sent (`described` is gone then), and so does a line that
- * quotes it.
+ * quotes it. An offer belongs to the project it was fetched for (`project`, "" until one is open):
+ * it is dropped when another is opened, and is never given to another's box.
  */
-export function useAsked(described: string | undefined, read = readAsked) {
+export function useAsked(described: string | undefined, read = readAsked, project: string) {
   const [restored, setRestored] = useState<string>();
-  const [offered, setOffered] = useState<string>();
+  const [offer, setOffer] = useState<{ text: string; project: string }>();
   const [kept, setKept] = useState<{ text: string; restored: boolean }>();
   useEffect(() => setRestored(described), [described]);
+  const open = useRef(project);
+  // Before the caller's own layout effects, which may call `follow`.
+  useLayoutEffect(() => {
+    open.current = project;
+    // An answer that came before any project was open is for the first one.
+    if (project) setOffer((o) => (o && !o.project ? { ...o, project } : o));
+  }, [project]);
   // Raised by whatever makes an answer still on its way too late.
   const turn = useRef(0);
   const [handlers] = useState(() => ({
@@ -22,14 +30,24 @@ export function useAsked(described: string | undefined, read = readAsked) {
       const opened = ++turn.current;
       if (id)
         void read(id).then((text) => {
-          if (turn.current === opened) setOffered(text);
+          if (turn.current === opened)
+            setOffer(text === undefined ? undefined : { text, project: open.current });
         });
     },
-    /** The person typed or dictated into Smith's box, or another project was opened. */
+    /** The person typed or dictated into Smith's box. */
     pass: () => {
       turn.current++;
     },
+    /** Another project was opened: its box gets neither a waiting answer nor a late one. */
+    leave: () => {
+      turn.current++;
+      setOffer(undefined);
+    },
+    /** The open project is the same one under a new identity: a described app arrived. */
+    follow: () => setOffer((o) => o && { ...o, project: open.current }),
   }));
+  // Checked here too: a new project's box takes its words before any effect can drop them.
+  const offered = offer && (!offer.project || offer.project === project) ? offer.text : undefined;
   const asked = restored ?? offered;
   return {
     ...handlers,
@@ -42,7 +60,7 @@ export function useAsked(described: string | undefined, read = readAsked) {
     taken: (put: boolean) => {
       if (!put && asked !== undefined) setKept({ text: asked, restored: restored !== undefined });
       if (restored !== undefined) setRestored(undefined);
-      else setOffered(undefined);
+      else setOffer(undefined);
     },
   };
 }
