@@ -56,6 +56,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "secrets.ts": "its own scratch folders",
   "security.ts":
     "the command line's security and deploy, in data/.smithable/reports of a project of the person's own",
+  "stale-work.ts":
+    "owned stale scratch folders and pre-move build recovery, without following links",
   "static.ts": "--out, or data/static of a project of the person's own (command line only)",
   "studio-ink-wash.ts": "cleans up its private scratch folder outside the project",
   "test-dir.ts": "the tests' folders",

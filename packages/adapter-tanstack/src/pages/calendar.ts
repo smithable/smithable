@@ -5,6 +5,7 @@
 import {
   camel,
   type FieldIR,
+  humanize,
   type LandingSection,
   type ModelIR,
   type PageIR,
@@ -137,9 +138,11 @@ function calendarCode(
 
   // Other records the calendar reads that visitors may not: left out for them, the rest stays. When
   // the calendar's own are such, the page refuses them before anything is read.
-  const closed = closedToVisitors(page, model, ctx.auth);
+  // A part beside a kind's own: a role that opens the page may not read what it shows.
+  const beside = !!section && page.sections.some((s) => s.own);
+  const closed = beside || closedToVisitors(page, model, ctx.auth);
   const refusable = (target: ModelIR) => {
-    if (closed || !closedToVisitors(page, target, ctx.auth)) return false;
+    if (!beside && (closed || !closedToVisitors(page, target, ctx.auth))) return false;
     imports.add("#/kit/access", "unlessRefused");
     return true;
   };
@@ -224,7 +227,11 @@ function calendarCode(
       const value = through ? `colors.get(${refKey} as number)` : `row.${colorBy.field}`;
       if (through)
         colorLoad = `\n    // Each ${target.name}'s ${colorBy.field}, for the blocks' colour (none where the viewer may not read them).\n    const colors = new Map((await ${names(target, t).data}.list(viewer).catch(() => [])).map((r) => [r.id, r.${colorBy.field}]));`;
-      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),`;
+      // The colour says a value: the block says it in words too, by the label the model's
+      // description has (a label is written once, words-once.md).
+      const words = names(target, t);
+      imports.add(words.module, words.ui);
+      colorItem = `\n        ...colorOf(${value}, ${literal(values)}, ${literal(tones)}),\n        said: ${words.ui}.fields.find((f) => f.name === ${JSON.stringify(colorBy.field)})?.choices?.find((c) => c.value === ${value})?.label,`;
       imports.add("#/kit/Calendar", "colorOf");
     }
   }
@@ -440,11 +447,9 @@ function ${component}() {
 `;
 }
 
-/** The parts of a page drawn as a calendar. Records beside a kind's own page are not drawn yet. */
+/** The parts of a page drawn as a calendar. */
 export const calendarSections = (page: PageIR): LandingSection[] =>
-  page.pattern.kind === "landing" || page.pattern.kind === "sections"
-    ? partSections(page).filter((s) => s.model && s.view === "calendar" && s.starts)
-    : [];
+  partSections(page).filter((s) => s.model && s.view === "calendar" && s.starts);
 
 /**
  * A records section drawn as a calendar (page-sections.md §2). A model with a calendar page placed
@@ -463,7 +468,9 @@ export function sectionCalendar(
     (p) =>
       p.pattern.kind === "calendar" && p.pattern.model === model && p.pattern.starts === starts,
   );
-  const first = calendarSections(page)[0]?.name === section.name;
+  // Beside a kind's own part every calendar's keys carry its name, never to meet the kind's own.
+  const first =
+    !page.sections.some((s) => s.own) && calendarSections(page)[0]?.name === section.name;
   const fn = `get${pascal(page.id)}${pascal(section.name)}Range`;
   const { closed, view, keys, member, inAddress, code, element } = calendarCode(
     page,

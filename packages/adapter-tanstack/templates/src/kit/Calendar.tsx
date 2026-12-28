@@ -43,6 +43,8 @@ export interface CalendarItem {
   /** The block's colour: a choice value's tone, or a hue of the chart's (look-gap §4). */
   tone?: "success" | "warning" | "danger";
   hue?: number;
+  /** The value the colour stands for, in words: a block's hidden text and its panel say it. */
+  said?: string;
   /** The places left of the places there are. */
   places?: { left: number; of: number };
   /** Its one badge: not on show now, for a person who chose to see it (show-window.md §5). */
@@ -319,6 +321,18 @@ const clock = (m: number) =>
 /** Minutes as the app writes a clock; `clock` stays the value's own form. */
 const written = (m: number) => wallClock(clock(m));
 const HOUR = 3; // rem per hour on the week grid
+
+/** A day's free hours are one tab stop: the arrows, Home and End move among them. */
+function moveAmongHours(event: React.KeyboardEvent<HTMLButtonElement>) {
+  const hours = Array.from(
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[data-hour]") ?? [],
+  );
+  const at = hours.indexOf(event.currentTarget);
+  const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: hours.length - 1 }[event.key];
+  if (to === undefined) return;
+  event.preventDefault();
+  hours[Math.max(0, Math.min(hours.length - 1, to))]?.focus();
+}
 
 export function Calendar({
   search,
@@ -599,10 +613,12 @@ export function Calendar({
             <section
               key={key}
               aria-label={long}
-              className={`border-b py-3 ${range.view === "agenda" ? "" : "md:border md:border-border md:py-0"} ${empty ? (listed ? "hidden" : "max-md:hidden") : ""} ${range.view === "agenda" && records.length === 0 ? "hidden" : ""} ${range.view === "days" ? "snap-start" : ""} ${outside ? "md:opacity-50" : ""} ${range.view === "month" ? "md:min-h-28 md:p-1" : ""}`}
+              className={`border-b py-3 ${range.view === "agenda" ? "" : "md:border md:border-border md:py-0"} ${empty ? (listed ? "hidden" : "max-md:hidden") : ""} ${range.view === "agenda" && records.length === 0 ? "hidden" : ""} ${range.view === "days" ? "snap-start" : ""} ${range.view === "month" ? "md:min-h-28 md:p-1" : ""}`}
             >
               <h3
-                className={`text-sm font-medium md:flex md:h-10 md:items-center md:justify-center ${d === today && range.view !== "day" ? "text-primary-text" : ""}`}
+                aria-current={d === today ? "date" : undefined}
+                // Today is underlined, not told by colour alone; a day outside the month is quieter.
+                className={`text-sm font-medium md:flex md:h-10 md:items-center md:justify-center ${d === today && range.view !== "day" ? "text-primary-text underline decoration-2 underline-offset-4" : outside ? "md:text-muted-foreground" : ""}`}
               >
                 {range.view === "agenda" ? (
                   long
@@ -626,10 +642,13 @@ export function Calendar({
                   // Only hours no record overlaps: a block never hides part of a button.
                   hours
                     .filter((h) => !records.some((p) => p.from < (h + 1) * 60 && p.to > h * 60))
-                    .map((h) => (
+                    .map((h, i) => (
                       <button
                         key={h}
                         type="button"
+                        data-hour
+                        tabIndex={i === 0 ? 0 : -1}
+                        onKeyDown={moveAmongHours}
                         aria-label={w.newAt(newLabel, longDay(d), written(h * 60))}
                         className="absolute inset-x-0 hidden border-t border-border/50 hover:bg-muted md:block"
                         style={{
@@ -676,6 +695,7 @@ export function Calendar({
                               </span>
                             )}
                             <span className="sr-only">, {when(p)}</span>
+                            {p.said && <span className="sr-only">, {p.said}</span>}
                             {!dateOnly && (
                               // On a coloured block the muted text would not read: the text's own colour.
                               <span
@@ -717,6 +737,7 @@ export function Calendar({
               </p>
             )}
             <p className="mt-2 text-muted-foreground">{when(shown)}</p>
+            {shown.said && <p className="mt-1 text-sm">{shown.said}</p>}
             {details && <div className="mt-4">{details(shown.id)}</div>}
           </>
         ) : (

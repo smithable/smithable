@@ -184,4 +184,13 @@ test("focus follows a change of step or a disappearing control", { timeout: 1800
     await press("button:has-text('Send the order')");
     await focus("[data-kit=order-placed] h1:has-text('42')");
   });
+  await t.test("a page that does not hold the focus takes none", async () => {
+    await page.reload();
+    await page.evaluate(() => {
+      document.hasFocus = () => false;
+    });
+    await press("button:text('Continue')");
+    await page.locator("h2:text('Second')").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  });
 });

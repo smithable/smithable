@@ -81,8 +81,15 @@ export function Thread<R extends Row>({
                     ours ? "bg-accent text-accent-foreground" : "bg-card",
                   )}
                 >
-                  <header className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-                    {by && <span className="font-medium text-foreground">{by}</span>}
+                  <header
+                    className={cn(
+                      "flex flex-wrap items-baseline gap-x-2 text-sm",
+                      !ours && "text-muted-foreground",
+                    )}
+                  >
+                    {by && (
+                      <span className={cn("font-medium", !ours && "text-foreground")}>{by}</span>
+                    )}
                     {/* With no writer, only the side and the colour would say whose it is. */}
                     {side && !by && (
                       <span className="sr-only">{ours ? w.fromYou : w.fromThem}</span>
@@ -102,7 +109,7 @@ export function Thread<R extends Row>({
                     const names = value(name, row);
                     return (
                       names && (
-                        <p key={name} className="text-sm text-muted-foreground">
+                        <p key={name} className={cn("text-sm", !ours && "text-muted-foreground")}>
                           {names}
                         </p>
                       )

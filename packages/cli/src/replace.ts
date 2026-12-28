@@ -41,6 +41,7 @@ import {
 import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
@@ -368,7 +369,7 @@ export async function replaceProject(
   const fresh = () => {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });
-    beside = mkdtempSync(join(tmpdir(), "smithable-staged-"));
+    beside = mkdtempSync(join(tmpdir(), scratchPrefix("smithable-staged-")));
     unmark = ownFolder(beside);
     symlinkSync(join(resolve(dir), "node_modules"), join(beside, "node_modules"));
     // The project's lock is the project's file: read as one, never through a link it put there.

@@ -443,8 +443,23 @@ volumes:
   return 0;
 }
 
+/**
+ * Whether the app's mail library takes this as MAIL_FROM: an address, alone or after a name. It
+ * refuses a name with @ in it that is not in double quotes, and anything after the address. Quotes
+ * round the whole value are taken off first, as the kit does (mail.ts).
+ */
+function isSender(from: string): boolean {
+  const whole = from.replace(/^\s*(["'])(.*)\1\s*$/, "$2");
+  const plain = whole.replace(/"(?:[^"\\]|\\.)*"/g, "quoted").trim();
+  const [, name = "", address, after] = /^([^<]*)<([^<>]*)>?(.*)$/.exec(plain) ?? [];
+  if (address === undefined) return /^[^@]*@[^\s@]+$/.test(plain);
+  return address.includes("@") && !after && (!name.includes("@") || name.trim() === address);
+}
+
 /** Email sign-in mails its codes: without mail settings in the environment nobody can sign in. */
 export function mailWarning(dir: string, env: NodeJS.ProcessEnv): string | undefined {
+  if ((env.SMTP_URL || env.SMTP_HOST) && env.MAIL_FROM && !isSender(env.MAIL_FROM))
+    return 'Warning: MAIL_FROM is not a sender, so no mail can go out. Write a name and an address, Acme <hello@acme.example>, with a name that has @ in it in double quotes: "Acme @ Work" <hello@acme.example>.';
   const path = join(dir, "smithable.auth.yml");
   if (!existsSync(path)) return undefined;
   const { auth } = validateAuth({ path, text: readFileSync(path, "utf8") });

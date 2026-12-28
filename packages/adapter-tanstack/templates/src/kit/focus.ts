@@ -13,7 +13,8 @@ export function useStepFocus(step: string | number, selector: string) {
 }
 
 function focusTarget(target: HTMLElement | null | undefined, options?: FocusOptions) {
-  if (!target) return;
+  // Not from a framed app the person is not in (Studio's preview): that takes their keyboard.
+  if (!target || !document.hasFocus()) return;
   if (target.tabIndex < 0) target.tabIndex = -1;
   target.focus(options);
 }

@@ -51,11 +51,12 @@ function followNavigation(router: AnyRouter) {
     // A filter changes only the search. Leave its control and the reader alone.
     if (!changed) return;
     const heading = document.querySelector("h1");
-    if (heading && held === document.body) {
+    // A framed app the person is not in (Studio's preview) must not take the keyboard.
+    if (heading && held === document.body && document.hasFocus()) {
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     } else {
-      // A menu link can keep focus. Say where it led without moving the keyboard.
+      // Say where it led without moving the keyboard: a menu link can keep it.
       announce(heading?.textContent || document.title);
     }
   });
