@@ -185,6 +185,8 @@ function cutValue(was?: Stored, is?: Stored): string | undefined {
   // A text's part of a second, unless it is nothing but zeros.
   if (wrote && is === "datetime")
     return `(${text} GLOB '*:[0-9][0-9].[0-9]*' AND CAST('0' || substr(${text}, instr(${text}, '.')) AS REAL) > 0)`;
+  // SQLite can compare the original integer exactly with the rounded floating-point value.
+  if (was === "int" && is === "decimal") return `"was" IS NOT CAST("was" AS REAL)`;
   if (was === "datetime" && is === "text") return `"was" % 1000 <> 0`;
   // More than fifteen digits: the last cents are not kept.
   if (was === "money" && (is === "decimal" || is === "text")) return `abs("was") > 999999999999999`;

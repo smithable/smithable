@@ -2379,6 +2379,31 @@ test("values a new type cannot hold are cleared in a published app only by a yes
   expect(start(dir)).toBe("");
 });
 
+test("rounding a large published integer needs consent and leaves its recovery copy unchanged", async () => {
+  const dir = await served(
+    { name: "string!", due: "int" },
+    "(1, 'Odd', 9007199254740993), (2, 'Even', 9007199254740992), (3, 'Next', 9007199254740994)",
+    { name: "string!", due: "decimal" },
+    retyped("due", "decimal"),
+  );
+  const file = join(dir, "live/db/app.db");
+  const copy = join(dir, COPY);
+  cpSync(file, copy);
+  const backup = readFileSync(copy);
+  const before = sql(file, "SELECT CAST(due AS TEXT) AS due FROM dishes ORDER BY id");
+  const refusal = start(dir);
+  expect(refusal).toContain("clears or changes values in dishes.due (1 record)");
+  expect(refusal).toContain("Nothing has changed yet.");
+  expect(sql(file, "SELECT CAST(due AS TEXT) AS due FROM dishes ORDER BY id")).toEqual(before);
+  expect(readFileSync(copy)).toEqual(backup);
+  expect(start(dir, "live", word(refusal))).toBe("");
+  expect(sql(file, "SELECT printf('%.0f', due) AS due FROM dishes ORDER BY id")).toEqual([
+    { due: "9007199254740992" },
+    { due: "9007199254740992" },
+    { due: "9007199254740994" },
+  ]);
+});
+
 test("a change of type that every value fits is published without a question", async () => {
   const dir = await served(
     START,

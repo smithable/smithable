@@ -146,6 +146,21 @@ const due = (db: DatabaseSync) =>
     .all()
     .map((row) => row.due);
 
+test("integer to decimal counts only integers SQLite cannot represent exactly", () => {
+  const db = app("integer", []);
+  try {
+    db.exec(
+      "INSERT INTO cases (due) VALUES (9007199254740993), (9007199254740992), (9007199254740994)",
+    );
+    expect(without(run(db, [migration(field("int"), field("decimal"), "real")]))).toEqual([
+      ["~cases.due", 1],
+    ]);
+    expect(due(db)).toEqual([9007199254740992, 9007199254740992, 9007199254740994]);
+  } finally {
+    db.close();
+  }
+});
+
 test("a value that fits is kept without a word, 0 and nothing with it", () => {
   const db = app("text", ["8", "0", "", null]);
   expect(run(db, [migration(field("string"), field("int"), "integer")])).toEqual([]);

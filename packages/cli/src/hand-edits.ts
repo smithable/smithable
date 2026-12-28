@@ -1,9 +1,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, convertedValue, unsaidChanges } from "@smithable/adapter-tanstack";
-import { type FieldIR, kebab, type SpecIR, storageOf } from "@smithable/core";
+import {
+  camel,
+  type FieldIR,
+  kebab,
+  SCALAR_TYPES,
+  type ScalarType,
+  type SpecIR,
+  storageOf,
+} from "@smithable/core";
 import { showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
+import { isNode, type Node, program } from "./surface-check.js";
 
 /** The snapshot of the project's newest migration. Undefined without one, or when it cannot be read. */
 function newestSnapshot(dir: string): string | undefined {
@@ -32,6 +41,76 @@ export function keepsPayments(dir: string): boolean {
   }
 }
 
+type Snapshot = { tables?: Record<string, { columns?: Record<string, { type?: string }> }> };
+type PriorKind = ScalarType | "choice" | "relation" | "user";
+
+function objectProperties(node: unknown): Map<string, Node> | undefined {
+  if (!isNode(node) || node.type !== "ObjectExpression" || !Array.isArray(node.properties))
+    return undefined;
+  const properties = new Map<string, Node>();
+  for (const prop of node.properties) {
+    if (
+      !isNode(prop) ||
+      prop.type !== "ObjectProperty" ||
+      prop.computed ||
+      !isNode(prop.key) ||
+      !isNode(prop.value)
+    )
+      return undefined;
+    const key = prop.key.type === "Identifier" ? prop.key.name : prop.key.value;
+    if (typeof key !== "string" || properties.has(key)) return undefined;
+    properties.set(key, prop.value);
+  }
+  return properties;
+}
+
+/** Read the model's exported field list without evaluating generated or project code. */
+function priorFields(text: string, model: string) {
+  const name = `${camel(model)}Ui`;
+  const body = program(text, false).body as Node[];
+  const declarations = body.flatMap((statement) => {
+    const declaration = statement.declaration;
+    return statement.type === "ExportNamedDeclaration" &&
+      isNode(declaration) &&
+      declaration.type === "VariableDeclaration" &&
+      Array.isArray(declaration.declarations)
+      ? (declaration.declarations as Node[]).filter(
+          (entry) => isNode(entry.id) && entry.id.type === "Identifier" && entry.id.name === name,
+        )
+      : [];
+  });
+  const fields = objectProperties(
+    declarations.length === 1 ? declarations[0]?.init : undefined,
+  )?.get("fields");
+  if (fields?.type !== "ArrayExpression" || !Array.isArray(fields.elements)) return undefined;
+  const kept = new Map<string, { name: string; kind: PriorKind }>();
+  for (const entry of fields.elements) {
+    const props = objectProperties(entry);
+    const field = props?.get("name"),
+      kind = props?.get("kind"),
+      computed = props?.get("computed");
+    if (
+      field?.type !== "StringLiteral" ||
+      typeof field.value !== "string" ||
+      kind?.type !== "StringLiteral" ||
+      typeof kind.value !== "string" ||
+      (computed && computed.type !== "BooleanLiteral")
+    )
+      return undefined;
+    if (computed?.value === true) continue;
+    const name = field.value,
+      type = kind.value;
+    if (type !== "choice" && !refers(type) && !(SCALAR_TYPES as readonly string[]).includes(type))
+      return undefined;
+    const key = columnOf(model, name, refers(type)).column;
+    if (kept.has(key)) return undefined;
+    kept.set(key, { name, kind: type as PriorKind });
+  }
+  return kept;
+}
+
+const refers = (kind: string) => kind === "relation" || kind === "user";
+
 /**
  * The fields whose type was changed in smithable.yml by hand where the stored values have to be
  * converted, which only changeField does. The database cannot tell (an int and an amount of money
@@ -39,35 +118,48 @@ export function keepsPayments(dir: string): boolean {
  * model's module as it was last generated, by the column it is kept in: a reference `customer` and a
  * field `customerId` have the same one.
  */
-function retyped(dir: string, ir: SpecIR): string[] {
+function retyped(dir: string, ir: SpecIR, snapshot: Snapshot): string[] {
   return ir.models.flatMap((model) => {
     const path = `src/generated/${kebab(model.name)}.ts`;
-    // Taken away to be written anew: as the project has it committed.
-    const text = existsSync(join(dir, path))
-      ? treeText(join(dir, path))
-      : showAt(dir, "HEAD", path);
-    if (!text) return [];
-    // However it is laid out or quoted since; the model's own fields stand the furthest out.
-    const found: { depth: number; name: string; kind: string }[] = [];
-    let open = 0;
-    for (const [token, name, kind] of text.matchAll(
-      /\bname: ["']([^"']+)["'],\s*(?:label: (?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'),\s*)?kind: ["']([a-z]+)["'],\s*required: \w+\b(?!,\s*computed: true)|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[[{\]}]/g,
-    )) {
-      if (name && kind) found.push({ depth: open, name, kind });
-      else if (token === "{" || token === "[") open += 1;
-      else if (token === "}" || token === "]") open -= 1;
-    }
-    const depth = Math.min(...found.map((f) => f.depth));
-    const refers = (kind: string) => kind === "relation" || kind === "user";
-    const kept = new Map(
-      found
-        .filter((f) => f.depth === depth)
-        .map((f) => [columnOf(model.name, f.name, refers(f.kind)).column, f]),
+    const previous = snapshot.tables?.[columnOf(model.name, "id").table]?.columns;
+    const persisted = model.fields.filter(
+      (field) =>
+        storageOf(field) !== "none" &&
+        Object.hasOwn(
+          previous ?? {},
+          columnOf(model.name, field.name, storageOf(field) === "reference").column,
+        ),
     );
+    const ambiguous = `The previous field types for ${model.name} could not be verified. Restore its last generated module before generating again.`;
+    // An INTEGER column cannot distinguish an amount from a count, timestamp, flag, or reference.
+    const ambiguousInteger = (column: string) =>
+      previous?.[column]?.type?.toLowerCase() === "integer";
+    let kept: ReturnType<typeof priorFields>;
+    try {
+      // Taken away to be written anew: as the project has it committed.
+      const text = existsSync(join(dir, path))
+        ? treeText(join(dir, path))
+        : showAt(dir, "HEAD", path);
+      if (!text) {
+        return persisted.some((field) =>
+          ambiguousInteger(
+            columnOf(model.name, field.name, storageOf(field) === "reference").column,
+          ),
+        )
+          ? [ambiguous]
+          : [];
+      }
+      kept = priorFields(text, model.name);
+    } catch {
+      return persisted.length ? [ambiguous] : [];
+    }
+    if (!kept) return persisted.length ? [ambiguous] : [];
     return model.fields.flatMap((field) => {
+      if (storageOf(field) === "none") return [];
       const reference = storageOf(field) === "reference";
-      const was = kept.get(columnOf(model.name, field.name, reference).column);
-      if (!was || storageOf(field) === "none") return [];
+      const { column } = columnOf(model.name, field.name, reference);
+      const was = kept.get(column);
+      if (!was) return ambiguousInteger(column) ? [ambiguous] : [];
       const { kind } = was;
       if (refers(kind) !== reference)
         return [
@@ -97,7 +189,10 @@ export function handEdits(dir: string, ir: SpecIR): string | undefined {
   if (!snapshot) return undefined;
   let unsaid: string[];
   try {
-    unsaid = [...unsaidChanges(snapshot, ir), ...retyped(dir, ir)];
+    unsaid = [
+      ...unsaidChanges(snapshot, ir),
+      ...retyped(dir, ir, JSON.parse(snapshot) as Snapshot),
+    ];
   } catch {
     return undefined;
   }

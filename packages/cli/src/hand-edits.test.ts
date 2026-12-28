@@ -176,6 +176,48 @@ test.each([
   },
 );
 
+test.each(['name:"place"', 'name:\n        "place"', '"name" : "place"'])(
+  "generate protects an existing integer when its generated metadata uses %s",
+  async (layout) => {
+    const dir = project(SPEC.replace("place: string", "place: money"));
+    generated(
+      dir,
+      moduleOf(["title", "string"], ["place", "int"]).replace('name: "place"', layout),
+    );
+    const io = captureIo();
+    expect(await generate(dir, io, { tools: true, force: true })).toBe(1);
+    expect(io.stderr).toContain("Fault.place was int and is now money");
+    untouched(dir);
+  },
+);
+
+test("generate refuses ambiguous prior field metadata without writing", async () => {
+  const dir = project(SPEC.replace("place: string", "place: money"));
+  generated(
+    dir,
+    moduleOf(["title", "string"], ["place", "int"]).replace(
+      'kind: "int"',
+      'kind: "int", kind: "money"',
+    ),
+  );
+  const io = captureIo();
+  expect(await generate(dir, io, { tools: true, force: true })).toBe(1);
+  expect(io.stderr).toContain("The previous field types for Fault could not be verified");
+  untouched(dir);
+});
+
+test("generate refuses when metadata for a saved integer is missing", async () => {
+  const dir = project(SPEC.replace("place: string", "place: money"));
+  const snapshot = structuredClone(SNAPSHOT);
+  snapshot.tables.faults.columns.place = { name: "place", type: "integer", autoincrement: false };
+  writeFileSync(join(dir, "drizzle/meta/0000_snapshot.json"), JSON.stringify(snapshot));
+  generated(dir, moduleOf(["title", "string"]));
+  const io = captureIo();
+  expect(await generate(dir, io, { tools: true, force: true })).toBe(1);
+  expect(io.stderr).toContain("The previous field types for Fault could not be verified");
+  untouched(dir);
+});
+
 test("what a field was is read however its module is laid out", async () => {
   const row = (name: string, kind: string, rest = "") =>
     `{ name: '${name}', label: 'It\\'s { ${name}', kind: '${kind}', required: false${rest} }`;
