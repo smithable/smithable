@@ -2,11 +2,14 @@
 // person books one in a step, sees that they are booked, and cancels; visitors are asked to
 // sign in. The places are checked again where the booking is written: two people cannot both
 // take the last one. To change it, copy this file into src/custom/components/ and edit the copy.
+
 import { useRouter } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
+import { announce } from "./announce";
+import { focusAfter } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -88,6 +91,7 @@ export function Reserve({
       (on ? keepButton.current : cancelButtons.current.get(booking))?.focus(),
     );
   };
+  const booked = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
@@ -99,14 +103,21 @@ export function Reserve({
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setFailure(undefined);
+    let done = false;
     try {
       await action();
+      done = true;
     } catch (error) {
       setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken, changes: true }));
     } finally {
       setAsking(undefined);
-      setPlaces(await load({ data: id }).catch(() => null));
+      const after = await load({ data: id }).catch(() => null);
+      setPlaces(after);
       setBusy(false);
+      // A refusal is an alert of its own.
+      if (done && after)
+        announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max));
+      if (!places.own.length) focusAfter(() => booked.current);
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
     }
@@ -133,7 +144,7 @@ export function Reserve({
       </p>
       {places.own.length ? (
         <div className="space-y-3">
-          <p className="flex items-center gap-2 text-success">
+          <p ref={booked} className="flex items-center gap-2 text-success">
             <CircleCheck aria-hidden className="size-5 shrink-0" />
             <span {...mark("booked")}>{bookedLabel}</span>
           </p>

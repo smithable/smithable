@@ -43,6 +43,7 @@ test("every command says whether it needs a project", () => {
     "media",
     "new",
     "read-page",
+    "release-deletes",
     "starters",
     "themes",
     "validate",
@@ -84,19 +85,18 @@ test("validate, which also takes a file, says so in one line too", async () => {
   expect(existsSync(join(dir, ".git"))).toBe(false);
 });
 
-test("a folder is the project its command needs", () => {
+test("the selected folder is the project its command needs", () => {
   const dir = tempDir("smithable-no-project-");
-  // A path as a word counts only where the command takes one.
-  expect(noProject("build", [dir], {})).toContain("no package.json");
+  expect(noProject("build", [], {}, dir)).toContain("no package.json");
   writeFileSync(join(dir, "package.json"), "{}");
   // A detached app has no spec, and is still built, deployed and backed up.
-  expect(noProject("build", [dir], {})).toBeUndefined();
-  expect(noProject("restore", [], { dir })).toBeUndefined();
-  expect(noProject("verify", [dir], {})).toContain("no smithable.yml");
+  expect(noProject("build", [], {}, dir)).toBeUndefined();
+  expect(noProject("restore", [], {}, dir)).toBeUndefined();
+  expect(noProject("verify", [], {}, dir)).toContain("no smithable.yml");
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
-  expect(noProject("verify", [dir], {})).toBeUndefined();
-  expect(noProject("inspect", ["model:Customer"], { dir })).toBeUndefined();
-  expect(noProject("card", [join(dir, "smithable.yml")], {})).toBeUndefined();
+  expect(noProject("verify", [], {}, dir)).toBeUndefined();
+  expect(noProject("inspect", ["model:Customer"], {}, dir)).toBeUndefined();
+  expect(noProject("card", [], {}, join(dir, "smithable.yml"))).toBeUndefined();
 });
 
 test("what needs no project is not refused for one", () => {
@@ -111,5 +111,5 @@ test("what needs no project is not refused for one", () => {
     ["themes", [], {}],
     ["new", ["my-app"], {}],
   ] as const)
-    expect(noProject(command, [...args], { ...values, dir }), command).toBeUndefined();
+    expect(noProject(command, [...args], values, dir), command).toBeUndefined();
 });

@@ -37,6 +37,8 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { MAIN } from "./SkipLink";
+import { dateText, wallClock, whenOf } from "./time-text";
 import { WordShade } from "./WordShade";
 import { tx, w } from "./words";
 
@@ -81,6 +83,8 @@ export interface LandingSite {
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
+  /** What the app says it was built with, a line in the footer: none unless named. */
+  builtWith?: { name: string; href: string };
 }
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
@@ -178,7 +182,8 @@ function SiteMenu({
       // Over a field the header's own color, which core checks there; underlined instead.
       activeProps={{
         "aria-current": "page",
-        className: onField ? "underline" : "text-primary-text",
+        // Underlined too: a colour alone does not say which page is open.
+        className: onField ? "underline" : "text-primary-text underline",
       }}
     >
       {m.label}
@@ -189,7 +194,7 @@ function SiteMenu({
   };
   // A line between two links, none after the last.
   const links = (items: LandingLink[], label?: string) => (
-    <ul aria-label={label} className="divide-y">
+    <ul aria-label={label} className="divide-y divide-divider">
       {items.map((m) => (
         <li key={String(m.to)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
       ))}
@@ -350,7 +355,7 @@ function GroupedMenu({
   return (
     <ul
       ref={list}
-      className="mx-auto max-w-(--landing-width) divide-y px-5 py-2 [overflow-wrap:anywhere]"
+      className="mx-auto max-w-(--landing-width) divide-y divide-divider px-5 py-2 [overflow-wrap:anywhere]"
     >
       {menu.map((m) =>
         isGroup(m) ? (
@@ -365,7 +370,7 @@ function GroupedMenu({
                 {tx(m.label)}
                 <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
               </summary>
-              <ul className="divide-y pl-3">
+              <ul className="divide-y divide-divider pl-3">
                 {m.items.map((l) => (
                   <li key={String(l.to)}>
                     {one(l, "flex min-h-12 items-center px-2 py-2 font-medium")}
@@ -917,7 +922,7 @@ function LandingLayoutView({
           )}
         </header>
       )}
-      <main className="relative flex-1">
+      <main id={MAIN} tabIndex={-1} className="relative flex-1">
         {home && (
           <div className="mx-auto max-w-(--landing-width) px-5 pt-4">
             <Link
@@ -1037,6 +1042,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
@@ -1052,6 +1058,7 @@ function LandingLayoutView({
             </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
@@ -1077,6 +1084,21 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
         </Link>
       ))}
     </>
+  );
+}
+
+/** The footer's line about what the app was built with: a plain link, nothing loaded from there. */
+function BuiltWith({ by }: { by?: LandingSite["builtWith"] }) {
+  if (!by) return null;
+  return (
+    <a
+      href={by.href}
+      rel="noopener"
+      data-part="built-with"
+      className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline"
+    >
+      {w.builtWith(by.name)}
+    </a>
   );
 }
 
@@ -1120,20 +1142,21 @@ const HERO_WASH =
   "absolute inset-x-0 bottom-0 -z-10 lg:top-0 [--wash-x0:calc(100%_-_var(--text-top))] lg:[--wash-x0:var(--text-end)] [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-dir:to_top] lg:[--wash-dir:to_right] lg:rtl:[--wash-dir:to_left]";
 /**
  * Up to lg the brand's wash and paper hide the picture behind the text, so it has room above:
- * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
- * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
- * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
- * hero as high as the window (height full) the text stands lower than the top, the room above it
- * is larger and the picture stays across the whole hero.
+ * the wash's side of that room (--text-top) and the text's, the same distance. The picture and
+ * its film are drawn in that room and a little more (under the wash's fade), not across the whole
+ * hero, so that the room shows them scaled to cover it, and not only the top of a taller crop. In
+ * a hero as high as the window (height full) the text stands lower than the top, the room above
+ * it is larger and they stay across the whole hero.
  */
 const WASH_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
   text: "max-lg:pt-52 sm:max-lg:pt-68",
-  image:
-    "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
+  // On the section, so that the picture and its film over it keep the same box.
+  media:
+    "data-[height=auto]:max-lg:[&>:is(img,video)]:bottom-auto data-[height=auto]:max-lg:[&>:is(img,video)]:h-64 data-[height=auto]:sm:max-lg:[&>:is(img,video)]:h-84",
 };
-/** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
-const PAPER_FOOT =
+/** Below lg picture and film under brand or paper fade at the foot, clear of the film controls. */
+const ROOM_FOOT =
   "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 /** The arrow down over a picture: on a small dark disc of its own, like a film's pause button. */
 const CUE = "[&_a]:bg-black/60 [&_a]:text-white [&_a:hover]:bg-black/70 [&_a:hover]:text-white";
@@ -1497,7 +1520,7 @@ function HeroView({
           <li key={String(s.to)} data-part="shortcut">
             <Link
               to={s.to}
-              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex flex-col items-center gap-2 rounded-lg text-center text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex size-20 items-center justify-center rounded-full border bg-card text-primary-text shadow-md transition group-hover:-translate-y-0.5 group-hover:shadow-lg">
                 <s.icon aria-hidden className="size-8" />
@@ -1682,7 +1705,11 @@ function HeroView({
           data-layout="cover"
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
-          className={cn("relative isolate overflow-hidden", wash === "paper" && PAPER_FOOT)}
+          className={cn(
+            "relative isolate overflow-hidden",
+            roomy && WASH_ROOM.media,
+            roomy && ROOM_FOOT,
+          )}
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
@@ -1693,11 +1720,7 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn(
-              "absolute inset-0 -z-10 size-full object-cover",
-              roomy && WASH_ROOM.image,
-              ...crop,
-            )}
+            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
           />
           {across}
           {heroMark}
@@ -1787,7 +1810,7 @@ function HeroView({
                   <Link
                     to={s.to}
                     data-link-card={s.image ? "" : undefined}
-                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative isolate flex h-full min-h-40 items-end overflow-hidden rounded-[var(--radius-xl)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {s.image ? (
                       // A tile is a card: an AI's picture carries the small mark, over its scrim.
@@ -1851,7 +1874,8 @@ function HeroView({
         data-shortcuts={shortcutList ? "" : undefined}
         className={cn(
           "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
-          wash === "paper" && PAPER_FOOT,
+          roomy && WASH_ROOM.media,
+          roomy && ROOM_FOOT,
         )}
       >
         {/* Marked below: over its wash (HeroMark). */}
@@ -1863,11 +1887,7 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn(
-            "absolute inset-0 -z-10 size-full object-cover",
-            roomy && WASH_ROOM.image,
-            ...crop,
-          )}
+          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
         {heroMark}
@@ -2175,6 +2195,8 @@ function FeaturesView({
   /** A short line over the title, e.g. what the section is ("Why us"). */
   eyebrow?: string;
 }) {
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "features"}
@@ -2209,9 +2231,9 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
+                <Under className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
-                </h3>
+                </Under>
               )}
               {item.text && (
                 <p className="text-muted-foreground" {...mark(texts, `items.${i}.text`)}>
@@ -2224,6 +2246,40 @@ function FeaturesView({
       </ul>
     </Section>
   );
+}
+
+/** A dated card's day, large: the number over its month. Read out whole, with its weekday. */
+function DayMark({ day }: { day: string }) {
+  const { day: number, month } = whenOf(day);
+  return (
+    <time
+      dateTime={day.slice(0, 10)}
+      data-part="day"
+      className="w-12 shrink-0 text-center leading-none"
+    >
+      <span className="sr-only">{longDate(day)}</span>
+      <span
+        aria-hidden
+        className="block text-4xl font-(--heading-weight) tabular-nums [font-family:var(--font-heading,inherit)]"
+      >
+        {number}
+      </span>
+      <span aria-hidden className="mt-1.5 block text-sm text-muted-foreground">
+        {w.monthsShort[month - 1]}
+      </span>
+    </time>
+  );
+}
+
+/** Its weekday and time, to its end; an end on another day with that day. */
+function timesText(from: string, until?: string): string {
+  const timed = from.length > 10;
+  const time = (at: string) => (timed ? ` ${wallClock(at.slice(11, 16))}` : "");
+  const start = `${w.weekdaysShort[whenOf(from).weekday]}${time(from)}`;
+  if (!until) return start;
+  return until.slice(0, 10) === from.slice(0, 10)
+    ? `${start}${timed ? `–${time(until).trim()}` : ""}`
+    : `${start} – ${dateText(whenOf(until), { weekday: "short", time: timed })}`;
 }
 
 /** Records shown as cards, e.g. the classes a studio offers. */
@@ -2258,6 +2314,9 @@ function RecordCardsView({
     amount?: string;
     /** A week's day for it, as YYYY-MM-DD in the app's time zone. */
     day?: string;
+    /** Dates: when it is and when it ends, "2026-12-27T14:30" on the clock shown, or a day alone. */
+    when?: string;
+    until?: string;
     badge?: string;
     /** The badge's color by meaning; without one it is neutral. */
     tone?: "success" | "warning" | "danger";
@@ -2274,9 +2333,10 @@ function RecordCardsView({
   }[];
   /**
    * cards: a grid of cards; list: rows with a small picture; grid: the pictures, titled; ledger:
-   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts.
+   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts;
+   * dates: cards led by their day, for what is to come.
    */
-  layout?: "cards" | "list" | "grid" | "ledger" | "week";
+  layout?: "cards" | "list" | "grid" | "ledger" | "week" | "dates";
   /** Cards or pictures side by side on wide screens, 2 to 6: cards 3 and a grid 4 when not said; a list or a ledger has none. */
   columns?: 2 | 3 | 4 | 5 | 6;
   /** The model's icon, for a model with pictures: the placeholder where a record has none. */
@@ -2296,7 +2356,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door && !children) return null;
+  if (cards.length === 0 && (!door || layout === "dates") && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
@@ -2305,7 +2365,7 @@ function RecordCardsView({
     card.href ? (
       <AppLink
         href={card.href}
-        className="outline-none after:absolute after:inset-0 focus-visible:underline"
+        className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
       >
         {card.title}
       </AppLink>
@@ -2347,6 +2407,8 @@ function RecordCardsView({
       )}
     </>
   );
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id}
@@ -2371,7 +2433,7 @@ function RecordCardsView({
                   name="q"
                   aria-label={door.search.label}
                   placeholder={door.search.placeholder}
-                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-control min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <button type="submit" className={buttonVariants()}>
                   {w.searchAction}
@@ -2389,7 +2451,7 @@ function RecordCardsView({
                 <AppLink
                   key={option.value}
                   href={`${door.to}?${new URLSearchParams({ [chip.name]: option.value })}`}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-medium outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-input px-4 text-sm font-medium focus-visible:outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {option.label}
                 </AppLink>
@@ -2411,10 +2473,10 @@ function RecordCardsView({
             .slice(0, 7)
             .map((day) => (
               <section key={day} data-part="day" aria-label={longDate(day)}>
-                <h3 className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
+                <Under className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
                   {longDate(day)}
-                </h3>
-                <ul className="divide-y">
+                </Under>
+                <ul className="divide-y divide-divider">
                   {cards
                     .filter((card) => card.day === day)
                     .map((card) => (
@@ -2435,18 +2497,40 @@ function RecordCardsView({
               </section>
             ))}
         </div>
+      ) : layout === "dates" ? (
+        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3], beside(3))}>
+          {cards.map((card) => (
+            <li key={card.key}>
+              <Card
+                className={cn("relative flex h-full gap-5 p-card", card.href && "hover:bg-hover")}
+              >
+                {card.when && <DayMark day={card.when} />}
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  {card.when && (
+                    <p data-part="times" className="text-sm text-muted-foreground tabular-nums">
+                      {timesText(card.when, card.until)}
+                    </p>
+                  )}
+                  <Under className="text-lg">{heading(card)}</Under>
+                  {lineOf(card)}
+                  {details(card)}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       ) : layout === "ledger" ? (
         <ul data-layout="ledger" className="border-t-2 border-foreground">
           {cards.map((card) => (
             <li
               key={card.key}
               className={cn(
-                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b py-4",
+                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-divider py-4 last:border-border",
                 card.href && "hover:bg-hover",
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2469,7 +2553,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "list" ? (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-divider border-y">
           {cards.map((card) => (
             <li
               key={card.key}
@@ -2480,7 +2564,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2517,7 +2601,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2563,6 +2647,8 @@ function PricingView({
 }) {
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "pricing"}
@@ -2583,9 +2669,9 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
+              <Under className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
-              </h3>
+              </Under>
               {plan.price && (
                 <p>
                   <span
@@ -2779,10 +2865,10 @@ function FaqView({
       layout="accordion"
       heading={heading}
     >
-      <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
+      <div className={cn("max-w-3xl divide-y divide-divider border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <span {...mark(texts, `items.${i}.question`)}>{item.question}</span>
               <ChevronDown
                 aria-hidden
@@ -3022,7 +3108,7 @@ function ContactView({
             <Card
               ref={thanksRef}
               tabIndex={-1}
-              className="p-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="p-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <p role="status" className="text-lg" {...mark(texts, "thanks")}>
                 {thanks ?? w.thankYou}
@@ -3096,7 +3182,7 @@ function GalleryView({
             <figure>
               <button
                 type="button"
-                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                 aria-label={w.openPicture(item.image.alt)}
                 onClick={() => {
                   show(i);
@@ -3309,7 +3395,7 @@ function MediaTextView({
                   <button
                     type="button"
                     aria-label={w.openPicture(photo.alt)}
-                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     onClick={() => {
                       show(index);
                       dialog.current?.showModal();
@@ -3349,7 +3435,7 @@ function MediaTextView({
           >
             <button
               type="button"
-              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               aria-label={w.openPicture(image.alt)}
               onClick={() => dialog.current?.showModal()}
             >

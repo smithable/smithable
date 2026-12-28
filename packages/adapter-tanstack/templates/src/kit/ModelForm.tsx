@@ -9,6 +9,7 @@ import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { announce } from "./announce";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
@@ -49,6 +50,8 @@ interface ModelFormProps<S extends z.ZodType> {
   /** Choices for reference fields, e.g. { customerId: [...] }. */
   options?: Options;
   submitLabel: string;
+  /** The person fills it in about themselves: their browser may offer their e-mail, phone, name. */
+  ownDetails?: boolean;
   /** Long record editors keep Save in view; a form embedded in a page keeps its natural order. */
   stickyActions?: boolean;
   /** `once` names this submission: the headers of the call that makes a record (once.ts). */
@@ -187,6 +190,15 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     /** What the model itself asks before these values are saved (ui.asks). */
     question?: string;
   }>();
+  // By the field's kind and the model's shape, never its name. The field a record is named by is
+  // the person's name only where the form also asks how to reach them (else it may be a subject).
+  const reached = ui.fields.some((f) => f.kind === "email" || f.kind === "phone");
+  const offered = ({ name, kind }: FieldUi) => {
+    if (!props.ownDetails) return undefined;
+    if (kind === "email") return "email";
+    if (kind === "phone") return "tel";
+    return reached && kind === "string" && name === ui.titleField ? "name" : undefined;
+  };
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
   const formId = useId();
@@ -331,6 +343,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     const value = values[field.name];
     const message = problems(values).messages[field.name];
     if ((value === null || value === undefined || value === "") && !errors[field.name]) return;
+    if (message && message !== errors[field.name]) announce(`${field.label}: ${message}`);
     setErrors(({ [field.name]: _, ...rest }) =>
       message ? { ...rest, [field.name]: message } : rest,
     );
@@ -418,6 +431,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
         refused={refused}
+        autoComplete={offered(field)}
         onChange={(value) => change(field, value)}
       />
     );
@@ -1025,8 +1039,8 @@ function groups(
 
 /** A record's pictures as addresses, for the gallery: one picture, or each of several. */
 function picturesOf(ui: ModelUi, field: FieldUi, record: Record<string, unknown>) {
-  const value = record[field.name];
-  const base = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${String(record.id)}/${field.name}`;
+  const value = ui.filesPath ? record[field.name] : undefined;
+  const base = `${ui.filesPath}/${String(record.id)}/${field.name}`;
   const list = (
     field.kind === "picture" ? (value ? [value] : []) : Array.isArray(value) ? value : []
   ) as ({
@@ -1061,7 +1075,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
         type="button"
         aria-label={w.openPicture(shownPicture.alt || w.pictureOf(at + 1, pictures.length))}
         onClick={() => dialog.current?.showModal()}
-        className="block w-full rounded-[var(--picture-radius,var(--radius-lg))] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="block w-full rounded-[var(--picture-radius,var(--radius-lg))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <AiMarked generated={shownPicture.generated} kind={shownPicture.kind} full>
           <img
@@ -1083,7 +1097,7 @@ function Gallery({ pictures }: { pictures: Picture[] }) {
                 aria-label={w.pictureOf(i + 1, pictures.length)}
                 onClick={() => setAt(i)}
                 className={cn(
-                  "block overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "block overflow-hidden rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   i === at ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100",
                 )}
               >
@@ -1150,7 +1164,7 @@ function PictureRow({ pictures, single }: { pictures: Picture[]; single: boolean
                 show(i);
                 dialog.current?.showModal();
               }}
-              className="block w-full rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
+              className="block w-full rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
             >
               <AiMarked generated={p.generated} kind={p.kind} className="w-full sm:w-fit">
                 <img
@@ -1213,7 +1227,7 @@ function empty(field: FieldUi, record: Record<string, unknown>) {
 /** A stored value as someone who may only read sees it: pictures shown, Markdown formatted. */
 function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app: AppUi) {
   const value = record[field.name];
-  const base = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${String(record.id)}/${field.name}`;
+  const base = `${ui.filesPath}/${String(record.id)}/${field.name}`;
   if (field.kind === "picture" || field.kind === "pictures") {
     const pictures = picturesOf(ui, field, record);
     return pictures.length ? (
@@ -1222,7 +1236,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       "—"
     );
   }
-  if (field.stored && value) return field.stored({ value, href: base });
+  if (ui.filesPath && field.stored && value) return field.stored({ value, href: base });
   // A document is a link to it, with its size; several, a list of them.
   if (field.kind === "file" || field.kind === "files") {
     const list = (
@@ -1231,7 +1245,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       name?: string;
       size?: number;
     }[];
-    return list.length ? (
+    return ui.filesPath && list.length ? (
       <ul data-part="files" className="space-y-1">
         {list.map((f, i) => (
           <li key={`${base}/${i}`}>

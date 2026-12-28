@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
   chmodSync,
@@ -14,7 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 import { withAppAddress } from "./dev-server.js";
 import { preview } from "./preview.js";
 import { startApp } from "./static.js";
@@ -77,18 +82,17 @@ afterEach(async () => {
   }
 }, 90_000);
 
-/** Off the gates' port ranges, and new each time. */
-const freshPort = () => 20000 + Math.floor(Math.random() * 9000) * 2;
 const after = (args: string[], flag: string) =>
   args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
 
 test.each([
   [
     "smithable preview",
-    () => preview(dir, io, { live: false, fast: false, minutes: 1, port: freshPort() }),
+    async () =>
+      preview(dir, io, { live: false, fast: false, minutes: 1, port: await studioPort() }),
   ],
   ["smithable static", () => startApp(dir, io)],
-  ["the theme lab", () => themeLab(io, freshPort(), { app: dir, project: dir })],
+  ["the theme lab", async () => themeLab(io, await studioPort(), { app: dir, project: dir })],
 ])("%s starts the app on 127.0.0.1", async (_, start) => {
   await start();
   expect(started).toHaveLength(1);
@@ -108,17 +112,12 @@ test("the server's address is said as the app's, in colour or not; its other lin
 /** The arguments Studio's preview is started with. */
 async function studioPreview(...options: string[]): Promise<string[]> {
   const bin = join(root, "packages/cli/dist/bin.js");
-  const args = [bin, "studio", dir, "--port", String(freshPort()), ...options];
-  studio = spawn(process.execPath, args, {
+  const args = [bin, "studio", dir, "--port", String(await studioPort()), ...options];
+  studio = startStudioFixture(args, {
     env: { ...process.env, SMITHABLE_STUDIO_TOKEN: "studio-token-for-the-dev-server-test" },
-    stdio: "ignore",
-    detached: true,
   });
   const file = join(dir, "args.json");
-  await vi.waitFor(() => expect(existsSync(file) && readFileSync(file, "utf8")).toBeTruthy(), {
-    timeout: 30_000,
-    interval: 200,
-  });
+  await studioReady(studio, () => existsSync(file) && readFileSync(file, "utf8") !== "", 30_000);
   return JSON.parse(readFileSync(file, "utf8")) as string[];
 }
 

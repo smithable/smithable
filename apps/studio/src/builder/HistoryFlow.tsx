@@ -106,9 +106,12 @@ export function useHistoryFlow({
     const gone = found.filter((e) => e.undone);
     if (gone.length) setAnswer({ request, text: gone.map(undoneAlready).join(" ") });
     setBusy(true);
-    const check = await api
-      .undoCheck(first)
-      .catch((e: Error) => ({ ok: false, output: e.message, undoPreview: undefined }));
+    const check = await api.undoCheck(first).catch((e: Error) => ({
+      ok: false,
+      output: e.message,
+      undoPreview: undefined,
+      summary: undefined,
+    }));
     setBusy(false);
     const group = grouped(entries).find((g) => g.some((e) => e.id === first)) ?? [entry];
     if (!check.ok) {
@@ -118,8 +121,10 @@ export function useHistoryFlow({
     const isNewest = entries.find((e) => !e.isUndo && !e.undone)?.id === first;
     const back =
       isNewest && entry.snapshot
-        ? "the files and the records as they were before it"
-        : "the files only; the records stay as they are now";
+        ? "the files and the preview's records as they were before it"
+        : check.summary
+          ? "the files"
+          : "the files only; the records stay as they are now";
     const later = grouped(entries.slice(0, entries.indexOf(group[0] as TraceEntry))).filter(
       (g) => !g[0]?.isUndo && g.some((e) => !e.undone),
     );
@@ -129,7 +134,7 @@ export function useHistoryFlow({
           .slice(0, 3)
           .map(label)
           .join("; ")}${later.length > 3 ? `; and ${later.length - 3} more` : ""}.`;
-    const lost = check.undoPreview?.warning ?? /It deletes [^.]*\./.exec(check.output)?.[0] ?? "";
+    const lost = check.undoPreview?.warning ?? check.summary ?? "";
     const what =
       ids.length > 1 && ids.every((id) => group.some((g) => g.id === id))
         ? label(group)
@@ -393,31 +398,50 @@ export function useHistoryFlow({
     const warnings = new Set<string>();
     let refused = "";
     let gone = 0;
+    const askAgain = (at: number, subject: string, warning: string, confirmation?: string) => {
+      setConfirm({
+        ...c,
+        text: [...warnings, `Undo “${subject}”? ${warning}`].join(" "),
+        ids: c.ids.slice(at),
+        undoConfirmation: confirmation,
+        head: "",
+      });
+      setBusy(false);
+      if (undid.length) onDone?.();
+    };
     for (const [at, id] of c.ids.entries()) {
-      const result = await api
-        .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
-        .catch((e: Error) => ({
+      // The question named what the first of them does to the records; another's is asked for itself.
+      // Without an answer to that nothing more is undone: nobody has seen what it would take.
+      let agreed = c.undoConfirmation;
+      if (at > 0) {
+        const check = await api.undoCheck(id).catch((e: Error) => ({
           ok: false,
           output: e.message,
-          needsConfirm: false,
+          summary: undefined,
           undoPreview: undefined,
-          signInsGone: undefined,
-          undoWarning: undefined,
         }));
+        if (!check.ok) {
+          refused = byNumbers(check.output, entries);
+          break;
+        }
+        agreed = check.undoPreview?.confirmation;
+        const warning = check.undoPreview?.warning || check.summary;
+        if (warning) {
+          const e = entries.find((x) => x.id === id);
+          return askAgain(at, e ? label([e]) : id, warning, agreed);
+        }
+      }
+      const result = await api.undoChange(id, true, agreed).catch((e: Error) => ({
+        ok: false,
+        output: e.message,
+        needsConfirm: false,
+        undoPreview: undefined,
+        signInsGone: undefined,
+        undoWarning: undefined,
+      }));
       if (result.needsConfirm && result.undoPreview) {
-        setConfirm({
-          ...c,
-          text: [
-            ...warnings,
-            `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
-          ].join(" "),
-          ids: c.ids.slice(at),
-          undoConfirmation: result.undoPreview.confirmation,
-          head: "",
-        });
-        setBusy(false);
-        if (undid.length) onDone?.();
-        return;
+        const { subject, warning, confirmation } = result.undoPreview;
+        return askAgain(at, subject, warning, confirmation);
       }
       if (!result.ok) {
         refused = byNumbers(result.output, entries);

@@ -47,6 +47,14 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import {
+  appTests,
+  cardChecks,
+  expectedFeatures,
+  modelChecks,
+  prepare,
+  variants,
+} from "./feature-pairs.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
@@ -71,6 +79,7 @@ const examples = process.argv.slice(2).length
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
+if (!process.argv.slice(2).length) examples.push(...variants);
 const passed = walkRecord("scripts/test-apps.mjs");
 const failures = [];
 /** First loads reloaded because only the network broke them (T1707), and the app they were in. */
@@ -680,6 +689,36 @@ async function calendarFlow(base) {
     await page.waitForURL(`${base}/`);
     await page.getByRole("link", { name: "More below" }).click();
     await page.waitForURL(/#/);
+    // The home page's coming classes: none that has begun, the soonest first, though the samples hold
+    // this week's from Monday; one opens in the schedule, on its day.
+    const coming = page.locator('[data-section="coming"] li');
+    await coming.first().waitFor({ timeout: 10000 * P });
+    const clock = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Mariehamn",
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(Date.now() - 60_000);
+    const starts = [];
+    for (const card of await coming.all())
+      starts.push(
+        `${await card.locator("time").getAttribute("datetime")} ${/\d\d:\d\d/.exec(await card.locator('[data-part="times"]').innerText())}`,
+      );
+    if (
+      specFailed(
+        "coming-dates",
+        starts.length !== 6 ||
+          starts.some((at) => at < clock) ||
+          starts.join() !== starts.toSorted().join(),
+      )
+    )
+      throw new Error(`the coming classes at ${clock} are ${starts.join(", ")}`);
+    const next = (await coming.first().getByRole("heading").innerText()).trim();
+    await coming.first().getByRole("link").click();
+    await page.waitForURL((url) => url.pathname === "/schedule" && url.searchParams.has("open"));
+    await page
+      .getByRole("dialog")
+      .getByRole("heading", { name: next })
+      .waitFor({ timeout: 10000 * P });
     // An admin clicks an empty hour: the new session's start is that hour.
     await signInAs(page, base, "admin");
     // The week's grid, by its address: the days view has no hours to click.
@@ -699,11 +738,20 @@ async function calendarFlow(base) {
     const slot = page.getByRole("button", { name: /^New session, .* at \d\d:00$/ }).first();
     const label = await slot.getAttribute("aria-label");
     const hour = /at (\d\d:00)$/.exec(label ?? "")?.[1];
+    // A day's free hours are one tab stop: the arrow moves among them, and Tab leaves them.
+    await slot.focus();
+    await page.keyboard.press("ArrowDown");
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    if ((await focused()) === label) throw new Error("the arrow does not move to the next hour");
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.matches('[data-hour][tabindex="-1"]')))
+      throw new Error("Tab stops at each of a day's hours");
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
-    const starts = await page.getByLabel("Starts at").inputValue();
-    if (!starts.endsWith(`T${hour}`))
-      throw new Error(`the new session starts at ${starts}, from ${label}`);
+    const begins = await page.getByLabel("Starts at").inputValue();
+    if (!begins.endsWith(`T${hour}`))
+      throw new Error(`the new session starts at ${begins}, from ${label}`);
+    console.log("  ✓ browser: the home page's coming classes are those to come, and one opens");
     console.log(
       "  ✓ browser: the schedule shows this week's sessions to a visitor, in the site's frame, coloured by level with their places as dots, who opens one (its places, Sign in to book); Next and Previous change the week and the address; the app's name leads home, where the hero's arrow scrolls on; signed in, it keeps the site's frame with a Workspace link, and an admin's click on an empty hour starts a new session then",
     );
@@ -895,7 +943,8 @@ async function personTimeFlow(dir, base) {
     const when = page.locator('[data-kit="activity-log"], [data-part="last-change"]').first();
     await when.waitFor({ timeout: 10000 * P });
     const before = await when.innerText();
-    const name = page.locator('[data-kit="app-shell"] button[title]').first();
+    // The name under the menu is the button above the email.
+    const name = page.locator('[data-kit="app-shell"] button:has(+ p)').first();
     const choose = async (fill) => {
       await name.click();
       const dialog = page.getByRole("dialog", { name: "Your name" });
@@ -1020,10 +1069,19 @@ async function bookingFlow(dir, base) {
     await open(page, `${base}/schedule`);
     const { nth, schedule } = await openClass(page, panel);
     const session = (p) => p.locator("section ol button").nth(nth);
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
-    await panel.getByText(/^No mats left$/).waitFor();
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^No mats left$/)
+      .waitFor();
     await open(page, `${base}/my-bookings`);
     await page
       .locator("main tbody tr")
@@ -1086,19 +1144,31 @@ async function bookingFlow(dir, base) {
     await session(page).click();
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     // Bookings have a trash here: the cancelled one holds no place, and the same session can be
     // booked again (a unique value holds among live records only).
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).waitFor();
     // Booking and cancelling close when the class starts (closes, cancelUntil: its start): the
     // block says until when; once it has started the member can no longer cancel here.
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByText(/^Cancel until /).waitFor({ timeout: 10000 * P });
     const [booked] = query(
       dir,
@@ -1158,7 +1228,10 @@ async function bookingFlow(dir, base) {
     );
     const again = visit.getByRole("dialog");
     await again.getByRole("button", { name: "Book a mat" }).click();
-    await again.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await again
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     // Close takes the class out of the address; one opened on the schedule is closed by Back.
     await again.getByRole("button", { name: "Close" }).click();
     await visit.waitForURL((url) => !url.searchParams.has("open"), { timeout: 10000 * P });
@@ -1408,7 +1481,10 @@ async function outgoingFlow(dir, base) {
     let count = mails().length;
     await openClass(page, panel);
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     const made = await next(count, "the booking");
     for (const part of [
       /^To: dev-member@/m,
@@ -2521,11 +2597,11 @@ async function importFlow(dir, base) {
   ].join("\n");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const dialog = page.getByRole("dialog", { name: /Import orders/ });
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/orders`);
     await page.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: /Import orders/ });
     await dialog.getByLabel("A CSV file").setInputFiles({
       name: "orders.csv",
       mimeType: "text/csv",
@@ -2545,7 +2621,9 @@ async function importFlow(dir, base) {
       })
       .waitFor();
     await amount.selectOption({ label: "Total" });
-    await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
+    await dialog
+      .getByText("2 rows can be read. Each is checked again when it is added.", { exact: true })
+      .waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
       .getByText(
@@ -2577,8 +2655,12 @@ async function importFlow(dir, base) {
       "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker, a calculated column left out); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
+    const shown = await dialog
+      .innerText({ timeout: 1000 })
+      .then((text) => text.trim().replaceAll("\n", " ").slice(0, 1200))
+      .catch(() => "");
     console.log(
-      `  ✗ crm import: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+      `  ✗ crm import: ${error.message.replaceAll("\n", "\n    ")}${shown ? `\n    Dialog: ${shown}` : ""}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("crm import");
   } finally {
@@ -3050,9 +3132,15 @@ async function languagesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   let added = false;
+  // The footer's line follows the page's language (the words are the kit's, the name is not).
+  const builtWith = (text) =>
+    page.locator('footer [data-part="built-with"]', { hasText: text }).waitFor({
+      timeout: 15000 * P,
+    });
   try {
     ok(smithable(dir, "op", "addLanguage", "sv"));
     added = true;
+    ok(smithable(dir, "op", "setBuiltWith", "on"));
     ok(
       smithable(
         dir,
@@ -3090,8 +3178,10 @@ async function languagesFlow(dir, base) {
     // The switch, in a browser: from Swedish to English and back.
     await open(page, `${base}/sv`);
     await page.getByRole("heading", { name: "Hitta ditt lugn" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Byggd med Smithable$/);
     await page.locator('[data-kit="languages"]').getByRole("link", { name: "English" }).click();
     await page.getByRole("heading", { name: "Find your calm" }).waitFor({ timeout: 15000 * P });
+    await builtWith(/^Built with Smithable$/);
     if (new URL(page.url()).pathname !== "/") throw new Error(`the switch went to ${page.url()}`);
     // Signed in, the switch keeps the choice with the person (languages.md §3.2): another
     // browser of theirs, with no choice of its own, opens their pages in it.
@@ -3106,7 +3196,7 @@ async function languagesFlow(dir, base) {
     await open(other, `${base}/my-bookings`);
     await other.locator('html[lang="sv"]').waitFor({ timeout: 15000 * P });
     console.log(
-      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them; signed in, the choice is kept with the person and another browser of theirs opens in it",
+      "  ✓ languages: /sv is the home page in Swedish with the kit's Swedish words and its English version named; / stays English; the sitemap lists both; the switch goes between them, the footer's Built with line too; signed in, the choice is kept with the person and another browser of theirs opens in it",
     );
   } catch (error) {
     console.log(
@@ -3115,7 +3205,10 @@ async function languagesFlow(dir, base) {
     failures.push("languages");
   } finally {
     await browser.close();
-    if (added) smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    if (added) {
+      smithable(dir, "op", "setBuiltWith", "off");
+      smithable(dir, "op", "removeLanguage", "sv", "--yes");
+    }
   }
 }
 
@@ -6629,8 +6722,9 @@ async function statusFlow(base) {
     // server's page and the page once it runs say the same.
     // The clock's times as the sample files have them, on a machine in any zone (T4986).
     const since = "1 Oct 2026, 14:05";
-    const upgrade = "12 Oct 2026, 22:00–23:00";
-    const update = "26 Oct 2026, 05:00–05:30";
+    // The planned ones come in the weeks ahead, on the samples' weekdays.
+    const upgrade = "Mon 22:00–23:00";
+    const update = "Mon 05:00–05:30";
     const away = await browser.newContext({ timezoneId: "America/New_York" });
     const visitor = await away.newPage();
     const when = async () => {
@@ -9441,6 +9535,39 @@ async function filmFlow(dir, base) {
       writeFileSync(content, before);
       build();
     }
+
+    // A hero only as high as its content keeps picture and film in one band below lg (T5925).
+    change("setSectionLook", "home", "hero", "height", "auto");
+    for (const overlay of ["brand", "paper"]) {
+      change("setSectionLook", "home", "hero", "overlay", overlay);
+      for (const [width, height] of [
+        [390, 256],
+        [768, 336],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () =>
+            (await hero.getAttribute("data-height")) === "auto" &&
+            (await hero.locator(`[data-wash="${overlay}"]`).count()) === 1 &&
+            (await plays()),
+          `the ${overlay} hero's film does not play at ${width}`,
+        );
+        const [picture, frame] = await hero.evaluate((section) =>
+          [":scope > img", ":scope > video"].map((part) => {
+            const box = section.querySelector(part).getBoundingClientRect();
+            return [box.x, box.y, box.width, box.height].map(Math.round);
+          }),
+        );
+        if (picture.join() !== frame.join() || picture[3] !== height)
+          throw new Error(
+            `the ${overlay} hero at ${width}: picture ${picture}, film ${frame}, not ${height} high`,
+          );
+      }
+    }
+    console.log(
+      "  ✓ browser: under the brand's and the paper wash a film keeps to its picture's box on a phone and a tablet",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -10255,7 +10382,11 @@ async function rowMenuFlow(dir, base) {
   }
 }
 
-/** Formula defaults fill a new invoice. */
+/** Today where the example apps are (their timezone): from 22:00 UTC, tomorrow's date there. */
+function appDay() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(new Date());
+}
+
 /**
  * A dashboard's period (reports.md §2.4) on the invoicing overview: all time unsaid; Last month
  * scopes its list to the invoices of last month, and takes the chip off to give all time again.
@@ -10264,14 +10395,15 @@ async function rowMenuFlow(dir, base) {
 async function periodFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const now = new Date();
+  const today = appDay();
+  const now = new Date(today);
   const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15))
     .toISOString()
     .slice(0, 10);
   write(
     dir,
     `CREATE TABLE kept_days AS SELECT id, issued_on FROM invoices;
-     UPDATE invoices SET issued_on = '${now.toISOString().slice(0, 10)}';
+     UPDATE invoices SET issued_on = '${today}';
      UPDATE invoices SET issued_on = '${lastMonth}' WHERE id = (SELECT MIN(id) FROM invoices);`,
   );
   try {
@@ -10316,13 +10448,14 @@ async function periodFlow(dir, base) {
   }
 }
 
+/** Formula defaults fill a new invoice. */
 async function formulaFlow(base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   try {
     await signInAs(page, base, "member");
-    const today = new Date().toISOString().slice(0, 10);
-    const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const today = appDay();
+    const due = new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
     await open(page, `${base}/invoices/new`);
     const issued = await page.getByLabel("Issued on *").inputValue();
     const dueOn = await page.getByLabel("Due on *").inputValue();
@@ -10345,12 +10478,20 @@ async function formulaFlow(base) {
  * changed and removed, each saved on its own; the invoice's total under them and its summary in
  * the title row and beside the form follow.
  */
-async function addChildFlow(base) {
+async function addChildFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   try {
     await signInAs(page, base, "admin");
-    await open(page, `${base}/invoices/1`);
+    // A draft, since the lines of a sent or paid invoice are closed; one an earlier step has not
+    // sent, and without VAT, so that the lines' sum is the invoice's total.
+    const [draft] = query(
+      dir,
+      `select i.id from invoices i join invoice_lines l on l.invoice_id = i.id
+       where i.status = 'draft' group by i.id having max(l.vat_rate) = 0 order by i.id limit 1`,
+    );
+    if (!draft) throw new Error("no draft without VAT is left to edit");
+    await open(page, `${base}/invoices/${draft.id}`);
     // Its own title, so tabs can be told apart (A 227).
     if (
       !(await page.title()).endsWith(" · Invoices · Invoicely") ||
@@ -10401,8 +10542,22 @@ async function addChildFlow(base) {
       if (i === 100 * P) throw new Error("the total did not go back after the line was removed");
       await page.waitForTimeout(100);
     }
+    // A paid invoice's lines are text: no empty row, no box and no ×, and one line says why (T6036).
+    await open(page, `${base}/invoices/1`);
+    const why = page.locator('[data-part="list-closed"]');
+    await why.waitFor({ timeout: 10000 * P });
+    if ((await why.innerText()) !== "Closed while Status is Sent, Paid or Overdue.")
+      throw new Error(`the closed lines say "${await why.innerText()}"`);
+    if (!(await rows.locator('[data-part="row"]').count()))
+      throw new Error("the paid invoice does not show its lines");
+    for (const [what, offered] of [
+      ["an empty row", rows.locator('[data-part="new-row"]')],
+      ["a box", rows.locator("input, textarea, select")],
+      ["a button", rows.getByRole("button")],
+    ])
+      if (await offered.count()) throw new Error(`the closed lines offer ${what}`);
     console.log(
-      "  ✓ browser: an invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; the total stands in the panel only; the page leads back to the list and says when it changed",
+      "  ✓ browser: a draft invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; a paid one's lines are text and say why; the total stands in the panel only; the page leads back to the list and says when it changed",
     );
   } catch (error) {
     console.log(
@@ -10893,6 +11048,59 @@ async function legalCheck(dir, base) {
     `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, ${where}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
   if (!ok) failures.push("privacy page");
+}
+
+/**
+ * The footer's line "Built with Smithable" (builtWith in smithable.ux.yml): on every public page, a
+ * plain link that a phone can tap, on one line, and nothing asked of its address until it is followed.
+ */
+async function builtWithFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const asked = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).hostname.endsWith("smithable.ai")) asked.push(r.url());
+  });
+  try {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ["", "/services", "/about", "/privacy"]) {
+        await open(page, `${base}${path}`);
+        const links = await page.locator('footer [data-part="built-with"]').evaluateAll((all) =>
+          all.map((a) => {
+            const range = document.createRange();
+            range.selectNodeContents(a);
+            const box = a.getBoundingClientRect();
+            return {
+              text: a.textContent,
+              href: a.href,
+              rel: a.rel,
+              lines: range.getClientRects().length,
+              height: box.height,
+              inside: box.left >= 0 && box.right <= innerWidth,
+            };
+          }),
+        );
+        const [link] = links;
+        if (
+          specFailed(
+            "built-with",
+            links.length !== 1 ||
+              link.text !== "Built with Smithable" ||
+              link.href !== "https://smithable.ai/" ||
+              link.rel !== "noopener",
+          )
+        )
+          throw new Error(`the footer of ${path || "/"} at ${width}: ${JSON.stringify(links)}`);
+        if (link.lines !== 1 || !link.inside || (width === 390 && link.height < 44))
+          throw new Error(`the line on ${path || "/"} at ${width}: ${JSON.stringify(link)}`);
+      }
+    }
+    if (asked.length) throw new Error(`asked of smithable.ai unfollowed: ${asked.join(", ")}`);
+    console.log("  ✓ browser: every public page's footer says what the app was built with");
+  } finally {
+    await browser.close();
+  }
 }
 
 /**
@@ -11945,7 +12153,7 @@ async function askFlow(dir) {
         );
         if (
           result.code === 0 ||
-          !result.out.includes("which the AI policy (eu-only) does not allow")
+          !result.out.includes("runs outside the EU, which the AI policy does not allow")
         )
           throw new Error(result.out);
         if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("something changed");
@@ -12066,6 +12274,73 @@ async function askFlow(dir) {
   }
 }
 
+// Exercise the project file and host together using a loopback stand-in.
+async function builderPolicyFlow(dir) {
+  const path = join(dir, "smithable.context.yml");
+  const original = existsSync(path) ? readFileSync(path) : undefined;
+  const model = await startFakeModel();
+  const asks = async (policy, host, location) => {
+    writeFileSync(path, `smithableContext: 0.1\nai: { policy: ${policy} }\n`);
+    const before = model.requests.length;
+    const result = await smithableAsync(
+      dir,
+      {
+        SMITHABLE_LOCAL_MODEL: "",
+        SMITHABLE_FRONTIER: "",
+        SMITHABLE_LLM_CACHE: "",
+        SMITHABLE_MODEL: "fake-model",
+        SMITHABLE_MODEL_URL: model.url,
+        SMITHABLE_MODEL_KEY: "fixture",
+        SMITHABLE_MODEL_LOCATION: location,
+        SMITHABLE_AI_POLICY: host,
+      },
+      "ask",
+      "A mobile number for every customer would help",
+    );
+    if (model.requests.length > before && result.out.includes("Add field mobile")) return "asked";
+    if (
+      model.requests.length === before &&
+      result.code !== 0 &&
+      result.out.includes("No model is available under the AI policy")
+    )
+      return "held";
+    throw new Error(result.out);
+  };
+  try {
+    if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held"))
+      throw new Error("Expected local models only");
+    if (specFailed("builder-eu", (await asks("eu-only", "best-available", "elsewhere")) !== "held"))
+      throw new Error("Expected local or EU models");
+    if (
+      specFailed(
+        "builder-best",
+        (await asks("best-available", "best-available", "elsewhere")) !== "asked",
+      )
+    )
+      throw new Error("Expected the configured model");
+    if (specFailed("builder-host", (await asks("best-available", "local-only", "eu")) !== "held"))
+      throw new Error("Expected the host limit");
+    if (
+      specFailed(
+        "builder-custom",
+        (await asks("custom, allow: [smithable]", "allow:smithable", "eu")) !== "asked",
+      )
+    )
+      throw new Error("Expected the shared provider");
+    if (
+      specFailed(
+        "builder-list",
+        (await asks("custom, allow: [local]", "allow:smithable", "eu")) !== "held",
+      )
+    )
+      throw new Error("Expected only providers on both lists");
+  } finally {
+    if (original) writeFileSync(path, original);
+    else rmSync(path, { force: true });
+    await model.close();
+  }
+}
+
 /** An agent's view: the MCP server finds the concept and changes the app through an operation. */
 async function mcpFlow(dir) {
   await asyncStep(
@@ -12103,7 +12378,13 @@ async function mcpFlow(dir) {
         if (!readFileSync(join(dir, "smithable.yml"), "utf8").includes("      linkedin: url\n"))
           throw new Error("not in the spec");
         run("pnpm", ["typecheck"], dir);
-        await call("smithable_undo", {});
+        // The field may be published: what goes there is said, and its plan is the yes to it.
+        const asked = await client.callTool({ name: "smithable_undo", arguments: {} });
+        const said = asked.content[0].text;
+        const plan = /plan: "([0-9a-f]{12})"/.exec(said)?.[1];
+        if (!asked.isError || !said.includes("deletes the linkedin values on customers") || !plan)
+          throw new Error(`the undo did not ask: ${said}`);
+        await call("smithable_undo", { confirm: true, plan });
         if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("linkedin"))
           throw new Error("undo kept the field");
       } finally {
@@ -12644,7 +12925,11 @@ async function workshopAccessFlow(base) {
     if (!card.includes(" on sqlite (the context file)."))
       throw new Error("the app card must name the configured database");
     // This describes the declared policy. Model routing is a separate decision.
-    if (!card.includes("only models on the maker's own machine"))
+    if (
+      !card.includes(
+        "The project requests only local models for building the app. The host may be stricter.",
+      )
+    )
       throw new Error("the card must describe the workshop's local policy");
   } finally {
     await browser.close();
@@ -12760,6 +13045,7 @@ async function browserFlow(dir, base) {
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
 
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.locator("main h1:focus").waitFor();
     await page.getByRole("textbox", { name: "Credit limit" }).fill("2750.50");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);
@@ -13145,6 +13431,70 @@ async function browserFlow(dir, base) {
   }
 }
 
+// A fresh project for each row. Neither the other rows nor the original
+// workshop contribute evidence to this row.
+async function pairFlow(name, dir, port) {
+  const keys = expectedFeatures(name);
+  const checks = recorder(
+    name,
+    dir,
+    keys.map((key) => [name, "pairFlow", key, [`smithable.yml.${key}`]]),
+  );
+  const check = (key, ok) => {
+    if (checks.specFailed(key, !ok)) throw new Error(`${name} failed ${key}`);
+  };
+  prepare(name, dir);
+  step("generate the combined app", () => run("node", [cli, "generate", dir], repo));
+  const extra = "src/feature-pairs.test.ts";
+  writeFileSync(join(dir, extra), modelChecks);
+  step("type-checks", () => run("pnpm", ["typecheck"], dir));
+  step("builds", () => run("pnpm", ["build"], dir));
+  step("the app's own tests and the model checks pass", () => {
+    run("pnpm", ["test", "--reporter=json", "--outputFile=pair-tests.json"], dir);
+    const report = JSON.parse(readFileSync(join(dir, "pair-tests.json"), "utf8"));
+    const tests = report.testResults.find(
+      (file) => file.name === join(dir, extra),
+    )?.assertionResults;
+    for (const key of appTests)
+      check(
+        key,
+        tests?.some((test) => test.title === key && test.status === "passed"),
+      );
+  });
+  step("every page opens for each role allowed to see it", () =>
+    run("pnpm", ["test:smoke", "--timeout=120000"], dir, {
+      SMOKE_PORT: String(port + APP_PORT.smoke),
+    }),
+  );
+  const base = `http://localhost:${port + APP_PORT.dev}`;
+  const stop = await serve(dir, port + APP_PORT.dev, "dev");
+  try {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await open(page, base);
+      const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
+      check("siteNavigation", (await site.locator('[data-part="menu-group"]').count()) === 3);
+      await signInAs(page, base, "admin");
+      await open(page, `${base}/app-card`);
+      check(
+        "navigation",
+        (await page.locator('[data-kit="nav"] a[href="/bench-calendar"]').count()) > 0,
+      );
+      const text = await page.locator('[data-kit="app-card"]').innerText();
+      for (const [key, words] of Object.entries(cardChecks)) {
+        if (keys.includes(key)) check(key, text.includes(words));
+        else if (text.includes(words)) throw new Error(`${name} unexpectedly shows ${key}`);
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    stop();
+  }
+  return checks.finish();
+}
+
 for (const [index, example] of examples.entries()) {
   console.log(`\n${example}`);
   app = example;
@@ -13160,6 +13510,10 @@ for (const [index, example] of examples.entries()) {
   );
   const reported = failures.length;
   try {
+    if (variants.includes(example)) {
+      specResults.set(example, await pairFlow(example, dir, port));
+      continue;
+    }
     // Its own administrator: the default is the Git user's address, which on a developer's
     // machine may name Smithable, and a detached project must not.
     step("smithable new, with a history from the start", () => {
@@ -13791,6 +14145,70 @@ for (const [index, example] of examples.entries()) {
           run("pnpm", ["typecheck"], dir);
         },
       );
+    // The trash's daily emptying (trash.md) with something the app does not know pointing to a record.
+    if (example === "crm")
+      step(
+        "the trash's daily emptying goes on past a customer it cannot remove, who stays with the orders that went along, and the trash names what holds them",
+        () => {
+          const check = join(dir, "src/trash-check.test.ts");
+          writeFileSync(
+            check,
+            `import { sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { customerData } from "./generated/customer.server";
+import { purgeTrash } from "./generated/trash.server";
+
+test("the free one goes, the held one stays and is named", async () => {
+  const admin = { id: "trash-check", name: "Check", email: "trash-check@example.com", role: "admin" } as never;
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const customer = (name: string) => db.insert(schema.customers).values({ name, deletedAt }).returning().get().id;
+  const [held, free] = [customer("Held Oy"), customer("Free Oy")];
+  for (const [number, customerId] of [["T-1", held], ["T-2", free]] as const)
+    db.insert(schema.orders).values({ number, customerId, total: 100, deletedAt, deletedWith: \`Customer:\${customerId}\` }).run();
+  const left = () => [...db.select().from(schema.customers).all().map((c) => c.name), ...db.select().from(schema.orders).all().map((o) => o.number)].filter((name) => /^(Held|Free|T-)/.test(name));
+  db.run(sql\`create table visits (id integer primary key, customer_id integer references customers(id))\`);
+  try {
+    db.run(sql\`insert into visits (customer_id) values (\${held}), (\${held})\`);
+    purgeTrash();
+    expect(left()).toEqual(["Held Oy", "T-1"]);
+    expect((await customerData.trashed(admin, held))?.heldBy).toBe("2 visits");
+  } finally {
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(left()).toEqual([]);
+});
+
+test("many that are held are known before, not tried one by one", () => {
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const many = () => db.select().from(schema.customers).all().filter((c) => c.name.startsWith("Many ")).length;
+  db.transaction((tx) => {
+    for (let i = 0; i < 1200; i++) tx.insert(schema.customers).values({ name: \`Many \${i}\`, deletedAt }).run();
+  });
+  db.run(sql\`create table visits (hall text, seat integer, customer_id integer references customers(id), primary key (hall, seat)) without rowid\`);
+  const erase = vi.spyOn(customerData, "erase");
+  try {
+    db.run(sql\`insert into visits select 'A', id, id from customers where name like 'Many %'\`);
+    purgeTrash();
+    expect([many(), erase.mock.calls.length]).toEqual([1200, 0]);
+  } finally {
+    erase.mockRestore();
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(many()).toBe(0);
+});
+`,
+          );
+          try {
+            run("pnpm", ["exec", "vitest", "run", "src/trash-check.test.ts"], dir);
+          } finally {
+            rmSync(check);
+          }
+        },
+      );
     // Contact the owner (marketplace.md §2.4): a customer's page mails the customer's owner.
     if (example === "crm")
       step(
@@ -14042,7 +14460,7 @@ test("what an action asks for is checked when it is proposed", async () => {
     // reaches tables through the schema namespace, so nothing shadows them.
     if (example === "status")
       step(
-        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; undo takes them back",
+        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; a reference added later is cleared when its record goes; undo takes them back",
         () => {
           const ops = [
             ["addModel", "Row", "label=string!", "amount=money"],
@@ -14052,7 +14470,7 @@ test("what an action asks for is checked when it is proposed", async () => {
             // A model with no text to search, offered to programs like the rest (a first build's).
             ["addModel", "Tally", "count=int!"],
             // A reference added to an existing table, to one named like an SQL word (values):
-            // its migration names the table quoted (quoteReferences).
+            // its migration names the table quoted and says what a delete does (wholeReferences).
             ["addField", "Row", "group", "Value"],
             // A list on Value, which read gives with the record (ask-checks.md §2).
             ["addField", "Value", "rows", "Row[]"],
@@ -14070,7 +14488,8 @@ test("what an action asks for is checked when it is proposed", async () => {
           const check = join(dir, "src/measure-check.test.ts");
           writeFileSync(
             check,
-            `import { expect, test } from "vitest";
+            `import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { callTool } from "./generated/mcp.server";
@@ -14116,6 +14535,9 @@ test("measure sums, averages and sums per value", async () => {
   for (let i = 0; i < bulk.length; i += 500) db.insert(schema.rows).values(bulk.slice(i, i + 500)).run();
   await expect(callTool(key, "measure", { kind: "Row", of: "sum twice" })).rejects.toThrow("narrow them with where");
   expect(await callTool(key, "measure", { kind: "Row", of: "sum twice", where: { size: "large" } })).toEqual({ sum: 101 });
+  // The reference added later is cleared when its record goes, as one there from the start (T5993).
+  db.delete(schema.values).where(eq(schema.values.id, groups.North as number)).run();
+  expect(db.select().from(schema.rows).all().filter((r) => ["c", "d"].includes(r.label)).map((r) => r.groupId)).toEqual([null, null]);
 });
 `,
           );
@@ -14703,6 +15125,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "ultra") {
         await workshopAccessFlow(base);
         await siteHeaderFlow(base);
+        await builtWithFlow(base);
         await pictureDialogFlow(base);
         await heroLabelFlow(dir, base);
         await cardWordsFlow(base);
@@ -14740,7 +15163,7 @@ test("the session cookie's name and attributes", async () => {
         await periodFlow(dir, base);
         await rowMenuFlow(dir, base);
         await pickFlow(dir, base);
-        await addChildFlow(base);
+        await addChildFlow(dir, base);
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);
@@ -14840,6 +15263,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm") {
       await mcpFlow(dir);
       await askFlow(dir);
+      await builderPolicyFlow(dir);
       await operationsFlow(dir, port);
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);

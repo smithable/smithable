@@ -1,0 +1,9 @@
+id: sms-provider-reason
+title: An unsupported SMS_PROVIDER counts as none.
+severity: security
+exposure: An unsupported setting could be displayed.
+owner_action: Replace any credential that may have been exposed.
+introduced: unknown
+affects:
+  kit: [src/kit/sms.server.ts]
+migration: none

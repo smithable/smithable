@@ -3,6 +3,7 @@
 import {
   type AuthIR,
   type ContentIR,
+  datesBy,
   emptyUx,
   type FieldIR,
   humanize,
@@ -44,6 +45,7 @@ import {
   tableNames,
   threadLists,
 } from "./shared.js";
+import { hasTimerSteps, TIMER_STEPS_TABLE } from "./timer-steps.js";
 import { TIMER_RUNS_TABLE } from "./timers.js";
 
 // ── Database ─────────────────────────────────────────────────────────────────
@@ -275,7 +277,7 @@ export const ${n.table}Reads = sqliteTable(
   ];
   return `${HEADER}${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${[...imports].sort().join(", ")} } from "drizzle-orm/sqlite-core";
 ${stored.length ? `import type { ${stored.join(", ")} } from "#/kit/uploads";\n` : ""}
-${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW_TABLE] : []), ...(ir.models.some((m) => m.fields.some(isUpload)) ? [UPLOADS_TABLE] : []), ...(hasKeys(ir, auth) ? [KEY_TABLE] : []), ...(hasOutbox(ir) ? [OUTGOING_TABLE, OUTGOING_CALL_TABLE] : []), ...(pushEntries(ir, auth).length || smsEntries(ir, auth).length ? [CHOICES_TABLE] : []), ...(pushEntries(ir, auth).length ? PUSH_TABLES : []), ...(pushEntries(ir, auth).length || ir.payments.length ? [APP_KEYS_TABLE] : []), ...(payments ? PAYMENT_TABLES : []), ...(linkEntries(ir, content).length ? SENT_TABLES : []), ...(smsEntries(ir, auth).length ? SMS_TABLES : []), ...(ir.timers.length ? [TIMER_RUNS_TABLE] : []), ...(ir.incoming.length || ir.payments.length ? [INCOMING_SEEN_TABLE] : []), ...(ir.incoming.some((i) => i.reply) ? [MAIL_THREADS_TABLE] : []), ...(ir.models.some((m) => m.fields.some((f) => f.sequence)) ? [SEQUENCES_TABLE] : []), ...tables, ...relationBlocks].join("\n\n")}
+${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW_TABLE] : []), ...(ir.models.some((m) => m.fields.some(isUpload)) ? [UPLOADS_TABLE] : []), ...(hasKeys(ir, auth) ? [KEY_TABLE] : []), ...(hasOutbox(ir) ? [OUTGOING_TABLE, OUTGOING_CALL_TABLE] : []), ...(pushEntries(ir, auth).length || smsEntries(ir, auth).length ? [CHOICES_TABLE] : []), ...(pushEntries(ir, auth).length ? PUSH_TABLES : []), ...(pushEntries(ir, auth).length || ir.payments.length ? [APP_KEYS_TABLE] : []), ...(payments ? PAYMENT_TABLES : []), ...(linkEntries(ir, content).length ? SENT_TABLES : []), ...(smsEntries(ir, auth).length ? SMS_TABLES : []), ...(ir.timers.length ? [TIMER_RUNS_TABLE] : []), ...(hasTimerSteps(ir) ? [TIMER_STEPS_TABLE] : []), ...(ir.incoming.length || ir.payments.length ? [INCOMING_SEEN_TABLE] : []), ...(ir.incoming.some((i) => i.reply) ? [MAIL_THREADS_TABLE] : []), ...(ir.models.some((m) => m.fields.some((f) => f.sequence)) ? [SEQUENCES_TABLE] : []), ...tables, ...relationBlocks].join("\n\n")}
 `;
 }
 
@@ -789,7 +791,7 @@ function numbersOf(model: ModelIR, auth?: AuthIR) {
 export function seedModule(
   ir: SpecIR,
   options: Pick<GenerateOptions, "samples" | "people"> &
-    Partial<Pick<GenerateOptions, "auth" | "content">> = {},
+    Partial<Pick<GenerateOptions, "auth" | "content" | "ux">> = {},
 ): string {
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's
@@ -828,8 +830,38 @@ export function seedModule(
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
-    const [start] = calendarStarts(model, ir);
-    const rows = seedRows(model, options).map((row, i) => {
+    const [inCalendar] = calendarStarts(model, ir);
+    // So are those a section shows as dates, all in the weeks to come where no calendar has them.
+    const dates = ir.pages
+      .flatMap((p) =>
+        p.sections.map((s) => ({ s, look: options.ux?.pages[p.id]?.looks?.[s.name] })),
+      )
+      .flatMap(({ s, look }) =>
+        s.kind === "records" && s.model === model.name && look?.layout === "dates"
+          ? (datesBy(model, look) ?? [])
+          : [],
+      );
+    const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
+    // An end and the start it moves with, also where another section is led by that end.
+    const startOf = new Map<FieldIR, FieldIR>();
+    for (const d of dates) if (d.ends && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
+    // What a calendar shows is in its weeks, this one first: its own date, or the start that moves it.
+    const thisWeek = inCalendar && (startOf.get(inCalendar) ?? inCalendar);
+    const seeded = seedRows(model, options);
+    // Where such a date may not be the same twice, the samples keep their distance: all of them
+    // move by the same number of weeks, counted here from the first one's.
+    const moved = [...starts, ...startOf.keys()];
+    const apart = moved.some(
+      (f) => f.unique || model.unique?.some((u) => u.fields.includes(f.name)),
+    );
+    const week = (value: unknown) =>
+      Math.floor((Date.parse(String(value).slice(0, 10)) / 86_400_000 + 3) / 7);
+    const first = Math.min(
+      ...seeded.flatMap((r) => moved.map((f) => week(r[f.name]))).filter(Number.isFinite),
+    );
+    const rows = seeded.map((row, i) => {
+      const weekOf = (field: FieldIR) =>
+        (apart ? week(row[field.name]) - first : i % 2) + (field === thisWeek ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
@@ -871,7 +903,7 @@ export function seedModule(
         const value = sampleLiteral(
           field,
           clock ? `${given}Z` : given,
-          field === start || named ? undefined : ir.app.timezone,
+          starts.has(field) || named ? undefined : ir.app.timezone,
         );
         if (value.startsWith("instantOf(")) helpers.add("instantOf");
         // A sample picture from public/images/samples/, when the app ships any.
@@ -883,13 +915,29 @@ export function seedModule(
         // Several pictures: one to three of the starter's, in turn.
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
-        if (field !== start || value === "null") return `${dataKey(field)}: ${value}`;
+        // An end moves with its start, as long after it as the sample says.
+        const start = startOf.get(field);
+        const length = start
+          ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
+          : Number.NaN;
+        if (start && length >= 0) {
+          helpers.add("wallTime");
+          const dated = field.type.kind === "scalar" && field.type.name === "date";
+          const began = `new Date(${JSON.stringify(dated ? `${row[start.name]}T00:00:00Z` : row[start.name])})`;
+          if (dated) {
+            helpers.add("dayAfter");
+            return `${dataKey(field)}: dayAfter(aroundToday(${began}, ${weekOf(start)}).slice(0, 10), ${length / 86_400_000})`;
+          }
+          helpers.add("instantOf");
+          return `${dataKey(field)}: new Date(instantOf(aroundToday(${began}, ${weekOf(start)}), app.timeZone).getTime() + ${length / 60_000} * 60_000)`;
+        }
+        if (!starts.has(field) || value === "null") return `${dataKey(field)}: ${value}`;
         helpers.add("wallTime");
         if (field.type.kind === "scalar" && field.type.name === "datetime")
           helpers.add("instantOf");
         return field.type.kind === "scalar" && field.type.name === "date"
-          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${i % 2}).slice(0, 10)`
-          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${i % 2}), app.timeZone)`;
+          ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${weekOf(field)}).slice(0, 10)`
+          : `${dataKey(field)}: instantOf(aroundToday(${value}, ${weekOf(field)}), app.timeZone)`;
       });
       if (owner && creatorOwned(model)) entries.push(`ownerId: ${owner}`);
       return held
@@ -982,7 +1030,7 @@ import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";
   helpers.has("wallTime")
     ? `
 /**
- * A sample moved to this week (0) or the next (1) in the app's time zone, as a wall time
+ * A sample moved to this week (0), the next (1) or the one after, in the app's time zone, as a wall time
  * ("2026-09-30T09:00"): the same weekday, and the clock time the sample is written with.
  */
 function aroundToday(sample: Date, week: number): string {

@@ -1568,6 +1568,22 @@ test("removePage takes the page off a landing hero too, and says so", () => {
   expect(removed.files.spec).toContain("hero: { button: schedule, shortcuts: [schedule] }");
 });
 
+test("removePage takes a home page whose own hero leads to a section of it (T5994)", () => {
+  const home = (landing: string) => ({
+    spec: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n${landing}  items:\n    crud: Item\n    search: [name]\n`,
+  });
+  for (const landing of [
+    "      hero: { secondButton: { section: faq } }\n      faq:\n",
+    "      hero: { button: items }\n      faq:\n      footer: # who is behind it\n",
+  ]) {
+    const removed = applyOperation(home(landing), "removePage", { page: "home" });
+    if (!removed.ok) throw new Error(removed.message);
+    expect(removed.files.spec).toMatch(
+      /pages:\n {2}items:\n {4}crud: Item\n {4}search: \[name\]\n$/,
+    );
+  }
+});
+
 test("removePage takes the page off a hero's button, in either style, and keeps the hero", () => {
   const files = (landing: string) => ({
     spec: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n${landing}  items: { crud: Item }\n  catalog: { crud: Item, route: /catalog }\n  sale:\n    route: /sale\n    landing:\n      callToAction: { button: catalog }\n`,

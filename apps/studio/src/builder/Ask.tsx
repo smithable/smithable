@@ -111,6 +111,7 @@ export interface SpeechInput {
 
 export function Ask({
   ai,
+  aiUnread,
   aiEu,
   aiPrivacy,
   onWhichAi,
@@ -156,11 +157,14 @@ export function Ask({
   onApplyingChange,
   asked,
   onAsked,
+  onTyped,
 }: {
   /** Words offered from outside for the box (asked.ts): put there to read and send, never sent. */
   asked?: string;
   /** The offer was answered: put in the box, or not because the person's own words are there. */
   onAsked?: (put: boolean) => void;
+  /** The person typed or dictated into the box. */
+  onTyped?: () => void;
   /** Initial words for Smith inside the reference creation dialog. Uses its own draft. */
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
@@ -209,6 +213,8 @@ export function Ask({
   improvements?: Project["improvements"];
   /** Where Smith's requests may go, for his AI notice (legal-1.0 U6); empty: no model in use. */
   ai?: string[];
+  /** Why the AI policy cannot be read: the notice says it, and no model is asked. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU (the service says so): the notice says it. */
   aiEu?: true;
   /** The privacy page covering Smith's model (the hosted service's); none self-hosted. */
@@ -537,6 +543,7 @@ export function Ask({
       );
       interimNow.current = state;
       if (next === current) return;
+      onTyped?.();
       const at = box.current;
       if (at && document.activeElement === at && at.selectionStart < current.length)
         caret.current = [at.selectionStart, at.selectionEnd];
@@ -553,6 +560,7 @@ export function Ask({
         state,
       } = heardFinal(requestNow.current, interimNow.current, text);
       interimNow.current = state;
+      onTyped?.();
       const [before, trimmed] = [typed, typed.trim()];
       const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
       requestNow.current = next;
@@ -1092,7 +1100,15 @@ export function Ask({
       )}
       <ChatLog label="Conversation with Smith">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
-        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} onOpenChange={onWhichAi} />}
+        {ai && (
+          <AiNotice
+            to={ai}
+            unread={aiUnread}
+            eu={Boolean(aiEu)}
+            privacy={aiPrivacy}
+            onOpenChange={onWhichAi}
+          />
+        )}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
@@ -1362,6 +1378,7 @@ export function Ask({
                 onChange={(e) => {
                   // Any touch of the box keeps a spoken message from going by itself.
                   clearTimeout(sendLater.current);
+                  onTyped?.();
                   interimNow.current = afterTypedEdit(
                     interimNow.current,
                     request,

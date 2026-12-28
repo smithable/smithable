@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  closedLists,
   type FieldContent,
   type FieldIR,
   humanize,
@@ -12,24 +13,53 @@ import {
   type PageIR,
   type PersonIR,
   pageAccess,
-  pageModel,
   pascal,
   plural,
   type SamplesIR,
   type SectionContent,
   type SpecIR,
   type SpecPlugin,
-  type StandardActionIR,
   snake,
   type ThemeIR,
-  USER_MODEL,
   type UxIR,
   uniqueScope,
 } from "@smithable/core";
-import { hasSignIn } from "./auth.js";
+import "./auth.js";
+import { dataKey, keyOf, longTitle, modelNamed, references, userFields } from "./ir-queries.js";
 import { momentText } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
+import { attr, literal, templateText } from "./text.js";
 
+export {
+  addable,
+  adminPage,
+  appStart,
+  composedName,
+  crudModel,
+  dataKey,
+  groupsLateNotices,
+  hasChoices,
+  hasFavorites,
+  inlineLists,
+  keyOf,
+  kindOfDate,
+  lists,
+  longTitle,
+  mergeActions,
+  modelNamed,
+  parentRefs,
+  references,
+  relatedTitle,
+  scalarField,
+  shownFields,
+  shownTitleKey,
+  splitActions,
+  standardActions,
+  storedFields,
+  threadLists,
+  trashedLists,
+  userFields,
+} from "./ir-queries.js";
 export {
   activityRule,
   addressFrom,
@@ -50,6 +80,26 @@ export {
   ownerOf,
   withOwner,
 } from "./owners.js";
+export {
+  attr,
+  type Called,
+  code,
+  commentText,
+  dropUnused,
+  dropUnusedImports,
+  Getter,
+  importedAs,
+  importList,
+  indent,
+  inert,
+  literal,
+  paramsUsed,
+  quotedText,
+  sqlText,
+  templateText,
+  withOwnNames,
+  withoutComments,
+} from "./text.js";
 
 /**
  * Who owns a file (ARCHITECTURE §6.4). "scaffold" files are created once and then belong
@@ -77,7 +127,6 @@ export interface GenContext {
  * schema and operations: generateApp runs each and adds app-wide files around them.
  */
 export interface SectionGenerator {
-  key: string;
   /** Kit files only apps that use this part need (sign-in, a page pattern), and whether this one does. */
   kit?: { files: string[]; used(ctx: GenContext): boolean }[];
   files(ctx: GenContext): GeneratedFile[];
@@ -245,57 +294,6 @@ export const tableRef = (model: ModelIR) => `schema.${tableNames(model).table}`;
 /** The namespace import that tableRef needs. */
 export const SCHEMA_IMPORT = 'import * as schema from "#/db/schema";';
 
-/** Text as a template literal's own part, exactly: backticks, backslashes and `${` kept literal. */
-export const templateText = (text: string) =>
-  text.replace(/[\\`]/g, "\\$&").replace(/\$\{/g, "\\${");
-
-/** Text inside a double-quoted string in generated code, exactly: escaped as JSON escapes it. */
-export const quotedText = (text: string) => JSON.stringify(text).slice(1, -1);
-
-/** Text inside a single-quoted SQL string in a generated template literal, exactly. */
-export const sqlText = (text: string) => templateText(text.replace(/'/g, "''"));
-
-/**
- * Text from the spec as a comment's line: it cannot end the comment (a star and a slash) or the
- * line (line breaks, U+2028, U+2029 and U+0085 among them), and control and bidirectional-override
- * characters go, and an @ cannot start a pragma. For prose a developer reads; elsewhere in code,
- * `inert`.
- */
-export function commentText(text: string): string {
-  return (
-    text
-      .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
-      .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
-      .replace(/\*\//g, "* /")
-      // A pragma (@jsxImportSource, @ts-nocheck) in a comment is an instruction to the build.
-      .replace(/@/g, "\uff20")
-  );
-}
-
-/**
- * Text from the spec made inert where a generator writes it raw into the app's code: in a comment,
- * a quoted string, a template literal or JSX text it stays text. Line breaks (U+2028, U+2029 and
- * U+0085 too) become spaces; control and bidirectional-override characters go; the characters
- * that end a comment, a string or a template literal, open JSX or start a pragma (@) become
- * look-alikes. Where the
- * exact text matters (what the app shows) it is written with JSON.stringify instead.
- */
-export function inert(text: string): string {
-  return text
-    .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
-    .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
-    .replace(/\*\//g, "* /")
-    .replace(/\\/g, "\u2216")
-    .replace(/"/g, "\u201d")
-    .replace(/'/g, "\u2019")
-    .replace(/`/g, "\u02bc")
-    .replace(/\{/g, "(")
-    .replace(/\}/g, ")")
-    .replace(/</g, "\u2039")
-    .replace(/>/g, "\u203a")
-    .replace(/@/g, "\uff20");
-}
-
 // Names derived from a model, used consistently across files.
 export function names(model: ModelIR, t: Texts) {
   const pluralName = plural(model.name);
@@ -334,106 +332,6 @@ export function names(model: ModelIR, t: Texts) {
   };
 }
 
-/** Code without its block comments and the lines that are only a comment, read once from start to end. */
-export function withoutComments(text: string): string {
-  let out = "";
-  let at = 0;
-  for (;;) {
-    const open = text.indexOf("/*", at);
-    const close = open < 0 ? -1 : text.indexOf("*/", open + 2);
-    if (close < 0) break;
-    out += text.slice(at, open);
-    at = close + 2;
-  }
-  return (out + text.slice(at))
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("//"))
-    .join("\n");
-}
-
-/**
- * `text` without the named imports it never uses: a generated module imports what its owner's
- * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits) and what a
- * record's links or an action's input ask for (and, inArray; AccessDenied), and keeps only
- * what its body names, so the app's type-check (noUnusedLocals) stays clean.
- */
-export function dropUnused(text: string, names: string[]): string {
-  let out = text;
-  // Names are counted in code only: a comment naming one keeps no import. Dropping one name's
-  // import leaves the others' counts as they were, so the code is read once, and only if needed.
-  let code: string | undefined;
-  for (const name of names) {
-    if (!out.includes(name)) continue;
-    code ??= withoutComments(text);
-    if ((code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
-    out = out
-      .replace(
-        new RegExp(`^(import \\{[^}]*?)\\b${name}, ([^}]*\\} from .*)$`, "m"),
-        (_, a, b) => `${a}${b}`,
-      )
-      .replace(
-        new RegExp(`^(import \\{[^}]*?), ${name}( \\} from .*)$`, "m"),
-        (_, a, b) => `${a}${b}`,
-      )
-      .replace(new RegExp(`^import \\{ ${name} \\} from .*\\n`, "m"), "");
-  }
-  return out;
-}
-
-/**
- * `text` without any named import its code never names: what a generated file imports for a part the
- * spec may leave out. A property (`.max`), a key (`max:`) and the string "max" are not the import;
- * anything else that spells it is taken for a use, so an import in doubt stays. Strings, patterns and
- * comments go whole, read once from start to end, so none opens inside another: a label may hold
- * a slash and a star. One that holds "${" may be part of a template string, and is read as code.
- */
-export function dropUnusedImports(text: string): string {
-  const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
-  const used = wordsUsed(text.replace(named, ""));
-  return text.replace(named, (line, type: string | undefined, list: string, from: string) => {
-    const names = list
-      .split(",")
-      .map((n) => n.trim())
-      .filter(Boolean);
-    const kept = names.filter((n) => used.has(n.replace(/^type /, "").replace(/^.* as /, "")));
-    if (kept.length === names.length) return line;
-    return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
-  });
-}
-
-/** The words a code uses, as dropUnusedImports says. */
-function wordsUsed(text: string): Set<string> {
-  const code = text
-    .replace(
-      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
-      (skipped) => (skipped.includes("${") ? skipped : " "),
-    )
-    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
-    .replace(/([{,]\s*)[\w$]+:/g, "$1");
-  return new Set(code.match(/[\w$]+/g));
-}
-
-/** Fields that refer to a user, e.g. an account manager. */
-export function userFields(fields: FieldIR[] | ModelIR): FieldIR[] {
-  return (Array.isArray(fields) ? fields : fields.fields).filter(
-    (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
-  );
-}
-
-/** The model of a crud page; only crud pages have a list to customize. */
-export function crudModel(ir: SpecIR, page: PageIR): ModelIR {
-  const model = pageModel(page);
-  if (!model)
-    throw new Error(`Page ${page.id} is a ${page.pattern.kind} page, not a list of records.`);
-  return modelNamed(ir, model);
-}
-
-export function modelNamed(ir: SpecIR, name: string): ModelIR {
-  const model = ir.models.find((m) => m.name === name);
-  if (!model) throw new Error(`Unknown model ${name}`);
-  return model;
-}
-
 /**
  * Conditions, as code, for the records of a model that are there: not in the trash (trash.md), and
  * not waiting for their payment (payments.md §3.2). What each reader may read comes on top.
@@ -446,126 +344,6 @@ export const there = (model: ModelIR, table: string): string[] => [
 /** Several conditions as one, as code. */
 export const allOf = (conditions: string[]): string =>
   conditions.length > 1 ? `and(${conditions.join(", ")})` : (conditions[0] ?? "undefined");
-
-/** Fields stored on the model itself: not lists of related records, not computed fields. */
-export function storedFields(model: ModelIR): FieldIR[] {
-  return model.fields.filter((f) => !(f.type.kind === "relation" && f.type.many) && !f.formula);
-}
-
-/** Fields a person sees for a record: stored and computed ones. */
-export function shownFields(model: ModelIR): FieldIR[] {
-  return model.fields.filter((f) => !(f.type.kind === "relation" && f.type.many));
-}
-
-/** The references a model holds, e.g. Order.customer. */
-export function references(
-  model: ModelIR,
-): (FieldIR & { type: { kind: "relation"; model: string } })[] {
-  return model.fields.filter(
-    (f): f is FieldIR & { type: { kind: "relation"; model: string; many: false } } =>
-      f.type.kind === "relation" && !f.type.many && f.type.model !== USER_MODEL,
-  );
-}
-
-/**
- * The references of a new record that a record page's related list fills in ("Add line" on an
- * invoice): to a model whose record page lists this one, and which has a page of its own.
- */
-/**
- * The models with a trash, each with its list page (the first crud page of it): the Team page's
- * Trash shows them all (docs/design/admin.md).
- */
-export function trashedLists(ir: SpecIR): { model: ModelIR; page: PageIR }[] {
-  return ir.models.flatMap((model) => {
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === model.name);
-    return model.trash && page ? [{ model, page }] : [];
-  });
-}
-
-/** The users page the navigation shows: with it, the menu ends with an Admin group. */
-export function adminPage(ir: SpecIR): PageIR | undefined {
-  return ir.pages.find(
-    (p) => p.pattern.kind === "users" && ir.navigation.some((m) => m.pages.includes(p.id)),
-  );
-}
-
-export function parentRefs(model: ModelIR, ir: SpecIR) {
-  return references(model).flatMap((field) => {
-    const parent = modelNamed(ir, field.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === parent.name,
-    )?.route;
-    return route && lists(parent).some((l) => l.type.model === model.name)
-      ? [{ field, route }]
-      : [];
-  });
-}
-
-/**
- * The related lists of a record's page that offer "Add <child>": the child has a page of its
- * own, and its new form fills in the reference back to the record (parentRefs).
- */
-export function addable(model: ModelIR, ir: SpecIR, threads: string[] = []) {
-  return lists(model).flatMap((list) => {
-    const target = modelNamed(ir, list.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === target.name,
-    )?.route;
-    const ref = parentRefs(target, ir).find((p) => p.field.type.model === model.name)?.field;
-    // A thread adds by its reply box, an inline list by its empty row: no page of the related
-    // model needed.
-    return (route || threads.includes(list.name)) && ref ? [{ list, target, ref, route }] : [];
-  });
-}
-
-/** A model's lists that one of its pages edits in place (`record.lists` inline, A 215). */
-export function inlineLists(model: ModelIR, ir: SpecIR, ux: UxIR): string[] {
-  return lists(model)
-    .map((f) => f.name)
-    .filter((name) =>
-      ir.pages.some(
-        (p) => pageModel(p) === model.name && ux.pages[p.id]?.lists?.[name] === "inline",
-      ),
-    );
-}
-
-/** A model's lists that one of its pages shows as a conversation (docs/design/conversation.md). */
-export function threadLists(model: ModelIR, ir: SpecIR, ux: UxIR): string[] {
-  return lists(model)
-    .map((f) => f.name)
-    .filter((name) =>
-      ir.pages.some(
-        (p) => pageModel(p) === model.name && ux.pages[p.id]?.lists?.[name] === "thread",
-      ),
-    );
-}
-
-/**
- * The kit's address checks (kit/params.ts) that a route's code uses, to import exactly those:
- * a route checks its address and its query without a validation library, which would otherwise
- * be in every first page.
- */
-export function paramsUsed(code: string): string[] {
-  return [
-    ...(code.includes("(s: Search)") ? ["type Search"] : []),
-    ...["count", "listQuery", "oneOf", "optional", "shaped", "text"].filter((name) =>
-      new RegExp(`(?<![.\\w])${name}\\(|\\(${name}\\)`).test(code),
-    ),
-  ];
-}
-
-/** The lists of related records a model shows, e.g. Customer.orders. */
-export function lists(model: ModelIR): (FieldIR & { type: { kind: "relation"; model: string } })[] {
-  return model.fields.filter(
-    (f): f is FieldIR & { type: { kind: "relation"; model: string; many: true } } =>
-      f.type.kind === "relation" && f.type.many,
-  );
-}
-
-/** The data key of a stored field: references are stored as <name>Id. */
-export function dataKey(field: FieldIR): string {
-  return field.type.kind === "relation" ? `${field.name}Id` : field.name;
-}
 
 /**
  * A literal as code, as the app stores it: an amount in cents, a date and time as a Date (on the
@@ -581,17 +359,6 @@ export function storedLiteral(
   if (scalar === "datetime")
     return `new Date(${JSON.stringify(momentText(String(value), timeZone))})`;
   return JSON.stringify(value);
-}
-
-/** Whether a date field is a day or a moment. */
-export function kindOfDate(model: ModelIR, field: string | undefined): "date" | "instant" {
-  const type = model.fields.find((f) => f.name === field)?.type;
-  return type?.kind === "scalar" && type.name === "date" ? "date" : "instant";
-}
-
-/** A field's column key by the field's name in the spec (the spec has already checked it). */
-export function keyOf(model: ModelIR, name: string): string {
-  return dataKey(model.fields.find((f) => f.name === name) as FieldIR);
 }
 
 /**
@@ -614,47 +381,9 @@ export function dataRoute(within: Within, model: string): string {
   return join(within.base, kebab(plural(model)));
 }
 
-/** Text placed deeper in generated code: every line after the first gets `spaces` more. */
-export function indent(text: string, spaces: number): string {
-  return text.split("\n").join(`\n${" ".repeat(spaces)}`);
-}
-
-/**
- * Whether a model is named by a long text (it has no short one: a message, by its words): its
- * title is then shown cut to its first line by the kit's titleOf, the API keeping the whole value.
- */
-export function longTitle(model: ModelIR): boolean {
-  const f = model.fields.find((x) => x.name === titleField(model));
-  return f?.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
-}
-
 /** A record's title as generated code shows it: a long one cut by the kit's titleOf. */
 export function shownTitle(model: ModelIR, expr: string): string {
   return longTitle(model) ? `titleOf(${expr})` : `String(${expr})`;
-}
-
-/** The field that names a related record; users are named by their name. */
-export function relatedTitle(ir: SpecIR, model: string): string {
-  return model === USER_MODEL ? "name" : titleField(modelNamed(ir, model));
-}
-
-/**
- * The key the kit reads a record's name under: its title field, or for a name made of parts
- * (docs/design/record-names.md) "$name", which the data functions set on the rows they return.
- */
-export function shownTitleKey(ir: SpecIR, model: string): string {
-  if (model === USER_MODEL) return "name";
-  const m = modelNamed(ir, model);
-  return composedName(m) ? "$name" : titleField(m);
-}
-
-/** Whether a model's name is made of parts, not one stored text field (today's title column). */
-export function composedName(model: ModelIR): boolean {
-  const parts = model.nameParts;
-  if (!parts?.length) return false;
-  if (parts.length > 1 || parts[0]?.through) return true;
-  const f = model.fields.find((x) => x.name === parts[0]?.field);
-  return !(f?.type.kind === "scalar" && ["string", "text", "markdown"].includes(f.type.name));
 }
 
 import { titleField } from "@smithable/core";
@@ -680,95 +409,6 @@ export function opensAt(
     `onOpen={(${row}) => navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(${row}.id) } })}`,
     ...(visitors ? [`href={(${row}) => \`${templateText(join(route, ""))}\${${row}.id}\`}`] : []),
   ];
-}
-
-/**
- * A text as a JSX attribute's value: a plain one as a string, as always; one with quotes, a
- * backslash or a line break in braces, since an attribute string keeps escapes as written.
- */
-export function attr(value: string): string {
-  const json = JSON.stringify(value);
-  return json.includes("\\") ? `{${json}}` : json;
-}
-
-/** Import lines collected per module, merged and in first-use order. */
-export function importList() {
-  const modules = new Map<string, Set<string>>();
-  return {
-    add(module: string, ...names: string[]) {
-      const set = modules.get(module) ?? new Set<string>();
-      for (const name of names) set.add(name);
-      modules.set(module, set);
-      return this;
-    },
-    /** A namespace import ("* as schema") gets a line of its own. */
-    render(): string {
-      return [...modules]
-        .map(([m, all]) => {
-          const spaces = [...all].filter((name) => name.startsWith("* as "));
-          const named = [...all].filter((name) => !name.startsWith("* as "));
-          return [
-            ...spaces.map((name) => `import ${name} from "${m}";\n`),
-            ...(named.length ? [`import { ${named.join(", ")} } from "${m}";\n`] : []),
-          ].join("");
-        })
-        .join("");
-    },
-    names(): Set<string> {
-      return new Set([...modules.values()].flatMap((names) => [...names]));
-    },
-    /** Adds another list's imports, e.g. to put a route and its component in one file. */
-    merge(other: { entries(): [string, Set<string>][] }) {
-      for (const [module, names] of other.entries()) this.add(module, ...names);
-      return this;
-    },
-    entries(): [string, Set<string>][] {
-      return [...modules];
-    },
-  };
-}
-
-/** What a file calls each part of the project's own by: a custom query, a component. */
-export type Called = (name: string) => string;
-
-/**
- * Writes a file that imports parts of the project's own, each by its name; one the file has another
- * use for (a table, a variable, what it imports) as `<name>_query` or `<name>_own`, since no name in
- * the spec has a "_".
- */
-export function withOwnNames<T>(
-  names: string[],
-  kind: "query" | "own",
-  write: (called: Called) => T,
-  codeOf: (written: T) => string,
-): T {
-  if (!names.length) return write((name) => name);
-  // Not its own import, an attribute of a tag (`label="…"`) or the words of an import and a type.
-  const others = wordsUsed(
-    codeOf(write((name) => `${name}_${kind}`)).replace(
-      /\b(\w+) as \1_(?:query|own)\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
-      "",
-    ),
-  );
-  // Added to a file that reads them once it is written (pagesImported).
-  for (const name of ["pageUi", "pageHead"]) others.add(name);
-  return write((name) => (others.has(name) ? `${name}_${kind}` : name));
-}
-
-/** A part of the project's own as its import names it. */
-export const importedAs = (name: string, called: Called): string =>
-  called(name) === name ? name : `${name} as ${called(name)}`;
-
-/** The first page of the app itself: not a landing or onboarding page. */
-export function appStart(ir: SpecIR): PageIR | undefined {
-  const inApp = (p: PageIR | undefined) =>
-    p && p.pattern.kind !== "landing" && p.pattern.kind !== "onboarding";
-  return (
-    ir.navigation
-      .flatMap((m) => m.pages)
-      .map((id) => ir.pages.find((p) => p.id === id))
-      .find(inApp) ?? ir.pages.find(inApp)
-  );
 }
 
 /**
@@ -799,10 +439,14 @@ export function fieldOrder(page: PageIR, model: ModelIR, ux: UxIR, t?: Texts): s
   return props.map((p) => `\n        ${p}`).join("");
 }
 
-/** Whether a form needs choices loaded: for references to records or users. */
-export function hasChoices(model: ModelIR): boolean {
-  return references(model).length + userFields(model).length > 0;
-}
+/**
+ * What a form's loader gives the options of a reference that a closed list goes by, so a new line
+ * is offered open records only; empty for any other reference.
+ */
+export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
+};
 
 /** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
 export function optionsFor(
@@ -820,7 +464,8 @@ export function optionsFor(
     modules.set(target.module, list);
   }
   const entries = refs.map(
-    (ref) => `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}()`,
+    (ref) =>
+      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
   );
   // The people a User field can hold, only for a role that may change everyone's (null leaves
   // the field out of anyone else's form; whose record it is is chosen the same way, below).
@@ -867,106 +512,6 @@ export function join(route: string, segment: string): string {
   return route === "/" ? `/${segment}` : `${route}/${segment}`;
 }
 
-/** A TypeScript literal for plain data, formatted like Biome would. */
-/** Code written as is inside a literal (a function, a reference), not as data. */
-class Code {
-  constructor(readonly text: string) {}
-}
-export const code = (text: string) => new Code(text);
-
-/**
- * A value read each time it is asked for, written as a getter: a text in the language now
- * (languages.md §4), `get label() { return tx("Customer"); }`.
- */
-export class Getter {
-  constructor(readonly text: string) {}
-}
-
-const key = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
-
-/**
- * A value's one-line form, or undefined when it or a part of it does not fit one line of 80:
- * found without the multi-line forms, so deep data costs no more than its size.
- */
-function inline(value: unknown): string | undefined {
-  if (value instanceof Code) return value.text.includes("\n") ? undefined : value.text;
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  const parts: string[] = [];
-  if (Array.isArray(value)) {
-    for (const v of value) {
-      const one = inline(v);
-      // An undefined item is written as nothing, as join writes it.
-      if (one === undefined && typeof v === "object") return undefined;
-      parts.push(one ?? "");
-    }
-  } else {
-    for (const [k, v] of Object.entries(value)) {
-      if (v === undefined) continue;
-      if (v instanceof Getter) parts.push(`get ${key(k)}() { return ${v.text}; }`);
-      else {
-        const one = inline(v);
-        if (one === undefined && typeof v === "object") return undefined;
-        parts.push(`${key(k)}: ${one}`);
-      }
-    }
-  }
-  const out = Array.isArray(value) ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
-  return out.length <= 80 && !out.includes("\n") ? out : undefined;
-}
-
-export function literal(value: unknown, indent = ""): string {
-  if (value instanceof Code) return value.text;
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  const one = inline(value);
-  if (one !== undefined) return one;
-  const inner = `${indent}  `;
-  if (Array.isArray(value))
-    return `[\n${value.map((v) => `${inner}${literal(v, inner)},`).join("\n")}\n${indent}]`;
-  const entry = ([k, v]: [string, unknown]) =>
-    v instanceof Getter
-      ? `get ${key(k)}() { return ${v.text}; }`
-      : `${key(k)}: ${literal(v, inner)}`;
-  return `{\n${Object.entries(value)
-    .filter(([, v]) => v !== undefined)
-    .map((e) => `${inner}${entry(e)},`)
-    .join("\n")}\n${indent}}`;
-}
-
-/** Whether a model's records can be marked as favorites (a crud page says so; marks need sign-in). */
-export function hasFavorites(model: ModelIR, ir: SpecIR, auth: AuthIR): boolean {
-  return (
-    hasSignIn(auth) &&
-    ir.pages.some((p) => p.pattern.kind === "crud" && p.pattern.model === model.name && p.favorites)
-  );
-}
-
-/** The standard actions a page offers (docs/design/actions.md): on its records' pages. */
-export function standardActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && !a.merge && !a.split,
-    ),
-  );
-}
-
-/** The splits a page offers (docs/design/intents.md §4): "Split…" on its records' pages. */
-export function splitActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && a.split !== undefined,
-    ),
-  );
-}
-
-/** The merges a page offers (docs/design/intents.md §3): two picked in its list, or "Merge into…". */
-export function mergeActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
-  return (page.actions ?? []).flatMap((name) =>
-    ir.actions.filter(
-      (a): a is StandardActionIR => a.name === name && !a.custom && a.merge !== undefined,
-    ),
-  );
-}
-
 /**
  * A new record's numbers counting up (`sequence: true`, orders.md §4), as entries of its insert:
  * each from its counter through the kit's nextInSequence, in the change's transaction (`tx`), kept
@@ -1006,10 +551,6 @@ export function sequenceDrizzle(models: ModelIR[], auth: AuthIR): string[] {
     ...(counted.includes("owner") ? ["eq", "isNull"] : []),
   ];
 }
-
-/** A model's first stored field of one of these scalar kinds (a picture, a text), if any. */
-export const scalarField = (model: ModelIR, ...kinds: string[]) =>
-  model.fields.find((f) => !f.formula && f.type.kind === "scalar" && kinds.includes(f.type.name));
 
 /** A value with the keys of its objects sorted, so the same facts always write the same JSON. */
 export const sorted = (value: unknown): unknown =>

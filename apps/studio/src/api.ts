@@ -252,6 +252,8 @@ export interface Project {
   };
   /** Where Smith's requests may go, in words, one per model the AI policy allows (U6). */
   ai?: string[];
+  /** Why the AI policy cannot be read, as the server says it: no model is asked until it can. */
+  aiUnread?: string;
   /** Every model Smith may use runs in the EU, as the service says (ASSISTANT_EU). */
   aiEu?: true;
   /** The privacy page that covers Smith's model: the hosted service's; none self-hosted. */

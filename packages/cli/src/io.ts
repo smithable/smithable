@@ -183,6 +183,23 @@ export function execQuietWith(
   return result.status ?? 1;
 }
 
+/** Runs a command with more environment, and gives back what it printed. */
+export function execSaid(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = {},
+): { code: number; said: string } {
+  const [run, given, shell] = spawned(command, args);
+  const result = spawnSync(run, given, {
+    cwd,
+    encoding: "utf8",
+    ...shell,
+    ...childOptions(process.env, env),
+  });
+  return { code: result.status ?? 1, said: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+}
+
 /** drizzle-kit's question without a terminal: it does nothing, and still exits with 0. */
 const UNASKED = "Interactive prompts require a TTY";
 

@@ -111,6 +111,7 @@ export const w = {
   bookingClosed: "Bokningen för det här har stängt.",
   bookUntil: (when: string) => `Boka senast ${when}.`,
   bookingClosedAt: (when: string) => `Bokningen stängde ${when}.`,
+  builtWith: (name: string) => `Byggd med ${name}`,
   cancelUntil: (when: string) => `Avboka senast ${when}.`,
   cancellingClosedAt: (when: string) => `Avbokningen stängde ${when}: kontakta oss för att ändra.`,
   cancel: "Avbryt",
@@ -173,6 +174,9 @@ export const w = {
     "text not sent": "sms inte skickat",
     "text unknown": "skickade ett sms, men det är okänt om det kom fram",
     texted: "skickade ett sms",
+    "timer caught up": "timern tog igen missade körningar",
+    "timer completed": "timern körde klart",
+    "timer stopped at a step": "timern stannade vid ett steg",
     "timer given up": "timern gav upp",
     "timer skipped": "timern hoppade över",
     told: "meddelade",
@@ -182,16 +186,21 @@ export const w = {
   detail: {
     action: "åtgärd",
     amount: "belopp",
+    arrivedLate: "poster som lades till eller ändrades för sent",
     back: "tillbaka",
     because: "på grund av",
+    blocked: "kunde inte tas tillbaka",
     by: "genom",
     call: "anrop",
     column: "kolumn",
     devices: "enheter",
+    started: "startade",
+    step: "steg",
     due: "skulle köras",
     email: "e-post",
     entry: "utskick",
     error: "fel",
+    expired: "påminnelser som inte längre var aktuella",
     file: "fil",
     from: "från",
     import: "import",
@@ -199,6 +208,7 @@ export const w = {
     kept: "behållna",
     late: "missade",
     links: "länkar",
+    madeUp: "körningar som togs igen",
     mail: "mejl",
     merged: "sammanslagna",
     model: "typ",
@@ -323,6 +333,7 @@ export const w = {
   day: "Dag",
   findingTimes: "Letar efter lediga tider…",
   lookAgain: "Sök igen",
+  timesFound: (count: number) => `${count} ${count === 1 ? "ledig tid" : "lediga tider"}.`,
   noFreeTimes: "Inga lediga tider den här dagen.",
   timesNotRead: "De lediga tiderna kunde inte läsas.",
   notFree: (times: string) =>
@@ -359,6 +370,8 @@ export const w = {
     "Appen vill använda kakor eller liknande för att räkna besök eller visa innehåll från andra tjänster. Inget används innan du godkänner.",
   consentTitle: "Kakor",
   contactUs: "Kontakta oss",
+  contactSubject: (title: string) => `Om ”${title}”`,
+  contactWrote: (who: string, title: string) => `${who} skrev om ”${title}”:`,
   cookieSettings: "Inställningar för kakor",
   copied: "Kopierad",
   copy: "Kopiera",
@@ -623,6 +636,11 @@ export const w = {
   nothingToPreview: "Inget att förhandsgranska.",
   olderArticles: "Äldre artiklar",
   openIt: "Öppna den",
+  skipToContent: "Hoppa till innehållet",
+  countWaiting: (count: number) => `${count} väntar`,
+  fromYou: "Du",
+  fromThem: "Motparten",
+  shownOf: (shown: number, total: number) => `${shown} av ${total} visas.`,
   openMenu: "Öppna menyn",
   openingHours: "Öppettider",
   otherArticles: "Andra artiklar",
@@ -630,6 +648,7 @@ export const w = {
   person: "Person",
   phone: "Telefon",
   pictureKinds: "Välj en bild (JPEG, PNG, WebP eller HEIC).",
+  picture: "Bild",
   pictureOf: (n: number, of: number) => `Bild ${n} av ${of}`,
   pictureNotAdded: "Bilden kunde inte läggas till.",
   pictureNotRead: "Bilden kunde inte läsas.",
@@ -743,6 +762,7 @@ export const w = {
   noCallsYet: "Inga anrop ännu.",
   callsWaiting: (n: number) => `${n} anrop väntar på att adress och hemlighet anges.`,
   sentTo: "Skickat till",
+  resumeTimerStep: "Fortsätt härifrån",
   sendAgain: "Skicka igen",
   sendInvitation: "Skicka inbjudan",
   sendMeACode: "Skicka mig en kod",
@@ -752,6 +772,12 @@ export const w = {
   signIn: "Logga in",
   bookedAlready: "Har du bokat?",
   signInCodes: "inloggningskoder",
+  signInRefused: {
+    INVALID_EMAIL: "Ange en giltig e-postadress.",
+    INVALID_OTP: "Koden stämmer inte. Kontrollera den eller be om en ny.",
+    OTP_EXPIRED: "Koden är för gammal. Be om en ny.",
+    TOO_MANY_ATTEMPTS: "Koden har prövats för många gånger. Be om en ny.",
+  },
   signInFirst: "Logga in först.",
   signInToBook: "Logga in för att boka",
   signOut: "Logga ut",
@@ -843,8 +869,8 @@ export const w = {
   noticeSoundOffer: "Spela ett ljud för dessa?",
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
-  smsNoProvider: (name: string) =>
-    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoProvider:
+    "Sms-leverantören i SMS_PROVIDER stöds inte (46elks gör det). Be den som driver appen att byta.",
   smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
@@ -887,7 +913,10 @@ export const w = {
   importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
   importWorkedOut: (columns: string) =>
     `Appen beräknar de här värdena, så importen utelämnade ${columns}.`,
-  importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
+  importWillAdd: (n: number) =>
+    n === 1
+      ? "1 rad går att läsa. Den kontrolleras igen när den läggs till."
+      : `${n} rader går att läsa. Varje rad kontrolleras igen när den läggs till.`,
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
   importRefusals: "Problem",
@@ -896,8 +925,11 @@ export const w = {
   importMore: (n: number) => `och ${n} till`,
   importGo: (n: number) => (n === 1 ? "Importera 1 post" : `Importera ${n} poster`),
   importUndo: "Ångra importen",
-  importUndone: (n: number, kept: string[]) =>
-    `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}`,
+  importUndone: (n: number, kept: string[], blocked: string[]) =>
+    `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}${blocked.length ? ` ${blocked.join(" ")}` : ""}`,
+  importUndoSkipped: (n: number) =>
+    n === 1 ? "1 post hoppades över." : `${n} poster hoppades över.`,
+  importUndoInUse: (title: string) => `"${title}" behölls eftersom den fortfarande används.`,
   importCannotFill: (label: string) => `"${label}" kan inte fyllas från en fil.`,
   importTwoColumns: (label: string) => `Två kolumner fyller "${label}".`,
   importNoSuchField: "Kolumnen är satt att fylla ett fält som filen inte kan fylla.",
@@ -920,6 +952,7 @@ export const w = {
     `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
+  importRepeated: (line: number) => `Det här värdet finns redan på rad ${line}.`,
   importStopped: (row: number, of: number, n: number) =>
     `En import av den här filen stannade efter ${row} av dess ${of} rader, med ${n === 1 ? "1 post" : `${n} poster`} tillagda. Ångra den innan du importerar filen igen, annars läggs de till två gånger.`,
   importStillGoing: (row: number, of: number) =>
@@ -936,6 +969,7 @@ export const w = {
   importUndoClosed: (closed: number, all: number, records: string) =>
     `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
   listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
@@ -962,7 +996,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,
@@ -1457,15 +1494,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Fråga, assistenten i appen, är på för ${whom}, ${may === "change" ? "läser och ändrar det de får" : "läser bara"}. Dess modell är den som den som driver appen ställer in; det här kortet kan inte säga var den modellen körs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `Modellerna som hjälper till att bygga appen: ${
+      `För att bygga appen begär projektet ${
         policy === "local-only"
-          ? "bara modeller på skaparens egen dator"
+          ? "bara lokala modeller"
           : policy === "eu-only"
-            ? "bara modeller som körs inom EU"
+            ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "bara de leverantörer som kontextfilen tillåter"
-              : "den bästa inställda modellen, var den än körs"
-      }.`,
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
+              : "den bästa tillgängliga modellen, oavsett var den körs"
+      }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",
     builtTitle: "Vad som är genererat och vad som är eget",
     builtWith: (adapter?: string, database?: string) =>

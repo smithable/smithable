@@ -27,7 +27,15 @@ test("main's full check: every app and every Studio part asked for", () => {
     selection: true,
     burst: true,
   });
-  assert.deepEqual(m.apps, { include: [{ group: "crm" }, { group: "a b" }] });
+  assert.deepEqual(m.apps, {
+    include: [
+      { group: "crm" },
+      { group: "a b" },
+      { group: "pair-merge-split" },
+      { group: "pair-merge-copy" },
+      { group: "pair-split-copy" },
+    ],
+  });
   assert.deepEqual(
     m.studio.include.map((p) => p.part),
     ["walk", "release-review", "look", "visual", "selection", "burst"],
@@ -94,4 +102,13 @@ test("one app or one Studio step alone, and nothing else (T2450)", () => {
     "../crm",
   ])
     assert.equal(one(bad, examples), null, bad);
+});
+
+test("the full-ci sample includes each combination app once, a single app walk includes none", () => {
+  const planned = matrices("apps=crm studio=no visual=no why=sample", ["crm"], { selection: true });
+  assert.deepEqual(
+    planned.apps.include.map((job) => job.group),
+    ["crm", "pair-merge-split", "pair-merge-copy", "pair-split-copy"],
+  );
+  assert.deepEqual(one("crm", ["crm"]).apps.include, [{ group: "crm" }]);
 });

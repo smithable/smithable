@@ -127,7 +127,7 @@ export async function preview(
   const runner = sampleRunner({
     door: doorAt(base, secret),
     load: projectPeople(dir),
-    providers: () => (options.fast || options.everything ? [] : providersFor()),
+    providers: () => (options.fast || options.everything ? [] : providersFor(process.env, dir)),
     changed: (state) => {
       // Only the lines not printed yet (the feed keeps its last two hundred).
       for (const line of state.feed) if (line.n >= printed) io.out(feedText(line));

@@ -563,3 +563,106 @@ incoming:
     "const joining = messageSettable.safeParse({",
   );
 });
+
+test("an address a call or a payment leaves empty is stored as none (T5811)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, currency: EUR }
+models:
+  Order: { fields: { title: string!, total: money, from: email, reply: email, main: email! } }
+pages:
+  orders: { crud: Order }
+incoming:
+  ordered:
+    create: Order
+    set: { title: "{name}", from: "{customer.email}", main: "{shop.email}" }
+    id: "{id}"
+payments:
+  orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { reply: (from) } } }
+`,
+  });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const all = made.map((f) => f.content).join("\n");
+  expect(all).toContain('from: fill("{customer.email}", body) || null,');
+  expect(all).toContain('main: fill("{shop.email}", body),');
+  expect(all).toContain("reply: F.t(before.from) || null");
+});
+
+test("a date a call or a payment leaves empty is stored as none (T6143)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, currency: EUR }
+models:
+  Order: { fields: { title: string!, total: money, due: datetime, sent: datetime, day: date, other: date } }
+pages:
+  orders: { crud: Order }
+incoming:
+  ordered:
+    create: Order
+    set: { title: "{name}", due: "{due}", day: "{day}" }
+    id: "{id}"
+payments:
+  orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { sent: (due), other: (day) } } }
+`,
+  });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const all = made.map((f) => f.content).join("\n");
+  expect(all).toContain('due: moment(fill("{due}", body)),');
+  expect(all).toContain(
+    'const moment = (text: string) => (text.trim() === "" ? null : new Date(text));',
+  );
+  expect(all).not.toContain("const cents = ");
+  expect(all).toContain('day: fill("{day}", body) || null,');
+  expect(all).toContain("sent: F.t(before.due) ? new Date(F.t(before.due)) : null");
+  expect(all).toContain("other: F.d(before.day) || null");
+});
+
+test("a route holds the parts its templates are made values with, a reply's too, and no other (T6143)", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields: { title: string!, email: email!, status: new | open, seen: datetime, messages: "Message[]" }
+  Message:
+    fields: { request: Request!, from: email, body: text!, size: int, kind: { type: a | b, default: none } }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title }
+    reply:
+      create: Message
+      fields: { from: from, body: body }
+      set: { size: "{size}", kind: "{kind}" }
+      then: { status: open, seen: "{date}" }
+`,
+  });
+  const route =
+    generateApp(ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    }).find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  expect(route).toContain('size: whole(fill("{size}", body)),');
+  expect(route).toContain('seen: moment(fill("{date}", body)),');
+  expect(route).toContain('kind: fill("{kind}", body) || null,');
+  expect(route).toContain("const whole = (text: string)");
+  expect(route).toContain("const moment = (text: string)");
+  expect(route).not.toMatch(/const (number|cents) = /);
+});

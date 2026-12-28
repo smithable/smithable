@@ -22,7 +22,7 @@ const CARDS = CARDS_LOOKS;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
- * name), "unit" for text or false (a ledger's figure), "models" for a list of the spec's models
+ * name), "unit" for text or false (a ledger's or dates' figure), "models" for a list of the spec's models
  * (a hero's facts), or "fields" for one or two of the section's model's fields (a card's line). The first value of a layout
  * is the kind's own look, used when none is given.
  */
@@ -66,7 +66,7 @@ export const SECTION_LOOKS: Partial<
   // Records' columns: the first (3) is for cards; a grid's own is 4 (RECORD_GRID_COLUMNS), a list has none.
   records: {
     ...RHYTHM,
-    layout: ["cards", "list", "grid", "ledger", "week"],
+    layout: ["cards", "list", "grid", "ledger", "week", "dates"],
     columns: [3, 2, 4, 5, 6],
     band: BANDS,
     heading: HEADING,
@@ -89,7 +89,7 @@ export const SECTION_LOOKS: Partial<
 
 /**
  * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,
- * records in their cards layout (unsaid, theirs), testimonials but one large quote, a contact
+ * records in their cards layout (unsaid, theirs) or as dates, testimonials but one large quote, a contact
  * section's form, and features and pricing.
  */
 export function drawsCards(
@@ -98,7 +98,7 @@ export function drawsCards(
 ): boolean {
   if (SECTION_LOOKS[section.kind]?.cards === undefined) return false;
   if (section.kind === "hero") return look.layout === "stage";
-  if (section.kind === "records") return (look.layout ?? "cards") === "cards";
+  if (section.kind === "records") return ["cards", "dates"].includes(look.layout ?? "cards");
   if (section.kind === "testimonials") return look.layout !== "one";
   if (section.kind === "contact") return !!section.form;
   return true;

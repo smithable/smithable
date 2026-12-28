@@ -1,5 +1,6 @@
 // Smithable app kit: a table of records for any model. Choice values show as badges.
 // To customize a table, copy this file into src/custom/components/ and edit the copy.
+
 import {
   ArrowDown,
   ArrowUp,
@@ -25,8 +26,10 @@ import {
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { AppLink } from "./AppLink";
+import { announce } from "./announce";
 import { csvName, csvOf, download } from "./csv";
 import { pictureSet, versioned } from "./file-address";
+import { focusAfter } from "./focus";
 import { displayValue, formatValue, numberText } from "./format";
 import { MoreOnScroll } from "./MoreOnScroll";
 import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row } from "./model";
@@ -122,11 +125,26 @@ interface ModelTableProps<R extends Row> {
 
 /** "1–50 of 1,234" and Previous / Next, under a table that is one page of a longer list. */
 export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row>["paging"]>) {
+  const pager = useRef<HTMLElement>(null);
+  const requested = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    // Without scrolling: a new page opens at its top, and the pager is at the list's foot.
+    if (requested.current === page) {
+      focusAfter(() => pager.current?.querySelector("button:enabled"), { preventScroll: true });
+      announce(pager.current?.querySelector("span")?.textContent ?? "");
+    }
+    requested.current = undefined;
+  }, [page]);
+  const go = (next: number) => {
+    requested.current = next;
+    to(next);
+  };
   if (total <= size) return null;
   const last = Math.max(1, Math.ceil(total / size));
   const number = (n: number) => numberText(n);
   return (
     <nav
+      ref={pager}
       aria-label={w.pages}
       data-part="pager"
       className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-muted-foreground"
@@ -139,11 +157,11 @@ export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row
         )}
       </span>
       <span className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => to(page - 1)}>
+        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => go(page - 1)}>
           <ChevronLeft aria-hidden />
           {w.previous}
         </Button>
-        <Button variant="outline" size="sm" disabled={page >= last} onClick={() => to(page + 1)}>
+        <Button variant="outline" size="sm" disabled={page >= last} onClick={() => go(page + 1)}>
           {w.next}
           <ChevronRight aria-hidden />
         </Button>
@@ -169,7 +187,7 @@ export function SaveButton({
       aria-pressed={saved}
       aria-label={w.saveIt(label)}
       onClick={onToggle}
-      className="relative z-10 -m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="relative z-10 -m-2.5 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground focus-visible:outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Heart aria-hidden className={cn("size-5", saved && "fill-current text-primary-text")} />
     </button>
@@ -289,9 +307,9 @@ export function ModelTable<R extends Row>({
   // Cards show a picture on top when the model has pictures and a record shown has one: a
   // record without one gets the placeholder so the cards stay even, and a page of records
   // without any shows text cards, never a row of empty slots.
-  const coverField = (cover && ui.fields.find((f) => f.name === cover)) || pictureField;
+  const coverField = ui.filesPath && (ui.fields.find((f) => f.name === cover) ?? pictureField);
   const hasPicture = (row: R) =>
-    coverField !== undefined && formatValue(coverField, displayValue(coverField, row), app) !== "—";
+    coverField && formatValue(coverField, displayValue(coverField, row), app) !== "—";
   const cardPicture = view === "cards" && shown.some(hasPicture) ? coverField : undefined;
   // Pictures that open step through those of the records shown, in the list's order; the record
   // shown gone from the list (deleted, filtered out), the dialog closes and shows nothing meanwhile.
@@ -440,7 +458,7 @@ export function ModelTable<R extends Row>({
   // as a srcset, so a thumbnail or a card loads no more than it shows.
   const pictureAt = (field: RecordFieldUi<R>, row: R) => {
     const value = (row as Record<string, unknown>)[field.name];
-    const address = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${row.id}/${field.name}${field.kind === "pictures" ? "/0" : ""}`;
+    const address = `${ui.filesPath}/${row.id}/${field.name}${field.kind === "pictures" ? "/0" : ""}`;
     const stored = (Array.isArray(value) ? value[0] : value) as Parameters<typeof pictureSet>[1];
     return { src: versioned(address, stored), srcSet: pictureSet(address, stored) };
   };
@@ -456,7 +474,7 @@ export function ModelTable<R extends Row>({
       kind === "picture" &&
       pictureField &&
       formatValue(pictureField, displayValue(pictureField, row), app) !== "—" &&
-      ui.model
+      ui.filesPath
     )
       return (
         <AiMarked
@@ -498,7 +516,7 @@ export function ModelTable<R extends Row>({
     if ((field.kind === "picture" || field.kind === "pictures") && text === "—")
       return <PicturePlaceholder icon={icon} className="size-10 rounded-md border" />;
     // A picture as a thumbnail; its address is the record's, so it is as private as the record.
-    if ((field.kind === "picture" || field.kind === "pictures") && text !== "—" && ui.model)
+    if ((field.kind === "picture" || field.kind === "pictures") && ui.filesPath)
       return (
         <AiMarked
           generated={generatedPicture(row, field)}
@@ -525,7 +543,7 @@ export function ModelTable<R extends Row>({
   // Opening a record is a real button or link (keyboard and screen readers), stretched over the row.
   const open = (row: R, children: React.ReactNode, className?: string) => {
     const look = cn(
-      "cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
+      "cursor-pointer text-left font-semibold focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
       className,
     );
     if (href)
@@ -651,7 +669,7 @@ export function ModelTable<R extends Row>({
                     type="button"
                     data-part="cover"
                     aria-label={w.openPicture(nameOf(row))}
-                    className="relative z-10 -mx-5 block w-[calc(100%+2.5rem)] cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative z-10 -mx-5 block w-[calc(100%+2.5rem)] cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => {
                       setShownId(row.id);
                       dialog.current?.showModal();
@@ -889,7 +907,7 @@ export function ModelTable<R extends Row>({
                               order === "ascending" ? `-${key}` : order ? undefined : key,
                             )
                           }
-                          className="inline-flex cursor-pointer items-center gap-1 label-text outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex cursor-pointer items-center gap-1 label-text focus-visible:outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {label}
                           {order === "ascending" ? (

@@ -93,7 +93,7 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
     });
     if ((await following.getAttribute("aria-pressed")) === "true") await following.click();
     const booking = form.locator(`details[data-path='["models","Booking"]']`);
-    const capacity = booking.getByRole("group", { name: "Edit Capacity references", exact: true });
+    const capacity = booking.getByRole("group", { name: "Edit Capacity links", exact: true });
     const reveal = async (locator) => {
       const parents = locator.locator("xpath=ancestor-or-self::details");
       for (let index = 0; index < (await parents.count()); index++) {

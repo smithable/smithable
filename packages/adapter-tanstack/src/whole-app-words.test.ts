@@ -23,20 +23,6 @@ type Texts = Record<string, string[]>;
 
 /** Known, each group to be mended by a change of its own, which takes its lines away here. */
 const LEFTOVERS: Record<string, Texts> = {
-  "a sign-in that fails, in the sign-in library's words": {
-    "src/routes/sign-in.tsx": [
-      "if (error) throw new Error(error.message);",
-      "if (error) throw new Error(error.status === 429 ? w.tooMany(w.signInCodes) : error.message);",
-    ],
-    "src/kit/SignIn.tsx": [
-      "setFailure(error instanceof Error ? error.message : w.couldNotSignIn);",
-      "setFailure(error instanceof Error ? error.message : w.couldNotSendCode);",
-    ],
-  },
-  "the mail to a record's owner": {
-    "src/routes/loans/$id.tsx": ["About “…”", "… (…) wrote about “…”: … ……"],
-  },
-  "a picture without a description, as text": { "src/kit/format.ts": ["Picture"] },
   "the API's refusals and its description": {
     "src/kit/refusal.ts": [
       "… and …",
@@ -177,13 +163,18 @@ const ON_PURPOSE: Kept[] = [
     says: /^(Google|Microsoft|Apple|Facebook|Google Chrome|Desktop Chrome|OggS.*|OpusHead|PushManager|Notification|AccessDenied)$|constraint failed$/,
   },
   {
+    why: "the name in the footer's line, in an app that says what it was built with (builtWith)",
+    in: /^src\/generated\/site\.ts$/,
+    says: /^Smithable$/,
+  },
+  {
     why: "code, addresses and CSS written as text",
     in: /./,
     says: /^(const|export) \{|^<\?xml|^User-agent: |^vite dev|^noopener |^color-mix\(|^RepairEstimateCalculator$/,
   },
   {
     why: "the database's queries, and what stops a start or a migration: for who runs the app",
-    in: /^src\/db\/(index|schema)\.ts$/,
+    in: /^src\/db\/(index|schema|changed-values)\.ts$/,
   },
   {
     why: "a setting that is missing or a fault of the app's own, for its log",
@@ -194,6 +185,11 @@ const ON_PURPOSE: Kept[] = [
     why: "kept or compared, never shown",
     in: /^src\/(kit\/(audit|outgoing|sms)\.server|generated\/timers\.server)\.ts$/,
     says: /^(the app|waiting for its address|phone code|given up)$/,
+  },
+  {
+    why: "compared when the mail provider refuses its sender",
+    in: /^src\/kit\/mail\.ts$/,
+    says: /^Invalid sender$/,
   },
   {
     why: "put in words where it is shown (refusalText in kit/refusal.ts)",

@@ -41,8 +41,8 @@ const menuSchema = (where: string): JsonSchema => ({
 // What each free-text look option names.
 const TEXT_LOOKS: Record<string, string> = {
   figure:
-    "A ledger's unit after a number, such as min, or false to hide the figure. Money keeps its currency.",
-  by: "The date field that places each record under its day in a week layout; unsaid, the model's first date field.",
+    "The unit after a ledger's or dates' number, such as min, or false to hide the figure. Money keeps its currency; dates show a number only with its unit.",
+  by: "The date field that places each record under its day in a week layout, or shows it at in a dates layout; unsaid, the model's first date field.",
   line: "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none.",
   highlight: "The name of the plan drawn forward.",
 };
@@ -192,7 +192,7 @@ export const UX_SCHEMA: JsonSchema = {
         motion: {
           enum: ["none", "subtle", "lively"],
           description:
-            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Unsaid, the preset's own.",
+            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Subtle is the default unless the preset sets its own (playful uses lively).",
         },
         area: {
           enum: [...THEME_AREAS],
@@ -639,6 +639,11 @@ export const UX_SCHEMA: JsonSchema = {
       type: "boolean",
       description:
         "Whether pictures an AI made carry the badge (the EU’s common icon for AI-generated content). Unsaid, each picture by its kind: on for an ai-realistic one (or one without a kind), off for an ai-drawn one; true puts it on every picture an AI made, false on none. A photograph never has it. Whether your audience needs it is your responsibility.",
+    },
+    builtWith: {
+      type: "boolean",
+      description:
+        "Whether the public site's footer has the line Built with Smithable, a link to smithable.ai. Unsaid, it has none.",
     },
     tones: {
       type: "object",

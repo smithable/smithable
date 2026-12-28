@@ -11,12 +11,12 @@ import {
   goneFirst,
   inSnapshot,
   inTurn,
-  quoteReferences,
   rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
+  wholeReferences,
 } from "./migrations.js";
 
 test("columns follow the generated schema's naming", () => {
@@ -198,12 +198,71 @@ test("a model's passing name is taken while any of its tables is there, the kit'
 
 test("a reference added to an existing table names its table quoted", () => {
   expect(
-    quoteReferences(
+    wholeReferences(
       "ALTER TABLE `rows` ADD `group_id` integer REFERENCES values(id);--> statement-breakpoint\nCREATE TABLE `x` (`a` integer, FOREIGN KEY (`a`) REFERENCES `values`(`id`));",
+      { tables: {} },
     ),
   ).toBe(
     "ALTER TABLE `rows` ADD `group_id` integer REFERENCES `values`(id);--> statement-breakpoint\nCREATE TABLE `x` (`a` integer, FOREIGN KEY (`a`) REFERENCES `values`(`id`));",
   );
+});
+
+test("a reference added to an existing table keeps what a delete does to it, as in a new table (T5993)", () => {
+  const key = (column: string, tableTo: string, onDelete?: string) => ({
+    [`rows_${column}_fk`]: { columnsFrom: [column], tableTo, columnsTo: ["id"], onDelete },
+  });
+  // As drizzle-kit 0.31 writes them: an optional one, a record's own kind, an owner, a part, one with no rule.
+  const added = [
+    "ALTER TABLE `rows` ADD `group_id` integer REFERENCES values(id);",
+    "ALTER TABLE `rows` ADD `parent_id` integer REFERENCES rows(id);",
+    "ALTER TABLE `rows` ADD `owner_id` text REFERENCES user(id);",
+    "ALTER TABLE `rows` ADD `whole_id` integer REFERENCES values(id);",
+    "ALTER TABLE `rows` ADD `plain_id` integer REFERENCES values(id);",
+    "ALTER TABLE `rows` ADD `note` text;",
+  ];
+  const sql = wholeReferences(added.join("--> statement-breakpoint\n"), {
+    tables: {
+      rows: {
+        foreignKeys: {
+          ...key("group_id", "values", "set null"),
+          ...key("parent_id", "rows", "set null"),
+          ...key("owner_id", "user", "set null"),
+          ...key("whole_id", "values", "cascade"),
+          ...key("plain_id", "values", "no action"),
+        },
+      },
+    },
+  });
+  expect(sql.split("--> statement-breakpoint\n")).toEqual([
+    "ALTER TABLE `rows` ADD `group_id` integer REFERENCES `values`(id) ON DELETE set null;",
+    "ALTER TABLE `rows` ADD `parent_id` integer REFERENCES `rows`(id) ON DELETE set null;",
+    "ALTER TABLE `rows` ADD `owner_id` text REFERENCES `user`(id) ON DELETE set null;",
+    "ALTER TABLE `rows` ADD `whole_id` integer REFERENCES `values`(id) ON DELETE cascade;",
+    "ALTER TABLE `rows` ADD `plain_id` integer REFERENCES `values`(id);",
+    "ALTER TABLE `rows` ADD `note` text;",
+  ]);
+
+  // And the database does as it says, with the records there before untouched.
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "PRAGMA foreign_keys = ON; CREATE TABLE user (id text PRIMARY KEY); CREATE TABLE `values` (id integer PRIMARY KEY); CREATE TABLE rows (id integer PRIMARY KEY, label text); INSERT INTO `values` VALUES (1), (2), (3); INSERT INTO user VALUES ('ann'); INSERT INTO rows VALUES (1, 'before');",
+  );
+  db.exec(sql);
+  db.exec(
+    "INSERT INTO rows (id, label, group_id, parent_id, owner_id) VALUES (2, 'all', 1, 1, 'ann'); INSERT INTO rows (id, label, whole_id) VALUES (3, 'part', 2); INSERT INTO rows (id, label, plain_id) VALUES (4, 'held', 3);",
+  );
+  db.exec("DELETE FROM `values` WHERE id < 3; DELETE FROM user; DELETE FROM rows WHERE id = 1;");
+  expect(() => db.exec("DELETE FROM `values` WHERE id = 3")).toThrow("FOREIGN KEY");
+  expect(
+    db
+      .prepare("SELECT id, label, group_id, parent_id, owner_id FROM rows")
+      .all()
+      .map((r) => ({ ...r })),
+  ).toEqual([
+    { id: 2, label: "all", group_id: null, parent_id: null, owner_id: null },
+    { id: 4, label: "held", group_id: null, parent_id: null, owner_id: null },
+  ]);
+  db.close();
 });
 
 test("a rebuilt table copies only the columns it had: the ones added with it start empty (T1012)", () => {

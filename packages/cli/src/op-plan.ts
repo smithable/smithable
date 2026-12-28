@@ -19,6 +19,11 @@ export interface FilesPlan {
   lost?: string[];
   /** What else the change does to values the records hold (Model.field), each asked for in words. */
   asks?: { key: string; says: string }[];
+  /**
+   * The queries that find which records lose what (heldDigest). A yes holds for these: they are read
+   * with the question, and again in the transaction that migrates.
+   */
+  records?: string[];
   /** The commit's subject (the trace reads it) and the lines of its body before the trailers. */
   subject: string;
   body: string;

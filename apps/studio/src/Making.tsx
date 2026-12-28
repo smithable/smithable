@@ -69,12 +69,17 @@ export function Making({
   onWhichAi,
   sharedDraft,
   draftKey,
+  onTyped,
 }: {
   making: MakingState;
   onWhichAi: (open: boolean) => void;
   sharedDraft: RefObject<AskDraft | undefined>;
   draftKey: string;
-  project: Pick<Project, "plugins" | "ownThemes" | "waiting" | "ai" | "aiEu" | "aiPrivacy">;
+  onTyped?: () => void;
+  project: Pick<
+    Project,
+    "plugins" | "ownThemes" | "waiting" | "ai" | "aiUnread" | "aiEu" | "aiPrivacy"
+  >;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -192,9 +197,11 @@ export function Making({
           making
           sharedDraft={sharedDraft}
           draftKey={draftKey}
+          onTyped={onTyped}
           onWhichAi={onWhichAi}
           waiting={project.waiting}
           {...(project.ai ? { ai: project.ai } : {})}
+          {...(project.aiUnread ? { aiUnread: project.aiUnread } : {})}
           {...(project.aiEu ? { aiEu: true } : {})}
           {...(project.aiPrivacy ? { aiPrivacy: project.aiPrivacy } : {})}
         />

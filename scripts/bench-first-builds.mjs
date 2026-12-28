@@ -96,7 +96,7 @@ async function studioFallback(dir, text) {
   // The environment is put back however this ends, a failed new or a throw included.
   let starter = "crm";
   try {
-    starter = (await openQuestions(text)).starter ?? "crm";
+    starter = (await openQuestions(text, undefined, dir)).starter ?? "crm";
     const made = spawnSync("node", [cli, "new", dir, "--starter", starter], {
       cwd: repo,
       encoding: "utf8",

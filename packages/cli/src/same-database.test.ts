@@ -1,7 +1,7 @@
 // The dev database put back while an app has it open: the app reads it at once, and what it writes
 // from then on is in the file that its next start opens.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -11,7 +11,7 @@ import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { undoLatest } from "./undo.js";
+import { type StudioUndoWords, undoLatest } from "./undo.js";
 
 const during = vi.hoisted(() => ({ run: (_flags: GenerateFlags): number => 0 }));
 vi.mock("./generate.js", async (actual) => ({
@@ -19,6 +19,18 @@ vi.mock("./generate.js", async (actual) => ({
   generate: vi.fn(async (_dir: string, _io: unknown, flags: GenerateFlags) => during.run(flags)),
 }));
 const inserting = vi.hoisted(() => ({ before: () => {} }));
+const reopen = vi.hoisted(() => ({ fails: false, calls: 0 }));
+vi.mock("./tree-files.js", async (actual) => {
+  const real = await actual<typeof import("./tree-files.js")>();
+  return {
+    ...real,
+    markChanged: (path: string) => {
+      reopen.calls++;
+      if (reopen.fails) throw new Error("fixture cannot touch the database module");
+      real.markChanged(path);
+    },
+  };
+});
 vi.mock("./import.js", async (actual) => {
   const real = await actual<typeof import("./import.js")>();
   return {
@@ -59,6 +71,8 @@ const importing = (io: ReturnType<typeof captureIo>, text: string) =>
 beforeEach(() => {
   during.run = () => 0;
   inserting.before = () => {};
+  reopen.fails = false;
+  reopen.calls = 0;
   dir = tempDir("smithable-same-database-");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(
@@ -84,7 +98,8 @@ test("an import that is refused leaves the database as it is, with what was ente
     return 0;
   };
   const io = captureIo();
-  expect(await importing(io, "reference,payer\nnew,Bo\nfirst,Bo\n")).not.toBe(0);
+  // The value is available for preview and taken while the change is prepared.
+  expect(await importing(io, "reference,payer\nnew,Bo\nmeanwhile,Bo\n")).not.toBe(0);
   expect(io.stderr).toContain("Nothing was changed.");
   expect(io.stderr).not.toContain("snapshot");
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
@@ -166,6 +181,7 @@ test("what goes back with the database is counted when a change fails after its 
   expect(io.stderr).toMatch(
     /\n1 record added or changed in the running app while the change ran is gone: the development database is as it was before the change\.\nCould not commit the change/,
   );
+  expect(io.stderr).not.toContain("Nothing was changed.");
   expect(next()).toEqual(["first", "later"]);
 });
 
@@ -193,6 +209,18 @@ test("an undo puts the database back into the file the app has open", async () =
   expect(next()).toEqual(["first", "later"]);
 });
 
+test("an unsuccessful preview notification leaves the undo complete and adds a restart warning", async () => {
+  const io = captureIo();
+  expect(await importing(io, "reference,payer\nnew,Bo\n"), io.stderr).toBe(0);
+  const studio: StudioUndoWords = {};
+  reopen.fails = true;
+  expect(await undoLatest(dir, io, { yes: true, studio }), io.stderr).toBe(0);
+  expect(reopen.calls).toBe(1);
+  expect(studio.warning).toContain("Restart the dev server");
+  expect(io.stderr).toContain(studio.warning);
+  expect(next()).toEqual(["first", "later"]);
+});
+
 test("a write that is not finished is waited for", async () => {
   expect(snapshotDatabase(dir, "before")).toBe(true);
   const writer = spawn(process.execPath, [
@@ -208,11 +236,17 @@ test("a write that is not finished is waited for", async () => {
   expect(next()).toEqual(["first", "later"]);
 });
 
-test("a file that is no database is replaced", () => {
+test("replacing a file that is no database tells the running preview to open it again", () => {
   expect(snapshotDatabase(dir, "before")).toBe(true);
+  const module = join(dir, "src/db/index.ts");
+  mkdirSync(join(dir, "src/db"), { recursive: true });
+  writeFileSync(module, "export {};\n");
+  utimesSync(module, 1, 1);
   app.close();
   writeFileSync(databasePath(dir), "not a database, and longer than its header is".repeat(100));
   expect(restoreDatabase(dir, "before")).toBe(true);
   app = new DatabaseSync(databasePath(dir));
   expect(references(app)).toEqual(["first"]);
+  expect(statSync(module).mtimeMs).toBeGreaterThan(1000);
+  expect(readFileSync(module, "utf8")).toBe("export {};\n");
 });

@@ -35,10 +35,18 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
+import {
+  conversionFills,
+  conversionRecords,
+  conversions,
+  requiredFills,
+  requiredMisfits,
+} from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
+  databasePath,
   endSessions,
+  heldRecords,
   type ImportedRows,
   keepForPerson,
   migratedSince,
@@ -59,6 +67,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { handEdits } from "./hand-edits.js";
+import type { Agreed } from "./held-records.js";
 import {
   dropImport,
   importFileRefusal,
@@ -73,6 +82,8 @@ import { type Io, lap, lapFrom } from "./io.js";
 import { keptAtFirst } from "./kept-run.js";
 import {
   choicesInUse,
+  choicesJoined,
+  choicesKept,
   dataImpact,
   lostFields,
   namesIn,
@@ -87,6 +98,7 @@ import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
+import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
@@ -99,7 +111,7 @@ import {
   writtenByUpdate,
 } from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
-import { migrationsOf } from "./taken-back.js";
+import { migrationsOf, projectMigrations } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -523,9 +535,17 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
+  // A plan's own questions name its choices.
+  const choiceRecords: string[] = [];
+  const joined = plan ? [] : choicesJoined(dir, before, result.effects, choiceRecords);
+  const destructive =
+    destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0 || joined.length > 0;
   const reviewedRevision =
-    flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
+    flags.confirmation &&
+    (destructive ||
+      replacesFile ||
+      flags.confirmation.only ||
+      flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
       : undefined;
   const names = namesIn(result.effects);
@@ -558,9 +578,12 @@ export async function applyAndCheckpoint(
     return 1;
   }
   for (const says of elsewhere) v.consequences.push({ about: "records", says, undo: "full" });
+  for (const says of plan ? [] : choicesKept(before, result.effects))
+    v.consequences.push({ about: "records", says, undo: "full" });
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
+  const owner = importing && auth ? importOwner(dir, auth, flags.owner) : null;
   const prepared =
     importing &&
     prepareImport(
@@ -570,8 +593,9 @@ export async function applyAndCheckpoint(
       files.content
         ? validateContent({ path: CONTENT, text: files.content }, before).content
         : undefined,
+      auth,
+      owner?.id ?? null,
     );
-  const owner = prepared && auth ? importOwner(dir, auth, flags.owner) : null;
   if (prepared && importing) {
     if ((flags.owner || process.env.SMITHABLE_IMPORT_OWNER) && !owner)
       prepared.refusals.push({
@@ -641,6 +665,13 @@ export async function applyAndCheckpoint(
     io.err(`${AI_BADGE_OFF_REFUSAL}\n`);
     return 1;
   }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
+    return 1;
+  }
+  const had = projectMigrations(dir).length;
   const confirmation = flags.confirmation;
   if (reviewedRevision && projectRevision(dir) !== reviewedRevision) {
     io.err(
@@ -648,7 +679,31 @@ export async function applyAndCheckpoint(
     );
     return 1;
   }
-  if ((destructive && (confirmation || !flags.yes)) || confirmation?.digest !== undefined) {
+  // The records the yes is given for, looked at once more in the transaction that migrates.
+  let agreed: Agreed | undefined;
+  const forwardRecords = plan ? [] : [...conversionRecords(before, after, names), ...choiceRecords];
+  const hadDatabase = forwardRecords.length > 0 && existsSync(databasePath(dir));
+  const readHeld = (queries: string[], strict: boolean) => {
+    try {
+      return heldRecords(dir, queries, strict);
+    } catch {
+      io.err("The records this change takes values from could not be read. Nothing was changed.\n");
+      return undefined;
+    }
+  };
+  if (forwardRecords.length) {
+    const held = readHeld(forwardRecords, true);
+    if (held === undefined) return 1;
+    agreed = { queries: forwardRecords, held, strict: true };
+  }
+  const choices = joined.map((say) => say());
+  for (const says of choices)
+    v.consequences.push({ about: "records", says, undo: "data-snapshot" });
+  if (
+    (destructive && (confirmation || !flags.yes)) ||
+    confirmation?.only ||
+    confirmation?.digest !== undefined
+  ) {
     // A stored file taken out of its place (media-storage.md §2): each place named; the photo
     // library keeps the file, and undo puts it back.
     const places = (result.lostMedia ?? []).map(slotName);
@@ -670,7 +725,9 @@ export async function applyAndCheckpoint(
           ].join(" Also ")
         : dataImpact(dir, before, after, result.effects, args);
     const sentences = (all: string[]) => all.filter(Boolean).join(" ");
-    const effect = destructive ? sentences([loses, media, ...taken, ...opens, ...elsewhere]) : "";
+    const effect = destructive
+      ? sentences([loses, ...choices, media, ...taken, ...opens, ...elsewhere])
+      : "";
     const impact = effect ? `${result.description}: ${effect}` : result.description;
     const pictureChoice =
       name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
@@ -684,6 +741,21 @@ export async function applyAndCheckpoint(
     if (confirmation && !alreadyShown) {
       countConsequences(dir, before, result.effects, consequences);
       const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
+      if (plan?.records?.length) {
+        const held = readHeld(plan.records, false);
+        if (held === undefined) return 1;
+        agreed = { queries: plan.records, held };
+      }
+      if (agreed?.strict) {
+        const held = readHeld(agreed.queries, true);
+        if (held === undefined) return 1;
+        if (held !== agreed.held) {
+          io.err(
+            "The affected records changed while the question was prepared. Review it again.\n",
+          );
+          return 1;
+        }
+      }
       const digest = createHash("sha256")
         .update(
           JSON.stringify([
@@ -696,18 +768,26 @@ export async function applyAndCheckpoint(
               path,
               createHash("sha256").update(bytes).digest("hex"),
             ]),
+            ...(agreed ? [agreed.held] : []),
           ]),
         )
         .digest("hex")
         .slice(0, 12);
-      if (!flags.yes || digest !== confirmation.digest) {
+      if (confirmation.only || !flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown, {
           opens: opens.length > 0,
           inNames: sentences([
-            sentences([...namesGone(result.effects), loses, media, ...taken, ...elsewhere]) ||
-              "This takes nothing away.",
+            sentences([
+              ...namesGone(result.effects),
+              loses,
+              ...choices,
+              media,
+              ...taken,
+              ...elsewhere,
+            ]) || "This takes nothing away.",
             ...besides(consequences, result.effects),
           ]),
+          asks: effect,
         });
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(
@@ -844,7 +924,7 @@ export async function applyAndCheckpoint(
     const discarded = discardChanges(dir, startedClean);
     let ahead: string | undefined;
     try {
-      if (goesBack) restoreDatabase(dir, id);
+      if (goesBack) restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
     } catch (error) {
       // The marker stays, so that the next change puts the database back before anything else.
       leftAsIs = true;
@@ -866,7 +946,7 @@ export async function applyAndCheckpoint(
     if (entered) io.err(entered);
     io.err(
       discarded
-        ? `${message} Nothing was changed.\n`
+        ? `${message} ${entered ? "The project's files were restored." : "Nothing was changed."}\n`
         : `${message} Its files could not all be put back: look at git status, then commit or discard them.\n`,
     );
     return FAILED;
@@ -991,6 +1071,9 @@ export async function applyAndCheckpoint(
       ...(plan?.recorded.op === "undo"
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
+      // No database, no records: whatever makes one now has nothing in it that was asked about.
+      ...(agreed && (hadDatabase || existsSync(databasePath(dir))) ? { agreed } : {}),
+      before: had,
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -1000,6 +1083,13 @@ export async function applyAndCheckpoint(
       migration,
       ...(writes ? { writes } : {}),
     });
+    if (code !== 0 && migration.outcome === "stale") {
+      // The app was in use meanwhile: nobody's fault to report, and the yes was for other records.
+      fail(
+        "A record this change takes a value from was changed while it was prepared. Review it again.",
+      );
+      return 1;
+    }
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
       setCheck(

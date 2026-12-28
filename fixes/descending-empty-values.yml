@@ -1,0 +1,8 @@
+id: descending-empty-values
+title: A list sorted in descending order could show empty text before rows with a value.
+severity: fix
+exposure: none
+introduced: 51af3023d384bb32273a74a2d5ed90deea0db550
+affects:
+  kit: [src/kit/model.ts]
+migration: none

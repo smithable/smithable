@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { dataKey, tableNames, titleField } from "@smithable/adapter-tanstack";
 import { dataDiffSql, type ModelIR, restoreOrder, snake } from "@smithable/core";
+import { ownedChild } from "./child-shutdown.js";
 import { BUSY_MS } from "./database.js";
 import type { Io } from "./io.js";
 import { childOptions, copyBack, scratchDir, sealScratch } from "./secrets.js";
@@ -28,7 +29,7 @@ const databaseOf = (dir: string, data?: string) =>
   join(resolve(data ?? join(dir, "data")), "db", "app.db");
 
 /** `smithable backup --continuous --to <folder|s3://…> [--data <dir>]`: runs until stopped. */
-export function backupContinuous(
+export async function backupContinuous(
   dir: string,
   io: Io,
   options: { to: string; data?: string },
@@ -37,37 +38,45 @@ export function backupContinuous(
     io.err(
       "backup --continuous runs Litestream: install it (https://litestream.io/install) and run this again.\n",
     );
-    return Promise.resolve(1);
+    return 1;
   }
   const db = databaseOf(dir, options.data);
   if (!existsSync(db)) {
     io.err(`There is no database at ${db}: give the app's data folder with --data.\n`);
-    return Promise.resolve(1);
+    return 1;
   }
-  const config = join(scratchDir("smithable-litestream-"), "litestream.yml");
-  writeFileSync(
-    config,
-    `l0-retention: ${WINDOW}\nsnapshot:\n  interval: 24h\n  retention: ${WINDOW}\ndbs:\n  - path: ${JSON.stringify(db)}\n    replica:\n      url: ${JSON.stringify(replicaUrl(options.to))}\n`,
-    { flag: "wx" },
-  );
-  io.out(
-    `Streaming ${db} to ${options.to}: every second of the last 30 days can be restored with restore --at.\n`,
-  );
-  return new Promise((done) => {
-    const child = spawn("litestream", ["replicate", "-config", config], {
-      ...childOptions(),
-      stdio: "inherit",
+  const folder = scratchDir("smithable-litestream-");
+  const config = join(folder, "litestream.yml");
+  try {
+    writeFileSync(
+      config,
+      `l0-retention: ${WINDOW}\nsnapshot:\n  interval: 24h\n  retention: ${WINDOW}\ndbs:\n  - path: ${JSON.stringify(db)}\n    replica:\n      url: ${JSON.stringify(replicaUrl(options.to))}\n`,
+      { flag: "wx" },
+    );
+    io.out(
+      `Streaming ${db} to ${options.to}: every second of the last 30 days can be restored with restore --at.\n`,
+    );
+    return await new Promise((done) => {
+      const { child } = ownedChild((detached) =>
+        spawn("litestream", ["replicate", "-config", config], {
+          ...childOptions(),
+          stdio: "inherit",
+          detached,
+        }),
+      );
+      child.once("error", (error) => {
+        io.err(`Litestream could not be started: ${error.message}\n`);
+        done(1);
+      });
+      // Ended by a signal it has no code, and the stream has stopped all the same.
+      child.once("exit", (code, signal) => {
+        if (signal) io.err(`Litestream was ended by ${signal}: nothing is streamed any more.\n`);
+        done(code ?? 1);
+      });
     });
-    child.on("error", (error) => {
-      io.err(`Litestream could not be started: ${error.message}\n`);
-      done(1);
-    });
-    // Ended by a signal it has no code, and the stream has stopped all the same.
-    child.on("exit", (code, signal) => {
-      if (signal) io.err(`Litestream was ended by ${signal}: nothing is streamed any more.\n`);
-      done(code ?? 1);
-    });
-  });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 interface Table {

@@ -83,7 +83,7 @@ export function RecordPayments({
         )}
       </div>
       {lines.length > 0 && (
-        <ul className="divide-y">
+        <ul className="divide-y divide-divider">
           {lines.map((p) => (
             <li
               key={p.id}

@@ -105,6 +105,7 @@ export const w = {
   bookingClosed: "Booking for this has closed.",
   bookUntil: (when: string) => `Book until ${when}.`,
   bookingClosedAt: (when: string) => `Booking closed at ${when}.`,
+  builtWith: (name: string) => `Built with ${name}`,
   cancelUntil: (when: string) => `Cancel until ${when}.`,
   cancellingClosedAt: (when: string) => `Cancelling closed at ${when}: contact us to change it.`,
   cancel: "Cancel",
@@ -168,6 +169,9 @@ export const w = {
     "text not sent": "text not sent",
     "text unknown": "text sent, but not known to have arrived",
     texted: "texted",
+    "timer caught up": "timer caught up",
+    "timer completed": "timer completed",
+    "timer stopped at a step": "timer stopped at a step",
     "timer given up": "timer given up",
     "timer skipped": "timer skipped",
     told: "told",
@@ -178,16 +182,21 @@ export const w = {
   detail: {
     action: "action",
     amount: "amount",
+    arrivedLate: "records added or changed too late",
     back: "back",
     because: "because",
+    blocked: "could not be taken back",
     by: "by",
     call: "call",
     column: "column",
     devices: "devices",
+    started: "started",
+    step: "step",
     due: "due",
     email: "email",
     entry: "entry",
     error: "error",
+    expired: "reminders past their time",
     file: "file",
     from: "from",
     import: "import",
@@ -195,6 +204,7 @@ export const w = {
     kept: "kept",
     late: "late",
     links: "links",
+    madeUp: "runs made up",
     mail: "mail",
     merged: "merged",
     model: "model",
@@ -316,6 +326,7 @@ export const w = {
   day: "Day",
   findingTimes: "Looking for free times…",
   lookAgain: "Look again",
+  timesFound: (count: number) => `${count} free ${count === 1 ? "time" : "times"}.`,
   noFreeTimes: "No free times this day.",
   timesNotRead: "The free times could not be read.",
   notFree: (times: string) =>
@@ -352,6 +363,9 @@ export const w = {
     "This app would like to use cookies or similar to count visits or show content from other services. Nothing is used before you accept.",
   consentTitle: "Cookies",
   contactUs: "Contact us",
+  /** The mail to a record's owner: its subject, and the line over the message. */
+  contactSubject: (title: string) => `About “${title}”`,
+  contactWrote: (who: string, title: string) => `${who} wrote about “${title}”:`,
   cookieSettings: "Cookie settings",
   copied: "Copied",
   copy: "Copy",
@@ -627,6 +641,11 @@ export const w = {
   nothingToPreview: "Nothing to preview.",
   olderArticles: "Older articles",
   openIt: "Open it",
+  skipToContent: "Skip to the content",
+  countWaiting: (count: number) => `${count} waiting`,
+  fromYou: "You",
+  fromThem: "Them",
+  shownOf: (shown: number, total: number) => `${shown} of ${total} shown.`,
   openMenu: "Open menu",
   openingHours: "Opening hours",
   otherArticles: "Other articles",
@@ -634,6 +653,8 @@ export const w = {
   person: "Person",
   phone: "Phone",
   pictureKinds: "Choose a picture (JPEG, PNG, WebP or HEIC).",
+  /** A picture without a description, where it is said as text. */
+  picture: "Picture",
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
@@ -763,6 +784,7 @@ export const w = {
   callsWaiting: (n: number) =>
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
+  resumeTimerStep: "Carry on from here",
   sendAgain: "Send again",
   sendInvitation: "Send invitation",
   sendMeACode: "Send me a code",
@@ -773,6 +795,13 @@ export const w = {
   /** On a full session, before a link to sign in. */
   bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
+  /** What the sign-in library refuses, by its code. */
+  signInRefused: {
+    INVALID_EMAIL: "Enter a valid email address.",
+    INVALID_OTP: "That code is not right. Check it, or ask for a new one.",
+    OTP_EXPIRED: "That code is too old. Ask for a new one.",
+    TOO_MANY_ATTEMPTS: "That code has been tried too many times. Ask for a new one.",
+  },
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",
   signOut: "Sign out",
@@ -876,8 +905,8 @@ export const w = {
   noticeSound: "A sound with each notice",
   smsNotWhole:
     "The number is not in the international form: + and the country's code, then the number.",
-  smsNoProvider: (name: string) =>
-    `Ask the app operator to choose a supported text service. This app cannot use ${name}.`,
+  smsNoProvider:
+    "The text provider in SMS_PROVIDER is not supported (46elks is). Ask the app operator to change it.",
   smsNoSettings: "Ask the app operator to finish setting up text messages.",
   smsRefused: (status: number) => `The text provider answered ${status}.`,
   smsTurnedOff: "Turned off before it was sent.",
@@ -919,7 +948,9 @@ export const w = {
   importWorkedOut: (columns: string) =>
     `The app calculates these values, so the import skipped ${columns}.`,
   importWillAdd: (n: number) =>
-    n === 1 ? "1 record will be added." : `${n} records will be added.`,
+    n === 1
+      ? "1 row can be read. It is checked again when it is added."
+      : `${n} rows can be read. Each is checked again when it is added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problems:`),
   importRefusals: "Problems",
@@ -928,8 +959,10 @@ export const w = {
   importMore: (n: number) => `and ${n} more`,
   importGo: (n: number) => (n === 1 ? "Import 1 record" : `Import ${n} records`),
   importUndo: "Undo the import",
-  importUndone: (n: number, kept: string[]) =>
-    `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}`,
+  importUndone: (n: number, kept: string[], blocked: string[]) =>
+    `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}${blocked.length ? ` ${blocked.join(" ")}` : ""}`,
+  importUndoSkipped: (n: number) => `${n === 1 ? "1 record was" : `${n} records were`} skipped.`,
+  importUndoInUse: (title: string) => `"${title}" was kept because it is still in use.`,
   importCannotFill: (label: string) => `"${label}" cannot be filled from a file.`,
   importTwoColumns: (label: string) => `Two columns fill "${label}".`,
   importNoSuchField: "This column is set to fill a field the file cannot fill.",
@@ -953,6 +986,7 @@ export const w = {
     `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
+  importRepeated: (line: number) => `This value is repeated from line ${line}.`,
   importStopped: (row: number, of: number, n: number) =>
     `An import of this file stopped after ${row} of its ${of} rows, with ${n === 1 ? "1 record" : `${n} records`} added. Undo it before you import the file again, or they are added twice.`,
   importStillGoing: (row: number, of: number) =>
@@ -971,6 +1005,8 @@ export const w = {
   /** A list its record has closed (a sent invoice's lines). */
   listClosed: (list: string, record: string) =>
     `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
+  /** Where such a list would have its button: "Closed while Status is Sent, Paid or Overdue." */
+  closedWhile: (conditions: string[]) => `Closed while ${conditions.join(" and ")}.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>
@@ -1001,7 +1037,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} is ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `from ${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
-  orList: (values: string[]) => values.join(" or "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`
+      : values.join(" or "),
   over: (n: string) => `over ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `largest ${label} first` : `by ${label}`,
@@ -1519,15 +1558,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Ask, the assistant in the app, is on for ${whom}, ${may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `The models that help build the app: ${
+      `The project requests ${
         policy === "local-only"
-          ? "only models on the maker's own machine"
+          ? "only local models"
           : policy === "eu-only"
-            ? "only models hosted in the EU"
+            ? "local and EU-hosted models"
             : policy === "custom"
-              ? "only the providers the context file allows"
+              ? "providers named in the context file, otherwise the host’s list or local models if neither has a list"
               : "the best model configured, wherever it runs"
-      }.`,
+      } for building the app. The host may be stricter.`,
     customMayCall: "Custom code and plugins may call services this card cannot see.",
     builtTitle: "What is generated and what is custom",
     builtWith: (adapter?: string, database?: string) =>

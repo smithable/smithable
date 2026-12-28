@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -182,6 +183,7 @@ case "$a" in
   # The sensitive list (T2529): none on main unless the test gives one.
   "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
+    [ -z "$HOLD_SENSITIVE" ] || { echo waiting > "$d/watching"; exec /bin/sleep 600; }
     [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
     [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
@@ -281,6 +283,57 @@ function mergeGreen(env = {}) {
   });
   return { run, dir };
 }
+
+test("a released temporary directory is never removed twice", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "rm"),
+    `#!/usr/bin/env bash
+/bin/rm "$@" || exit
+for path in "$@"; do
+  case "$path" in "$TMPDIR"/smithable-merge-sensitive.*)
+    mkdir -p "$path"; printf replacement > "$path/replacement"
+    printf "%s\\n" "$path" >> "$FAKE_GH/releases";;
+  esac
+done
+`,
+  );
+  chmodSync(join(dir, "rm"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), TMPDIR: temp },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const releases = readFileSync(join(dir, "releases"), "utf8").trim().split("\n");
+  assert.equal(new Set(releases).size, releases.length, "a released directory was removed again");
+  for (const path of releases)
+    assert.equal(readFileSync(join(path, "replacement"), "utf8"), "replacement");
+  assert.ok(
+    readFileSync(join(dir, "calls"), "utf8").split("sensitive-paths.txt").length > 2,
+    "repeated sensitive reads",
+  );
+});
+
+test("an unexpected error during the sensitive check leaves no temporary files", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "cut"),
+    '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n',
+  );
+  chmodSync(join(dir, "cut"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), SENSITIVE: "LICENSE", TMPDIR: temp },
+  });
+  assert.notEqual(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("merge-green waits for the new head's checks after updating the branch (cloud #587)", () => {
   const { run, dir } = mergeGreen();
@@ -436,6 +489,24 @@ wait $pid; echo $?`;
     out: readFileSync(join(dir, "out"), "utf8"),
   };
 }
+
+test("success, refusal and a signal leave no temporary files", () => {
+  for (const [label, env] of [
+    ["success", {}],
+    ["refusal", { LIST_FAILS: "unavailable" }],
+  ]) {
+    const temp = scratchDir("smithable-merge-test-temp-");
+    const { run } = mergeGreen({ ...env, TMPDIR: temp });
+    assert.equal(run.status, label === "success" ? 0 : 1, run.stdout + run.stderr);
+    assert.deepEqual(readdirSync(temp), [], label);
+  }
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", { HOLD_SENSITIVE: "1", TMPDIR: temp });
+  assert.equal(stopped.status, "130", stopped.out + stopped.run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
@@ -958,6 +1029,89 @@ test("a number is one side's own, or the merged file's length where both changed
   // Neither changed the number, and the two together are longer.
   assert.deepEqual(said([{ a: 9 }, { a: 9 }, { a: 9 }], { a: 10 }), { a: 10 });
   assert.deepEqual(said([{ a: 9 }, { a: 9 }, {}], {}), {});
+});
+
+function mergeKitRows(...sides) {
+  const dir = scratchDir("merge-kit-rows-");
+  const file = join(dir, "kit-size.test.ts");
+  const working = "the unresolved working copy\n";
+  writeFileSync(file, working);
+  const sources = Object.fromEntries(
+    ["a.ts", "b.ts", "c.ts", "d.ts"].map((part) => [`src/kit/${part}`, "line\n"]),
+  );
+  writeFileSync(
+    join(dir, "templates.gen.ts"),
+    `export const TEMPLATES = ${JSON.stringify(sources)};\n`,
+  );
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const objects = sides.map((rows) =>
+    execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: dir,
+      encoding: "utf8",
+      input: `const LINES: Record<string, number> = {\n${rows.join("\n")}\n};\n`,
+    }).trim(),
+  );
+  const helper = fileURLToPath(new URL("./kit-size-merge.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [helper, file, ...objects], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+  });
+  return { run, text: readFileSync(file, "utf8"), working };
+}
+
+test("the kit-size helper merges numbers and inline comments independently", () => {
+  const base = [
+    '  "a.ts": 10, // base a',
+    '  "b.ts": 10, // base b',
+    '  "c.ts": 10, // too old',
+    '  "d.ts": 10,',
+  ];
+  const { run, text } = mergeKitRows(
+    base,
+    [
+      '  "a.ts": 12, // base a',
+      '  "b.ts": 10, /* from branch */',
+      '  "c.ts": 10,',
+      '  "d.ts": 10, // from both',
+    ],
+    [
+      '  "a.ts": 10, // from main',
+      '  "b.ts": 15, // base b',
+      '  "c.ts": 11, // too old',
+      '  "d.ts": 10, // from both',
+    ],
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(
+    text,
+    'const LINES: Record<string, number> = {\n  "a.ts": 12, // from main\n  "b.ts": 15, /* from branch */\n  "c.ts": 11,\n  "d.ts": 10, // from both\n};\n',
+  );
+});
+
+test("the kit-size helper leaves its file alone on conflicting comment edits", () => {
+  const { run, text, working } = mergeKitRows(
+    ['  "a.ts": 10, // base'],
+    ['  "a.ts": 12, // from branch'],
+    ['  "a.ts": 13, // from main'],
+  );
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /conflicting comments on a\.ts/);
+  assert.equal(text, working);
+});
+
+test("the kit-size helper leaves its file alone on malformed or duplicate rows", () => {
+  const valid = ['  "a.ts": 10, // a comment'];
+  for (const [invalid, diagnostic] of [
+    [['  "a.ts": 12 // missing comma'], /a line that is no number/],
+    [['  "a.ts": 12, /* comment */ invalid /* a second comment */'], /a line that is no number/],
+    [[...valid, '  "a.ts": 12, // duplicate'], /more than one number for a\.ts/],
+  ]) {
+    const { run, text, working } = mergeKitRows(valid, invalid, valid);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, diagnostic);
+    assert.equal(text, working);
+  }
 });
 
 // Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the

@@ -1,4 +1,5 @@
 import { channelsOf, type FieldIR, plural, type SpecIR, snake } from "@smithable/core";
+import type { ValueCheck } from "./convert-values.js";
 import { momentText } from "./moments.js";
 import { creatorOwned } from "./owners.js";
 
@@ -15,12 +16,27 @@ export function columnOf(
 }
 
 /**
- * drizzle-kit's SQL with the table after each REFERENCES quoted: when it adds a reference to an
- * existing table it leaves the name bare (drizzle-kit 0.31), and a table named like an SQL word
- * (`values`, from a model Value) then breaks the migration.
+ * drizzle-kit's SQL with the references it adds to an existing table made whole. drizzle-kit 0.31
+ * leaves the other table's name bare, and one named like an SQL word (`values`, from a model
+ * Value) then breaks the migration; and it leaves out what the end of the record referred to does
+ * (ON DELETE), so an optional reference was not cleared and the delete was refused. The rule is
+ * read from `after`, the snapshot the migration leads to.
  */
-export function quoteReferences(sql: string): string {
-  return sql.replace(/REFERENCES ([A-Za-z_][A-Za-z0-9_]*)\(/g, "REFERENCES `$1`(");
+export function wholeReferences(sql: string, after: { tables: unknown }): string {
+  const tables = after.tables as RenameSnapshot["tables"];
+  return sql
+    .replace(/REFERENCES ([A-Za-z_][A-Za-z0-9_]*)\(/g, "REFERENCES `$1`(")
+    .replace(
+      /(ALTER TABLE `([^`]+)` ADD `([^`]+)` [^;]*REFERENCES `[^`]+`\([^)]+\));/g,
+      (whole, add: string, table: string, column: string) => {
+        const key = Object.values(tables[table]?.foreignKeys ?? {}).find(
+          (k) => k.columnsFrom.length === 1 && k.columnsFrom[0] === column,
+        );
+        return key?.onDelete && key.onDelete !== "no action"
+          ? `${add} ON DELETE ${key.onDelete};`
+          : whole;
+      },
+    );
 }
 
 /**
@@ -142,6 +158,8 @@ export interface ColumnConversion {
    */
   unique?: true;
   required?: boolean;
+  /** How the app tells which records it took a value from (changeLines). */
+  check?: ValueCheck;
 }
 
 /**
@@ -205,6 +223,41 @@ export function choiceValueSql(model: string, field: string, from: string, to: s
   const { table, column } = columnOf(model, field);
   const quoted = (v: string) => `'${v.replaceAll("'", "''")}'`;
   return `UPDATE \`${table}\` SET \`${column}\` = ${to ? quoted(to) : "NULL"} WHERE \`${column}\` = ${quoted(from)};\n`;
+}
+
+/**
+ * A choice's values became others: a record lost its own when it has none now, or when it has one
+ * that another record had, or got, from another value. `__both` has every record's value before
+ * and after (the kit's db/changed-values.ts).
+ */
+export const choicesMoved = `"was" IS NOT "now" AND ("now" IS NULL OR "now" IN (SELECT "now" FROM "__both" GROUP BY "now" HAVING count(DISTINCT "was") > 1))`;
+
+/**
+ * What a migration says of the columns whose values it makes into others, by the names after it: a
+ * comment for each, with the conditions a published app finds the records by that lose theirs. The
+ * app reads them when it starts (the kit's db/changed-values.ts); in a column with none every value
+ * that is not as it was counts.
+ */
+export function changeLines(
+  conversions: ColumnConversion[] = [],
+  fills: ColumnFill[] = [],
+  values: { model: string; field: string }[] = [],
+): string {
+  const lines = new Map<string, ValueCheck>();
+  for (const { model, field } of values) {
+    const { table, column } = columnOf(model, field);
+    lines.set(`${table}.${column}`, { lost: choicesMoved });
+  }
+  for (const { table, column, check } of conversions) {
+    if (!check) continue;
+    const filled = fills.some(
+      (f) => f.table === table && f.column === column && f.value !== undefined,
+    );
+    lines.set(`${table}.${column}`, filled ? { lost: check.lost } : check);
+  }
+  return [...lines]
+    .map(([column, check]) => `-- Changes ${JSON.stringify({ column, ...check })}\n`)
+    .join("");
 }
 
 /**

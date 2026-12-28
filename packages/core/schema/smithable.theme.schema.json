@@ -1050,7 +1050,8 @@
                     "list",
                     "grid",
                     "ledger",
-                    "week"
+                    "week",
+                    "dates"
                   ]
                 },
                 "columns": {

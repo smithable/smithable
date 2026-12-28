@@ -52,6 +52,15 @@ function headOf(root: string): string | undefined {
     return undefined;
   }
 }
+/** Whether a writer of this process has the project: what it commits, it has not told of yet. */
+export function holdsProject(dir: string): boolean {
+  try {
+    return holdings.has(realpathSync(dir));
+  } catch {
+    // Moved away just now: nobody holds it, and Studio's timer must not throw on it.
+    return false;
+  }
+}
 /** The change stands whatever comes of telling it. */
 function tell(root: string, before: string | undefined, now: string | undefined): void {
   if (!now || now === before) return;
@@ -154,6 +163,17 @@ function lockFile(path: string): Lock {
     // SQLite's kind of error is in the low byte. Only a busy file (5) is worth waiting for.
     if (((error as { errcode?: number }).errcode ?? 0) % 256 === 5) throw busy(readNote(note));
     throw refusal(database ? `${reason(error)} (${path})` : reason(error));
+  }
+}
+
+/** Serialize setup and recovery before a new project has a repository. */
+export function withBuildSetup<T>(dir: string, work: () => T): T {
+  const name = createHash("sha256").update(realpathSync(dir)).digest("hex");
+  const item = lockFile(join(privateFolder(), `build-${name}.db`));
+  try {
+    return work();
+  } finally {
+    free([item]);
   }
 }
 

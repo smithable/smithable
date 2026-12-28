@@ -130,8 +130,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const quantity = { name: "quantity", label: "Quantity", kind: "int" };
-const product = { name: "product", label: "Product", kind: "relation" };
+const get = (name: string) => (row: Props) => row[name];
+const quantity = { name: "quantity", label: "Quantity", kind: "int", get: get("quantity") };
+const product = { name: "product", label: "Product", kind: "relation", get: get("product") };
 const options = {
   product: [
     { value: 1, label: "Chair" },
@@ -139,7 +140,8 @@ const options = {
   ],
 };
 
-async function page(lists = 1) {
+/** `closed` is the server's answer, as it is at each drawing; `more` are rows after the first. */
+async function page(lists = 1, closed?: Record<number, string>, more: object[] = []) {
   const path: string = "../templates/src/kit/InlineRows.tsx";
   const { InlineRows } = await import(path);
   const create = vi.fn(async () => {});
@@ -148,7 +150,8 @@ async function page(lists = 1) {
   const list = {
     ui: { fields: [quantity, product] },
     app: { timeZone: "UTC" },
-    rows: [{ id: 7, quantity: 1, product: 1, updatedAt: "then" }],
+    rows: [{ id: 7, quantity: 1, product: 1, updatedAt: "then" }, ...more],
+    closed,
     fields: ["quantity", "product"],
     label: "line",
     create,
@@ -220,6 +223,32 @@ test("Enter on the remove button removes the row and saves nothing", async () =>
   pressEnter(removeButton());
   expect(remove).toHaveBeenCalledExactlyOnceWith(7);
   expect(update).not.toHaveBeenCalled();
+});
+
+test("a row another record closes is read only and says why; the others stay, and it opens again", async () => {
+  const why = "Closed while Status is Approved.";
+  const closed: Record<number, string> = { 8: why };
+  const more = [{ id: 8, quantity: 5, product: 2, updatedAt: "then" }];
+  const { draw } = await page(1, closed, more);
+  const parts = (part: string) => all(draw(), (d) => d.props["data-part"] === part);
+  const inputs = (row?: Drawn) => (row ? all(row, (d) => d.type === "input").length : -1);
+  const buttons = (row?: Drawn) =>
+    row ? all(row, (d) => d.type === "button" && d.props["aria-label"] === undefined).length : -1;
+  const cells = (row?: Drawn) => (row ? all(row, (d) => d.type === "td").length : -1);
+
+  const [open, shut] = parts("row");
+  expect(inputs(open)).toBeGreaterThan(0);
+  expect(buttons(open)).toBe(1);
+  expect([inputs(shut), buttons(shut)]).toEqual([0, 0]);
+  // Its columns stand under the others', the empty last one too.
+  expect(cells(shut)).toBe(cells(open));
+  expect(parts("row-closed").map((d) => text(d.props.children))).toEqual([why]);
+  expect(inputs(parts("new-row")[0])).toBeGreaterThan(0);
+
+  delete closed[8];
+  expect(parts("row-closed")).toEqual([]);
+  expect(parts("row").map(buttons)).toEqual([1, 1]);
+  expect(inputs(parts("row")[1])).toBe(inputs(parts("row")[0]));
 });
 
 test("two lists on a page share no id, and each label leads to the field in its own cell", async () => {
@@ -397,4 +426,92 @@ test("leaving the page waits for a line being saved, and saves it once", async (
   done();
   expect(await held).toBe(false);
   expect(page.save).toHaveBeenCalledTimes(1);
+});
+
+test("a row's control gets what the form's gets, a refused save's error too", async () => {
+  const path: string = "../templates/src/kit/InlineRows.tsx";
+  const { InlineRows } = await import(path);
+  const given: Props[] = [];
+  const input = (props: Props) => {
+    given.push({ ...props, place: hooks.at });
+    return null;
+  };
+  const refusal = new Error("not-free:");
+  const update = vi.fn(async (): Promise<void> => {
+    throw refusal;
+  });
+  const startsAt = {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "datetime",
+    input,
+    get: get("startsAt"),
+  };
+  const list = element(InlineRows, {
+    ui: { fields: [quantity, startsAt] },
+    app: { timeZone: "UTC" },
+    rows: [{ id: 7, quantity: 1, barberId: 3, updatedAt: "then" }],
+    fields: ["quantity", "startsAt"],
+    label: "visit",
+    update,
+  });
+  const draw = () => {
+    given.length = 0;
+    drawInto({ type: "main", props: {}, children: [] }, list, "page");
+    return given[0] as Props;
+  };
+  const row = draw();
+  // The barber is not a column of this list, and the picker still knows who is booked.
+  expect([row.record, (row.values as Props).barberId, row.refused]).toEqual([7, 3, undefined]);
+  (row.set as (name: string, value: string) => void)("quantity", "2");
+  expect((draw().values as Props).quantity).toBe("2");
+  (draw().onChange as (value: string) => void)("2026-10-05T09:00");
+  const shown: Drawn = { type: "main", props: {}, children: [] };
+  drawInto(shown, list, "page");
+  pressEnter(one(shown, (d) => d.props["data-field"] === "quantity" && d.type === "td"));
+  await vi.waitFor(() => expect(draw().refused).toBe(refusal));
+  // Another time written since is not the one refused.
+  (draw().onChange as (value: string) => void)("2026-10-05T10:00");
+  expect(draw().refused).toBeUndefined();
+  // What the row does not save, it does not hold.
+  (draw().set as (name: string, value: string) => void)("barberId", "9");
+  expect((draw().values as Props).barberId).toBe(3);
+
+  // An empty row under a barber asks for that barber's times, whom its save names.
+  hooks.values.clear();
+  given.length = 0;
+  const under = element(InlineRows, {
+    ui: { fields: [startsAt] },
+    app: { timeZone: "UTC" },
+    rows: [],
+    fields: ["startsAt"],
+    label: "visit",
+    create: update,
+    under: { barberId: "5" },
+  });
+  const empty = () => {
+    given.length = 0;
+    const main: Drawn = { type: "main", props: {}, children: [] };
+    drawInto(main, under, "page");
+    return { main, control: given[0] as Props };
+  };
+  expect((empty().control.values as Props).barberId).toBe("5");
+  // Refused as not free, it still asks for the same barber's times.
+  (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
+  pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
+  await vi.waitFor(() => expect(empty().control.refused).toBe(refusal));
+  expect((empty().control.values as Props).barberId).toBe("5");
+  // Once a save goes through, the refused time may be written again without it.
+  update.mockImplementationOnce(async () => {});
+  (empty().control.onChange as (value: string) => void)("2026-10-05T11:00");
+  pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
+  await vi.waitFor(() => expect(empty().control.value).toBe(""));
+  // The control is a new one, which looks for free times again.
+  expect(
+    all(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"),
+  ).toHaveLength(1);
+  // In a new place among the hooks, so with none of the state of before.
+  expect(given.at(-1)?.place).toContain("/1/");
+  (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
+  expect(empty().control.refused).toBeUndefined();
 });

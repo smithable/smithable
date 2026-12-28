@@ -15,9 +15,11 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
+import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
-import { projectMigrations, takenBack } from "./taken-back.js";
+import { keyOf, madeAt, projectMigrations, takenBack } from "./taken-back.js";
+import { markChanged } from "./tree-files.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -29,6 +31,13 @@ export const BUSY_MS = 5000;
 export function databasePath(dir: string): string {
   return join(dir, "data", "db", "app.db");
 }
+
+/** Ask the dev server to reload the module that opens the database when its file is replaced. */
+export function reopenDatabase(dir: string): void {
+  markChanged(join(dir, "src", "db", "index.ts"));
+}
+
+const REOPEN_WARNING = "Restart the dev server to open the restored development database.";
 
 function snapshotPath(dir: string, id: string): string {
   return join(dir, "data", ".smithable", "snapshots", `${id}.db`);
@@ -105,6 +114,34 @@ function appliedIn(path: string): AppliedMigration[] {
   }
 }
 
+/** The suffix already applied on the live database that an undo will deliberately replay from its snapshot. */
+function replayedMigrationsHere(dir: string, older: string, current: string) {
+  const before = appliedIn(snapshotPath(dir, older));
+  let after = appliedIn(snapshotPath(dir, current));
+  const repeated = repeatedEnd(after);
+  if (repeated) {
+    // Undo starts from the saved copy. Replay each journal entry once only when the whole
+    // unique prefix matches the journal. Compare the saved copy with that prefix below.
+    const files = projectMigrations(dir);
+    if (
+      files.length !== repeated.length ||
+      !files.every(
+        ({ sql, when }, i) =>
+          after[i]?.hash === createHash("sha256").update(sql).digest("hex") &&
+          Number(after[i]?.created_at) === when,
+      )
+    )
+      return undefined;
+    after = after.slice(0, repeated.length);
+  }
+  if (
+    before.length > after.length ||
+    before.some((row, i) => row.hash !== after[i]?.hash || row.created_at !== after[i]?.created_at)
+  )
+    return undefined;
+  return { from: before.length, hashes: after.slice(before.length).map(({ hash }) => hash) };
+}
+
 /**
  * The saved copy as the migrations that ran on the dev database since would have left it, as another
  * file beside it, so what they wrote is not taken for somebody's edits. Undefined when none ran, or
@@ -166,6 +203,80 @@ function migratedSinceHere(dir: string, id: string): boolean {
     return shape(databasePath(dir)) !== shape(snapshotPath(dir, id));
   } catch {
     return true;
+  }
+}
+
+/** Whether the project has migrations its development database, which has run some, has yet to run. */
+function migrationsWaitHere(dir: string): string[] | undefined {
+  const file = databasePath(dir);
+  let db: DatabaseSync | undefined;
+  try {
+    if (!statSync(file, { throwIfNoEntry: false })) return [];
+    db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS });
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'",
+        )
+        .get()
+    )
+      return [];
+    const length = Number(
+      db.prepare("SELECT count(*) AS n FROM main.__drizzle_migrations").get()?.n,
+    );
+    return length > 0
+      ? projectMigrations(dir)
+          .slice(length)
+          .map((m) => m.tag)
+      : [];
+  } catch {
+    return undefined;
+  } finally {
+    db?.close();
+  }
+}
+
+/** A development database with something added by hand that a change's own migration may delete. */
+export interface ByHand {
+  /** How many migrations it has run, and the tables and columns those made, as the start names them. */
+  applied: number;
+  made: string[];
+  what: "a trigger" | "a column" | "a table";
+}
+
+/**
+ * Whether the development database has a trigger, a column that no migration's snapshot has in a
+ * table of the app's, or tables though it lists no migration: undefined when it is as the app's own
+ * migrations made it.
+ */
+export function addedByHandHere(dir: string): ByHand | undefined {
+  if (!existsSync(databasePath(dir))) return undefined;
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    const trigger = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger'").get();
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+      )
+      .all();
+    const listed = tables.some(({ name }) => name === "__drizzle_migrations");
+    const applied = listed
+      ? Number(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()?.n)
+      : 0;
+    if (!applied)
+      return tables.length > (listed ? 1 : 0) ? { applied, made: [], what: "a table" } : undefined;
+    const made = madeAt(dir, applied - 1);
+    const known = new Set(made);
+    const added = tables.some(({ name }) => {
+      const table = String(name);
+      if (!known.has(keyOf({ table }))) return false;
+      const columns = db.prepare(`PRAGMA main.table_info("${table.replaceAll('"', '""')}")`).all();
+      return columns.some((c) => !known.has(keyOf({ table, column: String(c.name) })));
+    });
+    if (!trigger && !added) return undefined;
+    return { applied, made, what: trigger ? "a trigger" : "a column" };
+  } finally {
+    db.close();
   }
 }
 
@@ -412,9 +523,13 @@ function isDatabase(path: string): boolean {
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
  */
-function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
+function restoreDatabaseHere(
+  dir: string,
+  id: string,
+  today?: Today,
+): { restored: boolean; reopenNeeded?: boolean } {
   const source = snapshotPath(dir, id);
-  if (!existsSync(source)) return false;
+  if (!existsSync(source)) return { restored: false };
   const target = databasePath(dir);
   const incoming = `${target}.incoming`;
   copyFileSync(source, incoming);
@@ -437,7 +552,13 @@ function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
   } finally {
     rmSync(incoming, { force: true });
   }
-  return true;
+  try {
+    reopenDatabase(dir);
+  } catch {
+    // The restore is complete. A notification failure must not make a retry restore it again.
+    return { restored: true, reopenNeeded: true };
+  }
+  return { restored: true };
 }
 
 /**
@@ -599,6 +720,18 @@ function countValuesHere(
   }
 }
 
+/** The records a change takes a value from (heldDigest), all read at one moment. */
+function heldRecordsHere(dir: string, queries: string[], strict = false): string {
+  if (!queries.length || !existsSync(databasePath(dir))) return heldDigest([], () => []);
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    db.exec("BEGIN");
+    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>, strict);
+  } finally {
+    db.close();
+  }
+}
+
 /** The counts of a trashQuery: the records that would go for good (held 0) and those that cannot. */
 function countTrashHere(
   dir: string,
@@ -667,10 +800,23 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
+export const addedByHand = asProject("addedByHand", addedByHandHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
-export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);
+export function restoreDatabase(
+  dir: string,
+  id: string,
+  today?: Today,
+  warn: (line: string) => void = (line) => process.emitWarning(line),
+): boolean {
+  const { restored, reopenNeeded } = restoreAsProject(dir, id, today);
+  if (reopenNeeded) warn(REOPEN_WARNING);
+  return restored;
+}
 export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
@@ -680,3 +826,4 @@ export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);
 export const countOutside = asProject("countOutside", countOutsideHere);
 export const countTrash = asProject("countTrash", countTrashHere);
+export const heldRecords = asProject("heldRecords", heldRecordsHere);

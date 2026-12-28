@@ -169,11 +169,11 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
     case "bool":
       return value ? w.yes : w.no;
     case "picture":
-      return typeof value === "object" && value && "alt" in value ? String(value.alt) : "Picture";
+      return typeof value === "object" && value && "alt" in value ? String(value.alt) : w.picture;
     case "pictures": {
       // The cover's description; no pictures reads as nothing.
       const cover = Array.isArray(value) ? value[0] : undefined;
-      return cover ? String(cover.alt || "Picture") : "—";
+      return cover ? String(cover.alt || w.picture) : "—";
     }
     case "file":
       return typeof value === "object" && value && "name" in value ? String(value.name) : "—";

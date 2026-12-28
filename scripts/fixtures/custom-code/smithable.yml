@@ -94,6 +94,7 @@ outgoing:
 timers:
   morning: { every: day, at: "06:30", run: countOrders }
 pages:
+  data: { data: all }
   overview:
     dashboard:
       open: { query: openOrders }

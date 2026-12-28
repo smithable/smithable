@@ -14,6 +14,7 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { MAIN } from "./SkipLink";
 import { useTextApp } from "./text-zone";
 import { type Person, personNow } from "./time-text";
 import { tx, w } from "./words";
@@ -93,7 +94,7 @@ const ACTIVE = {
 
 // Links and buttons on the sidebar's own colors, with 44 px targets.
 const sidebarItem =
-  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 export function AppShell({ children, ...shell }: ShellProps & { children: React.ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null);
@@ -145,7 +146,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         {...navigationMarker()}
         data-part="header"
         data-navigation={top ? navigation : "sidebar"}
-        className={`sticky top-0 z-30 flex h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
+        className={`sticky top-0 z-30 flex min-h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
       >
         {menu && (
           <button
@@ -162,7 +163,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           // One landmark around the name and the links, however they are laid out.
           <nav aria-label={w.mainMenu} data-kit="nav-top" className="contents">
             {centered && <TopLinks {...bare} half="start" />}
-            <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+            <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
               <AppName {...shell} />
             </p>
             <TopLinks
@@ -172,7 +173,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
             />
           </nav>
         ) : (
-          <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
+          <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} />
           </p>
         )}
@@ -198,14 +199,21 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         </div>
         <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
-      <main className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">{children}</main>
+      {/* The header grows with a long name: a whole screen's margin has the skip land at the page's top. */}
+      <main
+        id={MAIN}
+        tabIndex={-1}
+        className="min-w-0 flex-1 scroll-mt-[100dvh] px-5 py-6 lg:px-9 lg:py-8"
+      >
+        {children}
+      </main>
     </div>
   );
 }
 
 // A link in the bar across the top: the page's name, the open one marked under it.
 const topItem =
-  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
+  "flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors hover:bg-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-foreground";
 
 /**
  * The menu's pages in a row, for the bar across the top on a wide screen: all of them, or half
@@ -246,12 +254,16 @@ function TopLinks({
               tx(item.label)
             )}
             {(counts?.[String(item.to)] ?? 0) > 0 && (
-              <span
-                data-part="count"
-                className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
-              >
-                {counts?.[String(item.to)]}
-              </span>
+              <>
+                <span
+                  aria-hidden
+                  data-part="count"
+                  className="rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                >
+                  {counts?.[String(item.to)]}
+                </span>
+                <span className="sr-only">{w.countWaiting(counts?.[String(item.to)] ?? 0)}</span>
+              </>
             )}
           </Link>
         ))}
@@ -298,8 +310,8 @@ function AppName({
         height={24}
         className={`size-6 shrink-0 rounded-[4px] object-contain ${wrap ? "mt-1.5" : ""}`}
       />
-      {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
-      <span className={wrap ? "min-w-0" : "min-w-0 truncate"} title={wrap ? undefined : appName}>
+      {/* A long name wraps, in the sidebar and in the bar. */}
+      <span className="min-w-0">
         <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
           {appName}
         </span>
@@ -315,7 +327,7 @@ function AppName({
     <Link
       to={start}
       onClick={onNavigate}
-      className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+      className="rounded-sm underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
     >
       {name}
     </Link>
@@ -338,6 +350,7 @@ function Navigation({
   const routes = menus.flatMap((menu) => menu.items.map((item) => String(item.to)));
   const hasBelow = (to: string) =>
     routes.some((other) => other !== to && other.startsWith(to.endsWith("/") ? to : `${to}/`));
+  const groupId = useId();
   return (
     <>
       <nav
@@ -352,37 +365,50 @@ function Navigation({
             <div key={menu.name} className="flex flex-col gap-1">
               {menu.label && (
                 <p
+                  id={`${groupId}-${menu.name}`}
                   className="px-3 pb-1 text-xs font-semibold label-text"
                   {...textMarker(`menus.${menu.name}.label`)}
                 >
                   {tx(menu.label)}
                 </p>
               )}
-              {items.map((item) => (
-                <Link
-                  key={String(item.to)}
-                  to={item.to}
-                  onClick={onNavigate}
-                  className={sidebarItem}
-                  activeOptions={{ exact: hasBelow(String(item.to)) }}
-                  activeProps={{ className: ACTIVE[active ?? "filled"].side }}
-                >
-                  {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
-                  {import.meta.env.DEV && item.page ? (
-                    <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
-                  ) : (
-                    tx(item.label)
-                  )}
-                  {(counts?.[String(item.to)] ?? 0) > 0 && (
-                    <span
-                      data-part="count"
-                      className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+              <ul
+                aria-labelledby={menu.label ? `${groupId}-${menu.name}` : undefined}
+                className="flex flex-col gap-1"
+              >
+                {items.map((item) => (
+                  <li key={String(item.to)} className="flex flex-col">
+                    <Link
+                      to={item.to}
+                      onClick={onNavigate}
+                      className={sidebarItem}
+                      activeOptions={{ exact: hasBelow(String(item.to)) }}
+                      activeProps={{ className: ACTIVE[active ?? "filled"].side }}
                     >
-                      {counts?.[String(item.to)]}
-                    </span>
-                  )}
-                </Link>
-              ))}
+                      {item.icon && <item.icon aria-hidden className="size-5 shrink-0" />}
+                      {import.meta.env.DEV && item.page ? (
+                        <span {...menuItemMarker(item.page)}>{tx(item.label)}</span>
+                      ) : (
+                        tx(item.label)
+                      )}
+                      {(counts?.[String(item.to)] ?? 0) > 0 && (
+                        <>
+                          <span
+                            aria-hidden
+                            data-part="count"
+                            className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground"
+                          >
+                            {counts?.[String(item.to)]}
+                          </span>
+                          <span className="sr-only">
+                            {w.countWaiting(counts?.[String(item.to)] ?? 0)}
+                          </span>
+                        </>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
           );
         })}
@@ -402,9 +428,10 @@ function Navigation({
                   settings={settings}
                 />
               ) : (
-                <p className="truncate font-semibold" title={viewer.email}>
-                  {viewer.name}
-                </p>
+                <>
+                  <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                  <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
+                </>
               )}
               <p className="capitalize">{viewer.role}</p>
               <button
@@ -472,17 +499,17 @@ function YourName({
     <>
       <button
         type="button"
-        title={email}
         onClick={() => {
           setValue(name);
           setTime(personNow());
           setOpened(true);
           dialog.current?.showModal();
         }}
-        className="block min-h-6 max-w-full truncate rounded-sm text-left font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+        className="block min-h-6 max-w-full [overflow-wrap:anywhere] rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
       >
         {name.trim() || w.addYourName}
       </button>
+      <p className="[overflow-wrap:anywhere]">{email}</p>
       <dialog
         ref={dialog}
         aria-label={w.yourName}
@@ -580,7 +607,7 @@ export function Loading() {
     <div
       aria-busy="true"
       aria-label={w.loading}
-      className="max-w-3xl animate-pulse space-y-6"
+      className="max-w-3xl animate-pulse motion-reduce:animate-none space-y-6"
       role="status"
     >
       <div className="h-8 w-1/3 rounded-md bg-muted" />
@@ -614,7 +641,7 @@ export function ErrorNotice({
     <div data-kit={kind} className="max-w-xl">
       <h1
         data-part="title"
-        className="mb-6 break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+        className="mb-6 break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
       >
         {title}
       </h1>
@@ -630,7 +657,7 @@ export function BackTo({ to, title }: { to: LinkProps["to"]; title: string }) {
     <Link
       to={to}
       data-part="back"
-      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-sm lg:min-h-6 text-sm text-muted-foreground underline-offset-4 focus-visible:outline-hidden hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span aria-hidden>←</span>
       {tx(title)}
@@ -672,7 +699,7 @@ export function PageHeader({
       <div className="min-w-0">
         <h1
           data-part="title"
-          className="break-words text-[28px] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[32px] lg:leading-10"
+          className="break-words text-[1.75rem] leading-9 font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] lg:text-[2rem] lg:leading-10"
           {...(page ? textMarker(`pages.${page}.title`) : {})}
         >
           {tx(title)}

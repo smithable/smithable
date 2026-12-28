@@ -10,6 +10,8 @@ import type { AppUi } from "./model";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
+type TimerStep = { id: number; name: string; started: string };
+
 export interface ActivityLine {
   id: number;
   at: Date;
@@ -26,7 +28,8 @@ export interface ActivityLine {
   forget?: Forgotten;
   /** A mail or a call that was given up, for "Send again". */
   resend?: { mail: number } | { call: number };
-  /** An import of the viewer's own, less than a day old: "Undo the import" (A 238). */
+  resumeStep?: TimerStep;
+  /** An import the viewer can undo, less than a day old (A 238). */
   undo?: { model: string; id: number };
 }
 
@@ -52,6 +55,7 @@ export function ActivityLog({
   onFilter,
   onForget,
   onResend,
+  onResumeStep,
   onUndoImport,
 }: {
   lines: ActivityLine[];
@@ -68,6 +72,7 @@ export function ActivityLog({
   onFilter?: (next: ActivityFilters) => void;
   onForget?: (target: Forgotten) => Promise<unknown>;
   onResend?: (again: { mail: number } | { call: number }) => Promise<unknown>;
+  onResumeStep?: (step: TimerStep) => Promise<unknown>;
   /** Takes an import back; says what was undone (or why not). */
   onUndoImport?: (line: { model: string; id: number }) => Promise<string>;
 }) {
@@ -178,7 +183,7 @@ export function ActivityLog({
         <p className="text-muted-foreground">{w.nothingMatches}</p>
       ) : (
         <Card>
-          <ol className="divide-y divide-border">
+          <ol className="divide-y divide-divider">
             {lines.map((line) => (
               <li
                 key={line.id}
@@ -213,6 +218,18 @@ export function ActivityLog({
                     onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
                   >
                     {w.sendAgain}
+                  </Button>
+                )}
+                {line.resumeStep && onResumeStep && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="ml-auto h-7"
+                    onClick={() =>
+                      act(line.id, async () => line.resumeStep && onResumeStep(line.resumeStep))
+                    }
+                  >
+                    {w.resumeTimerStep}
                   </Button>
                 )}
                 {line.undo && onUndoImport && (

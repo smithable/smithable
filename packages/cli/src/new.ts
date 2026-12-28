@@ -100,6 +100,7 @@ import { sampleSpec } from "./new-site-samples.js";
 import { formAsAnswered } from "./new-visitor-form.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
+import { withBuildSetup } from "./project-mutation.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
@@ -110,6 +111,7 @@ import {
   projectSitePersonal,
   replaceSitePersonalText,
 } from "./site-personal.js";
+import { markBuild, recoverBuild } from "./stale-work.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -234,6 +236,8 @@ export async function create(
   io: Io,
   starter: string | undefined,
   options: GenerationBudget & {
+    /** When staging a replacement, read the current project. */
+    policyDir?: string;
     describe?: string;
     answers?: string;
     yes?: boolean;
@@ -330,13 +334,14 @@ export async function create(
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;
   }
+  const policyDir = options.policyDir ?? dir;
   const previewProviders =
     options.keepPreview &&
     options.describe &&
     !options.from &&
     !options.websiteInput &&
     !hostedLevel()
-      ? providersFor()
+      ? providersFor(process.env, policyDir)
       : undefined;
   const hasPreviewModel = (previewProviders?.length ?? 0) > 0;
   const cache = previewProviders
@@ -534,7 +539,9 @@ export async function create(
   let description = saved?.description ?? options.describe;
   const rawAvailable =
     description && !saved && !options.starterOnly
-      ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
+      ? withProgress(previewProviders ?? providersFor(process.env, policyDir), io, {
+          tell: options.onModelProgress,
+        })
       : [];
   const available = privacy
     ? websitePrivateProviders(
@@ -668,8 +675,12 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
-  if (lstatSync(join(dir, BUILDING), { throwIfNoEntry: false })) {
-    io.err(foundAside(join(dir, BUILDING)));
+  const previous = join(dir, BUILDING);
+  if (
+    lstatSync(previous, { throwIfNoEntry: false }) &&
+    !withBuildSetup(dir, () => recoverBuild(previous))
+  ) {
+    io.err(foundAside(previous));
     return 1;
   }
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
@@ -690,10 +701,10 @@ export async function create(
   if (description && !saved) {
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
-    const unsaid = options.starterOnly ? undefined : unsaidLocations();
+    const unsaid = options.starterOnly ? undefined : unsaidLocations(process.env, policyDir);
     const unchanged = options.starterOnly
       ? `${options.starterOnly}, so this is the ${name} starter unchanged, not an app made from your description.`
-      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model (docs.smithable.ai/ai.html).${unsaid ? ` ${unsaid}` : ""}`;
+      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model that fits ai.policy and SMITHABLE_AI_POLICY (docs.smithable.ai/ai.html).${unsaid ? ` ${unsaid}` : ""}`;
     io.out(starterOnly ? `${unchanged}\n` : `Starting from the ${name} starter.\n`);
     // What a public starter means, said before the draft; without one, what was done is said with
     // the assumptions below.
@@ -750,7 +761,7 @@ export async function create(
     if (outcome.usage.length || outcome.kind !== "failed") io.out(`${usageLine(outcome.usage)}\n`);
     if (budgetFailed()) return 1;
     if (outcome.kind === "failed") {
-      const next = nextModelHint(providers);
+      const next = nextModelHint(providers, process.env, policyDir);
       io.err(
         `${outcome.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
       );
@@ -1333,11 +1344,21 @@ export async function buildAside(
 ): Promise<number> {
   const at = join(dir, BUILDING);
   mkdirSync(dir, { recursive: true });
-  if (lstatSync(at, { throwIfNoEntry: false })) {
-    err(foundAside(at));
-    return 1;
-  }
-  mkdirSync(at);
+  const ready = withBuildSetup(dir, () => {
+    if (!recoverBuild(at)) {
+      err(foundAside(at));
+      return false;
+    }
+    mkdirSync(at);
+    try {
+      markBuild(at);
+    } catch (error) {
+      rmSync(at, { recursive: true, force: true });
+      throw error;
+    }
+    return true;
+  });
+  if (!ready) return 1;
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
@@ -1393,7 +1414,7 @@ export async function buildAside(
             filter: (path) => copyable(path),
           });
       }
-      for (const path of entriesIn(at, "", PREPARED))
+      for (const path of entriesIn(at, "", [...PREPARED, BUILDING]))
         copied.set(path, { copy: stamp(join(at, path)), was: stamp(join(dir, path)) });
       code = await run(at);
     } catch (error) {
@@ -1465,7 +1486,7 @@ function moveIn(
   const walk = (at: string) => {
     for (const name of readdirSync(join(from, at))) {
       const path = at ? `${at}/${name}` : name;
-      if (path === MOVING) continue;
+      if (path === MOVING || path === BUILDING) continue;
       const [source, target] = [join(from, path), join(to, path)];
       if (!inside(path)) {
         changed(path);
@@ -1658,7 +1679,12 @@ async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) 
  * a program (--json) or a person. A model that fails or is missing means no questions, so a
  * caller never has to tell a failure from a description that says enough.
  */
-export async function clarify(io: Io, description: string, json: boolean): Promise<number> {
+export async function clarify(
+  io: Io,
+  description: string,
+  json: boolean,
+  dir: string,
+): Promise<number> {
   // A starter's own description asks nothing; a small edit of it only our own question. Neither
   // needs a model.
   const known = knownStart(description);
@@ -1667,7 +1693,7 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
     : await clarifyProject({
         description,
         starters: starterSummaries(),
-        providers: providersFor(),
+        providers: providersFor(process.env, dir),
         askIn: askIn(description),
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.
@@ -1781,7 +1807,8 @@ export function describedStarter(description: string): string {
 export async function openQuestions(
   description: string,
   /** Where a local model's call is, while it reads the description (T2913). */
-  tell?: (progress?: ModelProgress) => void,
+  tell: ((progress?: ModelProgress) => void) | undefined,
+  dir: string,
 ): Promise<{
   starter?: string;
   /** The starter before the description's reading weighed it: what the answers go by (T4980). */
@@ -1821,7 +1848,11 @@ export async function openQuestions(
   const answer = await clarifyProject({
     description,
     starters: starterSummaries(),
-    providers: withProgress(providersFor(), { out: () => {}, err: () => {} }, { tell }),
+    providers: withProgress(
+      providersFor(process.env, dir),
+      { out: () => {}, err: () => {} },
+      { tell },
+    ),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;

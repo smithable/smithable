@@ -95,7 +95,7 @@ const picks = (value: string | undefined) => new Set((value ?? "").split(",").fi
 /** The row's height: a finger's on a phone, at most 40 px with a mouse. */
 const HEIGHT = "h-11 md:h-[min(var(--control-height),2.5rem)] pointer-coarse:h-11";
 const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 const ROUND = cn(
   "group relative inline-flex aspect-square shrink-0 cursor-pointer items-center justify-center rounded-full border border-input bg-card hover:bg-hover",
   HEIGHT,
@@ -205,7 +205,7 @@ export function Filters({
   });
   const counted = count !== undefined && noun ? w.nOf(count, tx(noun[0]), tx(noun[1])) : undefined;
   const group = (list: FilterUi[]) => (
-    <div className="divide-y">
+    <div className="divide-y divide-divider">
       {list.map((f) => (
         <div key={f.name} className="py-4 first:pt-0 last:pb-0">
           <Field {...field(f)} grouped />
@@ -323,11 +323,40 @@ export function Filters({
 
 /** What an icon does, in words, under it: on hover and when the keyboard reaches it. */
 function Tip({ children, end = false }: { children: React.ReactNode; end?: boolean }) {
+  const tip = useRef<HTMLSpanElement>(null);
+  // Escape closes the one that shows (its icon has the pointer or the keyboard), no other; leaving
+  // the icon, with both the pointer and the keyboard, lets it show again.
+  useEffect(() => {
+    const icon = tip.current?.parentElement;
+    if (!icon) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && icon.matches(":hover, :focus-within"))
+        tip.current?.setAttribute("data-closed", "");
+    };
+    const open = () => tip.current?.removeAttribute("data-closed");
+    const left = () => {
+      if (!icon.matches(":focus-visible, :has(:focus-visible)")) open();
+    };
+    const blurred = (event: Event) => {
+      const next = (event as FocusEvent).relatedTarget as Node | null;
+      if (!icon.contains(next) && !icon.matches(":hover")) open();
+    };
+    document.addEventListener("keydown", close);
+    icon.addEventListener("pointerleave", left);
+    icon.addEventListener("focusout", blurred);
+    return () => {
+      document.removeEventListener("keydown", close);
+      icon.removeEventListener("pointerleave", left);
+      icon.removeEventListener("focusout", blurred);
+    };
+  }, []);
   return (
     <span
+      ref={tip}
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
+        // The pointer may move onto it: the strip before it bridges the gap under the icon.
+        "data-closed:hidden! before:absolute before:inset-x-0 before:-top-1.5 before:h-1.5 absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
         end && "right-0",
       )}
     >
@@ -579,7 +608,7 @@ function Own({ alone, ...field }: FieldProps & { alone: boolean }) {
 }
 
 const CHIP =
-  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm pointer-coarse:min-h-11";
+  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-input px-3 py-1 text-sm pointer-coarse:min-h-11";
 const CHOSEN = "border-primary bg-primary text-primary-foreground";
 
 /** One of a few, as chips: arrow keys move between them, as between any radio buttons. */
@@ -600,6 +629,7 @@ function OneOf({
       {options.map((o) => (
         <label
           key={o.value}
+          data-on={o.value === value || undefined}
           className={cn(
             CHIP,
             "relative has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background",
@@ -611,7 +641,7 @@ function OneOf({
             name={name}
             checked={o.value === value}
             onChange={() => onChange(o.value)}
-            className="absolute inset-0 cursor-pointer appearance-none rounded-full outline-none"
+            className="absolute inset-0 cursor-pointer appearance-none rounded-full focus-visible:outline-hidden"
           />
           {o.label}
         </label>
@@ -670,7 +700,7 @@ function Field({ grouped = false, ...field }: FieldProps & { grouped?: boolean }
     const lost = !!value && !known;
     return (
       <div className="flex flex-col gap-1">
-        <Label htmlFor={id} className={cn(!grouped && "sr-only")}>
+        <Label htmlFor={id} className={cn(!grouped && "sr-only w-px")}>
           {filter.label}
         </Label>
         <Combobox
@@ -924,7 +954,7 @@ export function SavedTabs({
       aria-pressed={active}
       onClick={() => onChange(value)}
       className={cn(
-        "min-h-11 cursor-pointer rounded-md px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "min-h-11 cursor-pointer rounded-md px-4 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         active
           ? "bg-background text-foreground shadow-sm"
           : "text-muted-foreground hover:text-foreground",

@@ -1470,6 +1470,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           },
           {
             "kind": "records",
+            "limit": 6,
+            "model": "Session",
+            "name": "coming",
+          },
+          {
+            "kind": "records",
             "model": "ClassType",
             "name": "classes",
           },
@@ -1618,6 +1624,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "hero",
           "name": "hero",
           "secondButton": "blog",
+        },
+        {
+          "kind": "records",
+          "limit": 6,
+          "model": "Session",
+          "name": "coming",
         },
         {
           "kind": "records",
@@ -4197,6 +4209,13 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": {
+            "status": [
+              "sent",
+              "paid",
+              "overdue",
+            ],
+          },
           "name": "lines",
           "required": false,
           "type": {

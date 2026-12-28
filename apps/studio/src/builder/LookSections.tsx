@@ -108,11 +108,12 @@ export function SectionAppearance({
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
           if (values === "unit")
-            return ux.looks?.[section.name]?.layout !== "ledger" ? null : (
+            return !["ledger", "dates"].includes(ux.looks?.[section.name]?.layout ?? "") ? null : (
               <FigureChoice
                 key={`${section.name}.${key}`}
                 section={humanize(section.name)}
-                figure={ux.looks[section.name]?.figure}
+                dates={ux.looks?.[section.name]?.layout === "dates"}
+                figure={ux.looks?.[section.name]?.figure}
                 set={set}
               />
             );
@@ -288,13 +289,16 @@ export function figureTyped(state: FigureState, figure: Stored, text: string): S
   return { state: { sent: { figure: written(value) } }, send: value };
 }
 
-/** A ledger row's figure: the number, the number with a unit (then typed), or none. */
+/** A ledger row's or a dated card's figure: the number, the number with a unit (then typed), or none. */
 export function FigureChoice({
   section,
+  dates = false,
   figure,
   set,
 }: {
   section: string;
+  /** Dates show a number only with its unit: without one, money alone. */
+  dates?: boolean;
   figure: string | false | undefined;
   set: (value: string) => unknown;
 }) {
@@ -329,7 +333,7 @@ export function FigureChoice({
           aria-label={label}
           value={choice}
           options={[
-            ["number", "Show the number"],
+            ["number", dates ? "Show money only" : "Show the number"],
             ["unit", "Show it with a unit"],
             ["none", "Leave it out"],
           ]}
