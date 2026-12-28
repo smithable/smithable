@@ -505,3 +505,75 @@ test("a name is the same in capitals, as it is to SQLite", () => {
   );
   expect(without(run(db, [change]))).toEqual([["~cases.due", 1]]);
 });
+
+test("records are told apart by an id that is unique, key or not", () => {
+  const db = app("text", ["8", null]);
+  const own = [
+    `CREATE TABLE other (id integer UNIQUE NOT NULL, due text, ${TIMES})`,
+    "INSERT INTO other SELECT * FROM cases",
+    "DROP TABLE cases",
+    "ALTER TABLE other RENAME TO cases",
+    "UPDATE cases SET due = CASE id WHEN 2 THEN '9' END",
+  ];
+  expect(without(run(db, [own]))).toEqual([["cases.due", 1]]);
+});
+
+test("a yes to a column of records without an id is for all of what they hold", () => {
+  const mark = (first: string | null, second: string | null) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE tags (name text, colour text)");
+    const add = db.prepare("INSERT INTO tags VALUES (?, ?)");
+    add.run("a", first);
+    add.run("b", second);
+    const drop = [["ALTER TABLE tags DROP COLUMN colour"]];
+    return run(db, drop, columns("tags.name", "tags.colour"), ["tags.colour"]);
+  };
+  const [asked, moved] = [mark("red", null), mark(null, "red")];
+  expect(without(asked)).toEqual([["tags.colour", 1]]);
+  expect(without(moved)).toEqual([["tags.colour", 1]]);
+  expect(moved[0]?.mark).not.toBe(asked[0]?.mark);
+});
+
+test("a value an earlier migration of the same start cleared is missing for a field then required", () => {
+  const both = (values: Value[]) =>
+    run(app("text", values), [
+      migration(field("string"), field("int"), "integer"),
+      migration(field("int"), field("money", true), "integer"),
+    ]);
+  expect(() => both(["8", "many"])).toThrow(
+    "This version needs a value in cases.due that 1 record does not have",
+  );
+  // One that never had a value is asked for in its form, as ever.
+  expect(both(["8", null])).toEqual([]);
+});
+
+test("a decimal beyond what an amount can hold is no value, never the largest number there is", () => {
+  const db = app("real", [1e20, 8.5]);
+  const change = migration(field("decimal"), field("money"), "integer");
+  expect(without(run(db, [change]))).toEqual([["~cases.due", 1]]);
+  expect(due(db)).toEqual([null, 850]);
+});
+
+test("what a migration put in itself, and the next one converts, was nobody's", () => {
+  const own = [
+    "INSERT INTO cases (id, due) VALUES (10, 'many')",
+    "UPDATE cases SET due = 'some' WHERE id = 2",
+  ];
+  const change = migration(field("string"), field("int"), "integer");
+  expect(run(app("text", ["8", null]), [own, change])).toEqual([]);
+});
+
+test("a whole number is the same in a column of either kind of number", () => {
+  const change = migration(field("int"), field("int"), "integer").filter(
+    (line) => !line.startsWith("-- Changes"),
+  );
+  expect(run(app("real", [8, 0]), [change])).toEqual([]);
+});
+
+test("a name with a letter that only we hold for the same in capitals is still asked about", () => {
+  const db = app("text", ["8"]);
+  db.exec('ALTER TABLE cases ADD "Årspris" integer; UPDATE cases SET "Årspris" = 5');
+  const drop = [['ALTER TABLE cases DROP COLUMN "Årspris"']];
+  const names = columns("cases.due", "cases.Årspris");
+  expect(without(run(db, drop, names, ["cases.Årspris"]))).toEqual([["cases.Årspris", 1]]);
+});

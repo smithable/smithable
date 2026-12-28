@@ -38,11 +38,15 @@ interface Check {
   /** Those a required field has no value for. */
   without?: string;
 }
+/** A value as text: a whole number reads 8 in a column of either kind of number. */
+function asText(value: string) {
+  return `CASE WHEN typeof(${value}) = 'real' AND ${value} = CAST(${value} AS INTEGER) THEN CAST(CAST(${value} AS INTEGER) AS TEXT) ELSE CAST(${value} AS TEXT) END`;
+}
 // A migration says it for each column whose values it makes into others. What another one does to
 // the same column, with nothing said, takes every value that is not as it was.
 const SAID = /^-- Changes (\{.*\})$/gm;
 const ANY: Check = {
-  lost: `trim("was") <> '' AND CAST("now" AS TEXT) IS NOT CAST("was" AS TEXT)`,
+  lost: `trim("was") <> '' AND ${asText('"now"')} IS NOT ${asText('"was"')}`,
 };
 const saidBy = (statements: string[]) =>
   new Map(
@@ -60,16 +64,23 @@ type Reads = Pick<Database.Database, "prepare">;
 type Row = Record<string, string | number | null>;
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+// Only plain letters are the same to SQLite in capitals: Å is not å.
 const columnsOf = (db: Reads, table: string) =>
   (
     db.prepare("SELECT name FROM pragma_table_info(?, 'main')").all(table) as { name: string }[]
-  ).map(({ name }) => name.toLowerCase());
+  ).map(({ name }) => name.replace(/[A-Z]/g, (c) => c.toLowerCase()));
 const count = (db: Reads, table: string, where = "") =>
   (db.prepare(`SELECT count(*) AS n FROM main.${quoted(table)}${where}`).get() as { n: number }).n;
-/** Whether an id of its own, one that is read as it is, finds each record: the table's key. */
+/** Whether an id of its own, one that is read as it is, finds each record: the table's key, or unique in it. */
 function apart(db: Reads, table: string) {
-  const keys = db.prepare("SELECT name FROM pragma_table_info(?, 'main') WHERE pk > 0").all(table);
-  if (keys.length !== 1 || (keys[0] as { name: string }).name !== "id") return false;
+  const own = db
+    .prepare(
+      `SELECT 1 WHERE (SELECT group_concat(lower(name)) FROM pragma_table_info(?1, 'main') WHERE pk > 0) = 'id'
+      OR EXISTS (SELECT 1 FROM pragma_index_list(?1, 'main') l WHERE l."unique" AND NOT l.partial
+        AND (SELECT group_concat(lower(name)) FROM pragma_index_info(l.name, 'main')) = 'id')`,
+    )
+    .get(table);
+  if (!own) return false;
   const most = Number.MAX_SAFE_INTEGER;
   const odd = ` WHERE id IS NULL OR (typeof(id) = 'integer' AND id NOT BETWEEN -${most} AND ${most})`;
   return count(db, table, odd) === 0;
@@ -122,12 +133,14 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
         const both = `WITH "__both" AS (SELECT k.id AS id, k.was AS "was", t.${quoted(column)} AS "now", t.id IS NULL AS away FROM ${was} k LEFT JOIN main.${quoted(table)} t ON t.id = k.id)`;
         let without = 0;
         try {
+          // Those too whose value an earlier one of this start's migrations has cleared.
           if (check.without)
             ({ n: without } = db
               .prepare(
-                `${both} SELECT count(*) AS n FROM "__both" WHERE NOT away AND (${check.without})`,
+                `${both} SELECT (SELECT count(*) FROM "__both" WHERE NOT away AND (${check.without}))
+                + (SELECT count(*) FROM main.${quoted(table)} WHERE id IN (SELECT id FROM temp."__lost" WHERE name = ?) AND id NOT IN (SELECT id FROM ${was})) AS n`,
               )
-              .get() as { n: number });
+              .get(saved) as { n: number });
           // One that is away may come back with another value, or none.
           db.prepare(
             `${both} INSERT INTO temp."__lost" SELECT ?, id FROM "__both" WHERE CASE WHEN away THEN trim("was") <> '' ELSE (${check.lost}) END`,
@@ -164,7 +177,9 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       const all = columnsOf(was, table);
       // With the time a record was put in the trash goes that it is there, so the record itself.
       const columns =
-        column && column !== "deleted_at" ? all.filter((c) => c === "id" || c === column) : all;
+        column && column !== "deleted_at" && apart(was, table)
+          ? all.filter((c) => c === "id" || c === column)
+          : all;
       if (!columns.includes(column ?? columns[0] ?? "")) return;
       const where = column ? ` WHERE ${some(column)}` : "";
       for (const row of rows(was, what(table, columns) + where)) deletes.add(name, row);
@@ -198,7 +213,7 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
         // Its trash goes, and is asked about as that.
         const trash = out.has(`${saved}.deleted_at`) ? some("deleted_at") : "0";
         const text = (values: string[]) =>
-          values.map((v, i) => `, CAST(nullif(${v}, '') AS TEXT) AS c${i}`).join("");
+          values.map((v, i) => `, ${asText(`nullif(${v}, '')`)} AS c${i}`).join("");
         const left = db.prepare(
           `SELECT id${text(columns.map((c) => c.left))} FROM main.${quoted(table)} WHERE id = ?`,
         );
@@ -225,18 +240,35 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
         }
       } else {
         // Where no id tells the records apart there are only the totals, and the mark is of all that is there.
-        const fewer = (name: string, n: number) => {
-          if (n <= 0) return;
-          deletes.add(name, n, n);
-          for (const row of rows(was, what(from, had))) deletes.add(name, row, 0);
-        };
-        fewer(saved, count(was, from) - count(db, table));
-        for (const { key, column, left } of columns)
-          fewer(
-            key,
-            count(was, from, ` WHERE ${some(column)}`) -
-              count(db, table, ` WHERE nullif(${left}, '') IS NOT NULL`),
+        const totals = (reads: Reads, name: string, values: string[]) =>
+          Object.values(
+            reads
+              .prepare(
+                `SELECT count(*) AS n${values.map((v, i) => `, count(nullif(${v}, '')) AS c${i}`).join("")} FROM main.${quoted(name)}`,
+              )
+              .get() as Record<string, number>,
           );
+        const before = totals(
+          was,
+          from,
+          columns.map((c) => quoted(c.column)),
+        );
+        const after = totals(
+          db,
+          table,
+          columns.map((c) => c.left),
+        );
+        let all: string | undefined;
+        for (const [i, name] of [saved, ...columns.map((c) => c.key)].entries()) {
+          const n = (before[i] ?? 0) - (after[i] ?? 0);
+          if (n <= 0) continue;
+          if (all === undefined) {
+            const mark = createHash("sha256");
+            for (const row of rows(was, what(from, had))) mark.update(`${JSON.stringify(row)}\n`);
+            all = mark.digest("hex");
+          }
+          deletes.add(name, [n, all], n);
+        }
       }
     }
 
@@ -247,9 +279,12 @@ export function changedValues(db: Pick<Database.Database, "exec" | "prepare">, s
       // What goes with its column, its table or its record is said there.
       if (out.has(saved) || out.has(plain(table))) continue;
       const lost = `SELECT DISTINCT id FROM temp."__lost" WHERE name = ? AND id IN (SELECT id FROM main.${quoted(shown(nowOf.get(plain(table)) ?? plain(table)))}) ORDER BY id`;
-      const value = was.prepare(`${what(table, ["id", column])} WHERE id = ?`);
-      for (const { id = null } of db.prepare(lost).iterate(saved) as IterableIterator<Row>)
-        changes.add(saved, value.get(id));
+      const value = was.prepare(`${what(table, ["id", column])} WHERE id = ? AND ${some(column)}`);
+      for (const { id = null } of db.prepare(lost).iterate(saved) as IterableIterator<Row>) {
+        // A value that one of the migrations itself put in was nobody's.
+        const had = value.get(id);
+        if (had) changes.add(saved, had);
+      }
     }
     db.exec(`DROP TABLE temp."__lost"`);
     const order = [...out, ...names.values()];

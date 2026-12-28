@@ -176,6 +176,17 @@ test.each([
   },
 );
 
+test("what a field was is read however its module is laid out", async () => {
+  const row = (name: string, kind: string, rest = "") =>
+    `{ name: '${name}', label: 'It\\'s { ${name}', kind: '${kind}', required: false${rest} }`;
+  const inside = `, columns: [${row("place", "string")}]`;
+  const text = `export const faultUi = { fields: [${row("title", "string", inside)}, ${row("place", "int")}] };\n`;
+  const dir = project(SPEC.replace("place: string", "place: money"));
+  generated(dir, text);
+  const { ir } = loadSpec(dir, captureIo());
+  expect(handEdits(dir, ir as NonNullable<typeof ir>)).toContain("Fault.place was int");
+});
+
 test("a type whose values stay as they are stored may be changed by hand", async () => {
   for (const [from, to, computed] of [
     ["string", "text"],
