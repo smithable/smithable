@@ -95,7 +95,7 @@ describe("an amount to the cent", () => {
     ["just above the half", 72499.2751, 72499.28],
     // The limit: a number holds fifteen digits, and this one differs from the half in the sixteenth.
     ["the ninth decimal at a million is not seen", 1000000.005 - 0.000000001, 1000000.01],
-    // The same at a hundred billion, where one decimal of a cent is left.
+    // The same at a hundred billion: with the cents counted as wholes, one decimal is left.
     ["just under half a cent at a hundred billion", 100000000000.0049, 100000000000.01],
   ])("%s", (_, value, expected) => {
     const cents = Math.round(expected * 100);
