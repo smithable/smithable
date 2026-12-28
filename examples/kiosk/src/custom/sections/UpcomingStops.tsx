@@ -100,6 +100,7 @@ function StopCard({ stop }: { stop: Stops[number] }) {
 export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) {
   const [stops, setStops] = useState<Stops>();
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -123,7 +124,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
       active = false;
       clearTimeout(refresh);
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <Section id={name} texts={texts} title={title} text={text}>
@@ -135,13 +136,27 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
             ))}
           </ol>
         ) : (
-          <p className="text-muted-foreground">
-            {failed
-              ? "Stops could not load. Please try again."
-              : stops
-                ? "No stop planned."
-                : "Loading stops…"}
-          </p>
+          <div className="flex items-center gap-3">
+            <p className="text-muted-foreground">
+              {failed
+                ? "The stops could not be loaded."
+                : stops
+                  ? "No stop planned."
+                  : "Loading stops…"}
+            </p>
+            {failed && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((current) => current + 1);
+                }}
+              >
+                Try again
+              </button>
+            )}
+          </div>
         )}
       </div>
       <AppLink
