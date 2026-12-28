@@ -23,7 +23,6 @@ import {
   waking,
 } from "./api";
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
-import { askedId, readAsked } from "./asked";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
@@ -137,6 +136,7 @@ import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
+import { useAsked } from "./use-asked";
 import { useIdeas } from "./useIdeas";
 import { VersionHistory } from "./VersionHistory";
 import { type PresentedDiagnostic, ValidationNotice } from "./validation-notice";
@@ -298,21 +298,16 @@ export function App() {
   }, []);
   // A request offered by the hosting service, ?ask=<id> (asked.ts): read once, then gone from the
   // address. It waits here for Smith's box; with words of the person's own there, it is only shown.
-  const [asked, setAsked] = useState<string>();
-  const [askedLine, setAskedLine] = useState<string>();
+  const identity = project?.lookProject ?? (project ? onboardingProject(project) : "");
+  const offered = useAsked(project?.described, undefined, identity);
+  const { asked, open: openAsked } = offered;
   useEffect(() => {
-    const id = askedId(window.location.search);
     const url = new URL(window.location.href);
     if (!url.searchParams.has("ask")) return;
+    openAsked(url.search);
     url.searchParams.delete("ask");
     window.history.replaceState(null, "", url);
-    if (id) void readAsked(id).then(setAsked);
-  }, []);
-  // The description a starter came instead of goes back into the box, unsent, to try again.
-  const described = project?.described;
-  useEffect(() => {
-    if (described) setAsked(described);
-  }, [described]);
+  }, [openAsked]);
   // Leave feedback (A 242): open with what was said to Smith, if anything; this session's changes.
   const [feedback, setFeedback] = useState<string>();
   const [sessionStart] = useState(() => new Date().toISOString());
@@ -1500,7 +1495,6 @@ export function App() {
     welcome.visible,
     (heard) => speechInput.current?.interim(heard),
   );
-  const identity = project?.lookProject ?? projectKey;
   const previousProject = useRef<{
     identity: string;
     app: string | undefined;
@@ -1534,6 +1528,7 @@ export function App() {
       if (welcomeInMaking && welcomeInMaking.since === previous.makingSince)
         setWelcomeInMaking({ ...welcomeInMaking, ready: welcomeKey });
       arrivingBuild.current = undefined;
+      offered.follow();
       const text =
         sharedDraft.current?.key === draftFrom ? sharedDraft.current.text : readAskDraft(draftFrom);
       sharedDraft.current = {
@@ -1550,6 +1545,7 @@ export function App() {
         keepSmithAsks({ ...smithAsks, app });
       return;
     }
+    if (previous.identity !== identity) offered.leave();
     if (previous.identity === identity && Boolean(previous.makingSince) === making) return;
     arrivingBuild.current = undefined;
     audio.stopSpeaking();
@@ -1965,10 +1961,8 @@ export function App() {
         speechInput={speechInput}
         speechPaused={speechPaused}
         asked={asked}
-        onAsked={(put) => {
-          if (!put) setAskedLine(asked);
-          setAsked(undefined);
-        }}
+        onAsked={offered.taken}
+        onTyped={offered.pass}
         introduced={welcome.lookFirst}
         sharedDraft={sharedDraft}
         draftKey={draftKey}
@@ -2421,10 +2415,10 @@ export function App() {
               {manual === "code" ? (fixLine.code ?? fixLine.text) : fixLine.text}
             </p>
           )}
-          {askedLine && (
+          {offered.line && (
             <p role="status" className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs">
-              Your own words are in Smith's box, so this was not put there: “{askedLine}”{" "}
-              <button type="button" className="underline" onClick={() => setAskedLine(undefined)}>
+              Your own words are in Smith's box, so this was not put there: “{offered.line}”{" "}
+              <button type="button" className="underline" onClick={offered.closeLine}>
                 Close
               </button>
             </p>
@@ -2628,6 +2622,7 @@ export function App() {
                 onWhichAi={setWhichAiOpen}
                 sharedDraft={sharedDraft}
                 draftKey={draftKey}
+                onTyped={offered.pass}
               />
             </main>
           ) : (
