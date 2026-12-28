@@ -9,7 +9,8 @@ import { afterEach, expect, test, vi } from "vitest";
 const kit = new URL("../../../packages/adapter-tanstack/templates/src/kit/", import.meta.url);
 const source = (name: string) => readFileSync(new URL(name, kit), "utf8");
 
-const provider = source("sms.server.ts").match(/^export function smsProvider[\s\S]*?^}/m)?.[0] ?? "";
+const provider =
+  source("sms.server.ts").match(/^export function smsProvider[\s\S]*?^}/m)?.[0] ?? "";
 const smsProvider = new Function(
   `${stripTypeScriptTypes(provider.replace("export ", ""))}; return smsProvider;`,
 )() as () => string | null;
