@@ -20,6 +20,13 @@ function page(dialogs: unknown[] = []) {
   return region;
 }
 
+/** An open dialog: the region appended to it is the one found in it. */
+const dialog = (added: Region[]) => ({
+  querySelector: () => added[0] ?? null,
+  append: (made: Region) => added.push(made),
+  addEventListener() {},
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -37,24 +44,25 @@ test("the region is emptied and then filled, so the same words twice are told tw
 test("under an open dialog the words go into the dialog", () => {
   vi.useFakeTimers();
   const added: Region[] = [];
-  const region = page([{ querySelector: () => null, append: (made: Region) => added.push(made) }]);
+  const region = page([dialog(added)]);
   announce("Sent");
   vi.runAllTimers();
   expect([added.map((r) => r.textContent), region.textContent]).toEqual([["Sent"], "before"]);
 });
 
-test("words that waited for a dialog closed meanwhile are told on the page", () => {
+test("words go where the reader is when they are told: a dialog closed or opened meanwhile", () => {
   vi.useFakeTimers();
-  const added: (Region & { isConnected?: boolean })[] = [];
-  const dialogs: unknown[] = [
-    { querySelector: () => null, append: (made: Region) => added.push(made) },
-  ];
+  const added: Region[] = [];
+  const dialogs: unknown[] = [dialog(added)];
   const region = page(dialogs);
   announce("Saved");
   dialogs.length = 0;
-  Object.assign(added[0] as object, { isConnected: false });
   vi.runAllTimers();
   expect(region.textContent).toBe("Saved");
+  announce("Sent");
+  dialogs.push(dialog(added));
+  vi.runAllTimers();
+  expect(added[0]?.textContent).toBe("Sent");
 });
 
 test("texts told close together are told together, none over another", () => {

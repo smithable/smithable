@@ -6,38 +6,55 @@
 /** The page's region, by its id. */
 export const ANNOUNCER = "announcer";
 
-// What waits for each region, told in one go.
-const waiting = new WeakMap<Element, string[]>();
+// What waits to be told, in one go.
+let waiting: string[] | undefined;
+
+/** Where a reader listens now: in the open dialog that holds the keyboard (else the last one, else the page). */
+function heard(): Element | null {
+  const dialog =
+    document.activeElement?.closest?.("dialog[open]") ??
+    [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (!dialog) return document.getElementById(ANNOUNCER);
+  let region = dialog.querySelector(":scope > [data-part=announce]");
+  if (!region) {
+    const made = document.createElement("div");
+    made.setAttribute("role", "status");
+    made.setAttribute("data-part", "announce");
+    made.className = "sr-only";
+    // Opened again, a dialog must not tell what it told last time.
+    dialog.addEventListener("close", () => {
+      made.textContent = "";
+    });
+    dialog.append(made);
+    region = made;
+  }
+  return region;
+}
+
+/** Fills the region a moment after it was emptied, in the dialog or on the page a reader is in by then. */
+function deliver(emptied: Element, texts: string[]) {
+  setTimeout(() => {
+    const region = heard();
+    if (region && region !== emptied) {
+      region.textContent = "";
+      return deliver(region, texts);
+    }
+    waiting = undefined;
+    if (region) region.textContent = texts.join(". ");
+  }, 100);
+}
 
 export function announce(text: string) {
   // Nothing to tell on the server.
   if (typeof document === "undefined" || !document.querySelectorAll) return;
-  const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
-  let region = dialog ? dialog.querySelector(":scope > [data-part=announce]") : null;
-  if (dialog && !region) {
-    region = document.createElement("div");
-    region.setAttribute("role", "status");
-    region.setAttribute("data-part", "announce");
-    region.className = "sr-only";
-    dialog.append(region);
-  }
-  region ??= document.getElementById(ANNOUNCER);
-  if (!region) return;
-  const held = waiting.get(region);
-  if (held) {
-    if (!held.includes(text)) held.push(text);
+  if (waiting) {
+    if (!waiting.includes(text)) waiting.push(text);
     return;
   }
+  const region = heard();
+  if (!region) return;
   // Emptied first, and filled a moment later: the same words twice are told twice.
   region.textContent = "";
-  const at = region;
-  const texts = [text];
-  waiting.set(at, texts);
-  setTimeout(() => {
-    waiting.delete(at);
-    // A dialog closed meanwhile takes its region with it: told again where the page now is.
-    if (at.isConnected === false || at.closest?.("dialog:not([open])"))
-      return texts.forEach(announce);
-    at.textContent = texts.join(". ");
-  }, 100);
+  waiting = [text];
+  deliver(region, waiting);
 }
