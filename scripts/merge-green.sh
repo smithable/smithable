@@ -23,7 +23,7 @@
 # "Merged main: generated files refreshed" and pushes plainly (no session force-pushes; a rebase
 # that finished left REBASE_HEAD behind and was taken for unfinished, #1369 on 2026-11-24), then
 # waits for the new head's checks like any other; CI's units catch a stale snapshot. Any other
-# conflict is refused: merge main into it by hand.
+# conflict is refused: merge main into it by hand. A refreshed split snapshot requires a new read.
 # The lock ~/repos/.merge-lock (or $MERGE_LOCK), shared with every session and smithable-cloud's
 # merge-green, is held only while this script changes something: the plain documents' scan and
 # merge, the merge of a change of the dependencies, the merge of main for generated files and its
@@ -341,6 +341,8 @@ merge_generated() {
           # One that a side does not have fails below, as a generated file does.
           mapfile -t sides < <(git rev-parse -q --verify ":1:$f"; git rev-parse -q --verify ":2:$f"; git rev-parse -q --verify ":3:$f")
           sizes=$f; tests+=("$f") ;;
+        packages/adapter-tanstack/src/__snapshots__/generated/*.snap)
+          split_snapshot_merge=1; tests+=("packages/adapter-tanstack/src/generate.test.ts") ;;
         */__snapshots__/*.snap) tests+=("$(dirname "$(dirname "$f")")/$(basename "$f" .snap)") ;;
         *) git reset -q --hard "$start"; echo "#$pr: a conflict beyond the generated files: $f"; return 1 ;;
       esac
@@ -356,12 +358,19 @@ merge_generated() {
     { node "$(dirname "$0")/kit-size-merge.mjs" "$sizes" "${sides[@]}" && git add -- "$sizes"; } ||
       { git reset -q --hard "$start"; echo "#$pr: the kit's size numbers could not be merged."; return 1; }
   fi
-  for t in $(printf '%s\n' ${tests[@]+"${tests[@]}"} | sort -u); do
-    # -u goes last: before a name it takes the name as its value, and every file runs.
-    pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
-  done
-  mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
-  [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
+  if [ ${#tests[@]} -gt 0 ]; then
+    mapfile -t tests < <(printf '%s\n' "${tests[@]}" | sort -u)
+    for t in "${tests[@]}"; do
+      # -u goes last: before a name it takes the name as its value, and every file runs.
+      pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
+    done
+  fi
+  local generated=(':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/**/*.snap')
+  mapfile -d '' -t files < <(
+    git diff --name-only -z -- "${generated[@]}"
+    git ls-files --others --exclude-standard -z -- "${generated[@]}"
+  )
+  [ ${#files[@]} -eq 0 ] || git add -A -- "${files[@]}" ||
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
   # Signed as the branch's own last commit that is no merge (a plain merge names nobody): its model and its task.
   local by task
@@ -619,9 +628,12 @@ for attempt in 1 2 3 4 5 6 7 8; do
     take_lock
     landed_unsaid or-refuse
     before=$(head_sha)
+    split_snapshot_merge=
     merge_generated || refuse "it has conflicts: merge main into it."
     own_merge=$(git rev-parse HEAD)
     drop_lock
+    [ -z "$split_snapshot_merge" ] ||
+      refuse "split snapshots were refreshed on $own_merge. Get an independent read and green checks on that head, then merge again."
     carry_read "$before" "$(head_sha)" "$own_merge"
     continue
   fi
