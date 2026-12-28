@@ -73,8 +73,11 @@ vi.mock("@tanstack/react-router", () => ({
   useBlocker: () => ({ status: "idle" }),
   useRouter: () => ({ invalidate: hooks.invalidate }),
   useSearch: () => hooks.search,
-  useNavigate: () => (to: { search: Record<string, unknown> }) => {
-    hooks.search = to.search;
+  useNavigate: () => (to: { search: unknown }) => {
+    const { search } = to;
+    hooks.search = (
+      typeof search === "function" ? search(hooks.search) : search
+    ) as typeof hooks.search;
   },
 }));
 // Not drawn here: only the page around them is.
@@ -1306,6 +1309,16 @@ test("the basket outlives the page, and the details are a step of the address", 
   const empty = await orderPage();
   hooks.search = { step: "details" };
   expect(empty.form()).toBeUndefined();
+});
+
+test("the step to the details and back keeps the other parts' place in the address", async () => {
+  const page = await orderPage();
+  hooks.search = { month: "2026-10" };
+  page.press("Add Soup");
+  page.press("Order");
+  expect(hooks.search).toEqual({ month: "2026-10", step: "details" });
+  (page.form()?.props.onCancel as () => void)();
+  expect(hooks.search).toStrictEqual({ month: "2026-10", step: undefined });
 });
 
 test("a placed order is told as it was stored, and its basket is empty", async () => {
