@@ -5540,7 +5540,9 @@ try {
           dir && existsSync(join(dir, "src/routeTree.gen.ts"))
             ? readFileSync(join(dir, "src/routeTree.gen.ts"), "utf8").includes("/health")
             : "no route list";
-        const home = await fetch(`http://localhost:${at}/`).then(
+        const home = await fetch(`http://localhost:${at}/`, {
+          signal: AbortSignal.timeout(5000),
+        }).then(
           (r) => r.status,
           (e) => e.message,
         );
@@ -6195,7 +6197,10 @@ function ownHistory(dir) {
   if (log.status !== 0 || log.stdout.trim() !== "smithable: start of history")
     throw new Error(`the new app's history: ${log.status} ${log.stdout}${log.stderr}`);
   // Its own: the commit holds the spec now on disk, not an old one with the same subject (T2515).
-  const spec = spawnSync("git", ["-C", dir, "show", "HEAD:smithable.yml"], { encoding: "utf8" });
-  if (spec.status !== 0 || spec.stdout !== readFileSync(join(dir, "smithable.yml"), "utf8"))
+  // Git compares, so a CRLF checkout of the same file is the same (T2631); a diff says nothing of
+  // a file the commit does not have, so that is asked first.
+  const held = spawnSync("git", ["-C", dir, "cat-file", "-e", "HEAD:smithable.yml"]);
+  const same = spawnSync("git", ["-C", dir, "diff", "--quiet", "HEAD", "--", "smithable.yml"]);
+  if (held.status !== 0 || same.status !== 0)
     throw new Error("the new app's first commit does not hold its smithable.yml");
 }
