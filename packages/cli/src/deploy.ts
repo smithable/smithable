@@ -156,16 +156,22 @@ export async function deploy(
   docker(["rm", "-f", previous]);
   const hadOne = docker(["rename", name, previous]).status === 0;
   if (hadOne) docker(["stop", previous]);
+  const earlier = hadOne ? copyThere(docker, name, `${name}-data`) : "none";
+  if (!earlier) {
+    docker(["rename", previous, name]);
+    docker(["start", name]);
+    io.err(
+      "Not deployed: the app's data could not be read, so nothing was changed. The previous version runs again.\n",
+    );
+    return 1;
+  }
   const putBack = (why: string) => {
-    // By the clock of the machine the containers run on, as the copy's own time is; it may not be this
-    // one's. A container that was never made has made no copy.
-    const made = Date.parse(docker(["inspect", "-f", "{{.Created}}", name]).stdout.trim());
     docker(["rm", "-f", name]);
     let restored = false;
     if (hadOne) {
       // The new version copied the database before migrating it (src/db/index.ts); the copy goes
       // back, so the previous version never runs on a schema it does not know.
-      restored = !Number.isNaN(made) && restoreBeforeMigration(docker, name, `${name}-data`, made);
+      restored = restoreBeforeMigration(docker, name, `${name}-data`, earlier);
       docker(["rename", previous, name]);
       docker(["start", name]);
     }
@@ -218,17 +224,10 @@ export async function deploy(
   );
 }
 
-/**
- * Puts back db/before-migration.db over the database when the new version wrote it during this
- * deploy (its time is after `since`, when its container was made): a one-off container of the new image, as root, so the file
- * goes to the image's own user. Returns whether anything was put back.
- */
-function restoreBeforeMigration(
-  docker: (args: string[]) => { status: number | null; stdout: string },
-  image: string,
-  volume: string,
-  since: number,
-): boolean {
+type Docker = (args: string[]) => { status: number | null; stdout: string };
+
+/** Runs a script on an app's data in a one-off container, as root; what it said, if it went well. */
+function onData(docker: Docker, image: string, volume: string, script: string): string | undefined {
   const result = docker([
     "run",
     "--rm",
@@ -240,9 +239,37 @@ function restoreBeforeMigration(
     "/nodejs/bin/node",
     image,
     "-e",
-    `const fs=require("fs");const c="/data/db/before-migration.db";if(!fs.existsSync(c)||fs.statSync(c).mtimeMs<${since}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+    `const fs=require("fs");const c="/data/db/before-migration.db";const id=()=>{try{return"copy "+fs.statSync(c,{bigint:true}).ino}catch(e){if(e.code==="ENOENT")return"none";throw e}};${script}`,
   ]);
-  return result.status === 0 && result.stdout.trim() === "restored";
+  return result.status === 0 ? result.stdout.trim() : undefined;
+}
+
+/** Which copy of the database from before a migration is there: read before a new version starts. */
+export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
+  const said = onData(docker, image, volume, "console.log(id())");
+  return said && /^(?:none|copy \d+)$/.test(said) ? said : undefined;
+};
+
+/**
+ * Puts back db/before-migration.db over the database when the new version wrote it: when it is
+ * another file than `earlier`, the one there before that version started. No time is compared, since
+ * a clock can be set back; a new copy is written while the earlier one is still there, so it never
+ * gets that one's number. The file goes to the image's own user. Returns whether anything was put back.
+ */
+export function restoreBeforeMigration(
+  docker: Docker,
+  image: string,
+  volume: string,
+  earlier: string,
+): boolean {
+  return (
+    onData(
+      docker,
+      image,
+      volume,
+      `if(id()==="none"||id()===${JSON.stringify(earlier)}){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
+    ) === "restored"
+  );
 }
 
 /**

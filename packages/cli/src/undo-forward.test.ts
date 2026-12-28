@@ -1055,6 +1055,46 @@ test("SQL is read as SQLite reads it: an end of the transaction, a trigger, a qu
   expect(all()).toEqual([{ n: 2 }]);
 });
 
+test("a table named as SQLite's own list, and a column that takes spaces to be nothing, hide nothing", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE pragma_table_list (schema TEXT, type TEXT, name TEXT)");
+  sql(file, "CREATE TABLE pragma_table_info (name TEXT)");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT COLLATE RTRIM)");
+  sql(file, "INSERT INTO notes VALUES (1, '   '), (2, '')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  for (const clears of ["UPDATE notes SET body = NULL;", "ALTER TABLE notes DROP COLUMN body;"]) {
+    writeFileSync(path, `${first}${clears}`);
+    expect(start(dir), clears).toContain("This version deletes notes.body (1 record), and");
+  }
+  expect(sql(file, "SELECT quote(body) AS b FROM notes")).toEqual([{ b: "'   '" }, { b: "''" }]);
+});
+
+test("a yes whose start failed on the copy is still good", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  writeFileSync(
+    path,
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nDELETE FROM notes;",
+  );
+  const yes = /MIGRATION_DELETES=(\S+)/.exec(start(dir))?.[1] ?? "";
+  // The copy cannot be written, as on a full disk.
+  const index = join(dir, "src/db/index.ts");
+  const text = readFileSync(index, "utf8");
+  writeFileSync(index, text.replace("VACUUM INTO", "VACUUM INTO nowhere"));
+  expect(start(dir, "live", yes)).not.toBe("");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([{ body: "a" }]);
+  writeFileSync(index, text);
+  expect(start(dir, "live", yes)).toBe("");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([]);
+});
+
 test("names with a dot, a comma or a colon are asked about and agreed to, and records no id tells apart are counted", async () => {
   const dir = await filled(false);
   await pulled(dir, { ...EXTRA, place: "string" });

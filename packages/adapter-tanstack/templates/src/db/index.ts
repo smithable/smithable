@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -177,10 +178,12 @@ function applyPending(): boolean {
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
     keepCopy(earlier);
   });
+  const used = existsSync(AGREED) ? statSync(AGREED).size : 0;
   try {
     apply.immediate();
   } catch (error) {
-    // The last step can fail too (a full disk).
+    // The last step can fail too (a full disk). Nothing was deleted, so a yes given stays good.
+    if (existsSync(AGREED)) truncateSync(AGREED, used);
     putBack(applied);
     throw error;
   }
@@ -190,18 +193,20 @@ function applyPending(): boolean {
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-// The database's own tables: not a temporary one, nor what a search index keeps for itself.
+// The database's own tables: not a temporary one, nor what a search index keeps for itself. Asked
+// as PRAGMA statements: a table of the owner's can bear the name pragma_table_list.
 const tablesIn = (handle: Database.Database) =>
-  (
-    handle
-      .prepare(
-        "select name from pragma_table_list where schema = 'main' and type in ('table', 'virtual') and name not like 'sqlite\\_%' escape '\\'",
-      )
-      .all() as { name: string }[]
-  ).map(({ name }) => name);
+  (handle.pragma("main.table_list") as { name: string; type: string }[])
+    .filter(({ name, type }) => /^(?:table|virtual)$/.test(type) && !/^sqlite_/i.test(name))
+    .map(({ name }) => name);
 
 const columnsOf = (handle: Database.Database, table: string) =>
-  handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
+  (handle.pragma(`main.table_info(${quoted(table)})`) as { name: string }[]).map(
+    ({ name }) => name,
+  );
+
+// A column's value when it is not blank: byte by byte, whatever the column takes to be the same.
+const filled = (column: string) => `nullif(${quoted(column)} collate binary, '')`;
 
 // A table's name, or a column's after its table's and a dot, with what is not a plain letter, digit
 // or line written as in a link, in small letters as SQLite compares them: so no name reads as another, in the SQL, the counts or the setting.
@@ -252,7 +257,7 @@ function held(): Map<string, number> {
     const columns = columnsOf(sqlite, table);
     const row = sqlite
       .prepare(
-        `select count(*) as n${columns.map((c, i) => `, count(nullif(${quoted(c)}, '')) as c${i}`).join("")} from main.${quoted(table)}`,
+        `select count(*) as n${columns.map((c, i) => `, count(${filled(c)}) as c${i}`).join("")} from main.${quoted(table)}`,
       )
       .get() as Record<string, number>;
     found.set(plain(table), row.n ?? 0);
@@ -286,10 +291,10 @@ function survivors(table: string, now: string, trash: boolean) {
     const values = new Map(columns.map((column) => [plain(column), 0]));
     let gone = 0;
     let all = 0;
-    const flags = columns.map((c, i) => `, nullif(${quoted(c)}, '') is not null as c${i}`).join("");
+    const flags = columns.map((c, i) => `, ${filled(c)} is not null as c${i}`).join("");
     for (const row of reader
       .prepare(
-        `select quote(id) as id, ${trash ? "nullif(deleted_at, '') is not null" : "0"} as trashed${flags} from main.${quoted(table)}`,
+        `select quote(id) as id, ${trash ? `${filled("deleted_at")} is not null` : "0"} as trashed${flags} from main.${quoted(table)}`,
       )
       .iterate() as Iterable<Record<string, unknown>>) {
       if (left.has(row.id))
@@ -436,7 +441,7 @@ function checkColumns(last: number) {
     tables: Record<string, { columns: Record<string, unknown> }>;
   };
   for (const [table, { columns }] of Object.entries(tables)) {
-    const has = sqlite.prepare("select name from pragma_table_info(?)").pluck().all(table);
+    const has = columnsOf(sqlite, table);
     const gone = Object.keys(columns).filter((column) => !has.includes(column));
     if (gone.length > 0)
       throw new Error(
