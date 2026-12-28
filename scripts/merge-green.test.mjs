@@ -288,7 +288,10 @@ test("an unexpected error during the sensitive check leaves no temporary files",
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   const temp = join(dir, "temporary");
   mkdirSync(temp);
-  writeFileSync(join(dir, "cut"), '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n');
+  writeFileSync(
+    join(dir, "cut"),
+    '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n',
+  );
   chmodSync(join(dir, "cut"), 0o755);
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -455,7 +458,10 @@ wait $pid; echo $?`;
 }
 
 test("success, refusal and a signal leave no temporary files", () => {
-  for (const [label, env] of [["success", {}], ["refusal", { LIST_FAILS: "unavailable" }]]) {
+  for (const [label, env] of [
+    ["success", {}],
+    ["refusal", { LIST_FAILS: "unavailable" }],
+  ]) {
     const temp = scratchDir("smithable-merge-test-temp-");
     const { run } = mergeGreen({ ...env, TMPDIR: temp });
     assert.equal(run.status, label === "success" ? 0 : 1, run.stdout + run.stderr);
