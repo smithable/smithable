@@ -94,6 +94,7 @@ export function queuePush(
         ? tx.select({ id: user.id }).from(user).where(eq(user.email, person.email)).get()?.id
         : undefined);
     if (!id || seen.has(id) || id === viewer?.id) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("push", id)) continue;
     seen.add(id);
     const on = tx
       .select({ id: notificationChoices.id })

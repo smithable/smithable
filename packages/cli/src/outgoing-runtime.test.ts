@@ -4,6 +4,10 @@ import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 
+const { timerMessage } = (await import(
+  "../../adapter-tanstack/templates/src/kit/timer-work.server.ts" as string
+)) as { timerMessage: unknown };
+
 const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
   delete state.appOutbox;
@@ -145,6 +149,7 @@ function fixture() {
       "randomUUID",
       "outsideTrace",
       "Conflict",
+      "timerMessage",
       `${source}; return {sendDue, workedOut, queueMail, queueContact, sendAgain, waitingCalls, db};`,
     )(
       db,
@@ -185,6 +190,7 @@ function fixture() {
       randomUUID,
       (fn: () => void) => fn(),
       Conflict,
+      timerMessage,
     ) as {
       sendDue(): Promise<number>;
       db: unknown;

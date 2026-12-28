@@ -6,6 +6,13 @@ type Clock = { every: string; at: string } | { cron: string };
 const kit = (await import(path)) as {
   names(clock: Clock, wall: string): boolean;
   latestDue(clock: Clock, since: Date, now: Date, timeZone?: string): string | undefined;
+  latestMoment(
+    clock: Clock,
+    since: Date,
+    now: Date,
+    timeZone?: string,
+  ): { wall: string; at: number } | undefined;
+  tooSoonAfterRecovery(previous: number, recovered: number, next: number): boolean;
 };
 const ZONE = "Europe/Mariehamn"; // EET, EEST in summer (UTC+2, +3)
 
@@ -77,4 +84,33 @@ test("the spring change's missing hour runs at the next minute, as written; the 
   expect(
     kit.latestDue(autumn, new Date("2026-10-25T01:29:00Z"), new Date("2026-10-25T01:30:30Z"), ZONE),
   ).toBe("2026-10-25T03:30");
+});
+
+test("a sparse clock looks all the way back to its saved time", () => {
+  expect(
+    kit.latestDue(
+      { cron: "0 6 29 2 *" },
+      new Date("2024-01-01T10:00:00Z"),
+      new Date("2026-04-04T10:00:00Z"),
+      "UTC",
+    ),
+  ).toBe("2024-02-29T06:00");
+});
+
+test("a skipped wall time has the instant when it actually falls due", () => {
+  const found = kit.latestMoment(
+    { every: "day", at: "03:30" },
+    new Date("2026-03-29T00:59:00Z"),
+    new Date("2026-03-29T01:00:30Z"),
+    ZONE,
+  );
+  expect(found).toEqual({ wall: "2026-03-29T03:30", at: Date.parse("2026-03-29T01:00:00Z") });
+});
+
+test("only a next run less than half its actual gap after recovery is too soon", () => {
+  const previous = Date.parse("2026-12-25T18:00:00Z");
+  const next = Date.parse("2026-12-26T18:00:00Z");
+  expect(kit.tooSoonAfterRecovery(previous, Date.parse("2026-12-26T17:00:00Z"), next)).toBe(true);
+  expect(kit.tooSoonAfterRecovery(previous, Date.parse("2026-12-26T06:00:00Z"), next)).toBe(false);
+  expect(kit.tooSoonAfterRecovery(previous, next, next)).toBe(false);
 });

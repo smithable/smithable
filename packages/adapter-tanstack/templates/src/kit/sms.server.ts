@@ -17,6 +17,7 @@ import { log } from "./log.server";
 import { pauseAfter } from "./outgoing";
 import { type Happening, linkTo, type Recipient, sendSoon } from "./outgoing.server";
 import { BadInput } from "./refusal";
+import { timerMessage } from "./timer-work.server";
 import { dataDir } from "./visitor";
 import { w } from "./words";
 
@@ -96,6 +97,7 @@ export function queueSms(
       }
     }
     if (!number || seen.has(number)) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("sms", number)) continue;
     seen.add(number);
     // A person with an account gets the link; a number on a record the title line alone, since
     // the page would ask them to sign in.
@@ -103,17 +105,20 @@ export function queueSms(
       userId && happening.link
         ? `${happening.subject} ${linkTo(happening.link)}`
         : happening.subject;
-    tx.insert(outgoingSms)
-      .values({
-        entry: happening.entry,
-        model: happening.model,
-        recordId: happening.record,
-        ...(userId ? { userId } : {}),
-        to: number,
-        text: text.slice(0, 600),
-      })
-      .run();
-    queued = true;
+    const destination = number;
+    const fresh = timerMessage(["sms", destination, happening.model, happening.record], () => {
+      tx.insert(outgoingSms)
+        .values({
+          entry: happening.entry,
+          model: happening.model,
+          recordId: happening.record,
+          ...(userId ? { userId } : {}),
+          to: destination,
+          text: text.slice(0, 600),
+        })
+        .run();
+    });
+    queued ||= fresh;
   }
   if (queued) sendSoon();
 }
