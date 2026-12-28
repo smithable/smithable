@@ -13,6 +13,7 @@ import { db } from "#/db";
 import { notificationChoices, outgoingSms, userPhones } from "#/db/schema";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
+import { log } from "./log.server";
 import { pauseAfter } from "./outgoing";
 import { type Happening, linkTo, type Recipient, sendSoon } from "./outgoing.server";
 import { BadInput } from "./refusal";
@@ -96,6 +97,7 @@ export function queueSms(
       }
     }
     if (!number || seen.has(number)) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("sms", number)) continue;
     seen.add(number);
     // A person with an account gets the link; a number on a record the title line alone, since
     // the page would ask them to sign in.
@@ -143,8 +145,16 @@ async function deliver(
     renameSync(join(outbox, `.${name}.tmp`), join(outbox, name));
     return "sent";
   }
-  if (SMS_PROVIDER !== "46elks") return { error: w.smsNoProvider(SMS_PROVIDER), retry: false };
-  if (!SMS_KEY || !SMS_SECRET || !SMS_FROM) return { error: w.smsNoSettings, retry: false };
+  // For the operator, who reads the log: the settings by name, never a value.
+  if (SMS_PROVIDER !== "46elks") {
+    log.warn("Text not sent: SMS_PROVIDER names a provider that is not supported (46elks is)");
+    return { error: w.smsNoProvider(SMS_PROVIDER), retry: false };
+  }
+  if (!SMS_KEY || !SMS_SECRET || !SMS_FROM) {
+    const missing = Object.entries({ SMS_KEY, SMS_SECRET, SMS_FROM }).filter(([, value]) => !value);
+    log.warn("Text not sent: settings are missing", { missing: missing.map(([name]) => name) });
+    return { error: w.smsNoSettings, retry: false };
+  }
   let answer: Response;
   try {
     answer = await fetch("https://api.46elks.com/a1/sms", {

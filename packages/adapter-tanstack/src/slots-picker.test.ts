@@ -274,3 +274,58 @@ test("a save refused for something else keeps the time chosen", async () => {
   look();
   await vi.waitFor(() => expect(look().time).toEqual(["09:00"]));
 });
+
+test("the strip scrolls sideways to a chosen day that is out of sight", async () => {
+  const { form, page } = picker("2026-10-17T09:00");
+  form.values = { serviceId: "1" };
+  const [chosen, ...others] = page().filter((d) => d.props.ref);
+  expect([text(chosen?.props.children), others.length]).toEqual(["Sat 17 Oct", 0]);
+  /** A phone's strip, 300 wide, and a day 80 wide at `left`. */
+  const at = (left: number) => {
+    const strip = {
+      scrollLeft: 0,
+      getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }),
+    };
+    const reveal = chosen?.props.ref as (day: unknown) => void;
+    reveal({
+      parentElement: strip,
+      getBoundingClientRect: () => ({ left, right: left + 80, width: 80 }),
+    });
+    return strip.scrollLeft;
+  };
+  expect(at(900)).toBe(790); // In the middle of the strip.
+  expect(at(100)).toBe(0); // In sight: left where it is.
+});
+
+test("a strip that narrows later scrolls to the chosen day again", () => {
+  let resized = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(on: () => void) {
+        resized = on;
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const { form, page } = picker("2026-10-17T09:00");
+  form.values = { serviceId: "1" };
+  const ref = page().find((d) => d.props.ref)?.props.ref as (day: unknown) => () => void;
+  let width = 900;
+  const strip = {
+    scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, right: width, width }),
+  };
+  const stop = ref({
+    parentElement: strip,
+    getBoundingClientRect: () => ({ left: 500, right: 580, width: 80 }),
+  });
+  expect(strip.scrollLeft).toBe(0);
+  width = 300;
+  resized();
+  expect(strip.scrollLeft).toBe(390);
+  stop();
+  expect(disconnect).toHaveBeenCalledOnce();
+});

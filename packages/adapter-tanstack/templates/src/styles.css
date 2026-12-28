@@ -432,10 +432,12 @@
   }
   [data-band="inverse"] {
     --band-surface: var(--foreground);
+    --band-glint: var(--inverse-glint);
     --band-text: var(--background);
   }
   [data-band="primary"] {
     --band-surface: var(--primary);
+    --band-glint: var(--primary-band-glint);
     --band-text: var(--primary-foreground);
   }
   [data-band="inverse"] > *,
@@ -457,6 +459,8 @@
     --primary-foreground: var(--band-surface);
     --primary-hover: color-mix(in oklab, var(--band-text) 85%, var(--band-surface));
     --hover: color-mix(in oklab, var(--band-text) 12%, transparent);
+    --muted-on-hover: var(--band-text);
+    --button-glint: var(--band-glint);
     --ring: var(--band-text);
     /* The page's red is for the page: on a band it keeps nearly the band text's lightness (a mix
        of the surface and the text, in OKLab where lightness is linear), so it reads where the text
@@ -994,7 +998,13 @@
 }
 /* A button on a field gets a still glint at its upper left. */
 [data-kit="landing"] [data-field-tone] :is(a, button)[class~="bg-primary"] {
-  background-image: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.28), transparent 60%);
+  background-image: radial-gradient(120% 140% at 0% 0%, var(--button-glint), transparent 60%);
+}
+/* A row under the pointer: quieter text takes the color the theme found to read on it. */
+@media (hover: hover) {
+  :is(tr, li, [data-slot="card"]).hover\:bg-hover:hover {
+    --muted-foreground: var(--muted-on-hover);
+  }
 }
 /* On paper every motion is off, as under reduced motion: the final state prints. */
 @media print {

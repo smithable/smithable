@@ -8,6 +8,7 @@ import {
   conditionText,
   type DeadlineIR,
   deadlineText,
+  emptyUx,
   type FieldIR,
   humanize,
   isUpload,
@@ -125,17 +126,24 @@ function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
         return Array.isArray(wanted) ? wanted.includes(value) : wanted === value;
       });
     // A worklist (T3251): a condition starts to fit only when a choice it reads gets a value, so
-    // each field is checked once and again only when one it reads is added, in any order.
+    // Queue each field once until checked, coalescing changes to several choices it reads.
     const readers = new Map<string, FieldIR[]>();
     for (const field of model.fields)
       for (const name of Object.keys(field.requiredWhen ?? {}))
         readers.get(name)?.push(field) ?? readers.set(name, [field]);
     const todo = model.fields.filter((field) => field.requiredWhen);
-    for (let field = todo.pop(); field; field = todo.pop())
+    const pending = new Set(todo);
+    for (const field of todo) {
+      pending.delete(field);
       if (!found.has(field.name) && fits(field)) {
         found.add(field.name);
-        for (const reader of readers.get(field.name) ?? []) todo.push(reader);
+        for (const reader of readers.get(field.name) ?? [])
+          if (!pending.has(reader) && !found.has(reader.name)) {
+            pending.add(reader);
+            todo.push(reader);
+          }
       }
+    }
     given = found;
     requiredOnTests.set(model, given);
   }
@@ -175,10 +183,10 @@ function ownSide(
   model: ModelIR,
   ir: SpecIR,
   auth: AuthIR,
-  ux: UxIR | undefined,
+  ux: UxIR,
   role: string,
 ): Record<string, string> {
-  const side = ux && isMessageModel(model, ir, ux) ? threadBindings(model).side : undefined;
+  const side = isMessageModel(model, ir, ux) ? threadBindings(model).side : undefined;
   if (side?.field.type.kind !== "choice" || oursRoles(model, auth).includes(role)) return {};
   const { field, ours } = side;
   const given = field.required || field.unique || requiredOnTest(model, field);
@@ -347,8 +355,8 @@ export function accessTestSource(
   auth: AuthIR,
   /** The models whose mails send a link to their document (record-documents.md §5). */
   sends: string[] = [],
-  /** The ux file: which lists are conversations (conversation.md §1). */
-  ux?: UxIR,
+  /** The ux file: which lists are conversations (conversation.md §1). Without one a mail's reply still is one. */
+  ux: UxIR = emptyUx(),
   /** Other tests on the same records, in place of the access tests (kept-test.ts). */
   other?: { imports: string; tests: string[] },
 ): string {
@@ -1361,8 +1369,8 @@ ${cases.join("\n")}
   }
   // A conversation's counts take only the messages the viewer may read, as their own model reads
   // them: someone who reads only their own messages on a record counts theirs, not another's.
-  for (const model of signedIn && ux ? ir.models : []) {
-    for (const name of ux ? threadLists(model, ir, ux) : []) {
+  for (const model of signedIn ? ir.models : []) {
+    for (const name of threadLists(model, ir, ux)) {
       const list = model.fields.find((f) => f.name === name);
       const child =
         list?.type.kind === "relation"

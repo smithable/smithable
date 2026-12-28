@@ -3292,7 +3292,7 @@ function updateFunction(c: UpdateBlock): string {
     owned
       ? `
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect${named}): V {${byActionCode}
+  ownedAfter(viewer: Viewer | null, given: Partial<${n.settableValues}>, current: typeof ${n.table}.$inferSelect${named}): Partial<${n.settableValues}> {${byActionCode}
     return ${
       addressOwned(model)
         ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).

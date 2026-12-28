@@ -159,6 +159,7 @@ const checks = [
   ["marketplace", "reviewFlow", "seller-pages", ["smithable.auth.yml.roles.*.pages=all"]],
   ["ultra", "workshopAccessFlow", "staff-draft", ["smithable.auth.yml.roles.*.read=all"]],
   ["ultra", "workshopAccessFlow", "staff-reviews", ["smithable.auth.yml.roles.*.review"]],
+  ["ultra", "builtWithFlow", "built-with", ["smithable.ux.yml.builtWith"]],
   [
     "booking",
     "calendarFlow",
