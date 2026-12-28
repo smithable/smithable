@@ -25,6 +25,7 @@ import {
 import { countInSnapshot, countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { git, history } from "./git.js";
+import { heldColumns } from "./held-records.js";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn, saysKept } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
@@ -255,7 +256,7 @@ export function heldBeyond(
       const then = stored(fieldOf(after, back, name));
       const { table, column } = columnOf(model.name, field.name, storageOf(field) === "reference");
       const holding = (which: string) =>
-        `SELECT quote("id") || ' ' || quote("${column}") FROM "${table}" WHERE ${which} ORDER BY "id"`;
+        `SELECT ${heldColumns(column)} FROM "${table}" WHERE ${which} ORDER BY "id"`;
       if (!then) {
         records.push(holding(`"${column}" IS NOT NULL`));
         continue;

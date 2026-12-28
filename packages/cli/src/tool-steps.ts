@@ -25,6 +25,7 @@ import {
   wholeReferences,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
+import { heldDigest, RECORDS_CHANGED } from "./held-records.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 import { nothingSql, takenBack, takesBackLine } from "./taken-back.js";
@@ -148,7 +149,8 @@ export async function createMigration(
       ): Promise<Snapshot>;
       generateSQLiteMigration(prev: Snapshot, cur: Snapshot): Promise<string[]>;
     };
-    const journal = JSON.parse(readFileSync(join(meta, "_journal.json"), "utf8")) as {
+    const listed = readFileSync(join(meta, "_journal.json"), "utf8");
+    const journal = JSON.parse(listed) as {
       entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[];
     };
     const last = journal.entries.at(-1);
@@ -245,19 +247,30 @@ export async function createMigration(
       tag,
       breakpoints: true,
     });
-    try {
-      writeFileSync(sql, line + changes + statements.join("--> statement-breakpoint\n"));
-      writeFileSync(shape, JSON.stringify(snapshot, null, 2));
-      writeFileSync(beside, JSON.stringify(journal, null, 2));
-      renameSync(beside, join(meta, "_journal.json"));
-    } catch (error) {
-      for (const path of [sql, shape, beside]) rmSync(path, { force: true });
-      throw error;
+    const list = () => {
+      try {
+        writeFileSync(sql, line + changes + statements.join("--> statement-breakpoint\n"));
+        writeFileSync(shape, JSON.stringify(snapshot, null, 2));
+        writeFileSync(beside, JSON.stringify(journal, null, 2));
+        renameSync(beside, join(meta, "_journal.json"));
+      } catch (error) {
+        for (const path of [sql, shape, beside]) rmSync(path, { force: true });
+        throw error;
+      }
+    };
+    if (migration.agreed) {
+      const unlist = () => {
+        writeFileSync(beside, listed);
+        renameSync(beside, join(meta, "_journal.json"));
+        for (const path of [sql, shape]) rmSync(path, { force: true });
+      };
+      return applyMigrations(dir, say, migration, { list, unlist });
     }
+    list();
     return true;
   } catch (error) {
     say.err(
-      `The migration could not be made here (${reason(error)}); drizzle-kit's own command is run instead.\n`,
+      `The migration could not be made here (${reason(error)})${migration.agreed ? "" : "; drizzle-kit's own command is run instead"}.\n`,
     );
     return undefined;
   }
@@ -336,12 +349,16 @@ interface Snapshot {
  * (foreign keys off around it, every reference checked after). Starting a process for it
  * costs about 2 s in a sandboxed hosted workspace. False if a migration left broken
  * references; undefined if this didn't work here, so the caller falls back to that process.
+ * One that is still to be listed is so while the app's server cannot start on it, and no longer is
+ * when it was not applied.
  */
 export function applyMigrations(
   dir: string,
   io: Say,
   migration?: MigrationPlan,
+  own?: { list(): void; unlist(): void },
 ): boolean | undefined {
+  let undo: (() => void) | undefined;
   let sqlite: (Ledger & { pragma(s: string): unknown; close(): void }) | undefined;
   let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
@@ -358,21 +375,26 @@ export function applyMigrations(
     const { readMigrationFiles } = load("drizzle-orm/migrator") as {
       readMigrationFiles(c: { migrationsFolder: string }): MigrationFile[];
     };
-    const tags = journalTags(folder);
     const files = () => readMigrationFiles({ migrationsFolder: folder });
     const check = (complete: boolean) =>
-      checkLedger(sqlite as unknown as Ledger, files(), tags, complete);
+      checkLedger(sqlite as unknown as Ledger, files(), journalTags(folder), complete);
     // The app's server may start in this moment and migrate too: one at a time, as it does itself.
     turn = new Database(join(data, "db", "migrating.lock"), { timeout: 60_000 });
     turn?.exec("BEGIN EXCLUSIVE");
+    if (own) {
+      own.list();
+      undo = own.unlist;
+    }
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
     const before = check(false);
     if (before) {
       io.err(`${before}\n`);
       return false;
     }
-    if (migration?.trial || !applyWithoutPairs(sqlite as unknown as Ledger, files(), tags))
+    if (!applyHere(sqlite as unknown as Ledger, files(), journalTags(folder), migration))
       migrate(drizzle(sqlite), { migrationsFolder: folder });
+    // In the database now, so it stays listed whatever is found below.
+    undo = undefined;
     const after = check(true);
     if (after) {
       io.err(`${after}\n`);
@@ -392,6 +414,11 @@ export function applyMigrations(
       );
     return undefined;
   } finally {
+    try {
+      undo?.();
+    } catch {
+      // The change that failed puts its files back as well.
+    }
     sqlite?.pragma("foreign_keys = ON");
     sqlite?.close();
     turn?.close();
@@ -404,8 +431,10 @@ interface Ledger {
     all(): { hash: string; created_at: number }[];
     get(): unknown;
     run(...values: unknown[]): unknown;
+    iterate(): Iterable<object>;
   };
-  transaction(run: () => void): () => void;
+  transaction(run: () => void): { immediate(): void };
+  pragma(s: string): unknown;
 }
 
 /** A migration as the installed migrator reads it. */
@@ -416,26 +445,47 @@ interface MigrationFile {
 }
 
 /**
- * Applies what is still to come when a change and the undo that takes it back are both in it: those
- * are listed as applied and not run (taken-back.ts). False, with nothing done, when there is no such
- * pair, or no database yet: the migrator then runs everything.
+ * Applies what is still to come where the migrator cannot. A change and the undo that takes it back,
+ * both in it, are listed as applied and not run (taken-back.ts), but in a trial. Where a yes holds for
+ * certain records (`agreed`), they are compared in the transaction that then changes them: from its
+ * start on nobody else writes, so a save is either seen here or waits. False, with nothing done, when
+ * neither applies: the migrator then runs everything.
  */
-function applyWithoutPairs(db: Ledger, files: MigrationFile[], tags: string[]): boolean {
-  const rows = appliedRows(db);
-  if (!rows.length) return false;
-  const { skipped } = takenBack(
-    files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
-    rows.length,
-  );
-  if (!skipped.size) return false;
-  const list = db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
+function applyHere(
+  db: Ledger,
+  files: MigrationFile[],
+  tags: string[],
+  { agreed, trial }: Partial<MigrationPlan> = {},
+): boolean {
+  const applied = appliedRows(db).length;
+  const { skipped } =
+    trial || !applied
+      ? { skipped: new Set<number>() }
+      : takenBack(
+          files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
+          applied,
+        );
+  if (!agreed && !skipped.size) return false;
+  if (files.length <= applied) return true;
   db.transaction(() => {
+    if (appliedRows(db).length !== applied) throw new Error("the app migrated in the same moment");
+    if (agreed) {
+      const held = heldDigest(agreed.queries, (query) => db.prepare(query).iterate());
+      if (held !== agreed.held)
+        throw new Error(`other records would lose a value now (${RECORDS_CHANGED})`);
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
+      );
+    }
+    const list = db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
     for (const [i, file] of files.entries()) {
-      if (i < rows.length) continue;
+      if (i < applied) continue;
       if (!skipped.has(i)) for (const statement of file.sql) db.exec(statement);
       list.run(file.hash, file.folderMillis);
     }
-  })();
+    if (agreed && (db.pragma("foreign_key_check") as unknown[]).length)
+      throw new Error("the migration would leave broken references");
+  }).immediate();
   return true;
 }
 

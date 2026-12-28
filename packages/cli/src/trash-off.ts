@@ -54,14 +54,19 @@ export const trashGoes = (dir: string, before: SpecIR, effects: Effect[]) => {
   return models.length ? counted(dir, before, models).filter((c) => !c.held) : [];
 };
 
-/** The records that go for good with a trash, as a query with one text a record (heldRecords). */
+/** The records that go for good with a trash, as a query for heldDigest. */
 export function trashRecords(dir: string, effects: Effect[]): string[] {
   const tables = losing(effects).map((m) => columnOf(m, "id").table);
   if (!tables.length) return [];
   const snapshot = newestSnapshot(dir);
   return snapshot
-    ? [`${trashQuery(snapshot, tables)} SELECT \`t\` || ' ' || \`id\` FROM \`gone\` ORDER BY 1`]
-    : tables.map((t) => `SELECT quote("id") FROM "${t}" WHERE "deleted_at" IS NOT NULL ORDER BY 1`);
+    ? [
+        `${trashQuery(snapshot, tables)} SELECT \`t\`, CAST(\`id\` AS TEXT) AS \`id\` FROM \`gone\` ORDER BY 1, 2`,
+      ]
+    : tables.map(
+        (t) =>
+          `SELECT CAST("id" AS TEXT) AS "id" FROM "${t}" WHERE "deleted_at" IS NOT NULL ORDER BY 1`,
+      );
 }
 
 /** The question before a trash goes: how many records, and those of other kinds that go along. */

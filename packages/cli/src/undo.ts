@@ -13,7 +13,6 @@ import {
 import {
   databasePath,
   hasSnapshot,
-  heldRecords,
   type ImportedRows,
   importedThere,
   restoreDatabase,
@@ -417,7 +416,7 @@ async function undoChangeLocked(
         effects,
         lost,
         asks,
-        records: () => heldRecords(dir, records),
+        records,
         subject: `Revert "smithable: ${target.subject}"`,
         body: `This reverts commit ${target.sha}.`,
         description: `Undid: ${target.subject}`,

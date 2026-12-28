@@ -15,6 +15,7 @@ import {
 import { type FieldIR, type SpecIR, storageOf } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { BUSY_MS, countValues, databasePath } from "./database.js";
+import { heldColumns } from "./held-records.js";
 
 interface Names {
   models?: { from: string; to: string }[];
@@ -134,7 +135,7 @@ export interface Misfits {
   always: boolean;
   /** What a required field gets where nothing fits, as SQL; none: it is left without. */
   instead?: string;
-  /** Those that lose something, each with its value now, as a query for heldRecords. */
+  /** Those that lose something, each with its value now, as a query for heldDigest. */
   records: string;
 }
 
@@ -209,7 +210,7 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
             field: c.field,
             ...counts,
             always: keepsAll(c.was.field, c.field),
-            records: `${judged(table, column, rule, lost, instead)} SELECT quote("id") || ' ' || quote("was") FROM judged WHERE "lost" ORDER BY "id"`,
+            records: `${judged(table, column, rule, lost, instead)} SELECT ${heldColumns("was")} FROM judged WHERE "lost" ORDER BY "id"`,
             ...(instead === undefined ? {} : { instead }),
           },
         ]

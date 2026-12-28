@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
+import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
 import { projectMigrations, takenBack } from "./taken-back.js";
@@ -617,31 +618,16 @@ function countValuesHere(
   }
 }
 
-/**
- * What these queries find, each row one text, as one short text that differs when any of it does.
- * Read at one moment. A table or column that is not there yet holds nothing; anything else throws.
- */
+/** The records a change takes a value from (heldDigest), all read at one moment. */
 function heldRecordsHere(dir: string, queries: string[]): string {
-  const hash = createHash("sha256");
-  if (queries.length && existsSync(databasePath(dir))) {
-    const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
-    try {
-      db.exec("BEGIN");
-      for (const query of queries) {
-        hash.update(`${JSON.stringify(query)}\n`);
-        try {
-          for (const row of db.prepare(query).iterate())
-            hash.update(`${JSON.stringify(Object.values(row))}\n`);
-        } catch (error) {
-          if (!/no such (table|column)/.test(error instanceof Error ? error.message : ""))
-            throw error;
-        }
-      }
-    } finally {
-      db.close();
-    }
+  if (!queries.length || !existsSync(databasePath(dir))) return heldDigest([], () => []);
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    db.exec("BEGIN");
+    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>);
+  } finally {
+    db.close();
   }
-  return hash.digest("hex");
 }
 
 /** The counts of a trashQuery: the records that would go for good (held 0) and those that cannot. */

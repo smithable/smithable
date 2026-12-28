@@ -33,6 +33,7 @@ import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
+import { type Agreed, RECORDS_CHANGED } from "./held-records.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
@@ -133,10 +134,13 @@ export interface MigrationPlan {
   apply: boolean;
   /** Run a change and its undo as well, which are else not run: a trial on real records. */
   trial?: boolean;
-  /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
+  /** Set by the tools: the migration was applied to the dev database, that failed, or `agreed` no longer held. */
   outcome?: "applied" | "failed" | "stale";
-  /** Whether the records are still those the yes was given for, asked just before it is applied. */
-  still?: () => boolean;
+  /**
+   * The records the yes was given for. The migration is then listed, compared with them and applied in
+   * one step that neither the app's start nor a save can come between, or it is not made at all.
+   */
+  agreed?: Agreed;
   /**
    * Set by the tools when the refusal is that the applied list has its end twice
    * (repeated-migrations.ts): how many migrations the journal had before this change.
@@ -509,6 +513,11 @@ export async function runTools(
   const steps = stepsFor(dir, {
     err: (text) => {
       if (migration && text.includes(`(${REPEATED_MIGRATIONS})`)) migration.repeated = known;
+      if (migration && text.includes(`(${RECORDS_CHANGED})`)) {
+        // The operation says it, in its own words.
+        migration.outcome = "stale";
+        return;
+      }
       io.err(text);
     },
   });
@@ -538,6 +547,14 @@ export async function runTools(
   }
   lap("install");
   if (!ok) return 1;
+  // Before the migration, which may be applied as it is made. In this process well under 0.1 s.
+  const finishRoutes = writes?.watch(() => [join(dir, "src/routeTree.gen.ts")]);
+  try {
+    if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
+  } finally {
+    finishRoutes?.();
+  }
+  lap("route generator");
   if (schema) {
     const journal = join(dir, "drizzle", "meta", "_journal.json");
     const existing = writes ? new Set(migrationOutputs(dir, journal)) : undefined;
@@ -558,6 +575,8 @@ export async function runTools(
       const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
+      // drizzle-kit's command lists a migration in a process of its own: the app could apply it first.
+      if (made !== true && migration?.agreed) return unapplied(migration, io);
       if (made === undefined) {
         const whole = stagedMigrations(dir, (stage) => {
           const out = ["--out", `${STAGE}/drizzle`, ...KIT];
@@ -582,25 +601,20 @@ export async function runTools(
     }
   }
   lap("drizzle-kit");
-  // In this process it costs well under 0.1 s.
-  const finishRoutes = writes?.watch(() => [join(dir, "src/routeTree.gen.ts")]);
-  try {
-    if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
-  } finally {
-    finishRoutes?.();
-  }
-  lap("route generator");
   if (schema && migration?.apply) {
-    if (migration.still && !migration.still()) {
-      migration.outcome = "stale";
-      return 1;
-    }
-    const applied = await applyPending(dir, io, steps, migration);
-    migration.outcome = applied ? "applied" : "failed";
-    if (!applied) return 1;
+    if (!(await applyPending(dir, io, steps, migration))) return unapplied(migration, io);
+    migration.outcome = "applied";
     lap("migration");
   }
   return 0;
+}
+
+/** A migration that was not applied: said here, unless its records are others than the yes was for. */
+function unapplied(migration: MigrationPlan, io: Io): 1 {
+  migration.outcome ??= "failed";
+  if (migration.agreed && migration.outcome === "failed")
+    io.err("The records asked about could not be compared and changed in one step.\n");
+  return 1;
 }
 
 /** Brings the dev database up to date with the project's migrations. */
@@ -613,6 +627,8 @@ export async function applyPending(
   // Here, or (undefined) by the app's own database module, in a process of its own.
   const applied = await steps.applyMigrations(migration);
   if (applied !== undefined) return applied;
+  // The app's own module compares no records.
+  if (migration?.agreed) return false;
   const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
   if (exec(command, args, dir) !== 0) {
     io.err("`pnpm exec tsx src/db/index.ts` failed.\n");

@@ -38,7 +38,9 @@ import {
 import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
+  databasePath,
   endSessions,
+  heldRecords,
   type ImportedRows,
   keepForPerson,
   migratedSince,
@@ -59,6 +61,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { handEdits } from "./hand-edits.js";
+import type { Agreed } from "./held-records.js";
 import {
   dropImport,
   importFileRefusal,
@@ -660,8 +663,8 @@ export async function applyAndCheckpoint(
     );
     return 1;
   }
-  // The records the yes is given for, and the last look at them before the migration.
-  let agreedOn: string | undefined;
+  // The records the yes is given for, looked at once more in the transaction that migrates.
+  let agreed: Agreed | undefined;
   if (
     (destructive && (confirmation || !flags.yes)) ||
     confirmation?.only ||
@@ -705,7 +708,8 @@ export async function applyAndCheckpoint(
       countConsequences(dir, before, result.effects, consequences);
       const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
       try {
-        agreedOn = plan?.records?.();
+        if (plan?.records?.length)
+          agreed = { queries: plan.records, held: heldRecords(dir, plan.records) };
       } catch {
         io.err(
           "The records this change takes values from could not be read. Nothing was changed.\n",
@@ -724,7 +728,7 @@ export async function applyAndCheckpoint(
               path,
               createHash("sha256").update(bytes).digest("hex"),
             ]),
-            ...(agreedOn === undefined ? [] : [agreedOn]),
+            ...(agreed ? [agreed.held] : []),
           ]),
         )
         .digest("hex")
@@ -1027,7 +1031,8 @@ export async function applyAndCheckpoint(
       ...(plan?.recorded.op === "undo"
         ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
         : {}),
-      ...(agreedOn === undefined ? {} : { still: () => plan?.records?.() === agreedOn }),
+      // No database, no records: whatever makes one now has nothing in it that was asked about.
+      ...(agreed && existsSync(databasePath(dir)) ? { agreed } : {}),
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {

@@ -20,10 +20,10 @@ export interface FilesPlan {
   /** What else the change does to values the records hold (Model.field), each asked for in words. */
   asks?: { key: string; says: string }[];
   /**
-   * Which records lose what, as it is now, in one short text (heldRecords): a yes holds for these,
-   * so it is read with the question and once more just before the migration runs.
+   * The queries that find which records lose what (heldDigest). A yes holds for these: they are read
+   * with the question, and again in the transaction that migrates.
    */
-  records?: () => string;
+  records?: string[];
   /** The commit's subject (the trace reads it) and the lines of its body before the trailers. */
   subject: string;
   body: string;

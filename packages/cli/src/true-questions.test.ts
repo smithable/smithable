@@ -7,7 +7,7 @@ import { columnOf } from "@smithable/adapter-tanstack";
 import type { SpecIR } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { misfits, saysMisfits } from "./convert-fields.js";
-import { databasePath } from "./database.js";
+import { databasePath, heldRecords } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { Outcome } from "./op-flags.js";
@@ -343,9 +343,10 @@ test("a record that changes while the undo is prepared stops it before the migra
   const before = kept(dir);
   const { generate } = await import("./generate.js");
   vi.mocked(generate).mockImplementationOnce(async (_dir, _io, { migration }) => {
-    expect(migration?.still?.()).toBe(true);
+    const { queries = [], held } = migration?.agreed ?? {};
+    expect(heldRecords(dir, queries)).toBe(held);
     edit(dir, `UPDATE "${table}" SET due = 'urgent' WHERE id = 2`);
-    if (migration?.still?.()) return 0;
+    if (heldRecords(dir, queries) === held) return 0;
     if (migration) migration.outcome = "stale";
     return 1;
   });

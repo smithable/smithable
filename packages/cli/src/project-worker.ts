@@ -134,7 +134,9 @@ class Worker {
   /** One step in the worker; undefined when it could not be asked or did not answer properly. */
   ask(step: Step, migration?: MigrationPlan): Promise<Answer | undefined> {
     const asked = this.queue.then(async () => {
-      for (let attempt = 0; attempt < STARTS; attempt++) {
+      // Not again where a yes holds for records: whether the first try applied anything is not known.
+      const starts = migration?.agreed ? 1 : STARTS;
+      for (let attempt = 0; attempt < starts; attempt++) {
         if (!this.start()) return undefined;
         const answer = await this.once(step, migration);
         if (answer) {
