@@ -16,6 +16,7 @@ import {
 } from "@smithable/core";
 import { fieldBefore, misfits, saysMisfits } from "./convert-fields.js";
 import { countOutside, countValue, countValues, roleHolders } from "./database.js";
+import { heldColumns } from "./held-records.js";
 import { followedSamples, lacks, sampleRows, sampleText } from "./op-samples.js";
 import { treeText } from "./secrets.js";
 import { trashImpact } from "./trash-off.js";
@@ -303,6 +304,74 @@ export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string
   });
 }
 
+/**
+ * The choices a change empties, or makes one with another, each in a sentence with how many records
+ * of this project hold them. Asked first: afterwards nothing tells which record had which, and an
+ * undo reaches this project's records only. Read the counts when the question is made. A choice
+ * that only gets another name loses nothing.
+ */
+export function choicesJoined(
+  dir: string,
+  before: SpecIR,
+  effects: Effect[],
+  records: string[],
+): (() => string)[] {
+  return effects.flatMap((e) => {
+    if (e.kind !== "change-field" || !e.renamed) return [];
+    const type = before.models
+      .find((m) => m.name === e.model)
+      ?.fields.find((f) => f.name === e.field)?.type;
+    if (type?.kind !== "choice") return [];
+    const { renamed } = e;
+    const becomes = (value: string) =>
+      (Object.hasOwn(renamed, value) ? renamed[value] : undefined) ?? value;
+    const { table, column } = columnOf(e.model, e.field);
+    const held = (value: string) => {
+      const n = countValue(dir, table, column, value) ?? 0;
+      return `${n || "no"} ${n === 1 ? "record holds" : "records hold"} "${value}"`;
+    };
+    const after =
+      "Undo brings them back here, but not in an app that is already published, whose records are not counted here.";
+    return [...new Set(type.values.filter((v) => becomes(v) !== v).map(becomes))].flatMap((to) => {
+      const from = type.values.filter((v) => becomes(v) === to);
+      if (!to || from.length > 1) {
+        const values = from.map((value) => `'${value.replaceAll("'", "''")}'`).join(", ");
+        records.push(
+          `SELECT ${heldColumns(column)} FROM "${table}" AS source WHERE source."${column}" IN (${values}) ORDER BY source."id"`,
+        );
+      }
+      if (!to)
+        return [
+          () =>
+            `this leaves ${e.model}.${e.field} empty where it is ${from.map((v) => `"${v}"`).join(" or ")}; here ${from.map(held).join(", ")}. ${after}`,
+        ];
+      return from.length > 1
+        ? [
+            () =>
+              `this makes ${from.map((v) => `"${v}"`).join(" and ")} one choice of ${e.model}.${e.field}, "${to}", and which record had which is not known afterwards; here ${from.map(held).join(", ")}. ${after}`,
+          ]
+        : [];
+    });
+  });
+}
+
+/** The choices a change takes out while no record here holds them: a published app's may, and keep them. */
+export function choicesKept(before: SpecIR, effects: Effect[]): string[] {
+  return effects.flatMap((e) => {
+    if (e.kind !== "change-field" || !e.choices.length) return [];
+    const type = before.models
+      .find((m) => m.name === e.model)
+      ?.fields.find((f) => f.name === e.field)?.type;
+    if (type?.kind !== "choice") return [];
+    const gone = type.values.filter(
+      (v) => !e.choices.includes(v) && !Object.hasOwn(e.renamed ?? {}, v),
+    );
+    return gone.length ? [saysKept(`${e.model}.${e.field}`, gone)] : [];
+  });
+}
+export const saysKept = (field: string, gone: string[]) =>
+  `${gone.map((v) => `"${v}"`).join(" and ")} can no longer be chosen in ${field}; no record here holds ${gone.length === 1 ? "it" : "them"}, and one in an app that is already published keeps it until it is edited.`;
+
 /** The names a change gives, for the fields that change type under them. */
 export const namesIn = (effects: Effect[]) => ({
   models: effects.flatMap((e) => (e.kind === "rename-model" ? [{ from: e.from, to: e.to }] : [])),
@@ -332,7 +401,7 @@ export function dataImpact(
     if (own) return saysMisfits(own);
     // A reference, or no database to count in.
     const held = values(model, field);
-    return `this converts ${model}.${field} to a different type; values that do not fit are cleared${held ? ` (${held})` : ""}.`;
+    return `this converts ${model}.${field} to a different type; values that do not fit are cleared or replaced${held ? ` (${held})` : ""}.`;
   };
   const says = effects.flatMap((e) => {
     if (e.kind === "remove-field") {

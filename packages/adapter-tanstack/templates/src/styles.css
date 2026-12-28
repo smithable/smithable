@@ -36,6 +36,8 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  /* The lines between the items of a list (surfaces.dividers); a box keeps the border. */
+  --color-divider: var(--divider, var(--border));
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
