@@ -26,6 +26,8 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { deploy } from "./deploy.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { runOperation } from "./op.js";
+import type { OpFlags } from "./op-flags.js";
 import { agreement, publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
@@ -37,6 +39,12 @@ import { migrationsOf, projectMigrations, sayTakenBack } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
 import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
+
+// An operation's app is not written here: these projects have packages of their own.
+vi.mock(import("./generate.js"), async (original) => ({
+  ...(await original()),
+  generate: async () => 0,
+}));
 
 /** What a test does as soon as the journal lists a new migration. */
 let listed: (() => void) | undefined;
@@ -238,6 +246,13 @@ async function project(start = START): Promise<string> {
       tables: JSON.parse(/= (.*);/s.exec(first["src/db/schema.ts"])?.[1] ?? ""),
     }),
   });
+  // The app's own runner.
+  mkdirSync(join(dir, "node_modules/.bin"));
+  writeFileSync(
+    join(dir, "node_modules/.bin/tsx"),
+    `#!/bin/sh\nexec "${process.execPath}" "$@"\n`,
+    { mode: 0o755 },
+  );
   ensureRepository(dir);
   expect(publish(dir, "data")).toBe("");
   sql(databasePath(dir), `INSERT INTO dishes VALUES (1, 'Soup', '${start.due ? "5" : "fish"}')`);
@@ -883,6 +898,79 @@ test("a binary id tells records apart, an empty mark is no trash, and a quoted n
   expect(start(dir)).toBe("");
 });
 
+/** Somebody else's change that clears a value, pulled and not yet run here. */
+async function pulledLoss(): Promise<string> {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  writeFileSync(
+    path,
+    "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\nUPDATE dishes SET allergens = NULL;",
+  );
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "Their own SQL"]);
+  return dir;
+}
+const kept = (dir: string) =>
+  sql(join(dir, "data/db/app.db"), "SELECT allergens FROM dishes WHERE id = 1");
+
+test("a development start asks about a pulled migration that deletes, and not twice", async () => {
+  const dir = await pulledLoss();
+  const index = join(dir, "src/db/index.ts");
+  expect(readFileSync(index, "utf8")).not.toContain("import.meta.env?.DEV && ");
+  const said = start(dir, "data");
+  expect(said).toContain("This version deletes dishes.allergens (1 record), and");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  expect(start(dir, "data", word(said))).toBe("");
+  expect(kept(dir)).toEqual([{ allergens: null }]);
+  expect(start(dir, "data")).toBe("");
+});
+
+test("a change or an undo does not run somebody else's deletion along with its own", async () => {
+  const dir = await pulledLoss();
+  const before = git(dir, ["rev-parse", "HEAD"]).out;
+  const retitle = async (confirmation?: OpFlags["confirmation"]) => {
+    const io = captureIo();
+    const args = { path: ["models", "Dish", "label"], text: "Meal" };
+    const code = await runOperation(dir, io, "setText", args, { yes: true, confirmation });
+    return [code, io.stderr] as const;
+  };
+  const offer = vi.fn();
+  const undo = captureIo();
+  const undone = await undoLatest(dir, undo, { yes: true });
+  // From the command line, from Studio and an agent (which confirm by a digest), and by an undo.
+  for (const [code, said] of [
+    await retitle(),
+    await retitle({ project: "this", digest: "0".repeat(12), mediaChoice: false, offer }),
+    [undone, undo.stderr] as const,
+  ]) {
+    expect(code).toBe(1);
+    expect(said).toContain("they delete dishes.allergens (1 record), which does not come back");
+  }
+  expect(offer).not.toHaveBeenCalled();
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // Agreed to once, at a start: then the change goes in and nothing asks again.
+  expect(start(dir, "data", word((await retitle())[1].replace(/,\s/, " ")))).toBe("");
+  expect(kept(dir)).toEqual([{ allergens: null }]);
+  const [code, said] = await retitle();
+  expect(code, said).toBe(0);
+  expect(start(dir, "data")).toBe("");
+});
+
+test("what somebody else added runs before a change, unasked", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const args = { path: ["models", "Dish", "label"], text: "Meal" };
+  const io = captureIo();
+  expect(await runOperation(dir, io, "setText", args, { yes: true }), io.stderr).toBe(0);
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  expect(sql(join(dir, "data/db/app.db"), "SELECT place FROM dishes WHERE id = 1")).toEqual([
+    { place: null },
+  ]);
+});
+
 test("a temporary table, a changed id and capital letters hide nothing, and a rename in capitals asks nothing", async () => {
   const dir = await filled(false);
   const file = join(dir, "live/db/app.db");
@@ -901,6 +989,13 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
     `${first}DELETE FROM notes WHERE id = 1; UPDATE notes SET id = 3, body = NULL WHERE id = 2;`,
   );
   expect(start(dir)).toContain("notes.body (");
+  // One that has nothing to do with it hides nothing.
+  writeFileSync(
+    path,
+    `${first}CREATE TEMP TABLE scratch (id INTEGER); ALTER TABLE notes RENAME COLUMN body TO words; DROP TABLE scratch;`,
+  );
+  cpSync(join(dir, "live"), join(dir, "copy"), { recursive: true });
+  expect(start(dir, "copy")).toBe("");
   writeFileSync(path, `${first}ALTER TABLE Notes DROP COLUMN BODY;`);
   expect(start(dir)).toContain("This version deletes notes.body (2 records), and");
   writeFileSync(path, `${first}ALTER TABLE NOTES RENAME COLUMN BODY TO words;`);

@@ -54,6 +54,7 @@ import {
   runtimeDependencyBackup,
   stillCutOff,
 } from "./op-recovery.js";
+import { pendingStops } from "./pending-first.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -793,6 +794,12 @@ async function undoLocked(
           )
         : `${preview.warning}\nRun again with --yes to undo anyway.\n`,
     );
+    return 1;
+  }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
     return 1;
   }
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");

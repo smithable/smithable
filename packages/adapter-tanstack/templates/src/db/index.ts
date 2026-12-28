@@ -167,10 +167,7 @@ function applyPending(): boolean {
     const list = sqlite.prepare(
       "insert into main.__drizzle_migrations (hash, created_at) values (?, ?)",
     );
-    // In development the change itself asked, about the project's own database; not about any other.
-    const here =
-      realpathSync(join(folder, "app.db")) === join(realpathSync("."), "data", "db", "app.db");
-    const check = import.meta.env?.DEV && here ? undefined : deletes(run);
+    const check = deletes(run);
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
       for (const statement of skipped.has(i) ? [] : file.sql) {
@@ -184,7 +181,7 @@ function applyPending(): boolean {
     }
     checkMigrations(true);
     checkReferences();
-    const agreed = check?.();
+    const agreed = check();
     // The copy last: whatever fails before it leaves the earlier one.
     if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
     keepCopy(earlier);
@@ -321,7 +318,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     for (const [k] of under(key)) names.delete(k);
   };
   // A temporary table hides the one of its name: a rename may then be of either, and is not followed.
-  let temporary = false;
+  const temporary = new Set<string>();
   for (const i of open) {
     // Without texts and comments, and each name written plainly.
     const sql = (files[i]?.sql.join(";") ?? "")
@@ -336,9 +333,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       .replace(/\s+/g, " ")
       .replace(/\bmain ?\. ?/gi, "")
       .toLowerCase();
-    temporary ||= /\bcreate (?:temp(?:orary)? |(?:table|view) (?:if not exists )?temp ?\.)/.test(
-      sql,
-    );
+    for (const [, name = ""] of sql.matchAll(
+      /\bcreate (?:temp(?:orary)? table (?:if not exists )?|(?:virtual )?table (?:if not exists )?temp ?\. ?)([^\s(;]+)/g,
+    ))
+      temporary.add(name);
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
@@ -349,7 +347,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
       drop(now);
-      if (temporary) drop(from);
+      if (temporary.has(table)) {
+        drop(from);
+        if (!column) temporary.add(to);
+      }
       for (const [key, name] of under(from)) {
         names.delete(key);
         names.set(now + key.slice(from.length), name);
@@ -385,6 +386,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       }
     }
     const says = [...lost].filter(([, n]) => n > 0);
+    const list = says
+      .map(([name, n]) => `${decodeURIComponent(name)} (${n === 1 ? "1 record" : `${n} records`})`)
+      .join(", ");
     const plan = createHash("sha256")
       .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
       .digest("hex")
@@ -396,7 +400,7 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     if (says.every(([name]) => counts && agreed.split(",").includes(name)))
       return counts ? yes : undefined;
     throw new Error(
-      `This version deletes ${says.map(([name, n]) => `${decodeURIComponent(name)} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
+      `This version deletes ${list}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
     );
   };
 }
