@@ -1,6 +1,5 @@
-// Smithable app kit: the soft dark ground under white words that stand on a picture. It lies under
-// the words alone, and only as dark as the picture behind them asks for: on a dark picture there is
-// none.
+// Smithable app kit: the soft shade under white words on a picture. It lies under the words alone,
+// and only as dark as the picture behind them asks for: on a dark picture there is none.
 import { useEffect, useRef, useState } from "react";
 
 /** How light the picture may be behind white words: 4.5 to 1 (WCAG AA), with a little to spare. */

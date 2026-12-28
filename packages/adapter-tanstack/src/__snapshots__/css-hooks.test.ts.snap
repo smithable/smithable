@@ -351,5 +351,8 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="users"",
     "data-part="uses"",
   ],
+  "src/kit/WordShade.tsx": [
+    "data-part="word-shade"",
+  ],
 }
 `;
