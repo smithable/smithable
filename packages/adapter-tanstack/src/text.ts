@@ -226,7 +226,6 @@ export function withOwnNames<T>(
 export const importedAs = (name: string, called: Called): string =>
   called(name) === name ? name : `${name} as ${called(name)}`;
 
-/** A TypeScript literal for plain data, formatted like Biome would. */
 /** Code written as is inside a literal (a function, a reference), not as data. */
 class Code {
   constructor(readonly text: string) {}
@@ -274,6 +273,7 @@ function inline(value: unknown): string | undefined {
   return out.length <= 80 && !out.includes("\n") ? out : undefined;
 }
 
+/** A TypeScript literal for plain data, formatted like Biome would. */
 export function literal(value: unknown, indent = ""): string {
   if (value instanceof Code) return value.text;
   if (value === null || typeof value !== "object") return JSON.stringify(value);

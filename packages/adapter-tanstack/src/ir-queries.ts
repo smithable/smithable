@@ -55,10 +55,6 @@ export function references(
 }
 
 /**
- * The references of a new record that a record page's related list fills in ("Add line" on an
- * invoice): to a model whose record page lists this one, and which has a page of its own.
- */
-/**
  * The models with a trash, each with its list page (the first crud page of it): the Team page's
  * Trash shows them all (docs/design/admin.md).
  */
@@ -76,6 +72,10 @@ export function adminPage(ir: SpecIR): PageIR | undefined {
   );
 }
 
+/**
+ * The references of a new record that a record page's related list fills in ("Add line" on an
+ * invoice): to a model whose record page lists this one, and which has a page of its own.
+ */
 export function parentRefs(model: ModelIR, ir: SpecIR) {
   return references(model).flatMap((field) => {
     const parent = modelNamed(ir, field.type.model);
