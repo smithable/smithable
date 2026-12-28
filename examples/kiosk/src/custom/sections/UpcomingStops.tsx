@@ -146,7 +146,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
       </div>
       <AppLink
         href="/catering"
-        className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border px-4 font-semibold hover:bg-muted"
+        className="mt-4 inline-flex min-h-11 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
       >
         Ask about catering
       </AppLink>

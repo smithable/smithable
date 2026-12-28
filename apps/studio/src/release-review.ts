@@ -176,10 +176,10 @@ export function reviewSections(
       id: "migrations",
       title: "Your saved records",
       state: !compared || review.migrations.length ? "needs-look" : "unchanged",
-      summary: !compared
-        ? "comparison unavailable; check what you changed in your records"
-        : review.migrations.length
-          ? "check what changes for records you already have"
+      summary: review.migrations.length
+        ? "check what changes for records you already have"
+        : !compared
+          ? "comparison unavailable; check what you changed in your records"
           : "no change to your kinds of record or their fields",
     },
     {
@@ -214,7 +214,7 @@ export function reviewSections(
     ? sections.filter(
         (s) =>
           !["checks", "maintenance", "recovery"].includes(s.id) &&
-          (s.id !== "migrations" || (compared && review.migrations.length > 0)),
+          (s.id !== "migrations" || review.migrations.length > 0),
       )
     : sections;
 }

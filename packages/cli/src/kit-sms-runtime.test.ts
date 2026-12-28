@@ -19,6 +19,8 @@ vi.mock("../../adapter-tanstack/templates/src/kit/outgoing.server", () => ({
   sendSoon() {},
 }));
 vi.mock("../../adapter-tanstack/templates/src/kit/visitor", () => ({ dataDir: "/nowhere" }));
+const warn = vi.hoisted(() => vi.fn());
+vi.mock("../../adapter-tanstack/templates/src/kit/log.server", () => ({ log: { warn } }));
 
 // The tables as the generated schema has them (adapter-tanstack's schema.ts), the moments and the
 // yes and no by name: SQLite keeps both as numbers.
@@ -126,6 +128,7 @@ type Kit = {
   sendPhoneCode(viewer: object, given: string): void;
   confirmPhone(viewer: object, code: string): boolean;
   smsChoices(viewer: object, offered: string[]): { phone: string | null; confirmed: boolean };
+  smsProvider(): string | null;
 };
 const lanes = globalThis as {
   appSmsLane?: (now: number) => Promise<number>;
@@ -439,4 +442,43 @@ test("a text the provider refuses is given up at once", async () => {
   await send();
   expect(provider).toHaveBeenCalledTimes(1);
   expect(text(id)).toMatchObject({ unknown: false, error: "The text provider answered 403." });
+});
+
+test("an unsupported provider's value is in neither the text's reason nor Activity", async () => {
+  vi.stubEnv("SMS_PROVIDER", "pasted-key-secret");
+  const id = queue(phone(0));
+  await send();
+  expect(text(id)?.error).toContain("SMS_PROVIDER is not supported (46elks is)");
+  expect(text(id)?.error).not.toContain("pasted-key-secret");
+  const activity = JSON.stringify(m.lines);
+  expect(activity).toContain("SMS_PROVIDER is not supported");
+  expect(activity).not.toContain("pasted-key-secret");
+});
+
+test.each([
+  ["46elks", "46elks"],
+  ["pasted-key-secret", null],
+  ["46ELKS", null],
+  ["", null],
+  [undefined, null],
+])("the provider the app says it has is a supported one or none (%s)", (set, said) => {
+  vi.stubEnv("SMS_PROVIDER", set);
+  warn.mockReset();
+  expect(kit.smsProvider()).toBe(said);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test.each([
+  [{ SMS_SECRET: "", SMS_FROM: "" }, { missing: ["SMS_SECRET", "SMS_FROM"] }],
+  [{ SMS_PROVIDER: "acme-secret" }, undefined],
+])("texts that are not set up name the settings in the log, never a value", async (set, values) => {
+  for (const [name, value] of Object.entries({ SMS_KEY: "key-secret", ...set }))
+    vi.stubEnv(name, value);
+  warn.mockReset();
+  queue(phone(0));
+  await send();
+  expect(provider).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0]?.[1]).toEqual(values);
+  expect(JSON.stringify(warn.mock.calls)).not.toMatch(/-secret|test|\+467/);
 });

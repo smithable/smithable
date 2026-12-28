@@ -103,7 +103,7 @@ export function LookAtChoice({ zone, done }: { zone?: string; done?: () => void 
         />
         <button
           type="button"
-          className="rounded-md border px-2 py-1 text-sm"
+          className="rounded-md border border-input px-2 py-1 text-sm"
           // The input's own bounds: the same text form, so a typed time outside them is refused too.
           disabled={
             !wall || wall < edge(-1) || wall > edge(1) || !lookable(instantOf(wall, tz).getTime())

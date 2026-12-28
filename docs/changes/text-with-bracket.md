@@ -1,0 +1,1 @@
+- A text with a bracket in it as a default or a set value: the refusal now says how it is written (`'"Call back (mobile)"'`), the spec reference has the rule, and Studio writes it by itself when you choose "a value".

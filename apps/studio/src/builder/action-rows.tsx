@@ -88,12 +88,26 @@ export interface SetRow {
   value: string;
 }
 
+/** A value as it is written: one with a bracket would be read as a formula, so it goes in quotes. */
+const written = (value: string) => {
+  const text = value.trim();
+  return text.includes("(") && !text.includes('"') ? `"${text}"` : text;
+};
+
+/** A formula as a row: a value where it is only a text, and one that is written back just as it was. */
+const formulaRow = (field: string, formula: string): SetRow => {
+  const text = formula.slice(1, -1);
+  return written(text) === formula
+    ? { field, how: "value", value: text }
+    : { field, how: "formula", value: formula };
+};
+
 export const setRowsOf = (set: ActionValueIR[] | undefined): SetRow[] =>
   (set ?? []).map((v) =>
     "value" in v
       ? { field: v.field, how: "value", value: String(v.value) }
       : "text" in v
-        ? { field: v.field, how: "formula", value: v.text }
+        ? formulaRow(v.field, v.text)
         : "me" in v
           ? { field: v.field, how: "me", value: "" }
           : { field: v.field, how: "ask", value: "" },
@@ -104,7 +118,16 @@ export const valuesOf = (rows: SetRow[]): Record<string, string> =>
   Object.fromEntries(
     rows
       .filter((r) => r.field)
-      .map((r) => [r.field, r.how === "ask" ? "" : r.how === "me" ? "ME()" : r.value.trim()]),
+      .map(({ field, how, value }) => [
+        field,
+        how === "ask"
+          ? ""
+          : how === "me"
+            ? "ME()"
+            : how === "value"
+              ? written(value)
+              : value.trim(),
+      ]),
   );
 
 /** How a field may get its value in a row: a value, a formula, asked, or the person (User). */
@@ -583,7 +606,7 @@ export const setRowsFromArgs = (set: Record<string, unknown> | undefined): SetRo
       : String(v).replace(/\s/g, "") === "ME()"
         ? { field, how: "me", value: "" }
         : typeof v === "string" && v.includes("(")
-          ? { field, how: "formula", value: v }
+          ? formulaRow(field, v)
           : { field, how: "value", value: String(v) },
   );
 

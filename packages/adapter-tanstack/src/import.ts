@@ -26,6 +26,52 @@ export function fieldColumn(field: FieldIR): string {
   return snake(dataKey(field));
 }
 
+/** The keys a file can repeat, with the same scope as the generated schema. */
+export function importUniqueKeys(model: ModelIR, auth?: AuthIR) {
+  const keys = [
+    ...model.fields
+      .filter((f) => f.unique || f.sequence)
+      .map((f) => ({ fields: [f.name], scope: f.unique || true })),
+    ...(model.unique ?? []),
+  ];
+  return keys.map(({ fields, scope }) => ({
+    fields: fields.map((name) => model.fields.find((f) => f.name === name) as FieldIR),
+    byOwner: !!auth && uniqueScope(scope, model, auth) === "owner",
+  }));
+}
+
+/** The columns an import gives to SQLite, before it applies default values. */
+export function importColumns(
+  model: ModelIR,
+  auth: AuthIR | undefined,
+  values: Record<string, StoredValue>,
+  owner: string | null,
+  timeZone?: string,
+): Map<string, string | number | null> {
+  const columns = new Map<string, string | number | null>();
+  for (const [name, value] of Object.entries(values)) {
+    const field = model.fields.find((f) => f.name === name);
+    if (!field) continue;
+    columns.set(
+      fieldColumn(field),
+      addressOwned(model) && name === model.ownedBy && typeof value === "string"
+        ? value.trim().toLowerCase()
+        : storedValue(field, value, timeZone),
+    );
+  }
+  // An address owner stays the given address. A user owner left out is the importer.
+  if (
+    auth &&
+    hasSignIn(auth) &&
+    !addressOwned(model) &&
+    (creatorOwned(model) || !(model.ownedBy && model.ownedBy in values))
+  )
+    columns.set(importOwnerColumn(model), owner);
+  return columns;
+}
+
+export const importOwnerColumn = (model: ModelIR): string => snake(ownerKey(model));
+
 /**
  * The statement adding one record: the given fields, the owner (the importing user) and the
  * timestamps the schema otherwise sets in JavaScript. A date-time without a zone is the app's.
@@ -38,31 +84,9 @@ export function insertRecord(
   now: number,
   timeZone?: string,
 ): { sql: string; params: (string | number | null)[] } {
-  const columns: string[] = [];
-  const params: (string | number | null)[] = [];
-  for (const [name, value] of Object.entries(values)) {
-    const field = model.fields.find((f) => f.name === name);
-    if (!field) continue;
-    columns.push(fieldColumn(field));
-    // An address that owns is stored as it is compared, lower-case and trimmed (support-portal-path.md §2).
-    params.push(
-      addressOwned(model) && name === model.ownedBy && typeof value === "string"
-        ? value.trim().toLowerCase()
-        : storedValue(field, value, timeZone),
-    );
-  }
-  // The importer owns what has no owner of its own: the creator's column, or a User owner left out;
-  // an address owner stays the address written, or empty.
-  if (
-    hasSignIn(auth) &&
-    !addressOwned(model) &&
-    (creatorOwned(model) || !(model.ownedBy && model.ownedBy in values))
-  ) {
-    columns.push(snake(ownerKey(model)));
-    params.push(owner);
-  }
-  columns.push("created_at", "updated_at");
-  params.push(now, now);
+  const given = importColumns(model, auth, values, owner, timeZone);
+  const columns = [...given.keys(), "created_at", "updated_at"];
+  const params = [...given.values(), now, now];
   return {
     sql: `INSERT INTO "${recordTable(model)}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     params,

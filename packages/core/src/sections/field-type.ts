@@ -166,9 +166,22 @@ export function typeMeant({ model, many }: { model: string; many: boolean }): st
 }
 
 /**
- * A value set on a field, as a default is read: a formula on `model` when it has parentheses (one
- * that gives the field's type), else a literal of the field's type. Undefined, reported, when it
- * is neither.
+ * Whether a default or a set value is a formula: any with a bracket is, and a text that has one is
+ * the formula that is only a text, in double quotes. So a mistyped formula is never taken for a text.
+ */
+export const isFormula = (raw: FieldValue | undefined): raw is string =>
+  typeof raw === "string" && raw.includes("(");
+
+/** The hint of a refused formula, and for a field of text how a text with a bracket is written. */
+export function formulaHint(field: FieldIR, hint: string | undefined): string | undefined {
+  if (field.type.kind !== "scalar" || !["string", "text"].includes(field.type.name)) return hint;
+  const text = `A value with a bracket is a formula. Write a text that has one in double quotes inside the value, like '"Call back (mobile)"'.`;
+  return hint ? `${hint} ${text}` : text;
+}
+
+/**
+ * A value set on a field, as a default is read: a formula on `model` (one that gives the field's
+ * type), else a literal of the field's type. Undefined, reported, when it is neither.
  */
 export function readSetValue(
   ctx: ParseContext,
@@ -183,7 +196,7 @@ export function readSetValue(
   | { field: string; value: FieldValue }
   | undefined {
   const key = field.name;
-  if (typeof raw === "string" && raw.includes("(")) {
+  if (isFormula(raw)) {
     try {
       const formula = parseFormula(raw);
       const actual = checkFormula(formula, model, models);
@@ -193,7 +206,12 @@ export function readSetValue(
       return { field: key, formula, text: raw };
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
-      ctx.error(at, "invalid-formula", `${where}, ${key}: ${error.message}`, error.hint);
+      ctx.error(
+        at,
+        "invalid-formula",
+        `${where}, ${key}: ${error.message}`,
+        formulaHint(field, error.hint),
+      );
       return undefined;
     }
   }
@@ -207,7 +225,7 @@ export function readSetValue(
 }
 
 /**
- * Converts a default (shorthand text or a YAML value) to the field's type. `called` is what a
+ * Converts a default (shorthand text or a YAML value; no formula) to the field's type. `called` is what a
  * message calls the value: nothing where it is not a default but one that is set.
  */
 export function parseDefault(
@@ -216,12 +234,6 @@ export function parseDefault(
   called: "Default " | "" = "Default ",
 ): Result<FieldValue> {
   if (type.kind === "relation") return fail("invalid-default", "Relations cannot have a default.");
-  if (typeof raw === "string" && raw.includes("(")) {
-    return fail(
-      "not-yet-supported",
-      `Formula defaults like "${raw}" are not available in spec version 0.1 yet.`,
-    );
-  }
   if (type.kind === "choice") {
     return typeof raw === "string" && type.values.includes(raw)
       ? { ok: true, value: raw }

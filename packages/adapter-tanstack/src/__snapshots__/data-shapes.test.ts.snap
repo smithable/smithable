@@ -2894,7 +2894,7 @@ export const supportCaseData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<SupportCaseSettable>>(viewer: Viewer | null, given: V, current: typeof schema.supportCases.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<SupportCaseSettable>, current: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
     return { ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -3443,7 +3443,7 @@ export const visitData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<VisitSettable>>(viewer: Viewer | null, given: V, current: typeof schema.visits.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<VisitSettable>, current: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
     return { ...given, patientEmail: given.patientEmail === undefined || !chooses(viewer) ? current.patientEmail : ownerFor(viewer, given.patientEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -9446,7 +9446,7 @@ export const taskData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<TaskSettable>>(viewer: Viewer | null, given: V, current: typeof schema.tasks.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<TaskSettable>, current: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     return (!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? { ...given, assigneeId: ownerFor(viewer, given.assigneeId ?? current.assigneeId) } : { ...given, assigneeId: current.assigneeId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
