@@ -152,8 +152,9 @@ export function generateProject(dir: string, io: Io, flags: GenerateFlags): Prom
 /** A CLI writer without an authored operation must first take the explicit upgrade path. */
 export function generateStandalone(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   const instruction = runtimeUpgradeInstruction(dir);
-  if (!instruction) return generate(dir, io, flags);
-  io.err(`${instruction}\n`);
+  const stops = instruction ?? otherData(dir);
+  if (!stops) return generate(dir, io, flags);
+  io.err(`${stops}\n`);
   return Promise.resolve(1);
 }
 
@@ -625,11 +626,11 @@ export async function applyPending(
   if (typeof ran === "object" && hand) {
     const own = new Set([
       ...publishDrops(dir, hand.applied).flatMap((d) => (d.some ? [] : [keyOf(d)])),
-      ...(hand.trigger ? [] : hand.made),
+      ...(hand.what === "a column" ? hand.made : []),
     ]);
     if (!(ran.word.split(":")[1] ?? "").split(",").every((name) => own.has(name))) {
       io.err(
-        `This change would also delete ${ran.says} in your development database, which does not come back: something was added there by hand (${hand.trigger ? "a trigger" : "a column"}) that the change knows nothing of. The change is stopped and nothing was deleted. Take that out of the database, or make it part of the app, and try again.\n`,
+        `This change would also delete ${ran.says} in your development database, which does not come back: something was added there by hand (${hand.what}) that the change knows nothing of. The change is stopped and nothing was deleted. Take that out of the database, or make it part of the app, and try again.\n`,
       );
       return false;
     }

@@ -24,7 +24,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { deploy } from "./deploy.js";
-import { applyPending, runTools } from "./generate.js";
+import { applyPending, type GenerateFlags, generateStandalone, runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
@@ -1011,6 +1011,35 @@ test("a column added by hand is not lost to a change that rebuilds its table", a
   ]);
 });
 
+test("starts by different links to one database wait for one another", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  mkdirSync(join(dir, "linked/db"), { recursive: true });
+  symlinkSync(join(dir, "live/db/app.db"), join(dir, "linked/db/app.db"));
+  rmSync(join(dir, "live/db/migrating.lock"), { force: true });
+  expect(start(dir, "linked")).toBe("");
+  expect(existsSync(join(dir, "live/db/migrating.lock"))).toBe(true);
+  expect(existsSync(join(dir, "linked/db/migrating.lock"))).toBe(false);
+});
+
+test("a development database with tables and an empty list of migrations is looked at too", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  rmSync(file);
+  sql(
+    file,
+    "CREATE TABLE __drizzle_migrations (id SERIAL PRIMARY KEY, hash text, created_at numeric)",
+  );
+  sql(file, "CREATE TABLE notes (body TEXT)");
+  sql(file, "INSERT INTO notes VALUES ('by hand')");
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  writeFileSync(path, `${readFileSync(path, "utf8")}--> statement-breakpoint\nDROP TABLE notes;`);
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("would also delete notes (1 record) in your development database");
+  expect(sql(file, "SELECT body FROM notes")).toEqual([{ body: "by hand" }]);
+});
+
 test("a change stops when the app is told of another data folder, before it writes", async () => {
   const dir = await pulledLoss();
   const args = { path: ["models", "Dish", "label"], text: "Meal" };
@@ -1019,9 +1048,12 @@ test("a change stops when the app is told of another data folder, before it writ
   const code = await runOperation(dir, io, "setText", args, { yes: true });
   const straight = captureIo();
   const applied = await applyPending(dir, straight);
+  const bare = captureIo();
+  const generated = await generateStandalone(dir, bare, {} as GenerateFlags);
   vi.unstubAllEnvs();
-  expect([code, applied]).toEqual([1, false]);
-  for (const said of [io.stderr, straight.stderr]) expect(said).toContain("data is in alternate");
+  expect([code, applied, generated]).toEqual([1, false, 1]);
+  for (const said of [io.stderr, straight.stderr, bare.stderr])
+    expect(said).toContain("data is in alternate");
   expect(existsSync(join(dir, "alternate"))).toBe(false);
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
@@ -1038,6 +1070,10 @@ test("a migration that attaches another database is refused, and one the owner r
   const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
   writeFileSync(path, `${first}/* a */ ATTACH '${other}' AS o; DELETE FROM o.saved;`);
   expect(start(dir)).toContain("attaches another database");
+  expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
+  // Nor on a new database, which runs what a change and its undo made as well.
+  const elsewhere = start(dir, "fresh");
+  expect(elsewhere).toContain("attaches another database");
   expect(sql(other, "SELECT x FROM saved")).toEqual([{ x: "a" }]);
   writeFileSync(path, `${first}ALTER TABLE dishes RENAME COLUMN allergens TO contents;`);
   expect(publishDrops(dir, projectMigrations(dir).length - 1)).toEqual([]);

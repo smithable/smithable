@@ -1,7 +1,15 @@
 // The app's own tools run in this process (T991): the route generator, drizzle-kit's API on the
 // app's schema, and its migrator, each loaded from the project. Studio holding a secret never
 // calls these itself: they run in the project worker (project-worker.ts), a child without them.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -361,7 +369,8 @@ export function applyMigrations(
     const check = (complete: boolean) =>
       checkLedger(sqlite as unknown as Ledger, files(), tags, complete);
     // The app's server may start in this moment and migrate too: one at a time, as it does itself.
-    turn = new Database(join(data, "db", "migrating.lock"), { timeout: 60_000 });
+    const beside = dirname(realpathSync(join(data, "db", "app.db")));
+    turn = new Database(join(beside, "migrating.lock"), { timeout: 60_000 });
     turn?.exec("BEGIN EXCLUSIVE");
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
     const before = check(false);

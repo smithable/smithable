@@ -194,30 +194,40 @@ export interface ByHand {
   /** How many migrations it has run, and the tables and columns those made, as the start names them. */
   applied: number;
   made: string[];
-  trigger: boolean;
+  what: "a trigger" | "a column" | "a table";
 }
 
 /**
- * Whether the development database has a trigger, or a column that no migration's snapshot has, in a
- * table of the app's: undefined when it is as the app's own migrations made it.
+ * Whether the development database has a trigger, a column that no migration's snapshot has in a
+ * table of the app's, or tables though it lists no migration: undefined when it is as the app's own
+ * migrations made it.
  */
 function addedByHandHere(dir: string): ByHand | undefined {
   if (!existsSync(databasePath(dir))) return undefined;
-  const applied = appliedIn(databasePath(dir)).length;
-  if (!applied) return undefined;
-  const made = madeAt(dir, applied - 1);
-  const known = new Set(made);
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     const trigger = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger'").get();
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+      )
+      .all();
+    const listed = tables.some(({ name }) => name === "__drizzle_migrations");
+    const applied = listed
+      ? Number(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()?.n)
+      : 0;
+    if (!applied)
+      return tables.length > (listed ? 1 : 0) ? { applied, made: [], what: "a table" } : undefined;
+    const made = madeAt(dir, applied - 1);
+    const known = new Set(made);
     const added = tables.some(({ name }) => {
       const table = String(name);
       if (!known.has(keyOf({ table }))) return false;
       const columns = db.prepare(`PRAGMA main.table_info("${table.replaceAll('"', '""')}")`).all();
       return columns.some((c) => !known.has(keyOf({ table, column: String(c.name) })));
     });
-    return trigger || added ? { applied, made, trigger } : undefined;
+    if (!trigger && !added) return undefined;
+    return { applied, made, what: trigger ? "a trigger" : "a column" };
   } finally {
     db.close();
   }

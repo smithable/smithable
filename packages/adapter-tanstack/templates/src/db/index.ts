@@ -148,18 +148,19 @@ function putBack(applied: number) {
 function applyPending(): boolean {
   const run = toRun();
   const { applied, files, skipped } = run;
+  const fresh = applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations");
   // Another database is neither looked at nor copied, so none is opened: said before anything runs.
+  // A new database runs those too that a change and its undo made.
   for (const [i, file] of files.entries())
     if (
       i >= applied &&
-      !skipped.has(i) &&
+      (fresh || !skipped.has(i)) &&
       file.sql.flatMap(statements).some((s) => /^(?:at|de)tach\b/.test(s))
     )
       throw new Error(
         `The migration ${run.tags[i]} attaches another database, and what it deletes there could not be seen or taken back. Nothing has changed. Take that statement out: a migration works on the app's own database only.`,
       );
-  if (applied === 0 && tablesIn(sqlite).every((name) => name === "__drizzle_migrations"))
-    return false;
+  if (fresh) return false;
   const folder = join(dataDir, "db");
   const earlier = join(folder, `before-migration.db.${applied}`);
   if (files.length <= applied) return true;
@@ -497,7 +498,8 @@ function keepCopy(earlier: string) {
 // The migrator reads what is applied before its transaction begins, so two processes that start
 // in the same moment could both apply the same migration. One at a time: the others wait here,
 // and the lock goes with its process however that ends.
-const turn = new Database(join(dataDir, "db", "migrating.lock"), { timeout: 60_000 });
+// Beside the database itself, wherever a link to it stands.
+const turn = new Database(join(dirname(AGREED), "migrating.lock"), { timeout: 60_000 });
 
 // Some changes rebuild a table (e.g. making a column required). SQLite only lets a migration do
 // that with foreign keys off, and ignores switching them off inside the migration's transaction;
