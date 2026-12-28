@@ -82,8 +82,7 @@ function appliedCount(): number | undefined {
 
 // A change and the undo that takes it back leave the app, and its records, as they were. An undo's
 // migration says in its first line which it takes back: where both are still to come, with nothing
-// between them, they are listed as applied and not run (toRun). False, with nothing done, when there
-// is no such pair (or no database yet).
+// between them, they are listed as applied and not run.
 function toRun() {
   const applied = appliedCount() ?? 0;
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
@@ -100,37 +99,43 @@ function toRun() {
       for (const j of [...last, i]) skipped.add(j);
     } else open.push(i);
   }
-  return { applied, files, open, skipped };
+  return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
 }
-function applyWithoutPairs(): boolean {
+// Applies what is to come on a database that has migrations; false when it has none yet. In one
+// transaction that holds off every other writer, so what is checked and copied is what is migrated.
+function applyPending(): boolean {
   const { applied, files, skipped } = toRun();
-  if (skipped.size === 0) return false;
+  if (applied === 0) return false;
+  if (files.length <= applied) return true;
   const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
-  sqlite.transaction(() => {
+  const apply = sqlite.transaction(() => {
+    checkDeletes();
+    keepCopy();
     for (const [i, file] of files.entries()) {
       if (i < applied) continue;
       if (!skipped.has(i)) for (const statement of file.sql) sqlite.exec(statement);
       list.run(file.hash, file.folderMillis);
     }
-  })();
+  });
+  apply.immediate();
   return true;
 }
 
 // A version that deletes what people saved here starts only when that was agreed to: a table or a
 // column that goes, with something in it. MIGRATION_DELETES agrees to those it names, for this very
-// plan: how many migrations the database has, and what each of them and of those to come says. Any
+// plan: how many migrations the database has, and the name and text of each, those to come too. Any
 // other plan, or anything more that goes, is asked again. It stops before anything is written, the
 // copy from before the last migration included. In development the change itself asked.
 function checkDeletes() {
-  const { applied, files, open } = toRun();
+  const { applied, files, tags, open } = toRun();
   if (import.meta.env?.DEV || applied === 0 || open.length === 0) return;
   const shape = (i: number) => {
     const { tables } = JSON.parse(
       readFileSync(`drizzle/meta/${String(i).padStart(4, "0")}_snapshot.json`, "utf8"),
-    ) as { tables: Record<string, { columns: Record<string, unknown> }> };
-    return Object.entries(tables).flatMap(([table, { columns }]) => [
-      table,
-      ...Object.keys(columns).map((column) => `${table}.${column}`),
+    ) as { tables: Record<string, { name: string; columns: Record<string, { name: string }> }> };
+    return Object.values(tables).flatMap(({ name, columns }) => [
+      name,
+      ...Object.values(columns).map((column) => `${name}.${column.name}`),
     ]);
   };
   // Each table and `table.column` by its name on the way, and the one the database has it under.
@@ -143,10 +148,13 @@ function checkDeletes() {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    for (const [, table = "", column, to, gone] of (files[i]?.sql.join("\n") ?? "").matchAll(
-      /ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/g,
+    const sql = files[i]?.sql.join("\n") ?? "";
+    for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
+      /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi,
     )) {
-      if (table.startsWith("__new_")) continue; // a table rebuilt
+      // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
+      if (dropped && !sql.includes(`ALTER TABLE \`__new_${dropped}\` RENAME TO`)) drop(dropped);
+      if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -169,7 +177,7 @@ function checkDeletes() {
     return n ? [{ name, n }] : [];
   });
   const plan = createHash("sha256")
-    .update([applied, ...files.map((f) => f.hash)].join("\n"))
+    .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
     .digest("hex")
     .slice(0, 32);
   const [agreedPlan, agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
@@ -201,18 +209,16 @@ function checkColumns(last: number) {
 // A new version with a migration to apply first keeps a copy of the database as it is
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
-function pendingMigrations(): boolean {
-  const applied = appliedCount();
-  if (applied === undefined) return false; // a new database: nothing to keep
-  const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
-    entries: unknown[];
-  };
-  return journal.entries.length > applied;
-}
 function keepCopy() {
   const copy = join(dataDir, "db", "before-migration.db");
   if (existsSync(copy)) rmSync(copy);
-  sqlite.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+  // On a connection of its own: SQLite makes no copy inside a transaction.
+  const reader = connect(join(dataDir, "db", "app.db"));
+  try {
+    reader.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+  } finally {
+    reader.close();
+  }
 }
 
 // The migrator reads what is applied before its transaction begins, so two processes that start
@@ -227,12 +233,12 @@ sqlite.pragma("foreign_keys = OFF");
 try {
   turn.exec("BEGIN EXCLUSIVE");
   checkMigrations(false);
-  checkDeletes();
-  if (pendingMigrations()) keepCopy();
-  if (!applyWithoutPairs()) migrate(own, { migrationsFolder: "drizzle" });
+  if (!applyPending()) migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
+  // Visitors' copies from before a start are made from an older database (and its migrations): gone.
+  if (demo) rmSync(join(dataDir, "visitors"), { recursive: true, force: true });
 } finally {
   sqlite.pragma("foreign_keys = ON");
   turn.close();
@@ -255,8 +261,6 @@ const KEPT = Number(process.env.DEMO_VISITORS_KEPT) || 500;
  */
 function visitorDb(): typeof own {
   const root = join(dataDir, "visitors");
-  // Copies from before a start are made from an older database (and its migrations): gone.
-  rmSync(root, { recursive: true, force: true });
   const open = new Map<string, { sqlite: Database.Database; db: typeof own }>();
   const seen = new Map<string, number>();
   const close = (id: string) => {

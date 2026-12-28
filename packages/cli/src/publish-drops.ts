@@ -48,7 +48,7 @@ const namesIn = (tables: Tables): string[] =>
   ]);
 
 const MOVES =
-  /ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/g;
+  /DROP TABLE (?:IF EXISTS )?`([^`]+)`|ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/gi;
 
 /**
  * What an app that has run the first `published` migrations loses when it runs the rest, by the
@@ -77,8 +77,11 @@ export function publishDrops(dir: string, published: number): Dropped[] {
     for (const [k] of under(key)) names.delete(k);
   };
   for (const i of open) {
-    for (const [, table = "", column, to, gone] of (files[i]?.sql ?? "").matchAll(MOVES)) {
-      if (table.startsWith("__new_")) continue;
+    const sql = files[i]?.sql ?? "";
+    for (const [, dropped, table = "", column, to, gone] of sql.matchAll(MOVES)) {
+      // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
+      if (dropped && !sql.includes(`ALTER TABLE \`__new_${dropped}\` RENAME TO`)) drop(dropped);
+      if (dropped || table.startsWith("__new_")) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -99,12 +102,12 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 /**
  * What the app is started with once those deletions are agreed to (MIGRATION_DELETES), as its own
- * start reckons it: the plan, which is how many migrations the published app has run and the hash of
- * each migration in order, as the migrator has them, and what goes. Any other plan, or anything
+ * start reckons it: the plan, which is how many migrations the published app has run and the name and
+ * hash of each in order, those to come too, and what goes. Any other plan, or anything
  * more that goes, is not agreed to.
  */
 export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
-  `${sha256([published, ...projectMigrations(dir).map((m) => sha256(m.sql))].join("\n")).slice(0, 32)}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
+  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
 
 /** The dropped values in the app's own words, by the spec and the labels of a commit. */
 export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {

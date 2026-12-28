@@ -682,7 +682,6 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         target: values.target ?? "docker",
         port,
         ...(values.url ? { url: values.url } : {}),
-        yes: values.yes === true,
       });
     }
     case "android":

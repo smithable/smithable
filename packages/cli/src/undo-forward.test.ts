@@ -2,7 +2,7 @@
 // published, undone, published again, followed by another change and published once more; the app's
 // own src/db/index.ts starts each time and has its records. The database packages are stubs
 // (node:sqlite, the migrator's own rule, a drizzle-kit that adds and drops columns).
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -24,7 +25,7 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { deploy } from "./deploy.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { agreement } from "./publish-drops.js";
+import { agreement, publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -92,7 +93,8 @@ module.exports = class {
   }
   function(...a) { this.db.function(...a); }
   transaction(run) {
-    return () => { this.db.exec("BEGIN"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
+    const within = (begin) => () => { this.db.exec(begin); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
+    return Object.assign(within("BEGIN"), { immediate: within("BEGIN IMMEDIATE") });
   }
   close() { this.db.close(); }
 };`,
@@ -214,7 +216,7 @@ async function project(start = START): Promise<string> {
     "package.json": '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
     "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
     "src/kit/visitor.ts":
-      'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
+      'export const dataDir = process.env.DATA_DIR ?? "data", demo = process.env.DEMO_VISITORS === "1", visitor = () => undefined;\n',
     "src/kit/people-match.ts": "export const fold = (text) => text;\n",
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
@@ -599,6 +601,64 @@ test("a yes counts for one plan on one database, and a refusal writes nothing, t
   expect(start(dir, "live", agreed)).toContain("This version deletes dishes.allergens (2 records)");
 });
 
+test("a refused start of a demo leaves the visitors' copies, and one that comes up takes them away", async () => {
+  const dir = await filled(false);
+  const visitor = join(dir, "live/visitors/a/app.db");
+  mkdirSync(join(visitor, ".."), { recursive: true });
+  writeFileSync(visitor, "theirs");
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  vi.stubEnv("DEMO_VISITORS", "1");
+  const agreed = word(start(dir));
+  expect(existsSync(visitor)).toBe(true);
+  expect(start(dir, "live", agreed)).toBe("");
+  vi.unstubAllEnvs();
+  expect(existsSync(visitor)).toBe(false);
+});
+
+test("a value saved while the new version starts is not deleted unasked", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "UPDATE dishes SET budget = NULL");
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  // The version before still runs, and is in the middle of a save.
+  const running = new DatabaseSync(file);
+  running.exec("BEGIN IMMEDIATE");
+  running.exec("UPDATE dishes SET budget = '2400' WHERE id = 2");
+  const child = spawn(process.execPath, ["src/db/index.ts"], {
+    cwd: dir,
+    env: { ...process.env, DATA_DIR: "live" },
+  });
+  let said = "";
+  child.stderr.on("data", (text) => (said += text));
+  const ended = new Promise((done) => child.on("close", done));
+  await new Promise((done) => setTimeout(done, 1500));
+  expect(child.exitCode).toBe(null);
+  running.exec("COMMIT");
+  running.close();
+  expect(await ended).toBe(1);
+  expect(said).toContain("This version deletes dishes.budget (1 record)");
+  expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
+});
+
+test("a table dropped and made again in one migration, and a renamed migration, are asked about", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const tag = projectMigrations(dir).at(-1)?.tag ?? "";
+  const path = join(dir, `drizzle/${tag}.sql`);
+  const again =
+    "DROP TABLE `dishes`;--> statement-breakpoint\nCREATE TABLE `dishes` (id INTEGER PRIMARY KEY, name TEXT, allergens TEXT, budget TEXT, place TEXT);";
+  writeFileSync(path, again);
+  const said = start(dir);
+  expect(said).toContain("This version deletes dishes (2 records)");
+  expect(word(said)).toBe(agreement(dir, 2, publishDrops(dir, 2)));
+  // Another name for a migration can change what an undo takes back.
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  writeFileSync(journal, readFileSync(journal, "utf8").replace(tag, "0002_other"));
+  renameSync(path, join(dir, "drizzle/0002_other.sql"));
+  expect(start(dir, "live", word(said))).toContain("This version deletes dishes (2 records)");
+  expect(live(dir)).toHaveLength(2);
+});
+
 test("a column that goes empty starts without a question", async () => {
   const dir = await filled(false);
   sql(join(dir, "live/db/app.db"), "UPDATE dishes SET budget = NULL");
@@ -646,9 +706,14 @@ test("a deploy says what it deletes and stops, before anything runs, until it is
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
   const io = captureIo();
   expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
-  expect(io.stderr).toBe(
-    "This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. Run again with --yes to deploy anyway.\n",
-  );
+  const refused = `This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${agreement(dir, 2, BUDGET)} before the command.\n`;
+  expect(io.stderr).toBe(refused);
+  // What was agreed to for another plan is not agreed to for this one.
+  vi.stubEnv("MIGRATION_DELETES", agreement(dir, 1, BUDGET));
+  const again = captureIo();
+  expect(await deploy(dir, again, { target: "docker", port: 1 })).toBe(1);
+  vi.unstubAllEnvs();
+  expect(again.stderr).toBe(refused);
   expect(io.stdout).toBe("");
   // A deploy that did not finish does not make the version there forgotten.
   beginDeployment(dir);

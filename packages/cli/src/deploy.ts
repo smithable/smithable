@@ -86,7 +86,7 @@ function authSecret(dir: string): string {
 export async function deploy(
   dir: string,
   io: Io,
-  options: { target: string; port: number; url?: string; yes?: boolean },
+  options: { target: string; port: number; url?: string },
 ): Promise<number> {
   const name = appName(dir);
   if (options.target === "compose") return compose(dir, io, name, options.port, options.url);
@@ -102,9 +102,9 @@ export async function deploy(
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
     const says = `This deletes ${what} in the published app; they do not come back.`;
-    if (!options.yes) {
+    if (process.env.MIGRATION_DELETES !== deleted.agree) {
       io.err(
-        `${says}\nNot deployed: nothing was changed. Run again with --yes to deploy anyway.\n`,
+        `${says}\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${deleted.agree} before the command.\n`,
       );
       return 1;
     }
@@ -129,8 +129,6 @@ export async function deploy(
     BETTER_AUTH_SECRET: authSecret(dir),
     BETTER_AUTH_URL: url,
     ...(remote ? { DOCKER_HOST: options.target } : {}),
-    // What was agreed to above; the app itself refuses to delete anything else it holds.
-    ...(deleted?.agree ? { MIGRATION_DELETES: deleted.agree } : {}),
   };
   const docker = (args: string[]) =>
     spawnSync("docker", args, {
@@ -189,7 +187,8 @@ export async function deploy(
     "BETTER_AUTH_SECRET",
     "-e",
     "BETTER_AUTH_URL",
-    ...(env.MIGRATION_DELETES ? ["-e", "MIGRATION_DELETES"] : []),
+    // What was agreed to; the app itself refuses to delete anything else it holds.
+    ...(process.env.MIGRATION_DELETES ? ["-e", "MIGRATION_DELETES"] : []),
     ...passedSettings(dir, process.env).flatMap((k) => ["-e", k]),
     name,
   ]);

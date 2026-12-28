@@ -189,6 +189,10 @@ function app(entries: [string, number][]): string {
 module.exports = class { constructor(f, o) { this.db = new DatabaseSync(f, { timeout: 5000, ...o }); }
   pragma(s) { return s === "foreign_key_check" ? [] : []; }
   exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); }
+  transaction(run) {
+    const immediate = () => { this.db.exec("BEGIN IMMEDIATE"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
+    return { immediate };
+  }
   function(...a) { this.db.function(...a); } close() { this.db.close(); } };`,
   );
   put("node_modules/drizzle-orm/better-sqlite3/index.js", "exports.drizzle = (d) => d;");
