@@ -31,8 +31,9 @@ export function startApp(dir: string, agreed?: string): Loss | true | string {
 /** Changes are made on the database in the project's data folder: why one stops when the app is told of another. */
 export function otherData(dir: string): string | undefined {
   const told = process.env.DATA_DIR;
-  return told && resolve(dir, told) !== resolve(dir, "data")
-    ? `DATA_DIR says the app's data is in ${told}, and a change works on the project's own data folder. Nothing was changed. Take DATA_DIR away and make the change again.`
+  // The app reads an empty one too, as its own folder.
+  return told !== undefined && resolve(dir, told) !== resolve(dir, "data")
+    ? `DATA_DIR says the app's data is in ${told || "the project's own folder"}, and a change works on the project's own data folder. Nothing was changed. Take DATA_DIR away and make the change again.`
     : undefined;
 }
 

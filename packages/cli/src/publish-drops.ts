@@ -78,6 +78,12 @@ function statements(sql: string): string[] {
   return all;
 }
 
+/** Whether a migration ends the transaction it runs in, or opens another database: the app's own start refuses it. */
+export const refusedAtStart = (sql: string): boolean =>
+  statements(sql).some((s) =>
+    /^(?:begin|commit|end|rollback|attach|detach)\b|(?:^| )\?(?: |$)/.test(s),
+  );
+
 // A counter (sequences) is only ever moved to the kind's new name.
 const ALONG =
   /^delete from (?!sequences(?: |$))(\S+)|^update (\S+) set (\S+) = null where .*(?:\b__trash\b|\( select k\.id )/;

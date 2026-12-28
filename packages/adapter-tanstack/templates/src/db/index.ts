@@ -183,8 +183,9 @@ function applyPending() {
     checkMigrations(true);
     checkReferences();
     const agreed = check();
-    // The copy last: whatever fails before it leaves the earlier one.
-    if (agreed) appendFileSync(AGREED, `${agreed}\n`, { flush: true });
+    // The copy last: whatever fails before it leaves the earlier one. The yes on a line of its own,
+    // also after one that a stop cut short.
+    if (agreed) appendFileSync(AGREED, `\n${agreed}\n`, { flush: true });
     if (!fresh) keepCopy(earlier);
   });
   const used = existsSync(AGREED) ? statSync(AGREED).size : 0;
@@ -351,6 +352,9 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   const drop = (key: string) => {
     const name = names.get(key);
     if (name) goes.push(name);
+    // What the owner's own made in a table of the app's is named as well: nothing else tells of it.
+    if (name && !extra.has(name))
+      goes.push(...under(key).flatMap(([, n]) => (extra.has(n) ? [n] : [])));
     for (const [k] of under(key)) names.delete(k);
   };
   const temporary = new Set<string>();

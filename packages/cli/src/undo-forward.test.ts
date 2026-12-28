@@ -1000,6 +1000,55 @@ test("a column added by hand is not lost to a change that rebuilds its table", a
   ]);
 });
 
+test("a model removed in development stops at what was added to it by hand", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  sql(file, "ALTER TABLE dishes ADD notes text");
+  sql(file, "UPDATE dishes SET notes = 'by hand' WHERE id = 1");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const tag = projectMigrations(dir).at(-1)?.tag;
+  writeFileSync(join(dir, `drizzle/${tag}.sql`), "DROP TABLE `dishes`;");
+  const shape = join(
+    dir,
+    `drizzle/meta/${String(projectMigrations(dir).length - 1).padStart(4, "0")}_snapshot.json`,
+  );
+  writeFileSync(shape, JSON.stringify({ ...JSON.parse(readFileSync(shape, "utf8")), tables: {} }));
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("dishes.notes (1 record)");
+  expect(io.stderr).toContain("something was added there by hand");
+  expect(sql(file, "SELECT notes FROM dishes")).toEqual([{ notes: "by hand" }]);
+});
+
+test("a yes is used once, also when the one before it was cut short as it was written down", async () => {
+  const dir = await filled(true);
+  await pulled(dir, START);
+  const file = join(dir, "live/db/app.db");
+  const before = readFileSync(file);
+  const used = join(dir, "live/db/agreed-deletes");
+  const said = start(dir);
+  writeFileSync(used, "0123456789abcdef");
+  expect(start(dir, "live", word(said))).toBe("");
+  for (const end of ["-wal", "-shm"]) rmSync(file + end, { force: true });
+  writeFileSync(file, before);
+  expect(start(dir, "live", word(said))).toContain("they do not come back");
+});
+
+test("a new database is left whole by a migration that ends its transaction", async () => {
+  const dir = await project();
+  const file = join(dir, "data/db/app.db");
+  rmSync(file);
+  const path = join(dir, `drizzle/${projectMigrations(dir)[0]?.tag}.sql`);
+  writeFileSync(
+    path,
+    `${readFileSync(path, "utf8")}--> statement-breakpoint\nCOMMIT;--> statement-breakpoint\nNOT SQL;`,
+  );
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("begins or ends a transaction");
+  expect(sql(file, "SELECT name FROM sqlite_master")).toEqual([]);
+});
+
 test("what an owner keeps in the list of migrations is asked about as well", async () => {
   const dir = await filled(false);
   const file = join(dir, "live/db/app.db");
@@ -1087,6 +1136,13 @@ test("a change stops when the app is told of another data folder, before it writ
   for (const said of [io.stderr, straight.stderr, bare.stderr])
     expect(said).toContain("data is in alternate");
   expect(existsSync(join(dir, "alternate"))).toBe(false);
+  // Nor with it empty, which the app reads as the project's own folder.
+  vi.stubEnv("DATA_DIR", "");
+  const empty = captureIo();
+  const ran = await applyPending(dir, empty);
+  vi.unstubAllEnvs();
+  expect(ran).toBe(false);
+  expect(empty.stderr).toContain("data is in the project's own folder");
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
 });

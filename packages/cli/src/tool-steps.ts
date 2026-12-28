@@ -34,6 +34,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
+import { refusedAtStart } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 import { nothingSql, takenBack, takesBackLine } from "./taken-back.js";
 
@@ -372,13 +373,13 @@ export function applyMigrations(
     turn = new Database(join(beside, "migrating.lock"), { timeout: 60_000 });
     turn?.exec("BEGIN EXCLUSIVE");
     // A start that was cut short left the earlier copy under another name: the app's own start puts it
-    // back. It also refuses a migration that opens another database.
+    // back. It also refuses a migration that opens another database or ends its transaction.
     const db = sqlite as unknown as Ledger;
     if (
       readdirSync(join(data, "db")).some((name) => /^before-migration\.db\.\d+$/.test(name)) ||
       files()
         .slice(appliedRows(db).length)
-        .some((f) => f.sql.some((s) => /\b(?:at|de)tach\b/i.test(s)))
+        .some((f) => f.sql.some(refusedAtStart))
     )
       return undefined;
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
