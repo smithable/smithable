@@ -13,6 +13,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -799,7 +800,7 @@ test("a migration that cannot be taken back whole is not run, and one that fails
   // The words in a text, or a trigger's own end, are no such statement.
   writeFileSync(
     path,
-    `${adds}--> statement-breakpoint\nCREATE TRIGGER t AFTER INSERT ON dishes BEGIN SELECT 1; END;--> statement-breakpoint\nUPDATE dishes SET place = 'x; COMMIT' WHERE id = 1;--> statement-breakpoint\nALTER TABLE dishes RENAME budget TO cost;`,
+    `${adds}--> statement-breakpoint\nCREATE TRIGGER t AFTER INSERT ON dishes BEGIN SELECT 1; END;--> statement-breakpoint\nUPDATE dishes SET place = 'x; COMMIT' WHERE id = 1;--> statement-breakpoint\nALTER TABLE main.dishes RENAME budget TO cost;`,
   );
   const meta = join(dir, `drizzle/meta/000${projectMigrations(dir).length - 1}_snapshot.json`);
   writeFileSync(meta, readFileSync(meta, "utf8").replaceAll('"budget"', '"cost"'));
@@ -848,6 +849,35 @@ test("a database with tables and no migration of ours is asked about, and a star
   expect(start(dir)).toBe("");
   expect(sql(file, "SELECT * FROM notes")).toHaveLength(1);
   expect(existsSync(join(dir, "live/db/before-migration.db"))).toBe(true);
+});
+
+test("names with a dot, a comma or a colon are asked about and agreed to, and records no id tells apart are counted", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const adds = "ALTER TABLE `dishes` ADD `place` text;";
+  const file = join(dir, "live/db/app.db");
+  const odd = `"sales.notes"`;
+  sql(file, `CREATE TABLE ${odd} (id INTEGER, "cost,net:1" TEXT)`);
+  sql(file, `INSERT INTO ${odd} VALUES (NULL, NULL), (NULL, NULL), (1, 'a'), (1, NULL)`);
+  const first = `${adds}--> statement-breakpoint\n`;
+  writeFileSync(path, `${first}DELETE FROM ${odd} WHERE rowid = 1;`);
+  expect(start(dir)).toContain("This version deletes sales.notes (1 record), and");
+  writeFileSync(path, `${first}UPDATE ${odd} SET "cost,net:1" = NULL;`);
+  // Left by a copy that was cut off.
+  writeFileSync(join(dir, "live/db/before-migration.db.new"), "part");
+  const said = start(dir);
+  expect(said).toContain("This version deletes sales.notes.cost,net:1 (1 record), and");
+  expect(word(said)).toMatch(/:sales%2Enotes\.cost%2Cnet%3A1$/);
+  expect(existsSync(join(dir, "live/db/before-migration.db.new"))).toBe(false);
+  // Agreed to by way of a link to the database, the yes is used up for the database itself.
+  const saved = readFileSync(file);
+  mkdirSync(join(dir, "linked/db"), { recursive: true });
+  symlinkSync(file, join(dir, "linked/db/app.db"));
+  expect(start(dir, "linked", word(said))).toBe("");
+  for (const end of ["-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
+  writeFileSync(file, saved);
+  expect(start(dir, "live", word(said))).toContain("This version deletes sales.notes.cost,net:1");
 });
 
 test("a yes given for a column that turned out empty is used up all the same", async () => {

@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -159,7 +159,7 @@ function applyPending(): boolean {
   };
   putBack();
   for (const name of readdirSync(folder))
-    if (/^before-migration\.db\.\d+$/.test(name)) rmSync(join(folder, name));
+    if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
   if (files.length <= applied) return true;
   const apply = sqlite.transaction(() => {
     sqlite.exec(
@@ -216,7 +216,10 @@ const tablesIn = (handle: Database.Database) =>
 const columnsOf = (handle: Database.Database, table: string) =>
   handle.prepare("select name from pragma_table_info(?, 'main')").pluck().all(table) as string[];
 
-// What the tables hold: their records, and the values (not blank) in each `table.column`.
+/** A column's key: its table's name and its own, parted by what no name has. */
+const columnKey = (table: string, column: string) => `${table}\0${column}`;
+
+// What the tables hold: their records, and the values (not blank) in each column.
 function held(): Map<string, number> {
   const found = new Map<string, number>();
   for (const table of tablesIn(sqlite)) {
@@ -227,19 +230,27 @@ function held(): Map<string, number> {
       )
       .get() as Record<string, number>;
     found.set(table, row.n ?? 0);
-    for (const [i, column] of columns.entries()) found.set(`${table}.${column}`, row[`c${i}`] ?? 0);
+    for (const [i, column] of columns.entries())
+      found.set(columnKey(table, column), row[`c${i}`] ?? 0);
   }
   return found;
 }
 
 // Of a table that lost records: how many went that were not in a trash that goes, and the values
 // that the ones still there had before (read on a connection of its own, which sees the database
-// as it was). Undefined for a table without an id.
+// as it was). Undefined for a table whose records no id tells apart.
 function survivors(table: string, now: string, trash: boolean) {
   const reader = connect(join(dataDir, "db", "app.db"));
   try {
     const columns = columnsOf(reader, table);
     if (!columns.includes("id") || !columnsOf(sqlite, now).includes("id")) return undefined;
+    const apart = (handle: Database.Database, name: string) =>
+      (
+        handle
+          .prepare(`select count(*) = count(distinct id) as apart from main.${quoted(name)}`)
+          .get() as { apart: number }
+      ).apart === 1;
+    if (!apart(reader, table) || !apart(sqlite, now)) return undefined;
     const left = new Set(
       sqlite
         .prepare(`select id from main.${quoted(now)}`)
@@ -273,7 +284,7 @@ function survivors(table: string, now: string, trash: boolean) {
 // older copy put back is not emptied by a yes from before. Called before the migrations run, and
 // what it gives after them, in the same transaction: a refusal leaves everything as it was, the
 // copy from before the last migration too.
-const AGREED = join(dataDir, "db", "agreed-deletes");
+const AGREED = join(dirname(realpathSync(join(dataDir, "db", "app.db"))), "agreed-deletes");
 function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
   const shape = (i: number) => {
     const { tables } = JSON.parse(
@@ -281,18 +292,21 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     ) as { tables: Record<string, { name: string; columns: Record<string, { name: string }> }> };
     return Object.values(tables).flatMap(({ name, columns }) => [
       name,
-      ...Object.values(columns).map((column) => `${name}.${column.name}`),
+      ...Object.values(columns).map((column) => columnKey(name, column.name)),
     ]);
   };
-  // Each table and `table.column` by its name on the way, and the one the database has it under.
+  // Each table and column by its name on the way, and the one the database has it under.
   const before = held();
   const known = applied > 0 ? shape(applied - 1) : [];
   // What the owner's own migrations made is in no snapshot.
   const extra = new Set(
-    [...before.keys()].filter((k) => !known.includes(k) && !/^__drizzle_migrations(\.|$)/.test(k)),
+    [...before.keys()].filter(
+      (key) => !known.includes(key) && key.split("\0")[0] !== "__drizzle_migrations",
+    ),
   );
   const names = new Map([...known, ...extra].map((name) => [name, name]));
-  const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
+  const under = (key: string) =>
+    [...names].filter(([k]) => k === key || k.startsWith(columnKey(key, "")));
   const goes: string[] = [];
   const drop = (key: string) => {
     const name = names.get(key);
@@ -304,16 +318,17 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const sql = (files[i]?.sql.join(";") ?? "")
       .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
       .replace(/["`[\]]/g, "")
-      .replace(/\s+/g, " ");
+      .replace(/\s+/g, " ")
+      .replace(/\bmain ?\. ?/gi, "");
     for (const [, dropped, table = "", column, to, gone] of sql.matchAll(
       /\bDROP TABLE (?:IF EXISTS )?([^\s;]+)|\bALTER TABLE (\S+) (?:RENAME (?:(?:COLUMN )?(\S+) )?TO ([^\s;]+)|DROP (?:COLUMN )?([^\s;]+))/gi,
     )) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !sql.includes(`ALTER TABLE __new_${dropped} RENAME TO`)) drop(dropped);
       if (dropped || table.startsWith("__new_")) continue;
-      if (gone) drop(`${table}.${gone}`);
+      if (gone) drop(columnKey(table, gone));
       if (!to) continue;
-      const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
+      const [from, now] = column ? [columnKey(table, column), columnKey(table, to)] : [table, to];
       drop(now);
       for (const [key, name] of under(from)) {
         names.delete(key);
@@ -328,10 +343,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const after = held();
     const lost = new Map(goes.map((name) => [name, before.get(name) ?? 0]));
     for (const [now, name] of names) {
-      if (now.includes(".")) continue;
+      if (now.includes("\0")) continue;
       const fewer = (before.get(name) ?? 0) - (after.get(now) ?? 0);
       const kept =
-        fewer > 0 ? survivors(name, now, goes.includes(`${name}.deleted_at`)) : undefined;
+        fewer > 0 ? survivors(name, now, goes.includes(columnKey(name, "deleted_at"))) : undefined;
       lost.set(name, kept?.gone ?? fewer);
       for (const [column, was] of under(now)) {
         if (column === now) continue;
@@ -339,6 +354,17 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
         lost.set(was, had - (after.get(column) ?? 0));
       }
     }
+    // In the setting, what is not a plain letter, digit or line in a name is written as in a link.
+    const plain = (name: string) =>
+      name
+        .split("\0")
+        .map((part) =>
+          encodeURIComponent(part).replace(
+            /[.!~*'()]/g,
+            (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+          ),
+        )
+        .join(".");
     const says = [...lost].filter(([, n]) => n > 0);
     const plan = createHash("sha256")
       .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
@@ -347,10 +373,10 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const [yes = "", agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
     const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
     const counts = yes.startsWith(`${plan}.`) && !used.includes(yes);
-    if (says.every(([name]) => counts && agreed.split(",").includes(name)))
+    if (says.every(([name]) => counts && agreed.split(",").includes(plain(name))))
       return counts ? yes : undefined;
     throw new Error(
-      `This version deletes ${says.map(([name, n]) => `${name} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
+      `This version deletes ${says.map(([name, n]) => `${name.replace("\0", ".")} (${n === 1 ? "1 record" : `${n} records`})`).join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => plain(name)).join(",")}`,
     );
   };
 }
