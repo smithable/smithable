@@ -24,6 +24,7 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { deploy } from "./deploy.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { agreement } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -251,7 +252,7 @@ function start(dir: string, data = "live", agreed = ""): string {
 /** The same by an owner who agrees to what it says it deletes. */
 function publish(dir: string, data = "live"): string {
   const said = start(dir, data);
-  const agreed = /MIGRATION_DELETES=(\S+)/.exec(said)?.[1];
+  const agreed = word(said);
   return agreed ? start(dir, data, agreed) : said;
 }
 const live = (dir: string) => sql(join(dir, "live/db/app.db"), "SELECT * FROM dishes");
@@ -507,6 +508,9 @@ test("an undo with somebody else's migration after the change says which values 
 
 const EXTRA: Fields = { ...START, budget: "string" };
 const added = { op: "addField", args: { model: "Dish", field: "budget", type: "string" } };
+const BUDGET = [{ table: "dishes", column: "budget" }];
+/** The word that agrees to what a refused start says it deletes. */
+const word = (said: string) => /MIGRATION_DELETES=(\S+)/.exec(said)?.[1] ?? "";
 const says = (dir: string) => deletedByPublish(dir)?.deletes.map((d) => d.says);
 /** A field added, published here and filled in there, with the project's own copy left empty. */
 async function filled(recorded: boolean): Promise<string> {
@@ -524,9 +528,9 @@ test.each([
   ["not recorded here", false, "If you have published this change, the next publish"],
 ] as const)(
   "undoing a field published and filled there, the publish %s, names what goes and asks (T6224)",
-  async (_, recorded, start) => {
+  async (_, recorded, begins) => {
     const dir = await filled(recorded);
-    const loss = `${start} deletes the budget values on dishes in the published app, and they do not come back.`;
+    const loss = `${begins} deletes the budget values on dishes in the published app, and they do not come back.`;
     const checked = captureIo();
     expect(await undoLatest(dir, checked, { check: true })).toBe(0);
     expect(checked.stdout).toBe(`Can undo "addField": it is the newest change. ${loss}\n`);
@@ -550,13 +554,50 @@ test.each([
       yes.stderr,
     ).toBe(0);
     expect(says(dir)).toEqual(recorded ? ["the budget values on dishes"] : undefined);
-    expect(publish(dir)).toBe("");
+    // However it is started, the published app does not delete them unasked.
+    const agree = agreement(dir, 2, BUDGET);
+    const refused = `This version deletes dishes.budget (1 record), and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${agree}`;
+    for (const agreed of ["", agreement(dir, 1, BUDGET), agree.replace("budget", "name")])
+      expect(start(dir, "live", agreed)).toBe(refused);
+    expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
+    expect(start(dir, "live", agree)).toBe("");
     expect(live(dir)).toEqual([
       { id: 1, name: "Soup", allergens: "fish" },
       { id: 2, name: "Stew", allergens: "nuts" },
     ]);
   },
 );
+
+test("a yes counts for one plan on one database, and a refusal writes nothing, the kept copy included", async () => {
+  const dir = await filled(false);
+  const copy = join(dir, "live/db/before-migration.db");
+  const kept = readFileSync(copy);
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  const undone = projectMigrations(dir).at(-1)?.tag;
+  await pulled(dir, { ...START, place: "string" });
+  const agreed = word(start(dir));
+  expect(agreed).toBe(agreement(dir, 2, BUDGET));
+  expect(readFileSync(copy)).toEqual(kept);
+  // The same first and last migration and the same names, but another statement on the way.
+  const path = join(dir, `drizzle/${undone}.sql`);
+  const was = readFileSync(path, "utf8");
+  writeFileSync(path, `${was}--> statement-breakpoint\nUPDATE dishes SET name = 'Other';`);
+  const other = word(start(dir, "live", agreed));
+  expect(other).toMatch(/:dishes\.budget$/);
+  expect(other).not.toBe(agreed);
+  writeFileSync(path, was);
+  // The right plan without this loss among what was agreed to.
+  expect(start(dir, "live", agreed.replace("budget", "name"))).toContain(
+    "dishes.budget (1 record)",
+  );
+  expect(readFileSync(copy)).toEqual(kept);
+  expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
+  expect(start(dir, "live", agreed)).toBe("");
+  expect(readFileSync(copy)).not.toEqual(kept);
+  // Left in the settings, it agrees to nothing later.
+  await change(dir, { name: "string!", place: "string" }, removed);
+  expect(start(dir, "live", agreed)).toContain("This version deletes dishes.allergens (2 records)");
+});
 
 test("a column that goes empty starts without a question", async () => {
   const dir = await filled(false);
@@ -575,7 +616,7 @@ test("a host asks what a version deletes in the one a commit holds, and gets the
   };
   expect(ask()).toEqual({ status: 0, known: true, deletes: [] });
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
-  const agree = `${projectMigrations(dir).at(-1)?.tag}:dishes.budget`;
+  const agree = agreement(dir, 2, BUDGET);
   expect(ask()).toEqual({
     status: 0,
     known: true,

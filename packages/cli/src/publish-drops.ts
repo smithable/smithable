@@ -1,6 +1,7 @@
 // What the next publish deletes in the published app. A published app runs every migration it has
 // not run yet, so a table or a column that one of them drops goes with its values there, whatever
 // the project's own copy of the database holds.
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
@@ -94,12 +95,16 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   return lost;
 }
 
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
 /**
- * What the app is started with once those deletions are agreed to (MIGRATION_DELETES): they, in
- * this very version. Another last migration, or anything more that goes, is not agreed to.
+ * What the app is started with once those deletions are agreed to (MIGRATION_DELETES), as its own
+ * start reckons it: the plan, which is how many migrations the published app has run and the hash of
+ * each migration in order, as the migrator has them, and what goes. Any other plan, or anything
+ * more that goes, is not agreed to.
  */
-export const agreement = (dir: string, lost: Dropped[]): string =>
-  `${journalOf(dir).at(-1)?.tag}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
+export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
+  `${sha256([published, ...projectMigrations(dir).map((m) => sha256(m.sql))].join("\n")).slice(0, 32)}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
 
 /** The dropped values in the app's own words, by the spec and the labels of a commit. */
 export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {

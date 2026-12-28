@@ -1,4 +1,5 @@
 // Smithable app kit: opens the SQLite database under DATA_DIR and applies pending migrations.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -99,7 +100,7 @@ function toRun() {
       for (const j of [...last, i]) skipped.add(j);
     } else open.push(i);
   }
-  return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
+  return { applied, files, open, skipped };
 }
 function applyWithoutPairs(): boolean {
   const { applied, files, skipped } = toRun();
@@ -116,11 +117,12 @@ function applyWithoutPairs(): boolean {
 }
 
 // A version that deletes what people saved here starts only when that was agreed to: a table or a
-// column that goes, with something in it. MIGRATION_DELETES agrees to those it names, in this very
-// version (its last migration): with a later one, or anything more that goes, it is asked again.
-// It stops before anything has changed. In development the change itself asked.
+// column that goes, with something in it. MIGRATION_DELETES agrees to those it names, for this very
+// plan: how many migrations the database has, and what each of them and of those to come says. Any
+// other plan, or anything more that goes, is asked again. It stops before anything is written, the
+// copy from before the last migration included. In development the change itself asked.
 function checkDeletes() {
-  const { applied, files, tags, open } = toRun();
+  const { applied, files, open } = toRun();
   if (import.meta.env?.DEV || applied === 0 || open.length === 0) return;
   const shape = (i: number) => {
     const { tables } = JSON.parse(
@@ -166,12 +168,15 @@ function checkDeletes() {
       .get() as { n: number };
     return n ? [{ name, n }] : [];
   });
-  const version = tags.at(-1);
-  const [last, agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
-  if (lost.every(({ name }) => last === version && agreed.split(",").includes(name))) return;
+  const plan = createHash("sha256")
+    .update([applied, ...files.map((f) => f.hash)].join("\n"))
+    .digest("hex")
+    .slice(0, 32);
+  const [agreedPlan, agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
+  if (lost.every(({ name }) => agreedPlan === plan && agreed.split(",").includes(name))) return;
   const says = lost.map(({ name, n }) => `${name} (${n === 1 ? "1 record" : `${n} records`})`);
   throw new Error(
-    `This version deletes ${says.join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${version}:${lost.map((l) => l.name).join(",")}`,
+    `This version deletes ${says.join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}:${lost.map((l) => l.name).join(",")}`,
   );
 }
 

@@ -343,7 +343,7 @@ export function deletesSince(dir: string, published: number, was: Files): Publis
   if (!lost.length) return { deletes: [] };
   const ir = specOf({ spec: was.spec, auth: was.auth, plugins: loadPlugins(dir) });
   const deletes = lost.map((d) => ({ ...d, says: sayDrops(dir, "HEAD", ir, [d])[0] ?? d.table }));
-  return { deletes, agree: agreement(dir, lost) };
+  return { deletes, agree: agreement(dir, published, lost) };
 }
 /** The same since the last deploy recorded here; undefined when it is not known which version that was. */
 export function deletedByPublish(dir: string): PublishDeletes | undefined {
