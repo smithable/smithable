@@ -164,28 +164,66 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
   const generator = PAGE_GENERATORS[page.pattern.kind] as (typeof PAGE_GENERATORS)["crud"];
   const files = generator.routes(page as PageOf<"crud">, ctx);
   const index = files["index.tsx"];
-  // Records beside a kind need the route's loader: a page of sections shows them for now.
-  const parts = page.sections.filter((s) => s.own || !s.model);
   const kind = page.pattern.kind;
   if (kind === "landing" || kind === "sections" || !index || !partSections(page).length)
     return files;
-  const module = `-${page.id}-parts`;
-  const own = /\n {2}component: (\w+),\n/;
-  const component = own.exec(index)?.[1];
-  if (!component) return files;
-  return {
-    ...files,
-    [`${module}.tsx`]: landingRoute(page, parts, ctx.ir, ctx.t, ctx.auth, ctx.ux, "parts", false),
-    "index.tsx": index
-      .replace(
-        "\nexport const Route",
-        () =>
-          `import { After as PartsAfter, Before as PartsBefore } from "./${module}";\n\nexport const Route`,
-      )
-      .replace(
-        own,
-        () =>
-          `\n  component: () => (\n    <>\n      <PartsBefore />\n      <${component} />\n      <PartsAfter />\n    </>\n  ),\n`,
-      ),
+  const name = `-${page.id}-parts`;
+  const module = landingRoute(
+    page,
+    page.sections,
+    ctx.ir,
+    ctx.t,
+    ctx.auth,
+    ctx.ux,
+    "parts",
+    false,
+    ctx.options.sectionLoads,
+  );
+  return { ...files, [`${name}.tsx`]: module, "index.tsx": withParts(page, index, name, module) };
+}
+
+/** A kind's route with its parts around its own component, what they show loaded before the page. */
+function withParts(page: PageIR, route: string, name: string, module: string): string {
+  const loads = module.includes("export async function loadParts");
+  const searches = module.includes("export const partsSearch");
+  /** The route with one piece replaced: a route of another shape is a fault, never left as it was. */
+  const swap = (text: string, found: RegExp, to: (...match: string[]) => string) => {
+    if (!found.test(text)) throw new Error(`The route of page "${page.id}" takes no parts.`);
+    return text.replace(found, (...match) => to(...(match as string[])));
   };
+  const imported = [
+    "After as PartsAfter",
+    "Before as PartsBefore",
+    ...(loads ? ["loadParts"] : []),
+    ...(searches ? ["partsSearch"] : []),
+  ];
+  let out = swap(
+    route,
+    /\nexport const Route/,
+    () => `import { ${imported.join(", ")} } from "./${name}";\n\nexport const Route`,
+  );
+  // The component is one line or several, up to the route's next property or its end.
+  const component = /\n {2}component: ([\s\S]*?),\n(?=\}\);| {2}\w)/;
+  out = swap(out, component, (_, own = "") => {
+    // A component written in place is shown as it is written, without its brackets.
+    const written = own.startsWith("() => ") ? own.slice("() => ".length) : `<${own} />`;
+    const shown = written.startsWith("(") ? written.slice(1, -1).trim() : written;
+    return `\n  component: () => (\n    <>\n      <PartsBefore />\n      ${shown}\n      <PartsAfter />\n    </>\n  ),\n`;
+  });
+  if (searches) {
+    // The kind's own keys, on one line or several, keep their check; the parts' come first.
+    out = /\n {2}validateSearch:/.test(out)
+      ? swap(out, /\n {2}validateSearch: \(s: Search\) => optional\(\{(\n| )/, (found, gap = "") =>
+          gap === "\n" ? `${found}    ...partsSearch(s),\n` : `${found}...partsSearch(s), `,
+        )
+      : swap(out, /\n {2}component: /, (found) => `\n  validateSearch: partsSearch,${found}`);
+  }
+  if (loads)
+    out = swap(
+      out,
+      /\n {2}beforeLoad: \(\{ context, location \}\) => (guardPage\(.*\)),\n/,
+      (_, guard = "") =>
+        `\n  beforeLoad: async ({ context, location${searches ? ", search" : ""} }) => {\n    ${guard};\n    return { parts: await loadParts(${searches ? "search" : ""}) };\n  },\n`,
+    );
+  return out;
 }

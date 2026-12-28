@@ -1,0 +1,105 @@
+# Records sections beside every kind of page that takes parts (T5880), type-checked by
+# scripts/typecheck-app.sh and read by parts-beside.test.ts.
+smithable: 0.1
+app: { name: Yard, timezone: Europe/Mariehamn }
+models:
+  Person:
+    fields:
+      name: string!
+  Visit:
+    fields:
+      title: string!
+      startsAt: datetime!
+      photo: picture!
+    review: [photo]
+  Profile:
+    fields:
+      company: string!
+  Post:
+    fields:
+      title: string!
+      body: markdown!
+      day: date!
+  Dish:
+    fields:
+      name: string!
+      price: money!
+      orderLines: OrderLine[]
+  Order:
+    fields:
+      name: string!
+      lines: OrderLine[]
+      number: { type: int!, sequence: true }
+  OrderLine:
+    fields:
+      order: Order!
+      dish: Dish!
+      quantity: int!
+      unitPrice: money!
+      amount: { type: money, formula: quantity * unitPrice }
+pages:
+  orderpage:
+    order: { from: Dish, into: Order, ask: [name] }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  crudpage:
+    crud: Visit
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  dashboardpage:
+    dashboard: { visits: { count: Visit } }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  settingspage:
+    settings: Profile
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  onboardingpage:
+    onboarding: { model: Profile, steps: { company: [company] } }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  calculatorpage:
+    calculator: { fields: { hours: { type: int, default: 1 }, total: { type: int, formula: hours * 2 } } }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  calendarpage:
+    calendar: { model: Visit, starts: startsAt }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  articlespage:
+    articles: { model: Post, title: title, body: body, date: day }
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  custompage:
+    custom: Report
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  legalpage:
+    legal: privacy
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  reviewpage:
+    review: all
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  datapage:
+    data: all
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
+  userspage:
+    users: manage
+    sections:
+      team: { records: Person }
+      diary: { records: Visit, view: calendar }
