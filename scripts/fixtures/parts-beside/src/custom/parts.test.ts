@@ -5,8 +5,8 @@ import { db } from "#/db";
 import { persons, visits } from "#/db/schema";
 import type { Viewer } from "#/kit/access";
 import { caller } from "#/kit/testing";
-import { Route as crud } from "#/routes/crudpage/index";
 import { Route as week } from "#/routes/calendarpage/index";
+import { Route as crud } from "#/routes/crudpage/index";
 
 const now = vi.hoisted(() => ({ viewer: null as unknown }));
 vi.mock("#/lib/viewer.server", () => ({ currentViewer: async () => now.viewer }));
@@ -27,7 +27,12 @@ const member = caller("member");
 const guest = caller("guest");
 db.insert(persons).values({ name: "Ada" }).run();
 db.insert(visits)
-  .values({ title: "Members only", startsAt: new Date(), photo: "a.jpg" as never, ownerId: member.id })
+  .values({
+    title: "Members only",
+    startsAt: new Date(),
+    photo: "a.jpg" as never,
+    ownerId: member.id,
+  })
   .run();
 
 const load = async (route: typeof crud | typeof week, viewer: Viewer | null) => {
