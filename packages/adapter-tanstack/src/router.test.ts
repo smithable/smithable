@@ -43,7 +43,9 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   const show = (pathname: string, search = "") => rendered({ toLocation: { pathname, search } });
   show("/");
   expect(heading.focus).not.toHaveBeenCalled();
+  status.textContent = "Earlier";
   show("/customers");
+  expect(status.textContent).toBe("");
   expect(heading.focus).toHaveBeenCalledTimes(1);
   show("/customers", "?q=a");
   expect(heading.focus).toHaveBeenCalledTimes(1);

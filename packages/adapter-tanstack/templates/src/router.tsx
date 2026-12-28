@@ -1,7 +1,7 @@
 import { type AnyRouter, createRouter, parseSearchWith } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
-import { announce } from "./kit/announce";
+import { ANNOUNCER, announce } from "./kit/announce";
 import { asTyped } from "./kit/params";
 import { routeTree } from "./routeTree.gen";
 
@@ -53,6 +53,9 @@ function followNavigation(router: AnyRouter) {
     const heading = document.querySelector("h1");
     // A framed app the person is not in (Studio's preview) must not take the keyboard.
     if (heading && held === document.body && document.hasFocus()) {
+      // The last page's words leave with it; what still waits to be told (a "Saved") is told.
+      const told = document.getElementById(ANNOUNCER);
+      if (told) told.textContent = "";
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     } else {
