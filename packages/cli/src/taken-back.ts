@@ -43,11 +43,15 @@ export const migrationsOf = (dir: string, sha: string): string[] =>
     .sort();
 
 /** The project's migrations in the journal's order. */
-export function projectMigrations(dir: string): { tag: string; sql: string }[] {
+export function projectMigrations(dir: string): { tag: string; sql: string; when: number }[] {
   const journal = join(dir, "drizzle", "meta", "_journal.json");
   if (!existsSync(journal)) return [];
-  const { entries } = JSON.parse(treeText(journal)) as { entries: { tag: string }[] };
-  return entries.map(({ tag }) => ({ tag, sql: treeText(join(dir, "drizzle", `${tag}.sql`)) }));
+  const { entries } = JSON.parse(treeText(journal)) as { entries: { tag: string; when: number }[] };
+  return entries.map(({ tag, when }) => ({
+    tag,
+    when,
+    sql: treeText(join(dir, "drizzle", `${tag}.sql`)),
+  }));
 }
 
 /** The tables a migration left, by drizzle-kit's snapshot of it; undefined when there is none. */

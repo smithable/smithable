@@ -116,7 +116,24 @@ function appliedIn(path: string): AppliedMigration[] {
 /** The suffix already applied on the live database that an undo will deliberately replay from its snapshot. */
 function replayedMigrationsHere(dir: string, older: string, current: string) {
   const before = appliedIn(snapshotPath(dir, older));
-  const after = appliedIn(snapshotPath(dir, current));
+  let after = appliedIn(snapshotPath(dir, current));
+  const repeated = repeatedEnd(after);
+  if (repeated) {
+    // Undo starts from the saved copy. Replay each journal entry once only when the whole
+    // unique prefix matches the journal and the saved copy predates the repeated suffix.
+    const files = projectMigrations(dir);
+    if (
+      before.length > repeated.from ||
+      files.length !== repeated.length ||
+      !files.every(
+        ({ sql, when }, i) =>
+          after[i]?.hash === createHash("sha256").update(sql).digest("hex") &&
+          Number(after[i]?.created_at) === when,
+      )
+    )
+      return undefined;
+    after = after.slice(0, repeated.length);
+  }
   if (
     before.length > after.length ||
     before.some((row, i) => row.hash !== after[i]?.hash || row.created_at !== after[i]?.created_at)
@@ -397,7 +414,7 @@ function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boole
     return (
       again !== undefined &&
       known <= again.length &&
-      before.length <= again.length &&
+      before.length <= again.from &&
       before.every(
         (row, i) =>
           row.hash === now[i]?.hash && Number(row.created_at) === Number(now[i]?.created_at),
