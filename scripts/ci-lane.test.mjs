@@ -363,7 +363,9 @@ test("only a checkout, an upload tried again and figures to read may fail withou
 });
 
 test("a lost upload of the spec checks is tried under new names, and all three lost is red", () => {
-  const uploads = jobs["full-apps"].steps.filter((step) => step.with?.name?.startsWith("spec-checks-"));
+  const uploads = jobs["full-apps"].steps.filter((step) =>
+    step.with?.name?.startsWith("spec-checks-"),
+  );
   assert.equal(uploads.length, 3);
   assert.equal(new Set(uploads.map((step) => step.with.name)).size, 3);
   for (const step of uploads) {
