@@ -5,6 +5,10 @@
 const PICTURE = (color) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
 
+/** Black, but for a clear band across it, where the page behind may be white: words on the band need
+ * the shade, and only a crop that is reckoned right finds it. */
+const BAND = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="16"><path d="M0 0h9v7H0zM0 9h9v7H0z"/></svg>')}`;
+
 /** The least of its picture that a hero shows, all washes taken together. */
 const SHOWN = 0.1;
 
@@ -15,14 +19,17 @@ export async function heroUnreadable(page) {
   const hero = page.locator("[data-hero]");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo(0, 0));
-  for (const color of ["white", "black"]) {
-    await hero.evaluate(async (el, src) => {
-      // The picture across the hero, not the app's logo in place of the title.
-      const img = el.querySelector("img.object-cover");
-      img.removeAttribute("srcset");
-      img.src = src;
-      await img.decode();
-    }, PICTURE(color));
+  for (const color of ["white", "black", "a clear band"]) {
+    await hero.evaluate(
+      async (el, src) => {
+        // The picture across the hero, not the app's logo in place of the title.
+        const img = el.querySelector("img.object-cover");
+        img.removeAttribute("srcset");
+        img.src = src;
+        await img.decode();
+      },
+      color === "a clear band" ? BAND : PICTURE(color),
+    );
     // The shade under white words is measured again on the new picture (the kit's WordShade).
     await page.waitForTimeout(300);
     const lines = await hero.evaluate(() => {
@@ -63,7 +70,7 @@ export async function heroUnreadable(page) {
       return found;
     });
     const shot = (await page.screenshot({ fullPage: true, scale: "css" })).toString("base64");
-    shots.push(shot);
+    if (color !== "a clear band") shots.push(shot);
     const worst = await hero.evaluate(
       async (_, { shot, lines }) => {
         const img = new Image();

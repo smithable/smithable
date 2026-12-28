@@ -772,7 +772,7 @@ function LandingLayoutView({
               className={cn(
                 "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
                 over === "dark"
-                  ? "-bottom-8 from-black/65 via-black/65 via-[3.5rem] to-transparent"
+                  ? "-bottom-8 from-black/65 via-black/65 via-[calc(100%_-_2rem)] to-transparent"
                   : over === "paper"
                     ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
                     : "max-lg:-bottom-8 max-lg:via-[3.5rem] from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
@@ -1577,7 +1577,8 @@ function HeroView({
       className={cn(
         buttonVariants({ variant: "outline" }),
         "h-12 px-6 text-base",
-        onPicture && "border-white/70 bg-transparent text-white hover:bg-white/10",
+        onPicture &&
+          "border-white/70 bg-transparent text-white hover:bg-black/30 hover:text-white dark:hover:bg-black/30",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
           "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",

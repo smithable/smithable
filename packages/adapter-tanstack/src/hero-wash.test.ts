@@ -61,6 +61,8 @@ test("a hero with white words lays nothing over its picture but the shade under 
   // The brand and paper washes alone are laid, each on its words.
   expect(landing.match(/\{roomy && \(?\s*<div\s+aria-hidden\s+data-wash=/g)).toHaveLength(2);
   expect(landing).toContain("{onPicture && <WordShade film={!!film} />}");
+  // The second button gets darker under the pointer, never lighter: its label is white.
+  expect(landing).not.toMatch(/text-white hover:bg-white/);
   // The primary button's label has the button's own ground.
   expect(landing).toContain('data-filled=""');
 });

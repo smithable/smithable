@@ -167,6 +167,9 @@
       height: 10rem;
       background: linear-gradient(to top, var(--background), transparent);
     }
+    [data-wash="brand"] {
+      --wash-to: 0.05;
+    }
   }
   @supports (color: oklch(from red l c h)) {
     [data-wash="brand"] {

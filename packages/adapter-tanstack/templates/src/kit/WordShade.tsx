@@ -39,9 +39,10 @@ function needed(words: Element, picture: HTMLImageElement): number {
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
   const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
   const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
-  const [x = 0.5, y = 0.5] = getComputedStyle(picture)
-    .objectPosition.split(" ")
-    .map((part) => Number.parseFloat(part) / 100);
+  const position = getComputedStyle(picture).objectPosition.split(" ");
+  // Only shares of the room left are reckoned with; any other place gets what a white picture needs.
+  if (position.length !== 2 || !position.every((part) => /^[\d.]+%$/.test(part))) return FULL;
+  const [x = 0.5, y = 0.5] = position.map((part) => Number.parseFloat(part) / 100);
   const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
   const top = place.top + picture.offsetTop + (height - drawnHeight) * y;
   let shade = 0;
@@ -56,6 +57,9 @@ function needed(words: Element, picture: HTMLImageElement): number {
       // Two pixels more on each side, for the letters' own reach.
       const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4];
       Object.assign(context.canvas, { width: w, height: h });
+      // Where the picture is clear, or ends, the page may be white.
+      context.fillStyle = "white";
+      context.fillRect(0, 0, w, h);
       context.drawImage(picture, left - line.left + 2, top - line.top + 2, drawnWidth, drawnHeight);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
     }
@@ -91,7 +95,10 @@ export function WordShade({ film }: { film?: boolean }) {
     sizes.observe(words);
     sizes.observe(picture);
     picture.addEventListener("load", measure);
+    // A font that comes late moves the lines, in a block that may keep its size.
+    document.fonts.addEventListener("loadingdone", measure);
     return () => {
+      document.fonts.removeEventListener("loadingdone", measure);
       sizes.disconnect();
       picture.removeEventListener("load", measure);
     };
