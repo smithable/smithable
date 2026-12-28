@@ -126,6 +126,37 @@ await fetch("https://example.com");
   ).toEqual([]);
 });
 
+test("custom timer actions may import step without gaining access to timer internals", () => {
+  const validated = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order: { fields: { number: string! } }
+actions:
+  plan: { custom: true }
+timers:
+  morning: { every: day, at: "06:30", run: plan }
+`,
+  }).ir;
+  if (!validated) throw new Error("The custom timer fixture must validate");
+  const timerRules = { ...rules, ir: validated, surface: surfaceOf(validated) };
+  const supported = 'import { step } from "#/kit/timer-work.server";';
+  expect(outsideOf([{ path: PLAN, text: supported }], timerRules)).toEqual([]);
+  expect(whats(supported)).toEqual(["#/kit/timer-work.server step"]);
+  expect(
+    outsideOf(
+      [
+        {
+          path: PLAN,
+          text: 'import { timerMessage, withTimerWork } from "#/kit/timer-work.server";',
+        },
+      ],
+      timerRules,
+    ).map((issue) => issue.what),
+  ).toEqual(["#/kit/timer-work.server timerMessage", "#/kit/timer-work.server withTimerWork"]);
+});
+
 test("a test may use what is for tests, and nothing more", () => {
   const path = "src/custom/actions/plan.test.ts";
   expect(

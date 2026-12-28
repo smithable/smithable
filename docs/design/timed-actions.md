@@ -145,11 +145,12 @@ removal of what it names, as outgoing does.
   stopped, so it is never run again, and what it writes with the run's own claim is refused.
 - Every clock is started by one module, `clocks.server.ts`, which `/health` loads; the production
   server asks for its own `/health` when it starts, so no timer waits for a visitor.
-- A clock timer's custom action is started once at most: the run is marked before the action is
-  called, since the action is code of its own that may write several times or call outside. It is
-  tried again only when the action itself fails. A run that a stopped process left begun is not run
-  again; the next tick that finds it, ten minutes later at the earliest, says so in Activity with
-  the time it was due.
+- A clock timer keeps progress for the due time under its run. A custom action can mark a block
+  with `step(name, run)`, which keeps its result and completion time, or queue mail, texts and
+  calls, recorded in the same transaction as the queue entry. A failed action is tried up to
+  three times, reusing completed steps. An unfinished step is recorded in Activity with its name
+  and start time. The administrator can select **Carry on from here** to allow that step to run
+  again. The outbox remains responsible for delivery of messages already queued.
 - Development: timers do not fire in the preview and in tests on their own. `smithable timers`
   lists them with their next time; `smithable timers run <name> [--at <time>]` runs one as if the
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an

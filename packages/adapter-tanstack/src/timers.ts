@@ -36,6 +36,8 @@ import {
   withOwnNames,
 } from "./shared.js";
 
+import { customTimers } from "./timer-steps.js";
+
 /**
  * What each timer ran, once: a row is taken before acting, so two processes or a restart never
  * run the same thing twice. `record` is 0 for a clock timer's single run; `due` the time as
@@ -240,6 +242,8 @@ export const timersModule = (ir: SpecIR, t: Texts): string =>
   );
 
 function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
+  const custom = customTimers(ir);
+  const steps = custom.length > 0;
   const imports = new Map<string, Set<string>>();
   const use = (module: string, ...what: string[]) => {
     const set = imports.get(module) ?? new Set<string>();
@@ -247,6 +251,11 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
     imports.set(module, set);
   };
   const drizzle = new Set(["and", "eq", "gte", "inArray", "lt", "lte", "or", "sql"]);
+  if (steps) {
+    drizzle.add("type SQL");
+    use("#/kit/timer-work.server", "withTimerWork");
+    use("./timer-steps.server", "allowStepRetry", "openStep", "type OwnRun", "timerWork");
+  }
   const action = (name: string | undefined) => ir.actions.find((a) => a.name === name);
   let events = false;
   let aliased = false;
@@ -588,7 +597,25 @@ type TimerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Owned = (tx: TimerTx) => void;
 
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
-type Once = (action: () => Promise<unknown>) => Promise<void>;
+type Once = (action: () => Promise<unknown>) => Promise<void>;${
+    steps
+      ? `
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Uncertain named work needs a person's decision before the run can go on. */
+function stopUnknown(tx: Tx, run: Due & { id: number }, where: SQL | undefined): boolean {
+  const step = openStep(run.id, tx);
+  if (!step) return false;
+  if (tx.update(runs).set({ outcome: "unknown", ranAt: new Date() }).where(and(eq(runs.id, run.id), where)).run().changes === 1)
+    audit(tx, as(run.timer), {
+      action: "timer stopped at a step",
+      details: { ids: [run.id], due: run.due.replace("T", " "), step: step.key.slice(5), started: step.startedAt.toISOString() },
+    });
+  return true;
+}
+`
+      : ""
+  }
 
 /**
  * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
@@ -603,27 +630,51 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));
   // Called first in the transaction that acts: an attempt taken over since writes nothing (T2245), and the
   // run is marked acting in the same commit as its effect, so a process stopping after it cannot run it twice (T2271).
-  const owned: Owned = (tx) => {
+  const owned: ${steps ? "OwnRun" : "Owned"} = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
-  };
+  };${
+    steps
+      ? `
+  const current = db.select({ id: runs.id }).from(runs).where(mine).get();
+  if (!current) return;
+  const stopped = () => db.transaction((tx) => stopUnknown(tx, { ...run, id: current.id }, mine));`
+      : ""
+  }
   // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
   // Only an action that failed itself is tried again (T5799).
   const once: Once = async (action) => {
     db.transaction(owned);
     try {
-      await action();
-    } catch (error) {
-      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      await ${steps ? "withTimerWork(timerWork(current.id, owned), action)" : "action()"};
+    } catch (error) {${
+      steps
+        ? `
+      if (!openStep(current.id))
+        db.update(runs).set({ outcome: "running" }).where(mine).run();`
+        : `
+      db.update(runs).set({ outcome: "running" }).where(mine).run();`
+    }
       throw error;
     }
   };
   try {
     // Part of no request, also when one started the clock.
-    const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
+    const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));${
+      steps
+        ? `
+    if (stopped()) return;`
+        : ""
+    }
     const finished = db.transaction((tx) => {
       if (tx.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0) return false;
       if (outcome === "done" && isRecovery(scheduled))
-        rememberRecovery(tx, run, scheduled);
+        rememberRecovery(tx, run, scheduled);${
+          steps
+            ? `
+      if (outcome === "done" && CUSTOM_TIMERS.has(run.timer))
+        audit(tx, as(run.timer), { action: "timer completed", details: { due: run.due.replace("T", " ") } });`
+            : ""
+        }
       return true;
     });
     if (!finished) {
@@ -631,7 +682,12 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
       return;
     }
     return outcome;
-  } catch (error) {
+  } catch (error) {${
+    steps
+      ? `
+    if (stopped()) return;`
+      : ""
+  }
     if (error instanceof NotOurs) {
       // Its run taken over, or its record no longer due then: nothing was written, nothing to count.
       if (db.update(runs).set({ outcome: "skipped", ranAt: new Date() }).where(mine).run().changes === 0)
@@ -662,7 +718,12 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
 export function leftActing(timer: string, model?: string): void {
   const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
   for (const run of db.select().from(runs).where(left).all())
-    db.transaction((tx) => {
+    db.transaction((tx) => {${
+      steps
+        ? `
+      if (stopUnknown(tx, run, and(eq(runs.id, run.id), left))) return;`
+        : ""
+    }
       if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
       audit(tx, as(timer), {
         action: "timer given up",
@@ -673,9 +734,11 @@ export function leftActing(timer: string, model?: string): void {
     });
 }
 
+const sighting = (timer: string) => ({ timer, record: 0, due: "seen" });
+
 /** A new or changed timer only becomes due from when the app first saw its current rule. */
 export function firstSeen(timer: string, rule: string, now: Date): number {
-  const marker = { timer, record: 0, due: "seen" };
+  const marker = sighting(timer);
   const row = db.select({ ranAt: runs.ranAt, outcome: runs.outcome }).from(runs).where(at(marker)).get();
   if (row?.outcome === rule) return row.ranAt.getTime();
   // A legacy sighting keeps its original date on upgrade. If another tick registered the same
@@ -753,6 +816,40 @@ const CLOCK_TIMERS: Record<string, ClockTimer> = {${clock.map((x) => `\n  ${JSON
 const MODELS: Record<string, string> = {${ir.timers.flatMap((x) => (x.on ? [`\n  ${JSON.stringify(x.name)}: ${JSON.stringify(x.on)},`] : [])).join("")}
 };
 
+${
+  steps
+    ? `
+const CUSTOM_TIMERS = new Set(${JSON.stringify(custom)});
+
+function continuationProblem(tx: Pick<TimerTx, "select">, id: number, name: string, started: string): string | undefined {
+  const run = tx.select().from(runs).where(and(eq(runs.id, id), eq(runs.outcome, "unknown"))).get();
+  const next = run && openStep(id, tx);
+  if (!run || !CUSTOM_TIMERS.has(run.timer) || next?.key !== "step:" + name || next.startedAt.toISOString() !== started)
+    return "This timer step can no longer be continued.";
+  const first = tx.select().from(runs).where(at(sighting(run.timer))).get();
+  if (!first || (first.outcome !== RULES.get(run.timer) && first.outcome !== "seen") ||
+      clockRetryAt(run.due, first.ranAt.getTime()) === undefined)
+    return "This timer step cannot be continued under the current timer rule.";
+}
+
+export function canContinueTimer(id: number, name: string, started: string): boolean {
+  return continuationProblem(db, id, name, started) === undefined;
+}
+
+/** Keep the completed steps and let the next tick retry the one the administrator selected. */
+export function continueTimer(id: number, name: string, started: string): void {
+  db.transaction((tx) => {
+    const where = and(eq(runs.id, id), eq(runs.outcome, "unknown"));
+    const problem = continuationProblem(tx, id, name, started);
+    if (problem) throw new Conflict(problem);
+    if (tx.update(runs).set({ outcome: "failed", tries: sql\`min(\${runs.tries}, \${TRIES - 1})\`, ranAt: new Date() })
+        .where(where).run().changes !== 1) throw new Conflict("This timer step is already being continued.");
+    allowStepRetry(tx, id, "step:" + name);
+  });
+}
+`
+    : ""
+}
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -805,6 +902,11 @@ function tickingTime(now: Date): () => number {
   return () => now.getTime() + (performance.now() - started);
 }
 
+function clockRetryAt(due: string, first: number): number | undefined {
+  const at = instantOf(due, app.timeZone).getTime();
+  return Number.isFinite(at) && at > first ? at : undefined;
+}
+
 /** One tick: every timer, what has come due since the last. */
 export async function tick(now = clockNow()): Promise<void> {
   const actualNow = tickingTime(now);
@@ -836,8 +938,8 @@ export async function tick(now = clockNow()): Promise<void> {
         .all();
       for (const run of again) {
         if (run.due === due?.wall) continue;
-        const at = instantOf(run.due, app.timeZone).getTime();
-        if (!Number.isFinite(at) || at <= first) continue;
+        const at = clockRetryAt(run.due, first);
+        if (at === undefined) continue;
         const scheduled = clockSchedule(timer.clock, { wall: run.due, at }, new Date(first), now, ordinaryFrom, actualNow);
         addRecovery(summary, await timer.run(run.due, scheduled));
       }
@@ -864,7 +966,7 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
   return db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"${steps ? ', "unknown"' : ""}]), gte(runs.ranAt, began)))
     .all().length;
 }
 
