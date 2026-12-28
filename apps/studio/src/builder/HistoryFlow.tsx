@@ -118,7 +118,7 @@ export function useHistoryFlow({
     const isNewest = entries.find((e) => !e.isUndo && !e.undone)?.id === first;
     const back =
       isNewest && entry.snapshot
-        ? "the files and the records as they were before it"
+        ? "the files and the preview's records as they were before it"
         : "the files only; the records stay as they are now";
     const later = grouped(entries.slice(0, entries.indexOf(group[0] as TraceEntry))).filter(
       (g) => !g[0]?.isUndo && g.some((e) => !e.undone),

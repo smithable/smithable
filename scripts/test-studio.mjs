@@ -387,13 +387,16 @@ try {
     }
   };
   // Undoes the newest change. A refusal answers 200 with ok false and why: said here, not lost.
-  const undoNewest = async () => {
+  const undoNewest = async (undoConfirmation) => {
     const res = await fetch(`${base}/api/undo`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-smithable": "1" },
-      body: "{}",
+      body: JSON.stringify({ undoConfirmation }),
     });
     const answer = await res.json().catch(() => ({}));
+    // A field that may be published asks first: its values there go at the next publish.
+    if (answer.needsConfirm && !undoConfirmation && answer.undoPreview)
+      return undoNewest(answer.undoPreview.confirmation);
     if (!res.ok || !answer.ok)
       throw new Error(`undo answered ${res.status}: ${answer.output ?? JSON.stringify(answer)}`);
   };
@@ -1315,15 +1318,25 @@ try {
             await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
             if (await fresh.locator('[data-guide-lit="shown-code"]').count())
               throw new Error("the tour showed the Code step with Code mode off");
-            const [undo] = await Promise.all([
-              fresh.waitForResponse(
-                (response) =>
-                  response.url() === `${base}/api/undo` && response.request().method() === "POST",
-                { timeout: 30000 * P },
-              ),
-              card.getByRole("button", { name: "Undo", exact: true }).click(),
-            ]);
-            const result = await undo.json();
+            const undoBy = async (button) => {
+              const [undo] = await Promise.all([
+                fresh.waitForResponse(
+                  (response) =>
+                    response.url() === `${base}/api/undo` && response.request().method() === "POST",
+                  { timeout: 30000 * P },
+                ),
+                button.click(),
+              ]);
+              return { undo, result: await undo.json() };
+            };
+            // The shown field may be published, as any may: its undo says what that would delete.
+            const asked = await undoBy(card.getByRole("button", { name: "Undo", exact: true }));
+            if (!/the next publish deletes the .* values on /.test(asked.result.summary))
+              throw new Error(`Guide Undo did not ask: ${asked.result.output}`);
+            if (spec() === before) throw new Error("Undo took the field away before its yes");
+            const { undo, result } = await undoBy(
+              fresh.getByRole("alert").getByRole("button", { name: "Undo anyway", exact: true }),
+            );
             if (!undo.ok() || !result.ok) throw new Error(`Guide Undo failed: ${result.output}`);
             if (spec() !== before) throw new Error("Undo left the shown change's field");
           }
@@ -3097,6 +3110,12 @@ try {
     beforeUndo = (await (await fetch(`${base}/api/logs`)).json()).at(-1);
     await page.locator("header").first().click();
     await page.keyboard.press("Control+z");
+    // The field may be published: what the next publish would delete is said, and asked.
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /the next publish deletes the .* values on customers/ })
+      .getByRole("button", { name: "Undo anyway", exact: true })
+      .click({ timeout: 60000 * P });
     await last
       .getByText("Undid: Customers: added a mobile (a phone number)")
       .first()

@@ -65,6 +65,7 @@ import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
   carriesMigration,
+  deletesPublished,
   goesBetween,
   heldBeyond,
   type StudioUndoLoss,
@@ -671,6 +672,8 @@ async function undoLocked(
   let gap: StudioUndoLoss | undefined;
   // What does not come back, in words, where another migration stands after the change.
   let gone: string | undefined;
+  // What the next publish deletes in the published app, which this project's copy cannot show.
+  let deletes: string | undefined;
   try {
     const rows = target.snapshot
       ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
@@ -686,7 +689,10 @@ async function undoLocked(
             flags.studio ? (words) => (gap = words) : undefined,
           )
         : undefined;
-    if (rows && (rows.tables.length || rows.unknown.length || gone)) {
+    deletes = target.runtime ? undefined : deletesPublished(dir, target.sha);
+    const counted = rows && (rows.tables.length || rows.unknown.length || gone) ? rows : undefined;
+    if (counted || deletes) {
+      const rows: SnapshotRows = counted ?? { tables: [], unknown: [], reshaped: [] };
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
@@ -696,7 +702,15 @@ async function undoLocked(
           .map((t) => `${label(t.table)}: ${t[key]}`)
           .join(", ");
       const confirmation = createHash("sha256")
-        .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
+        .update(
+          JSON.stringify([
+            target.sha,
+            target.snapshot,
+            rows,
+            ...(gone ? [gone] : []),
+            ...(deletes ? [deletes] : []),
+          ]),
+        )
         .digest("hex")
         .slice(0, 12);
       const warningFor = (label: (name: string) => string, loss = "") =>
@@ -714,6 +728,7 @@ async function undoLocked(
             ? `Could not count added records in ${rows.unknown.map(label).join(", ")}.`
             : "",
           loss,
+          deletes,
         ]
           .filter(Boolean)
           .join(" ");
@@ -746,7 +761,7 @@ async function undoLocked(
   }
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
+      `${deletes ? "Can undo" : "Safe to undo"} "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
     );
     return 0;
   }

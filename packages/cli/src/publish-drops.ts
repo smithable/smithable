@@ -1,0 +1,144 @@
+// What the next publish deletes in the published app. A published app runs every migration it has
+// not run yet, so a table or a column that one of them drops goes with its values there, whatever
+// the project's own copy of the database holds.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { columnOf, plural } from "@smithable/adapter-tanstack";
+import { humanize, type SpecIR, storageOf, validateContent } from "@smithable/core";
+import { SPEC_FILES, showAt } from "./managed.js";
+import { treeText } from "./secrets.js";
+import { projectMigrations, type Tables, tablesAt, takenBack } from "./taken-back.js";
+
+export interface Dropped {
+  table: string;
+  /** None: the whole table. */
+  column?: string;
+}
+
+/** Tables given another name, and the columns that got one, as `table.column` before it. */
+interface Renamed {
+  tables: Map<string, string>;
+  columns: Set<string>;
+}
+
+/** What goes between two shapes of the database; what only gets another name is no loss. */
+export function dropsBetween(
+  before: Tables,
+  after: Tables,
+  { tables, columns }: Renamed,
+): Dropped[] {
+  return Object.values(before).flatMap(({ name: table, columns: had }) => {
+    const now = Object.values(after).find((t) => t.name === (tables.get(table) ?? table));
+    if (!now) return [{ table }];
+    const kept = new Set(Object.values(now.columns).map((c) => c.name));
+    return Object.values(had).flatMap(({ name: column }) =>
+      kept.has(column) || columns.has(`${table}.${column}`) || columns.has(`${now.name}.${column}`)
+        ? []
+        : [{ table, column }],
+    );
+  });
+}
+
+/** The names of a shape: each table, and each column as `table.column`. */
+const namesIn = (tables: Tables): string[] =>
+  Object.values(tables).flatMap(({ name, columns }) => [
+    name,
+    ...Object.values(columns).map((c) => `${name}.${c.name}`),
+  ]);
+
+const MOVES =
+  /ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/g;
+
+/**
+ * What an app that has run the first `published` migrations loses when it runs the rest, by the
+ * names it knows them under. A change and its undo that are both still to come are not run
+ * (taken-back.ts) and lose nothing; with another migration between them they are, and what the
+ * change dropped comes back empty. The app's own start carries the same rule (checkDeletes in
+ * templates/src/db/index.ts), with the records it has.
+ */
+export function publishDrops(dir: string, published: number): Dropped[] {
+  if (published < 1) return [];
+  const files = projectMigrations(dir);
+  const shape = (i: number) => {
+    const tables = tablesAt(dir, i);
+    if (!tables) throw new Error(`The project has no snapshot of migration ${files[i]?.tag}.`);
+    return namesIn(tables);
+  };
+  const { open } = takenBack(files, published);
+  if (!open.length) return [];
+  // Each name on the way, and the one the published app has it under.
+  const names = new Map(shape(published - 1).map((name) => [name, name]));
+  const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
+  const lost: Dropped[] = [];
+  const drop = (key: string) => {
+    const [table = "", column] = names.get(key)?.split(".") ?? [];
+    if (table) lost.push(column === undefined ? { table } : { table, column });
+    for (const [k] of under(key)) names.delete(k);
+  };
+  for (const i of open) {
+    for (const [, table = "", column, to, gone] of (files[i]?.sql ?? "").matchAll(MOVES)) {
+      if (table.startsWith("__new_")) continue;
+      if (gone) drop(`${table}.${gone}`);
+      if (!to) continue;
+      const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
+      // One on the name went before the rename.
+      drop(now);
+      for (const [key, name] of under(from)) {
+        names.delete(key);
+        names.set(now + key.slice(from.length), name);
+      }
+    }
+    const left = new Set(shape(i));
+    for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
+  }
+  return lost;
+}
+
+/**
+ * What the app is started with once those deletions are agreed to (MIGRATION_DELETES): they, in
+ * this very version. Another last migration, or anything more that goes, is not agreed to.
+ */
+export const agreement = (dir: string, lost: Dropped[]): string =>
+  `${journalOf(dir).at(-1)?.tag}:${lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(",")}`;
+
+/** The dropped values in the app's own words, by the spec and the labels of a commit. */
+export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {
+  const text = showAt(dir, rev, SPEC_FILES.content);
+  const content =
+    text && ir ? validateContent({ path: SPEC_FILES.content, text }, ir).content : undefined;
+  const models = new Map(ir?.models.map((m) => [columnOf(m.name, "id").table, m]));
+  const kind = (table: string) => {
+    const model = models.get(table);
+    if (!model) return `${humanize(table).toLowerCase()} records`;
+    const words = content?.models[model.name];
+    return (words?.pluralLabel ?? plural(words?.label ?? humanize(model.name))).toLowerCase();
+  };
+  const says = lost.map(({ table, column }) => {
+    if (column === undefined) return `all ${kind(table)}`;
+    if (column === "deleted_at") return `the trash of ${kind(table)}`;
+    const model = models.get(table);
+    const field = model?.fields.find((f) => {
+      const storage = storageOf(f);
+      return (
+        storage !== "none" &&
+        columnOf(model.name, f.name, storage === "reference").column === column
+      );
+    });
+    const label =
+      (model && field && content?.models[model.name]?.fields[field.name]?.label) ??
+      humanize(field?.name ?? column);
+    return `the ${label.toLowerCase()} values on ${kind(table)}`;
+  });
+  return [...new Set(says)];
+}
+
+/** "a", "a and b", "a, b and c". */
+export const listed = (says: string[]): string =>
+  says.length < 2 ? (says[0] ?? "") : `${says.slice(0, -1).join(", ")} and ${says.at(-1)}`;
+
+/** The project's journal: each migration's name and when it was made. */
+export function journalOf(dir: string): { tag: string; when: number }[] {
+  const path = join(dir, "drizzle", "meta", "_journal.json");
+  if (!existsSync(path)) return [];
+  return (JSON.parse(treeText(path)) as { entries: { tag: string; when: number }[] }).entries;
+}

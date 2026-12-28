@@ -21,9 +21,16 @@ import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
+import { deploy } from "./deploy.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { migrationsOf, sayTakenBack } from "./taken-back.js";
+import {
+  beginDeployment,
+  deletedByPublish,
+  recordDeployment,
+  releaseDeletes,
+} from "./release-review.js";
+import { migrationsOf, projectMigrations, sayTakenBack } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
 import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
@@ -233,13 +240,19 @@ async function project(start = START): Promise<string> {
 }
 
 /** The app's own start on a database of its own; what it said when it stopped. */
-function publish(dir: string, data = "live"): string {
+function start(dir: string, data = "live", agreed = ""): string {
   const run = spawnSync(process.execPath, ["src/db/index.ts"], {
     cwd: dir,
-    env: { ...process.env, DATA_DIR: data },
+    env: { ...process.env, DATA_DIR: data, MIGRATION_DELETES: agreed },
     encoding: "utf8",
   });
   return run.status === 0 ? "" : (/Error: (.*)/.exec(run.stderr)?.[1] ?? run.stderr);
+}
+/** The same by an owner who agrees to what it says it deletes. */
+function publish(dir: string, data = "live"): string {
+  const said = start(dir, data);
+  const agreed = /MIGRATION_DELETES=(\S+)/.exec(said)?.[1];
+  return agreed ? start(dir, data, agreed) : said;
 }
 const live = (dir: string) => sql(join(dir, "live/db/app.db"), "SELECT * FROM dishes");
 
@@ -317,7 +330,10 @@ test.each([
     const written = readdirSync(join(dir, "drizzle"));
 
     const io = captureIo();
-    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    // Only what the change added is deleted at the next publish, so only that is asked about.
+    const asks = recorded.op === "addField";
+    if (asks) expect(await undoLatest(dir, captureIo())).toBe(1);
+    expect(await undoLatest(dir, io, { yes: asks }), io.stderr).toBe(0);
     // Every migration stays, one more after them; every other file is as it was.
     expect(readdirSync(join(dir, "drizzle"))).toEqual(expect.arrayContaining(written));
     expect(git(dir, ["diff", "--name-only", before, "HEAD", "--", ".", ":!drizzle"]).out).toBe("");
@@ -441,7 +457,7 @@ test("an undo gives the database what somebody else's migration added", async ()
   await pulled(dir, { ...START, place: "string" });
   await note(dir, { ...START, place: "string" });
   const io = captureIo();
-  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
   expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
     { id: 1, name: "Soup", allergens: "fish", place: null },
   ]);
@@ -487,6 +503,151 @@ test("an undo with somebody else's migration after the change says which values 
   expect(publish(dir)).toBe("");
   expect(live(dir)).toEqual(rows);
   expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(rows);
+});
+
+const EXTRA: Fields = { ...START, budget: "string" };
+const added = { op: "addField", args: { model: "Dish", field: "budget", type: "string" } };
+const says = (dir: string) => deletedByPublish(dir)?.deletes.map((d) => d.says);
+/** A field added, published here and filled in there, with the project's own copy left empty. */
+async function filled(recorded: boolean): Promise<string> {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(dir, EXTRA, added);
+  expect(publish(dir)).toBe("");
+  if (recorded) recordDeployment(dir);
+  sql(join(dir, "live/db/app.db"), "INSERT INTO dishes VALUES (2, 'Stew', 'nuts', '2400')");
+  return dir;
+}
+
+test.each([
+  ["recorded here", true, "The next publish"],
+  ["not recorded here", false, "If you have published this change, the next publish"],
+] as const)(
+  "undoing a field published and filled there, the publish %s, names what goes and asks (T6224)",
+  async (_, recorded, start) => {
+    const dir = await filled(recorded);
+    const loss = `${start} deletes the budget values on dishes in the published app, and they do not come back.`;
+    const checked = captureIo();
+    expect(await undoLatest(dir, checked, { check: true })).toBe(0);
+    expect(checked.stdout).toBe(`Can undo "addField": it is the newest change. ${loss}\n`);
+    // Not agreed to: nothing changes, here or there, and a publish keeps every value.
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
+    const studio: StudioUndoWords = {};
+    let preview: UndoPreview | undefined;
+    const asked = captureIo();
+    const flags = { studio, requirePreview: true, onPreview: (p: UndoPreview) => (preview = p) };
+    expect(await undoLatest(dir, asked, flags)).toBe(1);
+    expect(studio.preview).toBe(loss);
+    expect(asked.stderr).toContain("Run again with --yes to undo anyway.");
+    expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+    expect(publish(dir)).toBe("");
+    expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
+    // Agreed to what was shown: the undo is made, and the publish says it once more.
+    const yes = captureIo();
+    expect(
+      await undoLatest(dir, yes, { ...flags, confirmation: preview?.confirmation ?? "" }),
+      yes.stderr,
+    ).toBe(0);
+    expect(says(dir)).toEqual(recorded ? ["the budget values on dishes"] : undefined);
+    expect(publish(dir)).toBe("");
+    expect(live(dir)).toEqual([
+      { id: 1, name: "Soup", allergens: "fish" },
+      { id: 2, name: "Stew", allergens: "nuts" },
+    ]);
+  },
+);
+
+test("a column that goes empty starts without a question", async () => {
+  const dir = await filled(false);
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET budget = NULL");
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  expect(start(dir)).toBe("");
+});
+
+test("a host asks what a version deletes in the one a commit holds, and gets the word that agrees to it", async () => {
+  const dir = await filled(false);
+  const live = git(dir, ["rev-parse", "HEAD"]).out;
+  const ask = (from = live) => {
+    const io = captureIo();
+    const status = releaseDeletes(dir, io, from, true);
+    return { status, ...(io.stdout ? JSON.parse(io.stdout) : {}) };
+  };
+  expect(ask()).toEqual({ status: 0, known: true, deletes: [] });
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  const agree = `${projectMigrations(dir).at(-1)?.tag}:dishes.budget`;
+  expect(ask()).toEqual({
+    status: 0,
+    known: true,
+    deletes: [{ table: "dishes", column: "budget", says: "the budget values on dishes" }],
+    agree,
+  });
+  expect(start(dir, "live", ask().agree)).toBe("");
+  // Not known is never nothing: a commit that is not there, and a migration changed since.
+  expect(ask("0".repeat(40))).toEqual({ status: 1, known: false });
+  writeFileSync(join(dir, "drizzle/0001_addField.sql"), "SELECT 1;");
+  expect(ask()).toEqual({ status: 1, known: false });
+  expect(ask("main")).toEqual({ status: 2 });
+});
+
+test("undoing a field known not to be published asks nothing, and the publish deletes nothing", async () => {
+  const dir = await project();
+  recordDeployment(dir);
+  await change(dir, EXTRA, added);
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(io.stderr).toBe("");
+  expect(says(dir)).toEqual([]);
+});
+
+test("a deploy says what it deletes and stops, before anything runs, until it is agreed to", async () => {
+  const dir = await filled(true);
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  const io = captureIo();
+  expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
+  expect(io.stderr).toBe(
+    "This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. Run again with --yes to deploy anyway.\n",
+  );
+  expect(io.stdout).toBe("");
+  // A deploy that did not finish does not make the version there forgotten.
+  beginDeployment(dir);
+  expect(says(dir)).toEqual(["the budget values on dishes"]);
+});
+
+test("a change and its undo with another migration between are named at the publish that runs both (T5609)", async () => {
+  const dir = await project();
+  recordDeployment(dir);
+  await change(dir, { name: "string!" }, removed);
+  await pulled(dir, { place: "string", name: "string!" });
+  expect(says(dir)).toEqual(["the allergens values on dishes"]);
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  // The spec has the field again, and its values go all the same.
+  expect(says(dir)).toEqual(["the allergens values on dishes"]);
+});
+
+test("the app's own start keeps the values of a removal and its undo with another migration between", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(dir, { name: "string!" }, removed);
+  await pulled(dir, { place: "string", name: "string!" });
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  expect(start(dir)).toContain("This version deletes dishes.allergens (1 record)");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens: "fish" }]);
+  // Renamed on the way, it is told by the name the published app has it under.
+  await change(dir, { place: "string", name: "string!", contents: "string" }, renamed, asRename);
+  expect(start(dir)).toContain("This version deletes dishes.allergens (1 record)");
+});
+
+test("a published field renamed, and one made and taken out again since, are no loss", async () => {
+  const dir = await project();
+  recordDeployment(dir);
+  await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+  await note(dir, { name: "string!", contents: "string" });
+  await pulled(dir, { name: "string!", contents: "string", place: "string" });
+  expect(says(dir)).toEqual([]);
+  // The renamed one taken out goes with the values the published app has under its first name.
+  await pulled(dir, { name: "string!", place: "string" });
+  expect(says(dir)).toEqual(["the allergens values on dishes"]);
 });
 
 test("a required field that comes back is filled where a published app's records have none", async () => {
@@ -691,7 +852,7 @@ test("changes undone one after the other each follow in a published app", async 
   expect(publish(dir)).toBe("");
   for (const _ of [1, 2, 3]) {
     const io = captureIo();
-    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
     expect(publish(dir)).toBe("");
     expect(publish(dir, "data")).toBe("");
   }

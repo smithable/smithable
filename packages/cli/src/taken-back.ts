@@ -55,7 +55,7 @@ export function tablesAt(dir: string, place: number): Tables | undefined {
   const path = join(dir, "drizzle", "meta", `${String(place).padStart(4, "0")}_snapshot.json`);
   return existsSync(path) ? (JSON.parse(treeText(path)) as { tables: Tables }).tables : undefined;
 }
-type Tables = Record<string, { name: string; columns: Record<string, { name: string }> }>;
+export type Tables = Record<string, { name: string; columns: Record<string, { name: string }> }>;
 
 /**
  * The one statement of an undo's migration that has nothing to do: the change only gave records

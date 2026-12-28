@@ -21,7 +21,9 @@ import { git, history } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
+import { dropsBetween, listed, sayDrops } from "./publish-drops.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
+import { publishedMigrations } from "./release-review.js";
 import { specOf } from "./spec-of.js";
 import { migrationsOf, named, projectMigrations, tablesAt } from "./taken-back.js";
 import { trashGoes, trashImpact } from "./trash-off.js";
@@ -424,6 +426,35 @@ export function goesBetween(
   }
   const why = "Another migration was written after this change";
   return [removed ? `${why}, so ${removed}` : `${why}.`, stays].filter(Boolean).join(" ");
+}
+
+/**
+ * What the undo of a change that is or may be published deletes at the next publish: the tables and
+ * columns the change added, with what the published app's records hold in them. The project's own
+ * copy says nothing of those. Undefined when it added none, or it is known not to be published.
+ */
+export function deletesPublished(dir: string, sha: string): string | undefined {
+  const tags = migrationsOf(dir, sha);
+  const first = projectMigrations(dir).findIndex((f) => f.tag === tags[0]);
+  if (!tags.length || first < 1) return undefined;
+  const published = publishedMigrations(dir);
+  if (published !== undefined && published <= first) return undefined;
+  const [before, after] = [tablesAt(dir, first - 1), tablesAt(dir, first + tags.length - 1)];
+  if (!before || !after) return undefined;
+  const plan = undoMigration(dir, sha, "", false);
+  const tableOf = (model: string) => columnOf(model, "id").table;
+  const lost = dropsBetween(after, before, {
+    tables: new Map((plan.models ?? []).map((m) => [tableOf(m.from), tableOf(m.to)])),
+    columns: new Set(
+      plan.renames.map((r) => {
+        const { table, column } = columnOf(r.model, r.from, r.reference);
+        return `${table}.${column}`;
+      }),
+    ),
+  });
+  if (!lost.length) return undefined;
+  const says = listed(sayDrops(dir, sha, specAt(dir, sha), lost));
+  return `${published === undefined ? "If you have published this change, the" : "The"} next publish deletes ${says} in the published app, and they do not come back.`;
 }
 
 /**

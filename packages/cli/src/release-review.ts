@@ -34,11 +34,14 @@ import { readBeta } from "./beta.js";
 import { leftNames } from "./carried-names.js";
 import { customNew, outsideLines, ownFiles } from "./custom-code.js";
 import { gitRead } from "./git.js";
+import type { Io } from "./io.js";
 import { maintenanceInfo } from "./maintenance.js";
+import { showAt } from "./managed.js";
 import { lostFields } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
 import { projectRevision } from "./project-revision.js";
+import { agreement, type Dropped, journalOf, publishDrops, sayDrops } from "./publish-drops.js";
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
@@ -56,7 +59,15 @@ type CheckRecord = {
   level: Level;
   results: { what: string; ok: boolean; checked: boolean }[];
 };
-type Deployment = { version: 1; run?: string; at: string; revision?: string; files: Files };
+type Deployment = {
+  version: 1;
+  run?: string;
+  at: string;
+  revision?: string;
+  files: Files;
+  /** The migrations the version had, in order: what the published app has run. */
+  migrations?: string[];
+};
 const files = (dir: string): Files => ({
   spec: treeText(join(dir, "smithable.yml")),
   ...(existsSync(join(dir, "smithable.auth.yml"))
@@ -184,7 +195,10 @@ function locked<T>(dir: string, write: () => T): T {
 function save(
   dir: string,
   name: string,
-  value: CheckRecord | Deployment | { version: 1; run: string; status: "pending"; at: string },
+  value:
+    | CheckRecord
+    | Deployment
+    | { version: 1; run: string; status: "pending"; at: string; migrations?: string[] },
 ): void {
   const path = join(dir, STATE, name),
     staging = `${path}.${randomUUID()}`;
@@ -300,16 +314,102 @@ export function deploymentSnapshot(dir: string): Deployment {
     at: new Date().toISOString(),
     revision: releaseRevision(dir),
     files: files(dir),
+    migrations: journalOf(dir).map((e) => e.tag),
   };
+}
+/**
+ * How many of the project's migrations the published app has run, by the last deploy recorded here;
+ * undefined when none is, or it had others. A deploy that did not finish leaves the one before it.
+ */
+export function publishedMigrations(dir: string): number | undefined {
+  const value = readRecord(dir, "deployment.json");
+  const journal = journalOf(dir);
+  if (isObject(value) && Array.isArray(value.migrations))
+    return value.migrations.every((tag, i) => journal[i]?.tag === tag)
+      ? value.migrations.length
+      : undefined;
+  // A record from before they were kept: those made before it.
+  const record = deploymentRecord(dir);
+  return record && journal.filter((e) => e.when <= Date.parse(record.at)).length;
+}
+/** What an app that has run the first `published` migrations loses at this version, and the word that agrees to it. */
+export interface PublishDeletes {
+  deletes: (Dropped & { says: string })[];
+  /** MIGRATION_DELETES for the app's start; undefined when nothing goes. */
+  agree?: string;
+}
+export function deletesSince(dir: string, published: number, was: Files): PublishDeletes {
+  const lost = publishDrops(dir, published);
+  if (!lost.length) return { deletes: [] };
+  const ir = specOf({ spec: was.spec, auth: was.auth, plugins: loadPlugins(dir) });
+  const deletes = lost.map((d) => ({ ...d, says: sayDrops(dir, "HEAD", ir, [d])[0] ?? d.table }));
+  return { deletes, agree: agreement(dir, lost) };
+}
+/** The same since the last deploy recorded here; undefined when it is not known which version that was. */
+export function deletedByPublish(dir: string): PublishDeletes | undefined {
+  const published = publishedMigrations(dir);
+  return published === undefined
+    ? undefined
+    : deletesSince(dir, published, deploymentRecord(dir)?.files ?? files(dir));
+}
+/**
+ * The same since the version a commit holds, for a host that knows which one is live
+ * (`smithable release-deletes`); undefined when the project does not go on from it.
+ */
+export function deletedSince(dir: string, commit: string): PublishDeletes | undefined {
+  const [spec, text] = [
+    showAt(dir, commit, "smithable.yml"),
+    showAt(dir, commit, "drizzle/meta/_journal.json"),
+  ];
+  if (spec === null) return undefined;
+  const had = text
+    ? (JSON.parse(text) as { entries: { tag: string; when: number }[] }).entries
+    : [];
+  const now = journalOf(dir);
+  // Its migrations are this version's first ones, the files too: else the app would not start.
+  const same = had.every(
+    ({ tag, when }, i) =>
+      now[i]?.tag === tag &&
+      now[i]?.when === when &&
+      showAt(dir, commit, `drizzle/${tag}.sql`) === treeText(join(dir, "drizzle", `${tag}.sql`)),
+  );
+  const auth = showAt(dir, commit, "smithable.auth.yml");
+  return same ? deletesSince(dir, had.length, { spec, ...(auth ? { auth } : {}) }) : undefined;
+}
+/** `smithable release-deletes --from <commit> [--json]`. */
+export function releaseDeletes(dir: string, io: Io, commit: string | undefined, json: boolean) {
+  if (!commit || !/^[0-9a-f]{40}$/.test(commit)) {
+    io.err("release-deletes needs --from <commit>, its whole id.\n");
+    return 2;
+  }
+  let found: PublishDeletes | undefined;
+  try {
+    found = deletedSince(dir, commit);
+  } catch {}
+  if (json) io.out(`${JSON.stringify({ known: found !== undefined, ...found })}\n`);
+  if (!found) {
+    io.err("What this version deletes is not known: the project does not go on from that one.\n");
+    return 1;
+  }
+  if (!json)
+    io.out(
+      found.agree
+        ? `This version deletes:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}Start it with MIGRATION_DELETES=${found.agree}\n`
+        : "This version deletes nothing.\n",
+    );
+  return 0;
 }
 export function beginDeployment(dir: string): string {
   const run = randomUUID();
+  const before = publishedMigrations(dir);
+  const had = before === undefined ? undefined : journalOf(dir).slice(0, before);
   locked(dir, () =>
     save(dir, "deployment.json", {
       version: 1,
       run,
       status: "pending",
       at: new Date().toISOString(),
+      ...(had ? { migrations: had.map((e) => e.tag) } : {}),
     }),
   );
   return run;
@@ -494,6 +594,10 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
       : undefined;
   const access: string[] = [],
     migrations: string[] = [];
+  // From the migrations the published app has yet to run, so a change and its undo that both run there count.
+  const deleted = deletedByPublish(dir);
+  for (const { says } of deleted?.deletes ?? [])
+    migrations.push(`Publishing deletes ${says} in the published app; they do not come back.`);
   if (before && beforeAuth && current.ir && current.auth) {
     const none: Allowed = { public: false, roles: [], owner: false };
     if (JSON.stringify(beforeAuth.signIn) !== JSON.stringify(current.auth.signIn))
@@ -538,10 +642,10 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
           );
       }
     }
-    for (const name of lostFields(before, current.ir))
+    for (const name of deleted?.deletes.length ? [] : lostFields(before, current.ir))
       migrations.push(`Removed field ${name}; its saved values may be lost.`);
     for (const model of before.models)
-      if (!current.ir.models.some((m) => m.name === model.name))
+      if (!deleted?.deletes.length && !current.ir.models.some((m) => m.name === model.name))
         migrations.push(`Removed the ${model.name} kind of record; its records may be lost.`);
     for (const page of current.ir.pages) {
       const old = before.pages.find((p) => p.id === page.id);

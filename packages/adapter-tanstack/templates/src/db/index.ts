@@ -81,9 +81,9 @@ function appliedCount(): number | undefined {
 
 // A change and the undo that takes it back leave the app, and its records, as they were. An undo's
 // migration says in its first line which it takes back: where both are still to come, with nothing
-// between them, they are listed as applied and not run. False, with nothing done, when there is no
-// such pair (or no database yet).
-function applyWithoutPairs(): boolean {
+// between them, they are listed as applied and not run (toRun). False, with nothing done, when there
+// is no such pair (or no database yet).
+function toRun() {
   const applied = appliedCount() ?? 0;
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
     entries: { tag: string }[];
@@ -99,6 +99,10 @@ function applyWithoutPairs(): boolean {
       for (const j of [...last, i]) skipped.add(j);
     } else open.push(i);
   }
+  return { applied, files, tags: journal.entries.map((e) => e.tag), open, skipped };
+}
+function applyWithoutPairs(): boolean {
+  const { applied, files, skipped } = toRun();
   if (skipped.size === 0) return false;
   const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
   sqlite.transaction(() => {
@@ -109,6 +113,66 @@ function applyWithoutPairs(): boolean {
     }
   })();
   return true;
+}
+
+// A version that deletes what people saved here starts only when that was agreed to: a table or a
+// column that goes, with something in it. MIGRATION_DELETES agrees to those it names, in this very
+// version (its last migration): with a later one, or anything more that goes, it is asked again.
+// It stops before anything has changed. In development the change itself asked.
+function checkDeletes() {
+  const { applied, files, tags, open } = toRun();
+  if (import.meta.env?.DEV || applied === 0 || open.length === 0) return;
+  const shape = (i: number) => {
+    const { tables } = JSON.parse(
+      readFileSync(`drizzle/meta/${String(i).padStart(4, "0")}_snapshot.json`, "utf8"),
+    ) as { tables: Record<string, { columns: Record<string, unknown> }> };
+    return Object.entries(tables).flatMap(([table, { columns }]) => [
+      table,
+      ...Object.keys(columns).map((column) => `${table}.${column}`),
+    ]);
+  };
+  // Each table and `table.column` by its name on the way, and the one the database has it under.
+  const names = new Map(shape(applied - 1).map((name) => [name, name]));
+  const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
+  const goes: string[] = [];
+  const drop = (key: string) => {
+    const name = names.get(key);
+    if (name) goes.push(name);
+    for (const [k] of under(key)) names.delete(k);
+  };
+  for (const i of open) {
+    for (const [, table = "", column, to, gone] of (files[i]?.sql.join("\n") ?? "").matchAll(
+      /ALTER TABLE `([^`]+)` (?:RENAME (?:COLUMN `([^`]+)` )?TO `([^`]+)`|DROP COLUMN `([^`]+)`)/g,
+    )) {
+      if (table.startsWith("__new_")) continue; // a table rebuilt
+      if (gone) drop(`${table}.${gone}`);
+      if (!to) continue;
+      const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
+      drop(now);
+      for (const [key, name] of under(from)) {
+        names.delete(key);
+        names.set(now + key.slice(from.length), name);
+      }
+    }
+    const left = new Set(shape(i));
+    for (const key of [...names.keys()]) if (!left.has(key)) drop(key);
+  }
+  const lost = goes.flatMap((name) => {
+    const [table, column] = name.split(".");
+    const { n } = sqlite
+      .prepare(
+        `select count(*) as n from "${table}"${column ? ` where "${column}" is not null` : ""}`,
+      )
+      .get() as { n: number };
+    return n ? [{ name, n }] : [];
+  });
+  const version = tags.at(-1);
+  const [last, agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
+  if (lost.every(({ name }) => last === version && agreed.split(",").includes(name))) return;
+  const says = lost.map(({ name, n }) => `${name} (${n === 1 ? "1 record" : `${n} records`})`);
+  throw new Error(
+    `This version deletes ${says.join(", ")}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${version}:${lost.map((l) => l.name).join(",")}`,
+  );
 }
 
 // A database that a newer version migrated runs an older one only while it still has every column
@@ -158,6 +222,7 @@ sqlite.pragma("foreign_keys = OFF");
 try {
   turn.exec("BEGIN EXCLUSIVE");
   checkMigrations(false);
+  checkDeletes();
   if (pendingMigrations()) keepCopy();
   if (!applyWithoutPairs()) migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);

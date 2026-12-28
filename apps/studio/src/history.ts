@@ -75,7 +75,7 @@ const newestInPlace = (entries: TraceEntry[]) => entries.find((e) => !e.isUndo &
 /** What undoing it puts back, in the Changes window's words (A 232). */
 export function restores(e: TraceEntry, entries: TraceEntry[]): string {
   return e.snapshot && e.id === newestInPlace(entries)?.id
-    ? "Undoing it puts back the app's files, and the records as they were before it."
+    ? "Undoing it puts back the app's files, and the preview's records as they were before it."
     : "Undoing it puts back the app's files; the records stay as they are now.";
 }
 

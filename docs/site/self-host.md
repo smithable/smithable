@@ -34,6 +34,8 @@ It took three minutes, most of it the security scans. A failed check stops the d
 
 A deploy that replaces a running version keeps the data volume. If the new version does not start or does not answer `/health`, the previous one runs again; and when the new version had a migration to apply, it first kept a copy of the database as it was (`db/before-migration.db`), which the deploy puts back before the previous version starts, so old code never runs on a changed schema.
 
+A version that deletes a table or a column that people have saved something in does not start by itself, however you publish it. Its log names what goes and how many records hold it, and nothing has changed at that point. To go on, start it with the `MIGRATION_DELETES` it shows, which agrees to exactly that: a later version, or anything more that goes, asks again. To keep the values, start the version before, or bring the field back and publish that. `smithable deploy` says what goes before it builds anything, and `--yes` agrees to it.
+
 The container serves plain HTTP. In front of it, put a proxy that handles HTTPS for your domain (Caddy, nginx or Traefik), and deploy with `--url` set to the address people use. Set `TRUST_PROXY=1` (on the container: `smithable deploy` does not pass it, nor `SCAN_URL` below) only when such a proxy is in front: the app then takes the visitor's address from the proxy's `X-Forwarded-For` (for its limits) and its `X-Forwarded-Proto` (to send `Strict-Transport-Security`, so browsers keep to HTTPS); without it the app believes neither header, since anyone can send them, and its proxy may send HSTS itself. With `SMTP_HOST` on any port but 465, mail is sent only after the connection turns to TLS (STARTTLS); an `SMTP_URL` is used as written, and `?requireTLS=true` asks for the same. When `SCAN_URL` is set, every uploaded file is sent to it before it is stored (a virus scanner behind a small HTTP front, such as ClamAV), and any answer but OK refuses the upload; without it nothing is scanned.
 
 ## What it needs
@@ -64,6 +66,7 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 | `BETTER_AUTH_SECRET` | none | The key that signs sessions. Keep it: a new one signs everyone out. |
 | `PORT` | `3000` | The port the server listens on. |
 | `DATA_DIR` | `data` | The folder with the database, uploads and outboxes (`/data` in the image). |
+| `MIGRATION_DELETES` | none | Agrees to what a new version deletes, as its log shows it when it stops for that. It counts for that version only; take it away afterwards. |
 | `TRUST_PROXY` | off | `1` behind a proxy you run: the visitor's address and host are read from its `X-Forwarded-For` (last hop) and `X-Forwarded-Host`. Leave it off when the app is reached directly, or anyone could claim any address. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | none | An egress proxy for the app's outgoing calls (connections, SMS, payments, the assistant). Without one, the app checks each address itself and refuses its own machine and private networks. |
 | `NODE_ENV` | `production` in the image | In production, each mail kept in the outbox for want of mail settings is also logged as a warning. |
