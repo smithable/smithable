@@ -107,6 +107,7 @@ import {
   type SectionBackground,
   sectionBackground,
 } from "./preview-background";
+import { type PreviewWait, previewWait } from "./preview-wait";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { Opening, whyFailed } from "./ReadFailed";
@@ -480,23 +481,17 @@ export function App() {
   const [previewVersion, setVersion] = useState({ version: 0, quiet: false });
   const firstLookReload = useRef<FirstLookReload>(undefined);
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
-  const [updating, setUpdating] = useState(false);
+  const [wait, setWait] = useState<PreviewWait>("none");
+  const [waiting] = useState(() => previewWait(setWait));
   const [checkingRuntime, setCheckingRuntime] = useState(false);
   const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(null);
   useEffect(() => {
-    // The daemon says "changed" within seconds; a reload that never comes ends the wait anyway.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expect = () => {
-      setUpdating(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setUpdating(false), 15_000);
-    };
-    window.addEventListener(EXPECT_RELOAD, expect);
+    window.addEventListener(EXPECT_RELOAD, waiting.expect);
     return () => {
-      window.removeEventListener(EXPECT_RELOAD, expect);
-      clearTimeout(timer);
+      window.removeEventListener(EXPECT_RELOAD, waiting.expect);
+      waiting.stop();
     };
-  }, []);
+  }, [waiting]);
   const [busy, setBusy] = useState(false);
   // The preview's Select, and where the person was in each window (kept for the tab's session).
   const [selecting, setSelecting] = useState(false);
@@ -938,9 +933,9 @@ export function App() {
         backgroundPreview.reload();
         setVersion(({ version }) => ({ version: version + 1, quiet }));
       }
-      setUpdating(false);
+      waiting.arrived();
     },
-    [noticed, readProject, sinceAsked],
+    [noticed, readProject, sinceAsked, waiting],
   );
 
   useEffect(() => {
@@ -2680,7 +2675,13 @@ export function App() {
                     quiet={previewVersion.quiet}
                     onQuietReady={keptLookReady}
                     onStuck={setPreviewStuck}
-                    updating={updating || busy}
+                    updating={wait === "updating" || busy}
+                    late={wait === "late" && !busy}
+                    // Only "changed" says the change is in: a reload alone leaves the note.
+                    onReload={() =>
+                      setVersion(({ version }) => ({ version: version + 1, quiet: false }))
+                    }
+                    onDismiss={waiting.arrived}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
                     selecting={selecting}

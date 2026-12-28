@@ -3811,13 +3811,30 @@ try {
       const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
       if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
         throw new Error("Look does not keep the page menu's choice while the bar is hidden");
-      await barSwitch.click();
+      // Each of these loads the preview again, and a page that loads closes what was selected on the
+      // one before it: the pick below waits for the new page, not for what the old one shows (T6396).
+      // Studio answers a new page's "ready" with select mode in the same turn that it closes the
+      // selection, so a new page in select mode has nothing left to close.
+      const loadedAnew = async (change) => {
+        const select = page.getByRole("button", { name: "Select", exact: true });
+        if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
+        const frame = page.locator('iframe[title="App preview"]');
+        await frame.evaluate((node) => node.setAttribute("data-walk-before", ""));
+        await change();
+        await page
+          .locator('iframe[title="App preview"]:not([data-walk-before])')
+          .waitFor({ timeout: 60000 * P });
+        await preview
+          .locator("html[data-sm-selecting] body[data-hydrated=true]")
+          .waitFor({ timeout: 60000 * P });
+      };
+      await loadedAnew(() => barSwitch.click());
       await topBar.waitFor();
       if (barHides().join() !== "menu" || (await menuInBar.count()))
         throw new Error(
           `the bar came back without the saved choice: ${barHides().join() || "none"}`,
         );
-      await menuSwitch.click();
+      await loadedAnew(() => menuSwitch.click());
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
       await closeLookPanel(page);
@@ -5953,6 +5970,77 @@ try {
           throw error;
         } finally {
           await watcher.close();
+        }
+
+        // "Which AI?" over the making screen (T3615): whole on a phone and a computer; an app done
+        // behind it waits, with the screen and the box, and shows once the box is closed.
+        await again();
+        const reading = await lookSeen.newPage({ viewport: { width: 1440, height: 900 } });
+        try {
+          await reading.goto(`${other}/?guide=off`);
+          await reading
+            .locator("header")
+            .first()
+            .waitFor({ timeout: 60000 * P });
+          const third = await replace(port + 2, {
+            describe: "A status page for our services",
+            ask: true,
+            wait: false,
+          });
+          if (third.status !== 202) throw new Error(JSON.stringify(third));
+          const screen = reading.locator('section[aria-label="Your app is being made"]');
+          const whichAi = screen.locator('[data-part="which-ai"]');
+          const box = screen.locator('[data-part="which-ai-overlay"]');
+          const close = box.getByRole("button", { name: "Close" });
+          await whichAi.waitFor({ timeout: 15000 * P });
+          for (const size of [
+            { width: 390, height: 844 },
+            { width: 1440, height: 900 },
+          ]) {
+            await reading.setViewportSize(size);
+            await whichAi.click();
+            await box.waitFor();
+            await wholeInWindow(box, `the Which AI? box (${size.width} px)`);
+            await close.scrollIntoViewIfNeeded();
+            await wholeInWindow(close, `its Close button (${size.width} px)`);
+            await close.click();
+            await box.waitFor({ state: "detached" });
+          }
+          await whichAi.click();
+          await box.waitFor();
+          // The page has read the finished project before the box is looked at: a held app
+          // changes nothing on the screen to wait for.
+          const read = reading.waitForResponse(
+            async (response) => {
+              if (response.url() !== `${other}/api/project`) return false;
+              const project = await response.json().catch(() => undefined);
+              return project?.name === "Lotus Pilates" && !project.making;
+            },
+            { timeout: 90000 * P },
+          );
+          read.catch(() => {});
+          const sent = await post("/api/making/answer", { answers: ["Yes, they can look"] });
+          if (!sent.ok) throw new Error(`the answer was refused: ${sent.status}`);
+          await (await read).finished();
+          // A later read answered to the same page, and two frames: the earlier one is applied.
+          await reading.evaluate(async () => {
+            await (await fetch("/api/project")).text();
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          });
+          await reading.waitForTimeout(1000);
+          if (!(await screen.isVisible()) || !(await box.isVisible()))
+            throw new Error("the app opened over the Which AI? box");
+          await close.click();
+          await screen.waitFor({ state: "detached", timeout: 30000 * P });
+          await reading
+            .locator("[data-studio-header]")
+            .getByText("Studio for Lotus Pilates", { exact: true })
+            .waitFor({ timeout: 30000 * P });
+        } catch (error) {
+          await reading.screenshot({ path: join(root, "making.png") }).catch(() => {});
+          throw error;
+        } finally {
+          await reading.close();
         }
       },
     );

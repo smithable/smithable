@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  changeLines,
   choiceValueSql,
   convertColumns,
   copyKeptColumns,
@@ -226,6 +227,7 @@ export async function createMigration(
     const line = takesBackLine(root, known, migration.takesBack, current.tables);
     if (statements.length === 0 && line) statements.push(...nothingSql(current.tables));
     if (statements.length === 0) return true;
+    const changes = changeLines(migration.converts, migration.fill, migration.values);
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;
     // Keys in the order the command line writes them.
@@ -255,7 +257,7 @@ export async function createMigration(
       breakpoints: true,
     });
     try {
-      writeFileSync(sql, line + statements.join("--> statement-breakpoint\n"));
+      writeFileSync(sql, line + changes + statements.join("--> statement-breakpoint\n"));
       writeFileSync(shape, JSON.stringify(snapshot, null, 2));
       writeFileSync(beside, JSON.stringify(journal, null, 2));
       renameSync(beside, join(meta, "_journal.json"));

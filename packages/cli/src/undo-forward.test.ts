@@ -25,7 +25,7 @@ import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
-import { deploy } from "./deploy.js";
+import { askedBy, deploy } from "./deploy.js";
 import {
   applyPending,
   type GenerateFlags,
@@ -38,7 +38,7 @@ import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
 import { pendingStops } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
-import { agreement, publishDrops } from "./publish-drops.js";
+import { publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -106,6 +106,8 @@ module.exports = class {
   pragma(s) { return this.db.prepare("PRAGMA " + s).all(); }
   exec(s) { this.db.exec(s); return this; }
   prepare(s) {
+    // As the package itself, which takes a numbered parameter for a named one.
+    if (/\\?\\d/.test(s)) throw new RangeError("Too many parameter values were provided");
     const q = this.db.prepare(s);
     return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
       iterate: (...a) => q.iterate(...a),
@@ -223,7 +225,11 @@ async function project(start = START): Promise<string> {
     "smithable.auth.yml":
       "smithableAuth: 0.1\nadmins: [owner@example.com]\nsignIn:\n  providers: [email]\ndefaultAccess: shared\ndefaultRole: staff\nroles:\n  admin: all\n  staff:\n    pages: [dishes]\n",
     "package.json": '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
-    "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
+    "src/db/index.ts": index.replace(/"(\.\/(?:schema|changed-values))"/g, '"$1.ts"'),
+    "src/db/changed-values.ts": readFileSync(
+      new URL("../../adapter-tanstack/templates/src/db/changed-values.ts", import.meta.url),
+      "utf8",
+    ),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = process.env.DEMO_VISITORS === "1", visitor = () => undefined;\n',
     "src/kit/people-match.ts": "export const fold = (text) => text;\n",
@@ -565,11 +571,15 @@ test("an undo with somebody else's migration after the change says which values 
 
 const EXTRA: Fields = { ...START, budget: "string" };
 const added = { op: "addField", args: { model: "Dish", field: "budget", type: "string" } };
-const BUDGET = [{ table: "dishes", column: "budget" }];
 /** The word that agrees to what a refused start says it deletes. */
 const word = (said: string) => /MIGRATION_DELETES=(\S+)/.exec(said)?.[1] ?? "";
 /** The same without its own mark: a yes counts once, so each is another one. */
 const plain = (text = "") => text.replace(/\b([0-9a-f]{32})\.[0-9a-f]{8}:/, "$1:");
+/** What a refused start asks about, without the marks of the records. */
+const namesIn = (said: string) =>
+  word(said)
+    .split(":")[1]
+    ?.replace(/=[0-9a-f]{8}/g, "");
 const says = (dir: string) => deletedByPublish(dir)?.deletes.map((d) => d.says);
 /** A field added, published here and filled in there, with the project's own copy left empty. */
 async function filled(recorded: boolean): Promise<string> {
@@ -614,13 +624,17 @@ test.each([
     ).toBe(0);
     expect(says(dir)).toEqual(recorded ? ["the budget values on dishes"] : undefined);
     // However it is started, the published app does not delete them unasked.
-    const agree = agreement(dir, 2, BUDGET);
-    const refused = `This version deletes dishes.budget (1 record), and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${agree}`;
+    const refused = start(dir);
+    expect(refused).toMatch(
+      /^This version deletes dishes\.budget \(1 record\), and they do not come back\. Nothing has changed yet\. To delete them, start it with MIGRATION_DELETES=[0-9a-f]{32}\.[0-9a-f]{8}:dishes\.budget=[0-9a-f]{8}$/,
+    );
+    const agree = word(refused);
+    // Another plan, another field, and the right names without the mark of these very records.
     for (const agreed of [
-      "",
-      agreement(dir, 3, BUDGET),
-      `${"0".repeat(32)}${agree.slice(32)}`,
+      agree.replace(/^./, (c) => (c === "0" ? "1" : "0")),
       agree.replace("budget", "name"),
+      agree.replace(/=.*/, ""),
+      agree.replace(/=.*/, "=00000000"),
     ])
       expect(plain(start(dir, "live", agreed))).toBe(plain(refused));
     expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
@@ -640,14 +654,14 @@ test("a yes counts for one plan on one database, and a refusal writes nothing, t
   const undone = projectMigrations(dir).at(-1)?.tag;
   await pulled(dir, { ...START, place: "string" });
   const agreed = word(start(dir));
-  expect(plain(agreed)).toBe(plain(agreement(dir, 2, BUDGET)));
+  expect(plain(agreed)).toMatch(/^[0-9a-f]{32}:dishes\.budget=[0-9a-f]{8}$/);
   expect(readFileSync(copy)).toEqual(kept);
   // The same first and last migration and the same names, but another statement on the way.
   const path = join(dir, `drizzle/${undone}.sql`);
   const was = readFileSync(path, "utf8");
   writeFileSync(path, `${was}--> statement-breakpoint\nUPDATE dishes SET name = 'Other';`);
   const other = word(start(dir, "live", agreed));
-  expect(other).toMatch(/:dishes\.budget$/);
+  expect(other).toMatch(/:dishes\.budget=[0-9a-f]{8}$/);
   expect(plain(other)).not.toBe(plain(agreed));
   writeFileSync(path, was);
   // The right plan without this loss among what was agreed to.
@@ -684,10 +698,10 @@ test("a yes counts once: an older copy put back keeps its values until it is ask
     const file = join(dir, "live/db/app.db");
     const backup = join(dir, "live/backup.db"); // in no commit, as live/ is ignored
     sql(file, `VACUUM INTO '${backup}'`);
+    expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+    const agreed = word(start(dir));
     // Agreed to and used, also where the column happened to be empty at that start.
     if (emptied) sql(file, "UPDATE dishes SET budget = NULL");
-    expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
-    const agreed = agreement(dir, 2, BUDGET);
     expect(start(dir, "live", agreed)).toBe("");
     expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts" });
     expect(start(dir, "live", agreed)).toBe("");
@@ -737,7 +751,8 @@ test("a table dropped and made again in one migration, and a renamed migration, 
   writeFileSync(path, again);
   const said = start(dir);
   expect(said).toContain("This version deletes dishes (2 records)");
-  expect(plain(word(said))).toBe(plain(agreement(dir, 2, publishDrops(dir, 2))));
+  expect(word(said)).toMatch(/:dishes=[0-9a-f]{8}$/);
+  expect(publishDrops(dir, 2)).toEqual([{ table: "dishes" }]);
   // Another name for a migration can change what an undo takes back.
   const journal = join(dir, "drizzle/meta/_journal.json");
   writeFileSync(journal, readFileSync(journal, "utf8").replace(tag, "0002_other"));
@@ -781,7 +796,7 @@ test.each([
   expect(said).toContain(`This version deletes ${loses}, and`);
   expect(live(dir)).toEqual(had);
   expect(readFileSync(join(dir, "live/db/before-migration.db"))).toEqual(kept);
-  expect(word(said).split(":")[1]).toBe(names);
+  expect(namesIn(said)).toBe(names);
   expect(start(dir, "live", word(said))).toBe("");
 });
 
@@ -807,9 +822,11 @@ test("a trash that goes is one loss, with what its emptying takes along", async 
   expect(said).toContain(
     "This version deletes dishes.deleted_at (1 record), dishes.twin (1 record), and",
   );
-  // The command line says the same beforehand, so one yes is enough.
+  // The command line names the same beforehand.
   const lost = publishDrops(dir, projectMigrations(dir).length - 1);
-  expect(plain(word(said))).toBe(plain(agreement(dir, projectMigrations(dir).length - 1, lost)));
+  expect(namesIn(said)).toBe(
+    lost.map(({ table, column }) => (column ? `${table}.${column}` : table)).join(),
+  );
   expect(live(dir)).toHaveLength(2);
   expect(start(dir, "live", word(said))).toBe("");
   expect(live(dir)).toHaveLength(1);
@@ -1060,7 +1077,9 @@ test("a change or an undo does not run somebody else's deletion along with its o
     [undone, undo.stderr] as const,
   ]) {
     expect(code).toBe(1);
-    expect(said).toContain("they delete dishes.allergens (1 record), which does not come back");
+    expect(said).toContain(
+      "Running them deletes dishes.allergens (1 record), and they do not come back",
+    );
   }
   expect(offer).not.toHaveBeenCalled();
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
@@ -1094,7 +1113,7 @@ test("a trigger of the owner's own deletes nothing along with a change", async (
   await pulled(dir, { ...EXTRA, place: "string" });
   const io = captureIo();
   expect(await applyPending(dir, io)).toBe(false);
-  expect(io.stderr).toContain("would also delete dishes.allergens (1 record) in your");
+  expect(io.stderr).toContain("this change also deletes dishes.allergens (1 record)");
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
   // One that touches nothing lets the change's own deletion through, which was agreed to.
   sql(file, "DROP TRIGGER t");
@@ -1124,7 +1143,7 @@ test("what is added by hand while a change waits for its turn stops it as well",
     },
   };
   expect(await applyPending(dir, io, late)).toBe(false);
-  expect(io.stderr).toContain("would also delete dishes.allergens (1 record) in your");
+  expect(io.stderr).toContain("this change also deletes dishes.allergens (1 record)");
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
 });
 
@@ -1234,7 +1253,7 @@ test("a column added by hand is not lost to a change that rebuilds its table", a
   await pulled(dir, { ...EXTRA, allergens: "string!" });
   const io = captureIo();
   expect(await applyPending(dir, io)).toBe(false);
-  expect(io.stderr).toContain("would also delete dishes.notes (1 record) in your development");
+  expect(io.stderr).toContain("this change also deletes dishes.notes (1 record)");
   expect(sql(file, "SELECT allergens, notes FROM dishes")).toEqual([
     { allergens: "fish", notes: "by hand" },
   ]);
@@ -1256,7 +1275,7 @@ test("a model removed in development stops at what was added to it by hand", asy
   const io = captureIo();
   expect(await applyPending(dir, io)).toBe(false);
   expect(io.stderr).toContain("dishes.notes (1 record)");
-  expect(io.stderr).toContain("something was added there by hand");
+  expect(io.stderr).toContain("Something was added there by hand");
   expect(sql(file, "SELECT notes FROM dishes")).toEqual([{ notes: "by hand" }]);
 });
 
@@ -1360,7 +1379,7 @@ test("a development database with tables and an empty list of migrations is look
   writeFileSync(path, `${readFileSync(path, "utf8")}--> statement-breakpoint\nDROP TABLE notes;`);
   const io = captureIo();
   expect(await applyPending(dir, io)).toBe(false);
-  expect(io.stderr).toContain("would also delete notes (1 record) in your development database");
+  expect(io.stderr).toContain("this change also deletes notes (1 record)");
   expect(sql(file, "SELECT body FROM notes")).toEqual([{ body: "by hand" }]);
 });
 
@@ -1415,9 +1434,14 @@ test("a migration that attaches another database is refused, and one the owner r
 test("a yes for a database with fewer migrations holds on one with more, never the other way", async () => {
   const dir = await filled(true);
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
-  expect(plain(start(dir, "live", agreement(dir, 3, BUDGET)))).toContain("This version deletes");
-  // As a deploy reckons it after an older version was put back on the same database.
-  expect(start(dir, "live", agreement(dir, 1, BUDGET))).toBe("");
+  const agree = word(start(dir));
+  const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  const from = (n: number) =>
+    `${sha256([n, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}${agree.slice(32)}`;
+  expect(from(2)).toBe(agree);
+  expect(start(dir, "live", from(3))).toContain("This version deletes");
+  // As a start asked before an older version was put back on the same database.
+  expect(start(dir, "live", from(1))).toBe("");
 });
 
 test("an owner's own table named as a rebuild's new one is followed", async () => {
@@ -1452,7 +1476,8 @@ test("a temporary table, a changed id and capital letters hide nothing, and a re
     path,
     `${first}DELETE FROM notes WHERE id = 1; UPDATE notes SET id = 3, body = NULL WHERE id = 2;`,
   );
-  expect(start(dir)).toContain("notes.body (");
+  // A record is its id: under another it is a new one, and the old is gone with all it held.
+  expect(start(dir)).toContain("This version deletes notes (2 records), and");
   // One that has nothing to do with it hides nothing.
   writeFileSync(
     path,
@@ -1593,13 +1618,10 @@ test("names with a dot, a comma or a colon are asked about and agreed to, and re
   writeFileSync(join(dir, "live/db/before-migration.db.new"), "part");
   const said = start(dir);
   expect(said).toContain("This version deletes sales.notes.cost,net:1 (1 record), and");
-  expect(word(said)).toMatch(/:sales%2enotes\.cost%2cnet%3a1$/);
+  expect(word(said)).toMatch(/:sales%2enotes\.cost%2cnet%3a1=[0-9a-f]{8}$/);
   expect(existsSync(join(dir, "live/db/before-migration.db.new"))).toBe(false);
   // Agreed to by way of a link to the database, the yes is used up for the database itself.
   const saved = readFileSync(file);
-  // The command line writes such names the same way.
-  const lost = [{ table: "sales.notes", column: "cost,net:1" }];
-  expect(agreement(dir, 2, lost).split(":")[1]).toBe(word(said).split(":")[1]);
   // A mark that is not one is no yes: it could not be told from others once used.
   expect(start(dir, "live", word(said).replace(/\.[0-9a-f]{8}:/, ".1\n2:"))).toContain("deletes");
   mkdirSync(join(dir, "linked/db"), { recursive: true });
@@ -1634,7 +1656,7 @@ test("a column that goes empty starts without a question", async () => {
   expect(start(dir)).toBe("");
 });
 
-test("a host asks what a version deletes in the one a commit holds, and gets the word that agrees to it", async () => {
+test("a host asks what a version deletes in the one a commit holds, and the app itself gives the word that agrees to it", async () => {
   const dir = await filled(false);
   const live = git(dir, ["rev-parse", "HEAD"]).out;
   const ask = (from = live) => {
@@ -1644,14 +1666,12 @@ test("a host asks what a version deletes in the one a commit holds, and gets the
   };
   expect(ask()).toEqual({ status: 0, known: true, deletes: [] });
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
-  const agree = agreement(dir, 2, BUDGET);
   expect(ask()).toEqual({
     status: 0,
     known: true,
     deletes: [{ table: "dishes", column: "budget", says: "the budget values on dishes" }],
-    agree: expect.stringMatching(`^${plain(agree).replace(":", "\\.[0-9a-f]{8}:")}$`),
   });
-  expect(start(dir, "live", ask().agree)).toBe("");
+  expect(start(dir, "live", word(start(dir)))).toBe("");
   // Going back to an older version runs no migration, so it deletes nothing.
   const newest = git(dir, ["rev-parse", "HEAD"]).out;
   git(dir, ["checkout", "-q", "--detach", live]);
@@ -1674,20 +1694,26 @@ test("undoing a field known not to be published asks nothing, and the publish de
   expect(says(dir)).toEqual([]);
 });
 
-test("a deploy says what it deletes and stops, before anything runs, until it is agreed to", async () => {
+test("a deploy says what it may delete, and passes on what the new version asks", async () => {
   const dir = await filled(true);
   expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
   const io = captureIo();
+  // The release checks stop it here: this app is not a whole one.
   expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
-  const refused = `This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${agreement(dir, 2, BUDGET)} before the command.\n`;
-  expect(plain(io.stderr)).toBe(plain(refused));
-  // What was agreed to for another plan is not agreed to for this one.
-  vi.stubEnv("MIGRATION_DELETES", `${"0".repeat(32)}${agreement(dir, 2, BUDGET).slice(32)}`);
-  const again = captureIo();
-  expect(await deploy(dir, again, { target: "docker", port: 1 })).toBe(1);
-  vi.unstubAllEnvs();
-  expect(plain(again.stderr)).toBe(plain(refused));
-  expect(io.stdout).toBe("");
+  expect(io.stdout).toMatch(
+    /^This deletes the budget values on dishes in the published app; they do not come back\. The new version asks first where there are any\.\n/,
+  );
+  const said = start(dir);
+  expect(askedBy(`starting\nError: ${said}\n    at deletes`)).toBe(
+    `${said}\nNot deployed: nothing in the app was changed. To deploy it anyway, run the command again with MIGRATION_DELETES=${word(said)} before it.`,
+  );
+  expect(askedBy("Error: something else")).toBeUndefined();
+  // One that cannot be agreed to has changed nothing either, and says what to do instead.
+  const needs =
+    "This version needs a value in dishes.due that 1 record does not have: what is there does not fit. Nothing has changed yet. Start the version from before again and correct it there.";
+  expect(askedBy(`Error: ${needs}\n${"    at x\n".repeat(50)}`)).toBe(
+    `${needs}\nNot deployed: nothing in the app was changed.`,
+  );
   // A deploy that did not finish does not make the version there forgotten.
   beginDeployment(dir);
   expect(says(dir)).toEqual(["the budget values on dishes"]);
@@ -1838,13 +1864,12 @@ test("a required number undone to a required date lets a published app start (T5
 });
 
 test.each([
-  // The same column: the record keeps what it has. A table built again: it is without.
-  ["date!", "2026-12-25", "2026-12-25", "soon"],
-  ["int!", "8", 8, null],
-  ["int! unique", "8", 8, null],
+  ["date!", "2026-12-25", "2026-12-25"],
+  ["int!", "8", 8],
+  ["int! unique", "8", 8],
 ])(
-  "a required text made %s lets a published app with other values start (T5411)",
-  async (type, here, is, other) => {
+  "a required text made %s waits until a published app's other values are corrected (T5411, T6247)",
+  async (type, here, is) => {
     const dir = await project({ name: "string!", due: type.replace(/\w+/, "string") });
     const db = new DatabaseSync(databasePath(dir));
     db.exec(`UPDATE dishes SET due = '${here}'`);
@@ -1853,14 +1878,13 @@ test.each([
     sql(join(dir, "live/db/app.db"), "INSERT INTO dishes VALUES (2, 'Bread', 'soon')");
     const op = { op: "changeField", args: { model: "Dish", field: "due", type } };
     await change(dir, { name: "string!", due: type }, op);
-    expect(publish(dir)).toBe("");
     const due = () => live(dir).map((r) => (r as { due?: unknown }).due);
-    expect(due()).toEqual([is, other]);
-    // And at the next change, which builds the table again.
-    const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
-    await change(dir, { name: "string", due: type }, free);
+    expect(publish(dir)).toContain("needs a value in dishes.due that 1 record does not have");
+    expect(due()).toEqual([here, "soon"]);
+    const right = type === "date!" ? "2026-12-26" : "9";
+    sql(join(dir, "live/db/app.db"), `UPDATE dishes SET due = '${right}' WHERE id = 2`);
     expect(publish(dir)).toBe("");
-    expect(due()).toEqual([is, other]);
+    expect(due()).toEqual([is, type === "date!" ? right : 9]);
   },
 );
 
@@ -1901,7 +1925,7 @@ test.each(["string!", "int!", "date!", "string! unique", "Dish!"])(
   },
 );
 
-test("a unique required amount made a whole number lets a published app start (T5415)", async () => {
+test("a unique required amount made a whole number: 1 may become what 100 was (T5415)", async () => {
   const dir = await project({ name: "string!", price: "money! unique" });
   sql(databasePath(dir), "UPDATE dishes SET price = 200");
   cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
@@ -1910,8 +1934,10 @@ test("a unique required amount made a whole number lets a published app start (T
   sql(join(dir, "live/db/app.db"), other);
   const op = { op: "changeField", args: { model: "Dish", field: "price", type: "int! unique" } };
   await change(dir, { name: "string!", price: "int! unique" }, op);
+  expect(publish(dir)).toContain("needs a value in dishes.price that 1 record does not have");
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET price = 300 WHERE id = 2");
   expect(publish(dir)).toBe("");
-  expect(live(dir).map((r) => (r as { price?: unknown }).price)).toEqual([2, null, 1]);
+  expect(live(dir).map((r) => (r as { price?: unknown }).price)).toEqual([2, 3, 1]);
 });
 
 test("changes undone one after the other each follow in a published app", async () => {
@@ -2288,4 +2314,303 @@ test("an earlier change of a choice's values says, before it is undone, what the
   const io = captureIo();
   expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
   expect(io.stdout).toContain('keep what it gave them: Dish.course "dessert" (now empty).');
+});
+
+const retyped = (field: string, type: string, ...renames: string[]) => ({
+  op: "changeField",
+  args: { model: "Dish", field, type, ...(renames.length ? { renames } : {}) },
+});
+/** An app published with these records, of which the project's own copy has none; then the change. */
+async function served(
+  fields: Fields,
+  rows: string,
+  to: Fields,
+  recorded: { op: string; args: Record<string, unknown> },
+): Promise<string> {
+  const dir = await project(fields);
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  sql(join(dir, "live/db/app.db"), "DELETE FROM dishes");
+  sql(join(dir, "live/db/app.db"), `INSERT INTO dishes VALUES ${rows}`);
+  sql(databasePath(dir), "DELETE FROM dishes");
+  await change(dir, to, recorded);
+  return dir;
+}
+const mark = (said: string) => /~dishes\.\w+=[0-9a-f]{8}/.exec(said)?.[0];
+const COPY = "live/db/before-migration.db";
+const values = (dir: string, column: string) =>
+  live(dir).map((row) => (row as Record<string, unknown>)[column]);
+
+test("values a new type cannot hold are cleared in a published app only by a yes for these very records", async () => {
+  const dir = await served(
+    START,
+    "(1, 'Soup', '8'), (2, 'Stew', 'nuts'), (3, 'Pie', '0401')",
+    { name: "string!", allergens: "int" },
+    retyped("allergens", "int"),
+  );
+  const file = join(dir, "live/db/app.db");
+  const had = live(dir);
+  const said = start(dir);
+  expect(said).toMatch(
+    /^This version clears or changes values in dishes\.allergens \(2 records\), and what they were does not come back\. Nothing has changed yet\. To change them, start it with MIGRATION_DELETES=[0-9a-f]{32}\.[0-9a-f]{8}:~dishes\.allergens=[0-9a-f]{8}$/,
+  );
+  // No value of anybody's is in what the app says, and nothing is written by a refusal.
+  expect(said).not.toMatch(/nuts|0401/);
+  expect(live(dir)).toEqual(had);
+  expect(existsSync(join(dir, COPY))).toBe(false);
+  // As many records, but another one's value: not what was agreed to.
+  sql(file, "UPDATE dishes SET allergens = 'milk' WHERE id = 2");
+  const other = start(dir, "live", word(said));
+  expect(other).toContain("dishes.allergens (2 records)");
+  expect(mark(other)).not.toBe(mark(said));
+  // What does not lose anything may be edited meanwhile.
+  sql(file, "UPDATE dishes SET name = 'Broth', allergens = '9' WHERE id = 1");
+  expect(start(dir, "live", word(other))).toBe("");
+  expect(live(dir)).toEqual([
+    { id: 1, name: "Broth", allergens: 9 },
+    { id: 2, name: "Stew", allergens: null },
+    { id: 3, name: "Pie", allergens: 401 },
+  ]);
+  // The kept copy has them as they were at the yes.
+  expect(sql(join(dir, COPY), "SELECT allergens FROM dishes ORDER BY id")).toEqual([
+    { allergens: "9" },
+    { allergens: "milk" },
+    { allergens: "0401" },
+  ]);
+  expect(start(dir)).toBe("");
+});
+
+test("rounding a large published integer needs consent and leaves its recovery copy unchanged", async () => {
+  const dir = await served(
+    { name: "string!", due: "int" },
+    "(1, 'Odd', 9007199254740993), (2, 'Even', 9007199254740992), (3, 'Next', 9007199254740994)",
+    { name: "string!", due: "decimal" },
+    retyped("due", "decimal"),
+  );
+  const file = join(dir, "live/db/app.db");
+  const copy = join(dir, COPY);
+  cpSync(file, copy);
+  const backup = readFileSync(copy);
+  const before = sql(file, "SELECT CAST(due AS TEXT) AS due FROM dishes ORDER BY id");
+  const refusal = start(dir);
+  expect(refusal).toContain("clears or changes values in dishes.due (1 record)");
+  expect(refusal).toContain("Nothing has changed yet.");
+  expect(sql(file, "SELECT CAST(due AS TEXT) AS due FROM dishes ORDER BY id")).toEqual(before);
+  expect(readFileSync(copy)).toEqual(backup);
+  expect(start(dir, "live", word(refusal))).toBe("");
+  expect(sql(file, "SELECT printf('%.0f', due) AS due FROM dishes ORDER BY id")).toEqual([
+    { due: "9007199254740992" },
+    { due: "9007199254740992" },
+    { due: "9007199254740994" },
+  ]);
+});
+
+test("a change of type that every value fits is published without a question", async () => {
+  const dir = await served(
+    START,
+    "(1, 'Soup', '8'), (2, 'Stew', '0'), (3, 'Pie', ''), (4, 'Tart', NULL)",
+    { name: "string!", allergens: "int" },
+    retyped("allergens", "int"),
+  );
+  expect(start(dir)).toBe("");
+  expect(values(dir, "allergens")).toEqual([8, 0, null, null]);
+});
+
+test("a type undone asks for what people wrote since that the way back cannot keep", async () => {
+  const dir = await served(
+    { name: "string!", due: "int" },
+    "(1, 'Soup', 5), (2, 'Stew', 0)",
+    { name: "string!", due: "string" },
+    retyped("due", "string"),
+  );
+  expect(start(dir)).toBe("");
+  expect(values(dir, "due")).toEqual(["5", "0"]);
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET due = 'at noon' WHERE id = 2");
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  const said = start(dir);
+  expect(said).toContain("clears or changes values in dishes.due (1 record)");
+  expect(values(dir, "due")).toEqual(["5", "at noon"]);
+  expect(start(dir, "live", word(said))).toBe("");
+  expect(values(dir, "due")).toEqual([5, null]);
+});
+
+test("a required field that would be left without a value stops the start, a yes or none", async () => {
+  const dir = await served(
+    { name: "string!", allergens: "string!" },
+    "(1, 'Soup', '8'), (2, 'Stew', 'nuts')",
+    { name: "string!", allergens: "int!" },
+    retyped("allergens", "int!"),
+  );
+  const had = live(dir);
+  const said = start(dir);
+  expect(said).toContain("needs a value in dishes.allergens that 1 record does not have");
+  expect(word(said)).toBe("");
+  expect(live(dir)).toEqual(had);
+  expect(existsSync(join(dir, COPY))).toBe(false);
+  // Corrected in the version from before, it goes on.
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET allergens = '4' WHERE id = 2");
+  expect(start(dir)).toBe("");
+});
+
+test("two choices that become one ask in the published app, and a new name for one does not", async () => {
+  const heat: Fields = { name: "string!", heat: "hot | mild | raw" };
+  const rows = "(1, 'Soup', 'hot'), (2, 'Stew', 'mild'), (3, 'Pie', 'raw')";
+  const joined = await served(
+    heat,
+    rows,
+    { name: "string!", heat: "warm | raw" },
+    retyped("heat", "warm | raw", "hot=warm", "mild=warm"),
+  );
+  const said = start(joined);
+  expect(said).toContain("clears or changes values in dishes.heat (2 records)");
+  expect(start(joined, "live", word(said))).toBe("");
+  expect(values(joined, "heat")).toEqual(["warm", "warm", "raw"]);
+  const named = await served(
+    heat,
+    rows,
+    { name: "string!", heat: "warm | mild | raw" },
+    retyped("heat", "warm | mild | raw", "hot=warm"),
+  );
+  expect(start(named)).toBe("");
+  expect(values(named, "heat")).toEqual(["warm", "mild", "raw"]);
+});
+
+test("a field deleted and another's values changed are agreed to together, and neither alone", async () => {
+  const dir = await filled(false);
+  const had = live(dir);
+  await change(dir, { ...EXTRA, allergens: "int" }, retyped("allergens", "int"));
+  await change(
+    dir,
+    { name: "string!", allergens: "int" },
+    {
+      op: "removeField",
+      args: { model: "Dish", field: "budget" },
+    },
+  );
+  const said = start(dir);
+  expect(said).toMatch(
+    /^This version deletes dishes\.budget \(1 record\), and they do not come back\. It also clears or changes values in dishes\.allergens \(2 records\), and what they were does not come back\. Nothing has changed yet\. To delete them, start it with /,
+  );
+  const [plan, names = ""] = word(said).split(":");
+  for (const name of names.split(","))
+    expect(start(dir, "live", `${plan}:${name}`)).toContain("Nothing has changed yet");
+  expect(live(dir)).toEqual(had);
+  expect(start(dir, "live", word(said))).toBe("");
+  expect(live(dir)).toEqual([
+    { id: 1, name: "Soup", allergens: null },
+    { id: 2, name: "Stew", allergens: null },
+  ]);
+});
+
+test("a yes to a deletion is for what is there: one more record or another value is asked about", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  const kept = readFileSync(join(dir, COPY));
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  let agreed = word(start(dir));
+  for (const [edit, n] of [
+    ["UPDATE dishes SET budget = '2500' WHERE id = 2", 1],
+    ["INSERT INTO dishes VALUES (3, 'Pie', NULL, '10')", 2],
+  ] as const) {
+    sql(file, edit);
+    const had = live(dir);
+    const said = start(dir, "live", agreed);
+    expect(said).toContain(`dishes.budget (${n} record${n > 1 ? "s" : ""})`);
+    expect(live(dir)).toEqual(had);
+    expect(readFileSync(join(dir, COPY))).toEqual(kept);
+    agreed = word(said);
+  }
+  // What stays may be edited meanwhile, and a record without a value there added.
+  sql(file, "UPDATE dishes SET name = 'Broth' WHERE id = 1");
+  sql(file, "INSERT INTO dishes VALUES (4, 'Tart', 'egg', NULL)");
+  expect(start(dir, "live", agreed)).toBe("");
+  expect(live(dir)).toHaveLength(4);
+  expect(sql(join(dir, COPY), "SELECT budget FROM dishes ORDER BY id")).toEqual(
+    [null, "2500", "10", null].map((budget) => ({ budget })),
+  );
+});
+
+test("a table that goes, or loses some of its records, is agreed to with what they hold", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const adds = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(path, `${adds}DELETE FROM dishes WHERE id = 2;`);
+  const agreed = word(start(dir));
+  // Another record than the one that goes.
+  sql(file, "UPDATE dishes SET name = 'Broth' WHERE id = 1");
+  expect(word(start(dir, "live", agreed.replace(/=.*/, "=00000000"))).split("=")[1]).toBe(
+    agreed.split("=")[1],
+  );
+  sql(file, "UPDATE dishes SET name = 'Goulash' WHERE id = 2");
+  const again = start(dir, "live", agreed);
+  expect(again).toContain("This version deletes dishes (1 record)");
+  expect(start(dir, "live", word(again))).toBe("");
+  expect(live(dir)).toHaveLength(1);
+});
+
+test("what a trigger on the list of migrations clears is asked about, in a column the migration speaks of too", async () => {
+  const dir = await filled(false);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const says = JSON.stringify({ column: "dishes.allergens", lost: '"now" IS NOT "was"' });
+  writeFileSync(
+    path,
+    `ALTER TABLE \`dishes\` ADD \`place\` text;--> statement-breakpoint\n-- Changes ${says}\nUPDATE dishes SET allergens = 'none' WHERE allergens = 'gone';`,
+  );
+  sql(
+    join(dir, "live/db/app.db"),
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN UPDATE dishes SET allergens = 'gone'; END",
+  );
+  const had = live(dir);
+  expect(start(dir)).toContain("dishes.allergens (");
+  expect(live(dir)).toEqual(had);
+});
+
+test("a column in no snapshot that a rebuilt table leaves out is counted, and asked about", async () => {
+  const dir = await served(
+    { name: "string!", due: "string" },
+    "(1, 'Soup', '7'), (2, 'Stew', '8')",
+    { name: "string!", due: "int" },
+    retyped("due", "int"),
+  );
+  sql(join(dir, "live/db/app.db"), "ALTER TABLE dishes ADD hint text");
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET hint = 'hot' WHERE id = 1");
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  // As a table is rebuilt: by the columns the project knows.
+  const rebuild = `--> statement-breakpoint\nCREATE TABLE \`__new_dishes\` AS SELECT id, name, due FROM dishes;--> statement-breakpoint\nDROP TABLE \`dishes\`;--> statement-breakpoint\nALTER TABLE \`__new_dishes\` RENAME TO \`dishes\`;`;
+  writeFileSync(path, readFileSync(path, "utf8") + rebuild);
+  const first = start(dir);
+  expect(first).toContain("This version deletes dishes.hint (1 record), and they do not come back");
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET hint = 'mild' WHERE id = 1");
+  const said = start(dir, "live", word(first));
+  expect(said).toContain("dishes.hint (1 record)");
+  expect(start(dir, "live", word(said))).toBe("");
+  expect(values(dir, "due")).toEqual([7, 8]);
+});
+
+test("a change's own conversion goes through in development beside what was added by hand", async () => {
+  for (const added of [
+    "ALTER TABLE dishes ADD hint text",
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN SELECT 1; END",
+    "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN UPDATE dishes SET name = ''; END",
+  ]) {
+    const dir = await served(
+      { name: "string!", due: "string" },
+      "(1, 'Soup', '7'), (2, 'Stew', 'soon')",
+      { name: "string!", due: "int" },
+      retyped("due", "int"),
+    );
+    cpSync(join(dir, "live"), join(dir, "data"), { recursive: true });
+    sql(databasePath(dir), added);
+    const io = captureIo();
+    const takes = added.includes("UPDATE");
+    expect(await applyPending(dir, io), io.stderr).toBe(!takes);
+    // SQLite itself stops at a trigger on a table that is made anew.
+    if (takes) expect(io.stderr).toContain("error in trigger t");
+    expect(sql(databasePath(dir), "SELECT name, due FROM dishes")).toEqual([
+      { name: "Soup", due: takes ? "7" : 7 },
+      { name: "Stew", due: takes ? "soon" : null },
+    ]);
+  }
 });
