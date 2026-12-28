@@ -56,7 +56,7 @@ const namesIn = (tables: Tables): string[] =>
   ]);
 
 /** A deletion as the start names it: a table, or a column of one. */
-const keyOf = ({ table, column }: Dropped): string =>
+export const keyOf = ({ table, column }: Dropped): string =>
   column ? `${plain(table)}.${plain(column)}` : plain(table);
 
 // One SQL token, as SQLite reads it: a space or a comment, a text or a quoted name, a word, a
@@ -150,7 +150,8 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
         drop(table);
-      if (dropped || table.startsWith("__new_")) continue;
+      // One the database had already is the owner's own, whatever its name.
+      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -194,14 +195,23 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
  * more that goes, is not agreed to.
  */
 export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
-  `${sha256([published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n")).slice(0, 32)}.${randomUUID().slice(0, 8)}:${lost.map(keyOf).join(",")}`;
+  `${planOf(dir, published)}.${randomUUID().slice(0, 8)}:${lost.map(keyOf).join(",")}`;
+
+const planOf = (dir: string, published: number): string =>
+  sha256(
+    [published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n"),
+  ).slice(0, 32);
 
 /**
- * Whether a yes is for this plan. The app itself, which knows what each holds, sees to that it names
- * all that is lost, and that it counts once.
+ * Whether a yes is for these migrations, from wherever the published database is: the version last
+ * published here may be an older one put back on it. The app itself, which knows how many it has and
+ * what each holds, sees to that the yes covers it, names all that is lost, and counts once.
  */
-export const agreesTo = (yes: string | undefined, agree: string): boolean =>
-  yes?.split(".")[0] === agree.split(".")[0];
+export const agreesTo = (yes: string | undefined, dir: string): boolean =>
+  !!yes &&
+  Array.from({ length: projectMigrations(dir).length + 1 }, (_, from) =>
+    planOf(dir, from),
+  ).includes(yes.split(".")[0] ?? "");
 
 /** The dropped values in the app's own words, by the spec and the labels of a commit. */
 export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {

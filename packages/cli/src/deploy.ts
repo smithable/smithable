@@ -102,7 +102,7 @@ export async function deploy(
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
     const says = `This deletes ${what} in the published app; they do not come back.`;
-    if (!agreesTo(process.env.MIGRATION_DELETES, deleted.agree ?? "")) {
+    if (!agreesTo(process.env.MIGRATION_DELETES, dir)) {
       io.err(
         `${says}\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${deleted.agree} before the command.\n`,
       );
@@ -167,16 +167,20 @@ export async function deploy(
   }
   const putBack = (why: string) => {
     docker(["rm", "-f", name]);
-    let restored = false;
-    if (hadOne) {
-      // The new version copied the database before migrating it (src/db/index.ts); the copy goes
-      // back, so the previous version never runs on a schema it does not know.
-      restored = restoreBeforeMigration(docker, name, `${name}-data`, earlier);
-      docker(["rename", previous, name]);
-      docker(["start", name]);
+    if (!hadOne) {
+      io.err(`${why}\n`);
+      return 1;
     }
+    // The new version copied the database before migrating it (src/db/index.ts); the copy goes
+    // back, so the previous version never runs on a schema it does not know: when that fails, it
+    // is not started.
+    const restored = restoreBeforeMigration(docker, name, `${name}-data`, earlier);
+    docker(["rename", previous, name]);
+    if (restored) docker(["start", name]);
     io.err(
-      `${why}${hadOne ? ` The previous version runs again${restored ? ", on its database as it was before the migration" : ""}.` : ""}\n`,
+      restored
+        ? `${why} The previous version runs again${restored === "restored" ? ", on its database as it was before the migration" : ""}.\n`
+        : `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${name}-data. Nothing in the volume was deleted.\n`,
     );
     return 1;
   };
@@ -256,22 +260,23 @@ export const copyThere = (docker: Docker, image: string, volume: string): string
 /**
  * Puts back db/before-migration.db over the database when the new version wrote it: when it is
  * none of the files in `earlier`, those there before that version started. No time is taken for
- * later than another, since a clock can be set back: a file is known by its number and its own time. The file goes to the image's own user. Returns whether anything was put back.
+ * later than another, since a clock can be set back: a file is known by its number and its own time. The file goes to the image's own user. What the database
+ * still has in its log is written into it first, so a restore cut off at any step loses nothing.
+ * Undefined when it failed.
  */
 export function restoreBeforeMigration(
   docker: Docker,
   image: string,
   volume: string,
   earlier: string,
-): boolean {
-  return (
-    onData(
-      docker,
-      image,
-      volume,
-      `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.renameSync(c,"/data/db/app.db");fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
-    ) === "restored"
+): "restored" | "kept" | undefined {
+  const said = onData(
+    docker,
+    image,
+    volume,
+    `if(!fs.existsSync(c)||${JSON.stringify(earlier.split(" "))}.includes(id(c))){console.log("kept");process.exit(0)}const a="/data/db/app.db";if(fs.existsSync(a)){const{DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(a);if(d.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)throw new Error("busy");d.close()}for(const f of ["-wal","-shm"])fs.rmSync(a+f,{force:true});fs.renameSync(c,a);fs.chownSync("/data/db/app.db",65532,65532);console.log("restored")`,
   );
+  return said === "restored" || said === "kept" ? said : undefined;
 }
 
 /**

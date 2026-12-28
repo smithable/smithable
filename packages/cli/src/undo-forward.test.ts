@@ -24,7 +24,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { deploy } from "./deploy.js";
-import { runTools } from "./generate.js";
+import { applyPending, runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
@@ -578,7 +578,12 @@ test.each([
     // However it is started, the published app does not delete them unasked.
     const agree = agreement(dir, 2, BUDGET);
     const refused = `This version deletes dishes.budget (1 record), and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${agree}`;
-    for (const agreed of ["", agreement(dir, 1, BUDGET), agree.replace("budget", "name")])
+    for (const agreed of [
+      "",
+      agreement(dir, 3, BUDGET),
+      `${"0".repeat(32)}${agree.slice(32)}`,
+      agree.replace("budget", "name"),
+    ])
       expect(plain(start(dir, "live", agreed))).toBe(plain(refused));
     expect(live(dir)[1]).toEqual({ id: 2, name: "Stew", allergens: "nuts", budget: "2400" });
     expect(start(dir, "live", agree)).toBe("");
@@ -971,6 +976,50 @@ test("what somebody else added runs before a change, unasked", async () => {
   ]);
 });
 
+test("a trigger of the owner's own deletes nothing along with a change", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "data/db/app.db");
+  const clears = "UPDATE dishes SET allergens = NULL";
+  sql(file, `CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN ${clears}; END`);
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const io = captureIo();
+  expect(await applyPending(dir, io)).toBe(false);
+  expect(io.stderr).toContain("makes this change delete dishes.allergens (1 record), which");
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  // One that touches nothing lets the change's own deletion through, which was agreed to.
+  sql(file, "DROP TRIGGER t");
+  sql(file, "CREATE TRIGGER t AFTER INSERT ON __drizzle_migrations BEGIN SELECT 1; END");
+  expect(await applyPending(dir, captureIo())).toBe(true);
+  expect(kept(dir)).toEqual([{ allergens: "fish" }]);
+  await pulled(dir, { name: "string!", place: "string" });
+  const own = captureIo();
+  expect(await applyPending(dir, own), own.stderr).toBe(true);
+  expect(JSON.stringify(sql(file, "SELECT * FROM dishes"))).not.toContain("fish");
+});
+
+test("a yes for a database with fewer migrations holds on one with more, never the other way", async () => {
+  const dir = await filled(true);
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  expect(plain(start(dir, "live", agreement(dir, 3, BUDGET)))).toContain("This version deletes");
+  // As a deploy reckons it after an older version was put back on the same database.
+  expect(start(dir, "live", agreement(dir, 1, BUDGET))).toBe("");
+});
+
+test("an owner's own table named as a rebuild's new one is followed", async () => {
+  const dir = await filled(false);
+  const file = join(dir, "live/db/app.db");
+  sql(file, "CREATE TABLE __new_notes (id INTEGER PRIMARY KEY, body TEXT)");
+  sql(file, "INSERT INTO __new_notes VALUES (1, 'a')");
+  await pulled(dir, { ...EXTRA, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const first = "ALTER TABLE `dishes` ADD `place` text;--> statement-breakpoint\n";
+  writeFileSync(path, `${first}ALTER TABLE __new_notes RENAME TO archive; DELETE FROM archive;`);
+  expect(start(dir)).toContain("This version deletes __new_notes (1 record)");
+  writeFileSync(path, `${first}ALTER TABLE __new_notes RENAME TO archive;`);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT body FROM archive")).toEqual([{ body: "a" }]);
+});
+
 test("a temporary table, a changed id and capital letters hide nothing, and a rename in capitals asks nothing", async () => {
   const dir = await filled(false);
   const file = join(dir, "live/db/app.db");
@@ -1218,7 +1267,7 @@ test("a deploy says what it deletes and stops, before anything runs, until it is
   const refused = `This deletes the budget values on dishes in the published app; they do not come back.\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${agreement(dir, 2, BUDGET)} before the command.\n`;
   expect(plain(io.stderr)).toBe(plain(refused));
   // What was agreed to for another plan is not agreed to for this one.
-  vi.stubEnv("MIGRATION_DELETES", agreement(dir, 1, BUDGET));
+  vi.stubEnv("MIGRATION_DELETES", `${"0".repeat(32)}${agreement(dir, 2, BUDGET).slice(32)}`);
   const again = captureIo();
   expect(await deploy(dir, again, { target: "docker", port: 1 })).toBe(1);
   vi.unstubAllEnvs();

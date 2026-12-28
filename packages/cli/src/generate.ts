@@ -30,7 +30,7 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
-import { reopenDatabase } from "./database.js";
+import { reopenDatabase, triggeredAt } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
@@ -42,6 +42,7 @@ import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
+import { keyOf, publishDrops } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
 import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
@@ -606,13 +607,25 @@ export async function applyPending(
   migration?: MigrationPlan,
 ): Promise<boolean> {
   // Here, or (undefined) by the app's own database module, in a process of its own.
-  const applied = await steps.applyMigrations(migration);
+  // A trigger of the owner's own may delete along with it what nobody asked about: then always the
+  // app's own, which looks.
+  const from = triggeredAt(dir);
+  const applied = from === undefined ? await steps.applyMigrations(migration) : undefined;
   // A dev server that met the migration first refused to start on it, and stays so until told.
   if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
   if (applied !== undefined) return applied;
   // What was there before the change has run or was refused (pending-first.ts): this is the change's
   // own, which its owner agreed to.
   let ran = startApp(dir);
+  if (typeof ran === "object" && from !== undefined) {
+    const own = new Set(publishDrops(dir, from).flatMap((d) => (d.some ? [] : [keyOf(d)])));
+    if (!(ran.word.split(":")[1] ?? "").split(",").every((name) => own.has(name))) {
+      io.err(
+        `A trigger in your development database makes this change delete ${ran.says}, which does not come back. The change is stopped and nothing was deleted. Take the trigger out, or change it, and try again.\n`,
+      );
+      return false;
+    }
+  }
   if (typeof ran === "object") ran = startApp(dir, ran.word);
   if (ran !== true) {
     io.err(

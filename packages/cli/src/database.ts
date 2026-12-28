@@ -189,6 +189,21 @@ function migrationsWaitHere(dir: string): boolean {
   }
 }
 
+/**
+ * How many migrations the development database has run, when it has a trigger: something of the
+ * owner's own that may change records when a migration runs. Undefined when it has none.
+ */
+function triggeredAtHere(dir: string): number | undefined {
+  if (!existsSync(databasePath(dir))) return undefined;
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger'").get()) return undefined;
+  } finally {
+    db.close();
+  }
+  return appliedIn(databasePath(dir)).length;
+}
+
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
 export interface ImportedRows {
   table: string;
@@ -699,6 +714,7 @@ export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
+export const triggeredAt = asProject("triggeredAt", triggeredAtHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);

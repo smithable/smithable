@@ -375,7 +375,8 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
       // A table rebuilt is dropped once its rows are in the new one, which then takes its name.
       if (dropped && !all.some((s) => s.startsWith(`alter table __new_${table} rename to `)))
         drop(table);
-      if (dropped || table.startsWith("__new_")) continue;
+      // One the database had already is the owner's own, whatever its name.
+      if (dropped || (table.startsWith("__new_") && !names.has(table))) continue;
       if (gone) drop(`${table}.${gone}`);
       if (!to) continue;
       const [from, now] = column ? [`${table}.${column}`, `${table}.${to}`] : [table, to];
@@ -419,18 +420,23 @@ function deletes({ applied, files, tags, open }: ReturnType<typeof toRun>) {
     const list = says
       .map(([name, n]) => `${decodeURIComponent(name)} (${n === 1 ? "1 record" : `${n} records`})`)
       .join(", ");
-    const plan = createHash("sha256")
-      .update([applied, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
-      .digest("hex")
-      .slice(0, 32);
+    const plan = (from: number) =>
+      createHash("sha256")
+        .update([from, ...files.map((f, i) => `${tags[i]} ${f.hash}`)].join("\n"))
+        .digest("hex")
+        .slice(0, 32);
     const [yes = "", agreed = ""] = (process.env.MIGRATION_DELETES ?? "").split(":");
     const used = existsSync(AGREED) ? readFileSync(AGREED, "utf8").split("\n") : [];
     const counts =
-      yes.startsWith(`${plan}.`) && /^[0-9a-f]{8}$/.test(yes.slice(33)) && !used.includes(yes);
+      // Given for a database with fewer of them it covers more than is still to run here: an older
+      // version was put back on this one.
+      Array.from({ length: applied + 1 }, (_, from) => plan(from)).includes(yes.slice(0, 32)) &&
+      /^\.[0-9a-f]{8}$/.test(yes.slice(32)) &&
+      !used.includes(yes);
     if (says.every(([name]) => counts && agreed.split(",").includes(name)))
       return counts ? yes : undefined;
     throw new Error(
-      `This version deletes ${list}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
+      `This version deletes ${list}, and they do not come back. Nothing has changed yet. To delete them, start it with MIGRATION_DELETES=${plan(applied)}.${randomUUID().slice(0, 8)}:${says.map(([name]) => name).join(",")}`,
     );
   };
 }
