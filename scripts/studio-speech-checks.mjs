@@ -611,7 +611,7 @@ async function checkSmithCall(page) {
     window.speechFixture.utterances.some((u) => u.text === "Hi, it’s Smith."),
   );
   assert.equal(await page.evaluate(() => window.speechFixture.captures), 1);
-  await face.click();
+  await page.getByRole("button", { name: "Close Smith", exact: true }).click();
   await speaking.waitFor();
   await hint.waitFor();
   assert.equal(await face.getAttribute("aria-describedby"), "smith-hidden-audio");
@@ -685,7 +685,7 @@ async function checkSmithCall(page) {
   });
   await start.click();
   await page.waitForFunction(() => Boolean(window.speechFixture.releasePermission));
-  await face.click();
+  await page.getByRole("button", { name: "Close Smith", exact: true }).click();
   const cancel = header.getByRole("button", { name: "Cancel call start", exact: true });
   await cancel.waitFor();
   assert.equal(await hint.isVisible(), false, "the first-hide hint was repeated");

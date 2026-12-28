@@ -283,9 +283,11 @@ function AskPanel({
   const tries = !asked.length && starters?.who === who ? starters.questions : [];
   useClearOfControls(open);
   const closePanel = () => setOpen(false);
+  const launcher = useRef<HTMLButtonElement>(null);
   return (
     <>
       <ChatLauncher
+        ref={launcher}
         data-kit="ask-launch"
         aria-expanded={open}
         name={name}
@@ -301,6 +303,7 @@ function AskPanel({
           data-kit="ask-panel"
           label={name}
           onClose={closePanel}
+          returnFocus={() => launcher.current?.focus()}
           header={
             <ChatHeader title={<AskLabel name={name} />}>
               {ai && (

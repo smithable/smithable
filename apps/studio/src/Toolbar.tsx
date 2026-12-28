@@ -310,6 +310,7 @@ export function Toolbar({
               <button
                 type="button"
                 ref={smithFace}
+                hidden={smithVisible}
                 aria-label={questionWaiting ? "Smith, a question is waiting" : "Smith"}
                 aria-describedby={audioHidden ? "smith-hidden-audio" : undefined}
                 aria-pressed={smithVisible}
@@ -317,7 +318,8 @@ export function Toolbar({
                 title={smithVisible ? "Hide Smith" : "Show Smith"}
                 onClick={toggleSmith}
                 className={cx(
-                  "smith-chip relative -my-1 flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
+                  "smith-chip relative -my-1 size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
+                  smithVisible ? "hidden" : "flex",
                   smithVisible
                     ? "border-accent bg-accent-soft"
                     : speakingHidden

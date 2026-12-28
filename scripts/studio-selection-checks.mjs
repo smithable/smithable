@@ -177,10 +177,7 @@ export async function checkStudioSelection(browser, base, shot) {
     const select = page
       .locator("[data-studio-header]")
       .getByRole("button", { name: "Select", exact: true });
-    const smith = page.locator("[data-studio-header]").getByRole("button", {
-      name: "Smith",
-      exact: true,
-    });
+    const smith = page.locator('[data-studio-header] button[aria-label="Smith"]');
     const form = page.getByRole("form", { name: "See the schedule", exact: true });
     return { context, page, frame, hero, link, select, smith, form };
   };
@@ -189,7 +186,8 @@ export async function checkStudioSelection(browser, base, shot) {
     const { page, frame, hero, link, select, smith, form } = wide;
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
-    if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
+    if ((await smith.getAttribute("aria-pressed")) === "true")
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
     // Select stays on after a part's form closes (only Escape or Select again end it, T1684):
     // turned on only where it is off.
     const selectOn = async () => {

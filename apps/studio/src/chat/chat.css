@@ -15,6 +15,10 @@
        take the clicks of a control that lies under it (T4177). */
     pointer-events: none;
   }
+
+  [data-chat="corner"][hidden] {
+    display: none;
+  }
   [data-chat="corner"] > * {
     pointer-events: auto;
   }
