@@ -1,6 +1,6 @@
 export { plural } from "@smithable/core";
 export { earlierActionName } from "./actions.js";
-export { convertedValue } from "./convert-values.js";
+export { convertedValue, valueCheck } from "./convert-values.js";
 export { samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime } from "./fonts.js";
 export { appMark } from "./generate/app-files.js";
@@ -31,6 +31,7 @@ export {
   type ColumnFill,
   carryFieldSql,
   carryModelSql,
+  changeLines,
   choiceValueSql,
   columnOf,
   convertColumns,

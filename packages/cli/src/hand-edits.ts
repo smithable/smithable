@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { unsaidChanges } from "@smithable/adapter-tanstack";
-import type { SpecIR } from "@smithable/core";
+import { convertedValue, unsaidChanges } from "@smithable/adapter-tanstack";
+import { type FieldIR, kebab, type SpecIR, storageOf } from "@smithable/core";
+import { showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
 
 /** The snapshot of the project's newest migration. Undefined without one, or when it cannot be read. */
@@ -32,9 +33,47 @@ export function keepsPayments(dir: string): boolean {
 }
 
 /**
+ * The fields whose type was changed in smithable.yml by hand where the stored values have to be
+ * converted, which only changeField does. The database cannot tell (an int and an amount of money
+ * are both an integer, and 8 would be read as 0.08), so what the field was is read from the
+ * model's module as it was last generated.
+ */
+function retyped(dir: string, ir: SpecIR): string[] {
+  return ir.models.flatMap((model) => {
+    const path = `src/generated/${kebab(model.name)}.ts`;
+    // Taken away to be written anew: as the project has it committed.
+    const text = existsSync(join(dir, path))
+      ? treeText(join(dir, path))
+      : showAt(dir, "HEAD", path);
+    if (!text) return [];
+    const kinds = new Map(
+      [
+        ...text
+          .replaceAll("\r\n", "\n")
+          .matchAll(
+            /^ {6}name: "([^"]+)",\n(?: {6}label: .*\n)? {6}kind: "([a-z]+)",\n {6}required: \w+,\n(?! {6}computed: true)/gm,
+          ),
+      ].map(([, name, kind]) => [name, kind]),
+    );
+    return model.fields.flatMap((field) => {
+      const kind = kinds.get(field.name);
+      if (!kind || storageOf(field) !== "value" || kind === "relation" || kind === "user")
+        return [];
+      const type = kind === "choice" ? { kind, values: [] } : { kind: "scalar", name: kind };
+      if (convertedValue({ ...field, type } as FieldIR, field, "x") === undefined) return [];
+      const now = field.type.kind === "scalar" ? field.type.name : "a choice";
+      return [
+        `${model.name}.${field.name} was ${kind === "choice" ? "a choice" : kind} and is now ${now}: the values saved in it have to be converted. To change its type, use "smithable op changeField ${model.name} ${field.name} <type>".`,
+      ];
+    });
+  });
+}
+
+/**
  * Why the project's schema cannot move on from its newest migration to this spec: a field, a model or
  * a section that keeps something was renamed or taken out in smithable.yml by hand, and only its
- * operation says which, or a required field was put in with nothing for the records already there.
+ * operation says which, a field's type was changed so that its values have to be converted, or a
+ * required field was put in with nothing for the records already there.
  * Undefined when nothing is unsaid, or when the project has no migration yet. A journal that
  * cannot be read is runTools' to refuse.
  */
@@ -43,7 +82,7 @@ export function handEdits(dir: string, ir: SpecIR): string | undefined {
   if (!snapshot) return undefined;
   let unsaid: string[];
   try {
-    unsaid = unsaidChanges(snapshot, ir);
+    unsaid = [...unsaidChanges(snapshot, ir), ...retyped(dir, ir)];
   } catch {
     return undefined;
   }

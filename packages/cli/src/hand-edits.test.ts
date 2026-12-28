@@ -1,6 +1,6 @@
 // A field or a model renamed or taken out in smithable.yml by hand: only its operation says what
 // becomes of the values, so generate and every operation stop before anything is written.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
@@ -141,6 +141,58 @@ test("without records of its own the project is refused too: a published app may
   expect(place(live)).toEqual({ place: "Hall" });
 });
 
+/** The part of a model's module that says what its fields are, as generate writes it. */
+const moduleOf = (...fields: [name: string, kind: string, computed?: true][]) =>
+  `export const faultUi: RecordUi<FaultRow> = {\n  fields: [\n${fields
+    .map(
+      ([name, kind, computed]) =>
+        `    {\n      name: "${name}",\n      label: "The ${name}",\n      kind: "${kind}",\n      required: false,\n${computed ? "      computed: true,\n" : ""}      get: (row) => row.${name},\n    },\n`,
+    )
+    .join("")}  ],\n};\n`;
+const generated = (dir: string, text: string) => {
+  mkdirSync(join(dir, "src/generated"), { recursive: true });
+  writeFileSync(join(dir, "src/generated/fault.ts"), text);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "Generated"]);
+};
+test.each([
+  // Both an integer to the database, which could not tell: 8 would be read as 0.08.
+  ["int", "money"],
+  ["money", "int"],
+  ["string", "int"],
+  ["datetime", "date"],
+  ["choice", "int"],
+  ["files", "file"],
+])(
+  "a field made %s into %s by hand: generate names changeField and writes nothing",
+  async (from, to) => {
+    const dir = project(SPEC.replace("place: string", `place: ${to}`));
+    generated(dir, moduleOf(["title", "string"], ["place", from]));
+    const io = captureIo();
+    expect(await generate(dir, io, { tools: true, force: true })).toBe(1);
+    expect(io.stderr).toContain(`Fault.place was ${from === "choice" ? "a choice" : from}`);
+    expect(io.stderr).toContain("smithable op changeField Fault place <type>");
+    untouched(dir);
+  },
+);
+
+test("a type whose values stay as they are stored may be changed by hand", async () => {
+  for (const [from, to, computed] of [
+    ["string", "text"],
+    ["string", "email"],
+    ["choice", "string"],
+    ["bool", "int"],
+    ["money", "money"],
+    // Nothing is kept of a formula.
+    ["money", "int", true],
+  ] as [string, string, true?][]) {
+    const dir = project(SPEC.replace("place: string", `place: ${to}`));
+    generated(dir, moduleOf(["title", "string"], ["place", from, computed as true]));
+    const { ir } = loadSpec(dir, captureIo());
+    expect(handEdits(dir, ir as NonNullable<typeof ir>), `${from} to ${to}`).toBeUndefined();
+  }
+});
+
 const REQUIRED: [string, string][] = [
   ["a text", "floor: string!"],
   ["a reference", "part: Part!"],
@@ -225,4 +277,19 @@ test("what the spec still has, what is new, and a project without a migration ar
   const fresh = tempDir("smithable-hand-edits-");
   expect(handEdits(fresh, spec(more))).toBeUndefined();
   expect(readFileSync(join(same, "smithable.yml"), "utf8")).toBe(SPEC);
+});
+
+test("the type a field had is read however its module is written, and when it was taken away", () => {
+  for (const spoil of [
+    (path: string) => writeFileSync(path, readFileSync(path, "utf8").replaceAll("\n", "\r\n")),
+    (path: string) => rmSync(path),
+  ]) {
+    const dir = project(SPEC.replace("place: string", "place: money"));
+    generated(dir, moduleOf(["title", "string"], ["place", "int"]));
+    spoil(join(dir, "src/generated/fault.ts"));
+    const { ir } = loadSpec(dir, captureIo());
+    expect(handEdits(dir, ir as NonNullable<typeof ir>)).toContain(
+      "Fault.place was int and is now money",
+    );
+  }
 });

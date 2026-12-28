@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
-import { agreesTo, listed } from "./publish-drops.js";
+import { listed } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -101,14 +101,9 @@ export async function deploy(
   const deleted = deletedByPublish(dir);
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
-    const says = `This deletes ${what} in the published app; they do not come back.`;
-    if (!agreesTo(process.env.MIGRATION_DELETES, deleted.agree ?? "")) {
-      io.err(
-        `${says}\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${deleted.agree} before the command.\n`,
-      );
-      return 1;
-    }
-    io.out(`${says}\n`);
+    io.out(
+      `This deletes ${what} in the published app; they do not come back. The new version asks first where there are any.\n`,
+    );
   }
   io.out("Release checks first:\n");
   if ((await security(dir, io, "release")) !== 0) {
@@ -193,9 +188,14 @@ export async function deploy(
     name,
   ]);
   if (started.status !== 0) return putBack(`${started.stderr}\nThe container did not start.`);
+  const logs = (lines: number) => {
+    const { stdout, stderr } = docker(["logs", "--tail", `${lines}`, name]);
+    return `${stdout}${stderr}`;
+  };
   for (let i = 0; i < 120; i++) {
     try {
-      if ((await fetch(`${url}/health`)).ok) {
+      const health = await fetch(`${url}/health`);
+      if (health.ok) {
         docker(["rm", "-f", previous]);
         try {
           recordDeployment(dir, snapshot, deploymentRun);
@@ -207,12 +207,23 @@ export async function deploy(
         io.out(`Deployed: ${url} (data in the Docker volume ${name}-data).\n`);
         return 0;
       }
+      // One that stopped to ask still answers, and only that it failed.
+      const asks = askedBy(logs(200));
+      if (asks) return putBack(asks);
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
-  const logs = docker(["logs", "--tail", "20", name]);
-  return putBack(
-    `${logs.stdout}${logs.stderr}\nThe container started but ${url}/health did not answer.`,
+  const asks = askedBy(logs(200));
+  if (asks) return putBack(asks);
+  return putBack(`${logs(20)}\nThe container started but ${url}/health did not answer.`);
+}
+
+/** What a version that stopped to ask about the app's records says, and how it is answered here. */
+export function askedBy(logs: string): string | undefined {
+  const asks = /This version [^\n]*start it with (MIGRATION_DELETES=\S+)/.exec(logs);
+  return (
+    asks?.[1] &&
+    `${asks[0]}\nNot deployed: nothing in the app was changed. To deploy it anyway, run the command again with ${asks[1]} before it.`
   );
 }
 

@@ -1,4 +1,5 @@
 import { channelsOf, type FieldIR, plural, type SpecIR, snake } from "@smithable/core";
+import type { ValueCheck } from "./convert-values.js";
 import { momentText } from "./moments.js";
 import { creatorOwned } from "./owners.js";
 
@@ -157,6 +158,8 @@ export interface ColumnConversion {
    */
   unique?: true;
   required?: boolean;
+  /** How the app tells which records it took a value from (changeLines). */
+  check?: ValueCheck;
 }
 
 /**
@@ -220,6 +223,41 @@ export function choiceValueSql(model: string, field: string, from: string, to: s
   const { table, column } = columnOf(model, field);
   const quoted = (v: string) => `'${v.replaceAll("'", "''")}'`;
   return `UPDATE \`${table}\` SET \`${column}\` = ${to ? quoted(to) : "NULL"} WHERE \`${column}\` = ${quoted(from)};\n`;
+}
+
+/**
+ * A choice's values became others: a record lost its own when it has none now, or when it has one
+ * that another record had, or got, from another value. `__both` has every record's value before
+ * and after (the kit's db/changed-values.ts).
+ */
+export const choicesMoved = `"was" IS NOT "now" AND ("now" IS NULL OR "now" IN (SELECT "now" FROM "__both" GROUP BY "now" HAVING count(DISTINCT "was") > 1))`;
+
+/**
+ * What a migration says of the columns whose values it makes into others, by the names after it: a
+ * comment for each, with the conditions a published app finds the records by that lose theirs. The
+ * app reads them when it starts (the kit's db/changed-values.ts); in a column with none every value
+ * that is not as it was counts.
+ */
+export function changeLines(
+  conversions: ColumnConversion[] = [],
+  fills: ColumnFill[] = [],
+  values: { model: string; field: string }[] = [],
+): string {
+  const lines = new Map<string, ValueCheck>();
+  for (const { model, field } of values) {
+    const { table, column } = columnOf(model, field);
+    lines.set(`${table}.${column}`, { lost: choicesMoved });
+  }
+  for (const { table, column, check } of conversions) {
+    if (!check) continue;
+    const filled = fills.some(
+      (f) => f.table === table && f.column === column && f.value !== undefined,
+    );
+    lines.set(`${table}.${column}`, filled ? { lost: check.lost } : check);
+  }
+  return [...lines]
+    .map(([column, check]) => `-- Changes ${JSON.stringify({ column, ...check })}\n`)
+    .join("");
 }
 
 /**

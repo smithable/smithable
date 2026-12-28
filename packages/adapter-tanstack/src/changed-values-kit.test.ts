@@ -1,0 +1,369 @@
+// What a published app says a migration takes from the values saved in it (db/changed-values.ts),
+// with the lines and statements the migrations are written with, on a real SQLite database.
+import { DatabaseSync } from "node:sqlite";
+import type { FieldIR, ScalarType } from "@smithable/core";
+import { expect, test } from "vitest";
+import { convertedValue, valueCheck } from "./convert-values.js";
+import {
+  type ColumnConversion,
+  type ColumnFill,
+  changeLines,
+  choiceValueSql,
+  convertColumns,
+  fillColumns,
+} from "./migrations.js";
+
+interface Column {
+  now: string;
+  before: string;
+  saved: string;
+}
+interface Step {
+  statements: string[];
+  columns: Column[];
+}
+interface Loss {
+  name: string;
+  n: number;
+  mark: string;
+}
+interface Followed {
+  watch(step: Step): () => void;
+  losses(
+    was: DatabaseSync,
+    names: Map<string, string>,
+    goes: string[],
+  ): { deletes: Loss[]; changes: Loss[] };
+}
+// Kit code is no project of its own here: it is loaded by path, as the other kit tests do.
+const path: string = "../templates/src/db/changed-values.ts";
+const { changedValues } = (await import(path)) as {
+  changedValues(db: DatabaseSync, steps: Step[]): Followed;
+};
+
+type Value = string | number | null;
+const TIMES = "created_at integer DEFAULT 0, updated_at integer DEFAULT 0";
+const field = (type: string, required = false) =>
+  ({ name: "due", required, type: { kind: "scalar", name: type as ScalarType } }) as FieldIR;
+
+function app(type: string, values: Value[]) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE cases (id integer PRIMARY KEY, due ${type}, ${TIMES})`);
+  for (const value of values) db.prepare("INSERT INTO cases (due) VALUES (?)").run(value);
+  return db;
+}
+/** The field's change of type as a migration has it, the table rebuilt with the column's new type. */
+function migration(from: FieldIR, to: FieldIR, type: string, fill?: string): string[] {
+  const change: ColumnConversion = {
+    table: "cases",
+    column: "due",
+    value: convertedValue(from, to, '"due"') ?? '"due"',
+  };
+  const check = valueCheck(from, to);
+  if (check) change.check = check;
+  const fills: ColumnFill[] = to.required
+    ? [{ table: "cases", column: "due", ...(fill === undefined ? {} : { value: fill }) }]
+    : [];
+  const [sql = ""] = convertColumns(
+    [
+      fillColumns(
+        `CREATE TABLE \`__new_cases\` (\n\t\`id\` integer PRIMARY KEY,\n\t\`due\` ${type}${to.required ? " NOT NULL" : ""},\n\t${TIMES}\n);\nINSERT INTO \`__new_cases\`("id", "due") SELECT "id", "due" FROM \`cases\`;DROP TABLE \`cases\`;ALTER TABLE \`__new_cases\` RENAME TO \`cases\`;`,
+        fills,
+      ),
+    ],
+    [change],
+    fills,
+  );
+  return [changeLines([change], fills) + sql];
+}
+const columns = (...names: string[]) =>
+  [...names, "cases.id", "cases.updated_at"].map((now) => ({ now, before: now, saved: now }));
+const same = (columns: Column[]) =>
+  new Map(
+    columns.flatMap(({ now, saved }) => [
+      [now.split(".")[0] ?? "", saved.split(".")[0] ?? ""],
+      [now, saved],
+    ]),
+  );
+/** What the migrations take: `deletes` for what is gone, `changes` (with ~) for what was made into something else. */
+const run = (db: DatabaseSync, migrations: string[][], ran = columns("cases.due")): Loss[] =>
+  follow(
+    db,
+    migrations.map((statements) => ({ statements, columns: ran })),
+  );
+function follow(db: DatabaseSync, steps: Step[]): Loss[] {
+  // As another connection reads it while the migrations' transaction is open.
+  const was = new DatabaseSync(":memory:");
+  was.deserialize(db.serialize());
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const values = changedValues(db, steps);
+    for (const step of steps) {
+      const check = values.watch(step);
+      for (const statement of step.statements) db.exec(statement);
+      check();
+    }
+    const { deletes, changes } = values.losses(was, same(steps.at(-1)?.columns ?? []), []);
+    db.exec("COMMIT");
+    return [...deletes, ...changes.map((c) => ({ ...c, name: `~${c.name}` }))];
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    was.close();
+  }
+}
+const without = (lost: ReturnType<typeof run>) => lost.map(({ name, n }) => [name, n]);
+const due = (db: DatabaseSync) =>
+  db
+    .prepare("SELECT due FROM cases ORDER BY id")
+    .all()
+    .map((row) => row.due);
+
+test("a value that fits is kept without a word, 0 and nothing with it", () => {
+  const db = app("text", ["8", "0", "", null]);
+  expect(run(db, [migration(field("string"), field("int"), "integer")])).toEqual([]);
+  expect(due(db)).toEqual([8, 0, null, null]);
+});
+
+test("a loss is found behind a value that is filled in", () => {
+  // One value is there before and one after, so the totals say that nothing went.
+  const db = app("text", ["many", null, "8"]);
+  const change = migration(field("string"), field("int", true), "integer", "8");
+  expect(without(run(db, [change]))).toEqual([["~cases.due", 1]]);
+  expect(due(db)).toEqual([8, 8, 8]);
+});
+
+test("a yes is for these records and what they had: another value or another record is another", () => {
+  const change = migration(field("string"), field("int"), "integer");
+  const mark = (values: Value[]) => run(app("text", values), [change])[0]?.mark;
+  const asked = mark(["8", "many"]);
+  expect(asked).toMatch(/^[0-9a-f]{8}$/);
+  expect(mark(["9", "many"])).toBe(asked);
+  expect(mark(["8", "some"])).not.toBe(asked);
+  expect(mark(["many", "8"])).not.toBe(asked);
+  expect(mark(["8", "many", "few"])).not.toBe(asked);
+});
+
+test("a required field with nothing to put in it stops the start, before the losses are asked about", () => {
+  const db = app("text", ["8", "many"]);
+  expect(() => run(db, [migration(field("string"), field("int", true), "integer")])).toThrow(
+    "This version needs a value in cases.due that 1 record does not have",
+  );
+});
+
+test("a change and its undo with another between them: what the first took is still counted", () => {
+  const db = app("text", ["8", "many", "0401"]);
+  const lost = run(db, [
+    migration(field("string"), field("int"), "integer"),
+    ["ALTER TABLE `cases` ADD `note` text;"],
+    migration(field("int"), field("string"), "text"),
+  ]);
+  expect(without(lost)).toEqual([["~cases.due", 2]]);
+  expect(due(db)).toEqual(["8", null, "401"]);
+});
+
+const choices = (moves: [string, string][]) => {
+  const values = moves.map(([from, to]) => ({ model: "Case", field: "due", from, to }));
+  const [first = "", ...rest] = values.map((v) => choiceValueSql(v.model, v.field, v.from, v.to));
+  return [changeLines([], [], values) + first, ...rest];
+};
+test.each([
+  ["a new name for a value", [["high", "urgent"]], ["high", "low"], 0],
+  ["a value that joins one others have", [["high", "low"]], ["high", "high", "low"], 2],
+  ["a value that joins one nobody has", [["high", "mid"]], ["high", "low"], 0],
+  [
+    "two that become one",
+    [
+      ["high", "urgent"],
+      ["mid", "urgent"],
+    ],
+    ["high", "mid", "low"],
+    2,
+  ],
+  [
+    "two of which only one is used",
+    [
+      ["high", "urgent"],
+      ["mid", "urgent"],
+    ],
+    ["high", "low"],
+    0,
+  ],
+  ["a value that is cleared", [["high", ""]], ["high", "low", null], 1],
+  [
+    "two that change places",
+    [
+      ["high", "low"],
+      ["low", "high"],
+    ],
+    ["high", "low"],
+    1,
+  ],
+] as [string, [string, string][], Value[], number][])("a choice: %s", (_, moves, values, n) => {
+  expect(without(run(app("text", values), [choices(moves)]))).toEqual(n ? [["~cases.due", n]] : []);
+});
+
+test("a migration from before the lines: every value that is not as it was counts", () => {
+  const [change = ""] = migration(field("string"), field("int"), "integer");
+  const unsaid = change.replace(/^-- Changes .*\n/, "");
+  expect(unsaid).not.toBe(change);
+  expect(without(run(app("text", ["8", "0", "many", "0401", "", null]), [[unsaid]]))).toEqual([
+    ["cases.due", 1],
+    ["~cases.due", 1],
+  ]);
+  // An amount is an integer too: 8 becomes 800 where it stands, and nothing is rebuilt.
+  const amount = [
+    "UPDATE `cases` SET `due` = CASE WHEN typeof(`due`) IN ('integer', 'real') THEN `due` * 100 END WHERE `due` IS NOT NULL;",
+  ];
+  expect(without(run(app("integer", [8, 0]), [amount]))).toEqual([["~cases.due", 1]]);
+});
+
+test("a rebuild that changes no value, asks nothing", () => {
+  const [change = ""] = migration(field("string"), field("email", true), "text", "'none'");
+  expect(run(app("text", ["a@b.example", null]), [[change]])).toEqual([]);
+});
+
+test("a column renamed on the way is said by the name the saved records have it under", () => {
+  const db = app("text", ["8", "many"]);
+  const change = migration(field("string"), field("int"), "integer").map((s) =>
+    s.replaceAll("cases", "jobs"),
+  );
+  const statements = [
+    "ALTER TABLE `cases` RENAME TO `jobs`;",
+    "ALTER TABLE `jobs` RENAME COLUMN `due` TO `until`;",
+  ];
+  const back = ["ALTER TABLE `jobs` RENAME COLUMN `until` TO `due`;", ...change];
+  const ran = (now: string, before: string) => [
+    { now, before, saved: "cases.due" },
+    ...["id", "updated_at"].map((c) => ({
+      now: `jobs.${c}`,
+      before: before.replace(/\.\w+/, `.${c}`),
+      saved: `cases.${c}`,
+    })),
+  ];
+  const steps = [
+    { statements, columns: ran("jobs.until", "cases.due") },
+    { statements: back, columns: ran("jobs.due", "jobs.until") },
+  ];
+  expect(without(follow(db, steps))).toEqual([["~cases.due", 1]]);
+});
+
+test("what cannot be checked is refused", () => {
+  const broken = migration(field("string"), field("int"), "integer").map((s) =>
+    s.replace(/"lost":"/, '"lost":"nowhere = 1 AND '),
+  );
+  expect(() => run(app("text", ["8"]), [broken])).toThrow(
+    "What this version does to the values in cases.due could not be checked. Nothing has changed yet.",
+  );
+});
+
+test("the accounts' own table, whose ids are texts, can be rebuilt", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE user (id text PRIMARY KEY, name text, updated_at integer)");
+  db.exec("INSERT INTO user VALUES ('a1', 'Liv', 0), ('b2', 'Oskar', 0)");
+  const rebuilt = [
+    "CREATE TABLE `__new_user` (id text PRIMARY KEY, name text, updated_at integer);",
+    "INSERT INTO `__new_user` SELECT id, CASE WHEN id = 'a1' THEN name END, updated_at FROM `user`;",
+    "DROP TABLE `user`;",
+    "ALTER TABLE `__new_user` RENAME TO `user`;",
+  ];
+  const ran = ["user.id", "user.name", "user.updated_at"].map((now) => ({
+    now,
+    before: now,
+    saved: now,
+  }));
+  expect(without(run(db, [rebuilt], ran))).toEqual([["user.name", 1]]);
+});
+
+const ROWS = ["8", "9"] as Value[];
+test.each([
+  ["written another way", "UPDATE OR REPLACE cases SET due = 'new' WHERE id = 1", "~cases.due"],
+  [
+    "by a trigger",
+    "CREATE TRIGGER t AFTER INSERT ON cases BEGIN UPDATE cases SET due = 'x' WHERE id = 1; END; INSERT INTO cases (due) VALUES ('10')",
+    "~cases.due",
+  ],
+  [
+    "for another record",
+    "DELETE FROM cases WHERE id = 1; INSERT INTO cases (id, due) VALUES (3, '8')",
+    "cases",
+  ],
+  ["with REPLACE", "REPLACE INTO cases (id, due) VALUES (1, NULL)", "cases.due"],
+])("a change of the owner's own, %s, is found though the totals are the same", (_, sql, name) => {
+  expect(without(run(app("text", ROWS), [[sql]]))).toEqual([[name, 1]]);
+});
+
+test("a list of nothing written as a text is a text where the field is one", () => {
+  const cleared = "UPDATE cases SET due = NULL WHERE id = 1";
+  expect(without(run(app("text", ["[]", ""]), [[cleared]]))).toEqual([["cases.due", 1]]);
+});
+
+test("what one migration says of a column does not cover what another does to it", () => {
+  const change = migration(field("string"), field("int"), "integer");
+  const own = ["UPDATE cases SET due = 9 WHERE id = 1"];
+  expect(without(run(app("text", ["8", "7"]), [change, own]))).toEqual([["~cases.due", 1]]);
+  expect(without(run(app("text", ["8", "7"]), [own, change]))).toEqual([["~cases.due", 1]]);
+});
+
+test("a yes is for the value that was saved, not for what a change on the way made of it", () => {
+  const steps = [
+    migration(field("string"), field("int"), "integer"),
+    migration(field("int"), field("date"), "text"),
+  ];
+  const mark = (value: string) => run(app("text", [value]), steps)[0]?.mark;
+  expect(mark("8")).toMatch(/^[0-9a-f]{8}$/);
+  expect(mark(" 8 ")).not.toBe(mark("8"));
+});
+
+test("whole numbers no text of the app can tell apart have marks of their own", () => {
+  const mark = (value: string) => {
+    const db = app("integer", []);
+    db.exec(`INSERT INTO cases (due) VALUES (${value})`);
+    return run(db, [["UPDATE cases SET due = NULL"]])[0]?.mark;
+  };
+  expect(mark("9007199254740993")).not.toBe(mark("9007199254740992"));
+});
+
+test("a table called both, or as a word of SQL, is looked at as any other", () => {
+  for (const table of ["both", "order"]) {
+    const db = app("text", ["8", "many"]);
+    db.exec(`ALTER TABLE cases RENAME TO "${table}"`);
+    const change = migration(field("string"), field("int"), "integer").map((s) =>
+      s.replaceAll("cases", table),
+    );
+    const ran = ["due", "id", "updated_at"].map((column) => {
+      const name = `${table}.${column}`;
+      return { now: name, before: name, saved: name };
+    });
+    expect(without(run(db, [change], ran))).toEqual([[`~${table}.due`, 1]]);
+  }
+});
+
+test("a table without an id is told by its totals, and its mark is of all that is there", () => {
+  const mark = (value: string) => {
+    const db = app("text", []);
+    db.exec(
+      `CREATE TABLE tags (name text, colour text); INSERT INTO tags VALUES ('${value}', 'red'), ('b', NULL)`,
+    );
+    const ran = ["tags.name", "tags.colour"].map((now) => ({ now, before: now, saved: now }));
+    return run(db, [["DELETE FROM tags WHERE colour = 'red'"]], ran);
+  };
+  expect(without(mark("a"))).toEqual([
+    ["tags", 1],
+    ["tags.name", 1],
+    ["tags.colour", 1],
+  ]);
+  expect(mark("a")[0]?.mark).not.toBe(mark("c")[0]?.mark);
+});
+
+test("an amount finer than a cent is cut, and noon before 1970 is no time that is lost", () => {
+  const cents = migration(field("decimal"), field("money"), "integer");
+  expect(without(run(app("real", [1.000000001, 72.55, 0.1]), [cents]))).toEqual([
+    ["~cases.due", 1],
+  ]);
+  const days = migration(field("datetime"), field("date"), "text");
+  expect(without(run(app("integer", [-43200000, 43200000, -1]), [days]))).toEqual([
+    ["~cases.due", 1],
+  ]);
+});

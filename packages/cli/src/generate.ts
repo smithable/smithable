@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ColumnConversion,
   type ColumnFill,
+  changeLines,
   convertColumns,
   copyKeptColumns,
   customPageSource,
@@ -836,6 +837,11 @@ function migrate(
         .filter(Boolean)
         .join("--> statement-breakpoint\n"),
     );
+  }
+  const changes = changeLines(migration?.converts, migration?.fill, migration?.values);
+  if (changes && tag && tag !== before) {
+    const file = join(dir, "drizzle", `${tag}.sql`);
+    writeTreeFile(file, changes + treeText(file));
   }
   return true;
 }

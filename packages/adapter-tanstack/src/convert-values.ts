@@ -135,6 +135,54 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   return "NULL";
 }
 
+/** What a conversion does to one record, as SQL conditions on "was" and "now", its value before and after. */
+export interface ValueCheck {
+  /** Something was there, and what stands now is not that value in the new type, or only a part of it. */
+  lost: string;
+  /** A required field is left without a value of its type; not asked where it has one to put there. */
+  without?: string;
+}
+
+/**
+ * How a published app tells which records a change of type took a value from, by the rule that
+ * converts them (convertedValue): cleared, given the default in its place, given to another record
+ * where no two may share it, or cut (a time, all files but the first, the zeros a code begins with).
+ * Nothing and an empty text or list are no value; 0 and false are. Undefined where values stay as
+ * they are stored.
+ */
+export function valueCheck(from: FieldIR, to: FieldIR): ValueCheck | undefined {
+  const value = convertedValue(from, to, '"was"');
+  if (value === undefined) return undefined;
+  const [was, is] = [storedAs(from), storedAs(to)];
+  const some = `"was" IS NOT NULL AND trim("was") <> ''${was === "files" ? ` AND "was" <> '[]'` : ""}`;
+  const cut = cutValue(was, is);
+  return {
+    lost: `${some} AND ("now" IS NULL OR "now" IS NOT (${value})${cut ? ` OR ${cut}` : ""})`,
+    ...(to.required
+      ? { without: `"was" IS NOT NULL AND ("now" IS NULL OR (${value}) IS NULL)` }
+      : {}),
+  };
+}
+
+/** Where a value that fits is not all of what was there. */
+function cutValue(was?: Stored, is?: Stored): string | undefined {
+  const text = `ltrim(trim("was"), '-')`;
+  const wrote = was === "text" || was === "choice";
+  if (wrote && (is === "int" || is === "decimal" || is === "money"))
+    return `${text} GLOB '0[0-9]*'`;
+  // A text's part of a second, unless it is nothing but zeros.
+  if (wrote && is === "datetime")
+    return `(${text} GLOB '*:[0-9][0-9].[0-9]*' AND CAST('0' || substr(${text}, instr(${text}, '.')) AS REAL) > 0)`;
+  if (was === "datetime" && is === "text") return `"was" % 1000 <> 0`;
+  // What is finer than a cent.
+  if (was === "decimal" && is === "money") return `round("was", 2) <> "was"`;
+  // Noon is what a day without a time was given, and is given again when this is undone.
+  if (was === "datetime" && is === "date")
+    return `("was" % 86400000 + 86400000) % 86400000 <> 43200000`;
+  if (was === "files" && is === "one file") return `json_array_length("was") > 1`;
+  return undefined;
+}
+
 const asText = (field: FieldIR): FieldIR => ({
   ...field,
   type: { kind: "scalar", name: "string" },
