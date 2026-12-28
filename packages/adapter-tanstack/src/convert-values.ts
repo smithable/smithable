@@ -50,6 +50,9 @@ function number(text: string, decimals: number): string {
   return `${shape} AND length(${digits}) <= 15`;
 }
 
+/** What the app holds exactly in cents; SQLite makes more than it can hold into its largest number. */
+const holds = (amount: string) => `abs(${amount}) <= 90071992547409`;
+
 /** A text that is a day of the calendar, written 2026-12-25: SQLite moves 30 February on. */
 const day = (text: string) =>
   `${text} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(${text}) IS ${text}`;
@@ -97,7 +100,10 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
       case "decimal":
         return when(number(text, 15), `CAST(${text} AS REAL)`);
       case "money":
-        return when(number(text, 2), `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`);
+        return when(
+          `${number(text, 2)} AND ${holds(`CAST(${text} AS REAL)`)}`,
+          `CAST(round(CAST(${text} AS REAL) * 100) AS INTEGER)`,
+        );
       case "bool":
         return `CASE WHEN lower(${text}) IN ('true', 'yes', '1') THEN 1 WHEN lower(${text}) IN ('false', 'no', '0') THEN 0 END`;
       case "date":
@@ -115,8 +121,6 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   if (was === "datetime" && is === "date")
     return when(isNumber, `strftime('%Y-%m-%d', ${column} / 1000, 'unixepoch')`);
   const amount = `${isNumber} AND `;
-  // What the app holds exactly, in cents; SQLite makes more than it can hold into its largest number.
-  const holds = `abs(${column}) <= 90071992547409`;
   const whole = (value: string) => `${value} = CAST(${value} AS INTEGER)`;
   if (is === "bool" && (was === "int" || was === "decimal"))
     return when(`${amount}${column} IN (0, 1)`, `CAST(${column} AS INTEGER)`);
@@ -124,13 +128,13 @@ export function convertedValue(from: FieldIR, to: FieldIR, column: string): stri
   if (was === "int" && is === "decimal") return when(isNumber, `CAST(${column} AS REAL)`);
   if (was === "decimal" && is === "int")
     return when(`${amount}${whole(column)}`, `CAST(${column} AS INTEGER)`);
-  if (was === "int" && is === "money") return when(`${amount}${holds}`, `${column} * 100`);
+  if (was === "int" && is === "money") return when(`${amount}${holds(column)}`, `${column} * 100`);
   if (was === "money" && is === "int")
     return when(`${amount}${column} % 100 = 0`, `${column} / 100`);
   if (was === "money" && is === "decimal") return when(isNumber, `${column} / 100.0`);
   if (was === "decimal" && is === "money")
     return when(
-      `${amount}${holds} AND abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
+      `${amount}${holds(column)} AND abs(${column} * 100 - round(${column} * 100)) < 0.000001`,
       `CAST(round(${column} * 100) AS INTEGER)`,
     );
   // A number is no day, and a day no number.

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { convertedValue, unsaidChanges } from "@smithable/adapter-tanstack";
+import { columnOf, convertedValue, unsaidChanges } from "@smithable/adapter-tanstack";
 import { type FieldIR, kebab, type SpecIR, storageOf } from "@smithable/core";
 import { showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
@@ -36,7 +36,8 @@ export function keepsPayments(dir: string): boolean {
  * The fields whose type was changed in smithable.yml by hand where the stored values have to be
  * converted, which only changeField does. The database cannot tell (an int and an amount of money
  * are both an integer, and 8 would be read as 0.08), so what the field was is read from the
- * model's module as it was last generated.
+ * model's module as it was last generated, by the column it is kept in: a reference `customer` and a
+ * field `customerId` have the same one.
  */
 function retyped(dir: string, ir: SpecIR): string[] {
   return ir.models.flatMap((model) => {
@@ -47,23 +48,32 @@ function retyped(dir: string, ir: SpecIR): string[] {
       : showAt(dir, "HEAD", path);
     if (!text) return [];
     // However it is laid out or quoted since; the model's own fields stand the furthest out.
-    const found: { depth: number; name?: string; kind?: string }[] = [];
+    const found: { depth: number; name: string; kind: string }[] = [];
     let open = 0;
     for (const [token, name, kind] of text.matchAll(
       /\bname: ["']([^"']+)["'],\s*(?:label: (?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'),\s*)?kind: ["']([a-z]+)["'],\s*required: \w+\b(?!,\s*computed: true)|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[[{\]}]/g,
     )) {
-      if (name) found.push({ depth: open, name, kind });
+      if (name && kind) found.push({ depth: open, name, kind });
       else if (token === "{" || token === "[") open += 1;
       else if (token === "}" || token === "]") open -= 1;
     }
     const depth = Math.min(...found.map((f) => f.depth));
-    const kinds = new Map(
-      found.filter((f) => f.depth === depth).map(({ name, kind }) => [name, kind]),
+    const refers = (kind: string) => kind === "relation" || kind === "user";
+    const kept = new Map(
+      found
+        .filter((f) => f.depth === depth)
+        .map((f) => [columnOf(model.name, f.name, refers(f.kind)).column, f]),
     );
     return model.fields.flatMap((field) => {
-      const kind = kinds.get(field.name);
-      if (!kind || storageOf(field) !== "value" || kind === "relation" || kind === "user")
-        return [];
+      const reference = storageOf(field) === "reference";
+      const was = kept.get(columnOf(model.name, field.name, reference).column);
+      if (!was || storageOf(field) === "none") return [];
+      const { kind } = was;
+      if (refers(kind) !== reference)
+        return [
+          `${model.name}.${was.name} was ${refers(kind) ? "a reference" : "a value"}, and ${model.name}.${field.name} would read what is saved in it as ${reference ? "a reference" : "a value"}: both are kept in the same column. Give ${field.name} another name.`,
+        ];
+      if (reference) return [];
       const type = kind === "choice" ? { kind, values: [] } : { kind: "scalar", name: kind };
       if (convertedValue({ ...field, type } as FieldIR, field, "x") === undefined) return [];
       const now = field.type.kind === "scalar" ? field.type.name : "a choice";

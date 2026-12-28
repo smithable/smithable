@@ -577,3 +577,70 @@ test("a name with a letter that only we hold for the same in capitals is still a
   const names = columns("cases.due", "cases.Årspris");
   expect(without(run(db, drop, names, ["cases.Årspris"]))).toEqual([["cases.Årspris", 1]]);
 });
+
+test("ids tell records apart where the table does not say they do, and never where two are the same", () => {
+  const loose = (rows: [number, string | null][]) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE cases (id integer, due text, updated_at integer DEFAULT 0)");
+    // An index over more than the id says nothing of the id.
+    db.exec("CREATE UNIQUE INDEX both ON cases (id, lower(due))");
+    for (const row of rows) db.prepare("INSERT INTO cases (id, due) VALUES (?, ?)").run(...row);
+    return db;
+  };
+  const fill = ["UPDATE cases SET due = CASE id WHEN 2 THEN 'new' END"];
+  expect(
+    without(
+      run(
+        loose([
+          [1, "paid"],
+          [2, null],
+        ]),
+        [fill],
+      ),
+    ),
+  ).toEqual([["cases.due", 1]]);
+  const clear = ["UPDATE cases SET due = NULL WHERE rowid = 2"];
+  expect(
+    without(
+      run(
+        loose([
+          [1, "a"],
+          [1, "b"],
+        ]),
+        [clear],
+      ),
+    ),
+  ).toEqual([["cases.due", 1]]);
+});
+
+test("a trigger that runs along with a migration hides nothing", () => {
+  const db = app("text", ["8"]);
+  db.exec("CREATE TABLE ran (n integer)");
+  db.exec("CREATE TRIGGER t AFTER INSERT ON ran BEGIN UPDATE cases SET due = NULL; END");
+  const was = new DatabaseSync(":memory:");
+  was.deserialize(db.serialize());
+  const step = { statements: ["ALTER TABLE cases ADD note text"], columns: columns("cases.due") };
+  const values = changedValues(db, [step]);
+  const check = values.watch(step);
+  db.exec(step.statements[0] ?? "");
+  check();
+  // As the app's start lists a migration it has run.
+  db.exec("INSERT INTO ran VALUES (1)");
+  expect(without(values.losses(was, same(step.columns), []).deletes)).toEqual([["cases.due", 1]]);
+});
+
+test("an amount written with more digits than the app holds in cents is no value", () => {
+  const db = app("text", ["999999999999997", "10.50"]);
+  const change = migration(field("string"), field("money"), "integer");
+  expect(without(run(db, [change]))).toEqual([["~cases.due", 1]]);
+  expect(due(db)).toEqual([null, 1050]);
+});
+
+test("a required field asks nothing of the records a migration made itself", () => {
+  const own = ["INSERT INTO cases (id, due) VALUES (10, 'many')"];
+  const change = migration(field("string"), field("int", true), "integer");
+  expect(run(app("text", ["8"]), [own, change])).toEqual([]);
+  expect(() => run(app("text", ["few"]), [own, change])).toThrow(
+    "This version needs a value in cases.due that 1 record does not have",
+  );
+});

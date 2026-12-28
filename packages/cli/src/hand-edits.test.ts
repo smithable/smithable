@@ -187,6 +187,20 @@ test("what a field was is read however its module is laid out", async () => {
   expect(handEdits(dir, ir as NonNullable<typeof ir>)).toContain("Fault.place was int");
 });
 
+test("a value put where a reference was, and a reference where a value was, are not read as each other", () => {
+  for (const [from, was, field, kind] of [
+    ["place", "relation", "placeId: money", "a reference"],
+    ["placeId", "int", "place: Part", "a value"],
+  ] as const) {
+    const dir = project(SPEC.replace("place: string", field));
+    generated(dir, moduleOf(["title", "string"], [from, was]));
+    const { ir } = loadSpec(dir, captureIo());
+    expect(handEdits(dir, ir as NonNullable<typeof ir>)).toContain(
+      `Fault.${from} was ${kind}, and`,
+    );
+  }
+});
+
 test("a type whose values stay as they are stored may be changed by hand", async () => {
   for (const [from, to, computed] of [
     ["string", "text"],

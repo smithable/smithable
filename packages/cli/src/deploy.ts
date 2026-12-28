@@ -153,7 +153,7 @@ export async function deploy(
   if (hadOne) docker(["stop", previous]);
   const putBack = (why: string, asked = false) => {
     // By the clock of the machine the containers run on, as the copy's own time is. None: never made.
-    const seen = docker(["inspect", "-f", "{{.Created}}", name]);
+    const seen = docker(["container", "inspect", "-f", "{{.Created}}", name]);
     const none = /no such/i.test(seen.stderr);
     const made = Date.parse(seen.stdout.trim());
     docker(["rm", "-f", name]);
@@ -171,14 +171,15 @@ export async function deploy(
         : Number.isNaN(made)
           ? undefined
           : restoreBeforeMigration(docker, name, `${name}-data`, made);
-    docker(["rename", previous, name]);
+    const named = docker(["rename", previous, name]);
     if (!copy) {
       io.err(
         `${why} The database could not be put back as it was before the migration (db/before-migration.db in the volume ${name}-data), so the previous version was not started.\n`,
       );
       return 1;
     }
-    const again = docker(["start", name]);
+    // The one of that name is the new version still when it could not be taken away.
+    const again = named.status === 0 ? docker(["start", name]) : named;
     io.err(
       again.status === 0
         ? `${why} The previous version runs again${copy === "restored" ? ", on its database as it was before the migration" : ""}.\n`
