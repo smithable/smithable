@@ -761,7 +761,12 @@ function Field({ grouped = false, ...field }: FieldProps & { grouped?: boolean }
             >
               {o.picture && (
                 <AiMarked generated={o.generated} kind={o.kind} tiny className="shrink-0">
-                  <img src={o.picture} alt="" data-photo="tone" className="size-6 rounded-full object-cover" />
+                  <img
+                    src={o.picture}
+                    alt=""
+                    data-photo="tone"
+                    className="size-6 rounded-full object-cover"
+                  />
                 </AiMarked>
               )}
               {o.label}

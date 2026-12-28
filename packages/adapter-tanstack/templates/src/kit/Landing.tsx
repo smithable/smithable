@@ -1607,7 +1607,12 @@ function HeroView({
         {logoMark ? (
           <>
             {/* Not marked: the app logo, like the mark in the header. */}
-            <img src={logoMark} alt="" data-photo="plain" className="h-auto max-h-40 max-w-full object-contain" />
+            <img
+              src={logoMark}
+              alt=""
+              data-photo="plain"
+              className="h-auto max-h-40 max-w-full object-contain"
+            />
             <span className="sr-only">{title}</span>
           </>
         ) : (
@@ -3436,7 +3441,10 @@ function MediaTextView({
                         sizes={photo.srcSet && collageSizes}
                         loading="lazy"
                         {...mediaSize(aspect)}
-                        className={cn("block w-full [--photo-radius:var(--radius-lg)]", mediaClasses({ fit, aspect, focal }))}
+                        className={cn(
+                          "block w-full [--photo-radius:var(--radius-lg)]",
+                          mediaClasses({ fit, aspect, focal }),
+                        )}
                       />
                     </AiMarked>
                   </button>
@@ -3478,7 +3486,10 @@ function MediaTextView({
                   }
                   loading="lazy"
                   {...mediaSize(aspect)}
-                  className={cn("block w-full [--photo-radius:var(--radius-lg)]", mediaClasses({ fit, aspect, focal }))}
+                  className={cn(
+                    "block w-full [--photo-radius:var(--radius-lg)]",
+                    mediaClasses({ fit, aspect, focal }),
+                  )}
                 />
               </AiMarked>
             </button>

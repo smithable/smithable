@@ -451,7 +451,8 @@ function pageModesFindings(path: string, ux?: UxIR, themes?: ThemeIR[]): Diagnos
     if (!theme) return [];
     const own = resolveLook(ux, themes, page).theme;
     if (own.modes === app.modes) return [];
-    const shown = (modes: ThemeIR["modes"]) => (modes === "both" ? "light and dark" : `${modes} only`);
+    const shown = (modes: ThemeIR["modes"]) =>
+      modes === "both" ? "light and dark" : `${modes} only`;
     return [
       {
         severity: "warning" as const,

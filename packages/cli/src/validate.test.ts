@@ -625,32 +625,35 @@ test.each([
   ["light", "both", 1],
   ["both", "dark", 1],
   ["dark", "dark", 0],
-] as const)("validate warns where a page's theme (%s) and the app's (%s) differ in modes", async (page, app, warnings) => {
-  const dir = join(tempDir(), "app");
-  cpSync(join(examples, "painter"), dir, { recursive: true });
-  mkdirSync(join(dir, "themes"));
-  const palettes = themeNamed("modern");
-  for (const [name, modes] of [
-    ["ours", app],
-    ["front", page],
-  ] as const)
+] as const)(
+  "validate warns where a page's theme (%s) and the app's (%s) differ in modes",
+  async (page, app, warnings) => {
+    const dir = join(tempDir(), "app");
+    cpSync(join(examples, "painter"), dir, { recursive: true });
+    mkdirSync(join(dir, "themes"));
+    const palettes = themeNamed("modern");
+    for (const [name, modes] of [
+      ["ours", app],
+      ["front", page],
+    ] as const)
+      writeFileSync(
+        join(dir, "themes", `${name}.yml`),
+        JSON.stringify({
+          smithableTheme: "0.1",
+          name,
+          font: "Inter",
+          radius: "4px",
+          modes,
+          ...(modes !== "dark" ? { light: palettes?.light } : {}),
+          ...(modes !== "light" ? { dark: palettes?.dark } : {}),
+        }),
+      );
     writeFileSync(
-      join(dir, "themes", `${name}.yml`),
-      JSON.stringify({
-        smithableTheme: "0.1",
-        name,
-        font: "Inter",
-        radius: "4px",
-        modes,
-        ...(modes !== "dark" ? { light: palettes?.light } : {}),
-        ...(modes !== "light" ? { dark: palettes?.dark } : {}),
-      }),
+      join(dir, "smithable.ux.yml"),
+      "smithableUx: 0.1\ntheme:\n  preset: ours\npages:\n  home:\n    theme: { preset: front }\n",
     );
-  writeFileSync(
-    join(dir, "smithable.ux.yml"),
-    "smithableUx: 0.1\ntheme:\n  preset: ours\npages:\n  home:\n    theme: { preset: front }\n",
-  );
-  const io = captureIo();
-  expect(await run(["validate", dir], io)).toBe(0);
-  expect(io.stderr.match(/The page home has the theme front/g) ?? []).toHaveLength(warnings);
-});
+    const io = captureIo();
+    expect(await run(["validate", dir], io)).toBe(0);
+    expect(io.stderr.match(/The page home has the theme front/g) ?? []).toHaveLength(warnings);
+  },
+);
