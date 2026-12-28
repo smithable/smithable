@@ -183,8 +183,8 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "kept or compared, never shown",
-    in: /^src\/(kit\/(audit|outgoing|sms)\.server|generated\/timers\.server)\.ts$/,
-    says: /^(the app|waiting for its address|phone code|given up)$/,
+    in: /^src\/(kit\/((audit|outgoing|sms)\.server|mail)|generated\/timers\.server)\.ts$/,
+    says: /^(the app|waiting for its address|phone code|given up|Invalid sender)$/,
   },
   {
     why: "put in words where it is shown (refusalText in kit/refusal.ts)",

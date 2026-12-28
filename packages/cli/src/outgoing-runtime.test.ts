@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
@@ -16,16 +17,18 @@ afterEach(() => {
 class Conflict extends Error {}
 
 // The kit's own, without the rest of mail.ts (nodemailer is the app's).
+const mailKit = readFileSync(
+  new URL("../../adapter-tanstack/templates/src/kit/mail.ts", import.meta.url),
+  "utf8",
+);
 const refusedBy = new Function(
-  `${stripTypeScriptTypes(
-    /export (function refusedBy[\s\S]*?\n\})/.exec(
-      readFileSync(
-        new URL("../../adapter-tanstack/templates/src/kit/mail.ts", import.meta.url),
-        "utf8",
-      ),
-    )?.[1] ?? "",
-  )}; return refusedBy;`,
+  `${stripTypeScriptTypes(/export (function refusedBy[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return refusedBy;`,
 )() as (error: unknown) => string;
+const mailAddress = new Function(
+  `${stripTypeScriptTypes(
+    /export const mailFrom[\s\S]*?\n\};/.exec(mailKit)?.[0].replaceAll("export ", "") ?? "",
+  )}; return mailAddress;`,
+)() as () => string | undefined;
 
 // The rule that limits what a target may be sent, as the generated apps get it.
 const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
@@ -131,6 +134,7 @@ function fixture() {
       "lte",
       "sendMail",
       "refusedBy",
+      "mailAddress",
       "mailConfigured",
       "audit",
       "log",
@@ -142,10 +146,11 @@ function fixture() {
       "pauseAfter",
       "withoutTokens",
       "createHmac",
+      "randomUUID",
       "outsideTrace",
       "Conflict",
       "timerMessage",
-      `${source}; return {sendDue, workedOut, queueContact, sendAgain, waitingCalls};`,
+      `${source}; return {sendDue, workedOut, queueMail, queueContact, sendAgain, waitingCalls, db};`,
     )(
       db,
       mail,
@@ -162,6 +167,7 @@ function fixture() {
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
       refusedBy,
+      mailAddress,
       () => true,
       (_tx: unknown, _viewer: unknown, line: object) => {
         audited.push(line);
@@ -181,11 +187,14 @@ function fixture() {
       pauseAfter,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
+      randomUUID,
       (fn: () => void) => fn(),
       Conflict,
       timerMessage,
     ) as {
       sendDue(): Promise<number>;
+      db: unknown;
+      queueMail(tx: unknown, viewer: null, happening: object, to: object[], own: boolean): number;
       queueContact(mail: object, kept?: object): void;
       sendAgain(viewer: object, again: { call: number }): void;
       waitingCalls(target: string): number;
@@ -602,6 +611,33 @@ test("a contact form's mail that went keeps no copy of what the visitor wrote; a
   expect(contact).toMatchObject({ text: "", replyTo: null });
   expect(other).toMatchObject({ text: "A project was made" });
 });
+
+test.each([
+  ['"Support@Acme" <support@acme.example>', "acme.example"],
+  ["Acme <support@acme.example>", "acme.example"],
+  ["support@acme.example (Support@Work)", "acme.example"],
+  ['"<a@b.example>" <support@acme.example>', "acme.example"],
+  [undefined, "localhost"],
+])(
+  "a thread mail's id is at the domain of the address, whatever the name in MAIL_FROM: %s",
+  async (from, domain) => {
+    vi.stubEnv("MAIL_FROM", from);
+    const f = fixture();
+    const kit = f.load();
+    const keep = vi.fn();
+    const thread = { tag: "[Acme #1]", references: ["<first@acme.example>"], keep };
+    const happening = { entry: "replied", model: "Request", record: 1, subject: "Re", fields: [] };
+    const to = [{ id: "u1", email: "ada@example.com" }];
+    expect(kit.queueMail(kit.db, null, { ...happening, thread }, to, true)).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    const id = keep.mock.calls[0]?.[0] as string;
+    expect(id).toMatch(/^<[0-9a-f-]{36}@[a-z.]+>$/);
+    expect(id.endsWith(`@${domain}>`)).toBe(true);
+    // The one kept for the thread is the one the mail goes out with.
+    expect(f.rows.mail[0]).toMatchObject({ messageId: id });
+    expect(f.sendMail).toHaveBeenCalledWith(expect.objectContaining({ messageId: id }));
+  },
+);
 
 test("an outgoing entry called contact keeps its mail as any other, beside a contact form's", async () => {
   // The spec takes the one name and refuses the form's own.

@@ -195,7 +195,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > pa
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -275,7 +275,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -12403,6 +12403,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -12540,6 +12541,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -12550,6 +12553,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         <AppShell appName={app.name} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
           {children}
         </AppShell>
@@ -15082,11 +15086,13 @@ exports[`../../../examples/api/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/RecordSummary.tsx",
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/api.server.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
@@ -15230,18 +15236,18 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "69d91c49 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "4ceefcf1 generated",
+  "package.json": "d8c67029 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "ebbd34a1 generated",
   "public/manifest.webmanifest": "5957cbbc generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -15296,7 +15302,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -15309,20 +15315,22 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -15351,7 +15359,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
@@ -15383,7 +15391,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15392,12 +15400,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "72d84148 generated",
+  "src/routes/__root.tsx": "b1260301 generated",
   "src/routes/admin/activity.tsx": "75a5823a generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
   "src/routes/admin/index.tsx": "91240e86 generated",
@@ -15647,7 +15655,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -15727,7 +15735,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -22651,6 +22659,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -22821,6 +22830,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -22831,6 +22842,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -25246,11 +25258,13 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Slots.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -25376,18 +25390,18 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "fa95056a generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "722f6f94 generated",
+  "package.json": "4a7cf4c6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "3806c8e2 generated",
   "public/manifest.webmanifest": "bafc5fc8 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -25446,7 +25460,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Calendar.tsx": "1615b9f2 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
@@ -25454,15 +25468,15 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -25470,11 +25484,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "78df77b5 kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
+  "src/kit/Slots.tsx": "5136de7e kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -25501,14 +25517,14 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -25531,7 +25547,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25540,11 +25556,11 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "81a0d37b generated",
+  "src/routes/__root.tsx": "bc04ea82 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -25781,7 +25797,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -25861,7 +25877,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -38270,6 +38286,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -38532,6 +38549,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -38542,6 +38561,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
@@ -43838,11 +43858,13 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -44015,18 +44037,18 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "07c0d156 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "815baa99 generated",
+  "package.json": "e4bc8f41 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "d6f525dd generated",
   "public/manifest.webmanifest": "524d5f31 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -44104,7 +44126,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -44116,31 +44138,33 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
-  "src/kit/Reserve.tsx": "3f26d057 kit",
+  "src/kit/Reserve.tsx": "94caa7fc kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -44173,14 +44197,14 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "a14fa9ab kit",
+  "src/kit/outgoing.server.ts": "517953ee kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -44210,7 +44234,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -44219,12 +44243,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8f01d0c9 generated",
+  "src/routes/__root.tsx": "069cfefe generated",
   "src/routes/about/index.tsx": "633e56ee generated",
   "src/routes/admin/activity.tsx": "887ba4b2 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -44494,7 +44518,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -44574,7 +44598,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -51015,6 +51039,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";
 import { mySeesAll, saveMySeesAll } from "#/generated/sees-all";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -51173,6 +51198,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -51183,6 +51210,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -53490,11 +53518,13 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/ShowWindow.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -53615,18 +53645,18 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "bef5e144 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "3ab75498 generated",
+  "package.json": "ec688732 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "8a054009 generated",
   "public/manifest.webmanifest": "49bbcfec generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -53685,23 +53715,23 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "27cef592 kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -53710,11 +53740,13 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/ShowWindow.tsx": "f14da9bd kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -53742,14 +53774,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -53770,7 +53802,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53779,11 +53811,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "98a6400e generated",
+  "src/routes/__root.tsx": "ca5b0dfd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -54016,7 +54048,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -54096,7 +54128,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -58420,6 +58452,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -58563,6 +58596,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -58573,6 +58608,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -60411,10 +60447,12 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -60536,18 +60574,18 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "ddfd6f3e generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ec1af62c generated",
+  "package.json": "4992de2e generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "bdc9ad9a generated",
   "public/manifest.webmanifest": "c11f0358 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -60593,22 +60631,22 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -60616,10 +60654,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -60646,14 +60686,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "a14fa9ab kit",
+  "src/kit/outgoing.server.ts": "517953ee kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -60677,7 +60717,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -60686,11 +60726,11 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "220580ca generated",
+  "src/routes/__root.tsx": "b1d57201 generated",
   "src/routes/about/index.tsx": "2c7bf54d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "936a653e generated",
@@ -60922,7 +60962,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > pa
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -61002,7 +61042,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -69952,6 +69992,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -70123,6 +70164,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -70133,6 +70176,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         <AppShell appName={app.name} home={{ to: "/", access: pageAccess["start"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
           {children}
         </AppShell>
@@ -72574,6 +72618,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Trash.tsx",
@@ -72581,6 +72626,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -72713,18 +72759,18 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "6965e377 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ed3d12c4 generated",
+  "package.json": "0e6d91b6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "a04fad4d generated",
   "public/manifest.webmanifest": "bc1150b4 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/actions/schedule-follow-ups.ts": "fef29671 custom",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/queries/quiet-customers.ts": "d30f84d5 custom",
@@ -72786,31 +72832,32 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/MergeDialog.tsx": "733672df kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Trash.tsx": "a813c194 kit",
@@ -72818,6 +72865,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -72849,14 +72897,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -72883,7 +72931,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72892,13 +72940,13 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/-start-parts.tsx": "c178be52 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "793a6b03 generated",
+  "src/routes/__root.tsx": "9a5e8e9c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -73125,7 +73173,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -73205,7 +73253,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -82904,6 +82952,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -83059,6 +83108,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -83069,6 +83120,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -85021,11 +85073,13 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -85158,18 +85212,18 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "5c2b5a20 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c6fab4bd generated",
+  "package.json": "d75f4dad generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "07f97e21 generated",
   "public/manifest.webmanifest": "da26f504 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -85235,27 +85289,27 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/Document.tsx": "0b645433 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Onboarding.tsx": "7ef7da44 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -85264,11 +85318,13 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -85301,14 +85357,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -85336,7 +85392,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -85345,12 +85401,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "219a43b2 generated",
+  "src/routes/__root.tsx": "4e9fb0eb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "88f06afe generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -85584,7 +85640,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -85694,7 +85750,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -95302,6 +95358,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";
 import { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";
@@ -95468,6 +95525,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -95478,6 +95537,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -98315,10 +98375,12 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -98452,19 +98514,19 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "44261d39 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "b64f7a75 generated",
+  "package.json": "bfe11135 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "70fe2e53 generated",
   "public/manifest.webmanifest": "6f43d048 generated",
   "public/sw.js": "107e85e9 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
@@ -98545,22 +98607,22 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/OrderPage.tsx": "c0b5231b kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -98570,10 +98632,12 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -98601,14 +98665,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "a14fa9ab kit",
+  "src/kit/outgoing.server.ts": "517953ee kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -98617,7 +98681,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-browser.test.ts": "7b43fe8f kit",
   "src/kit/push-browser.ts": "87ee5e9e kit",
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
-  "src/kit/push.server.ts": "e9419434 kit",
+  "src/kit/push.server.ts": "172f536c kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "9d892611 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
@@ -98637,7 +98701,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98646,11 +98710,11 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "285026dc generated",
+  "src/routes/__root.tsx": "82578bcd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "4a16e18d generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -98882,7 +98946,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -98962,7 +99026,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -102752,6 +102816,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -102904,6 +102969,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -102914,6 +102981,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || (r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : pathname.startsWith(\`\${r}/\`))) ? (
@@ -104561,10 +104629,12 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -104693,18 +104763,18 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "db90f393 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "b65acc1c generated",
+  "package.json": "8d0be89e generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "1c3b511c generated",
   "public/manifest.webmanifest": "31c6eb3c generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -104740,7 +104810,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -104750,15 +104820,15 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ContactOwner.tsx": "27cef592 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -104767,10 +104837,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -104802,7 +104874,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -104834,7 +104906,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -104843,13 +104915,13 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/$id.tsx": "bc4614f2 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a98c5cf7 generated",
+  "src/routes/__root.tsx": "c83fafca generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -105080,7 +105152,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -105160,7 +105232,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -110742,6 +110814,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -110891,6 +110964,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -110901,6 +110976,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -112963,11 +113039,13 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -113090,18 +113168,18 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "bf114e2c generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ae768a46 generated",
+  "package.json": "ff3259b8 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "bb99542b generated",
   "public/manifest.webmanifest": "356f2820 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -113156,24 +113234,24 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "27cef592 kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -113181,11 +113259,13 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -113214,14 +113294,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "a14fa9ab kit",
+  "src/kit/outgoing.server.ts": "517953ee kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -113245,7 +113325,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113254,11 +113334,11 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "2f8b49bd generated",
+  "src/routes/__root.tsx": "d8ddaf9e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -113469,7 +113549,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -113549,7 +113629,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -113931,6 +114011,7 @@ import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom } from "#/kit/time-text";
 import { pageHeaders } from "#/kit/security";
 import { w } from "#/kit/words";
@@ -114022,6 +114103,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -114032,6 +114115,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : (
@@ -114501,9 +114585,11 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "kit: src/kit/PictureDialog.tsx",
   "kit: src/kit/RecordSummary.tsx",
   "kit: src/kit/SearchBox.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -114591,18 +114677,18 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "7cbc13a7 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "088790f5 generated",
+  "package.json": "a3d0b0b5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "608c5bc6 generated",
   "public/manifest.webmanifest": "be479160 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/sections/ReleasePlan.tsx": "960fdbe5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -114621,7 +114707,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -114629,17 +114715,19 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -114662,7 +114750,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -114684,16 +114772,16 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "5c441151 generated",
+  "src/routes/__root.tsx": "c7cd761a generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/health.ts": "a6094274 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
@@ -114902,7 +114990,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -114982,7 +115070,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -118133,6 +118221,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -118255,6 +118344,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -118265,6 +118356,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -119320,10 +119412,12 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -119441,18 +119535,18 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "0469eff1 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "b33cb2a6 generated",
+  "package.json": "b3bba298 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "d370f823 generated",
   "public/manifest.webmanifest": "92e7133b generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -119487,7 +119581,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -119496,15 +119590,15 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -119512,10 +119606,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -119545,7 +119641,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -119576,7 +119672,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -119585,12 +119681,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "b910266d generated",
+  "src/routes/__root.tsx": "5809b2ce generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -119814,7 +119910,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -119894,7 +119990,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -125704,6 +125800,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -125865,6 +125962,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -125875,6 +125974,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -127935,10 +128035,12 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
@@ -128049,18 +128151,18 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "8af0f97c generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "cf3d2ce0 generated",
+  "package.json": "5b8b60aa generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "ebbede8f generated",
   "public/manifest.webmanifest": "a74baeb8 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/RestaurantHero.tsx": "d3296a2e custom",
   "src/custom/sections/ServiceMenu.tsx": "4c3329cb custom",
@@ -128114,30 +128216,32 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -128162,7 +128266,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -128185,7 +128289,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -128194,11 +128298,11 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "59094b2d generated",
+  "src/routes/__root.tsx": "766dd784 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -128429,7 +128533,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -128509,7 +128613,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -141342,6 +141446,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -141523,6 +141628,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -141533,6 +141640,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -144809,12 +144917,14 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/api.server.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
@@ -144961,18 +145071,18 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "e24928ba generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ba77c7cd generated",
+  "package.json": "4ef4e8fd generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "44f7ef50 generated",
   "public/manifest.webmanifest": "be54e61b generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
@@ -145039,7 +145149,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -145047,32 +145157,34 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -145105,7 +145217,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
@@ -145113,7 +145225,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -145139,7 +145251,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -145148,12 +145260,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a7921c01 generated",
+  "src/routes/__root.tsx": "3be3e874 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -145400,7 +145512,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -145480,7 +145592,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -152202,6 +152314,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -152343,6 +152456,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -152353,6 +152468,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         <AppShell appName={app.name} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<NoticeSound />}>
           {children}
@@ -154240,11 +154356,13 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
   "kit: src/kit/ask.ts",
@@ -154371,18 +154489,18 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "379f9644 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "79bc246c generated",
+  "package.json": "56c5c3ee generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "21a3a3f2 generated",
   "public/manifest.webmanifest": "5e937bd9 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -154434,7 +154552,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -154443,15 +154561,15 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "59e7a97d kit",
@@ -154459,11 +154577,13 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -154495,14 +154615,14 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "aec300d8 kit",
+  "src/kit/outgoing.server.ts": "8225d61b kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -154530,7 +154650,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -154539,12 +154659,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "de1993d7 generated",
+  "src/routes/__root.tsx": "cb107ec8 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -154773,7 +154893,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.11",
+    "nodemailer": "11.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -154853,7 +154973,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
+  "stackPinsHash": "a45b00c33af60eca19c79bb6ba0891271c034b26a0d09062d03c20d5f65f880d"
 }
 "
 `;
@@ -185248,6 +185368,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -185584,6 +185705,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
             {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
@@ -185594,6 +185717,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
@@ -196245,6 +196369,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/SearchBox.tsx",
   "kit: src/kit/SelectionBar.tsx",
   "kit: src/kit/SignIn.tsx",
+  "kit: src/kit/SkipLink.tsx",
   "kit: src/kit/Slots.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/SoundInput.tsx",
@@ -196254,6 +196379,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/aggregate.ts",
+  "kit: src/kit/announce.ts",
   "kit: src/kit/api.server.ts",
   "kit: src/kit/app-name.ts",
   "kit: src/kit/appearance.ts",
@@ -196499,18 +196625,18 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "46d9b7b1 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c146f6ae generated",
+  "package.json": "bc90ecf0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "256fc4a7 scaffold",
+  "pnpm-workspace.yaml": "aa3612b3 scaffold",
   "public/favicon.svg": "6b309d9c generated",
   "public/manifest.webmanifest": "7b493f57 generated",
   "server.mjs": "4deef3d6 kit",
-  "smithable.lock": "427cd8e0 generated",
+  "smithable.lock": "bc3fe0e0 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "93c580c0 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "33897418 kit",
-  "src/components/ui/table.tsx": "8fd4f831 kit",
+  "src/components/ui/table.tsx": "77ed322f kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/changed-values.ts": "77d0574a kit",
@@ -196659,7 +196785,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "b4400b45 kit",
+  "src/kit/AppShell.tsx": "f541dd7e kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -196669,24 +196795,24 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/Dashboard.tsx": "8716b3db kit",
+  "src/kit/Dashboard.tsx": "028a6d7d kit",
   "src/kit/Document.tsx": "0b645433 kit",
   "src/kit/FakeCheckout.tsx": "4b836ca8 kit",
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/FileInput.tsx": "70f5fe24 kit",
-  "src/kit/Filters.tsx": "853a7cb0 kit",
+  "src/kit/Filters.tsx": "d2d4301b kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "4a10a49f kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "63c63aaf kit",
+  "src/kit/Landing.tsx": "67c7d2ca kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
-  "src/kit/Live.tsx": "3c1f05f2 kit",
+  "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
-  "src/kit/ModelForm.tsx": "5bba7cb5 kit",
-  "src/kit/ModelTable.tsx": "ecf4d434 kit",
-  "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
+  "src/kit/ModelForm.tsx": "9ffed64d kit",
+  "src/kit/ModelTable.tsx": "a4f57228 kit",
+  "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
   "src/kit/Onboarding.tsx": "7ef7da44 kit",
   "src/kit/OrderPage.tsx": "c0b5231b kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -196696,12 +196822,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "59e7a97d kit",
   "src/kit/RecordPayments.tsx": "71746d1e kit",
   "src/kit/RecordSummary.tsx": "10c44cf5 kit",
-  "src/kit/Reserve.tsx": "3f26d057 kit",
+  "src/kit/Reserve.tsx": "94caa7fc kit",
   "src/kit/Review.tsx": "51304333 kit",
   "src/kit/SearchBox.tsx": "f3ea4a13 kit",
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
-  "src/kit/Slots.tsx": "78df77b5 kit",
+  "src/kit/SkipLink.tsx": "6daa1ca7 kit",
+  "src/kit/Slots.tsx": "5136de7e kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -196710,6 +196837,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
+  "src/kit/announce.ts": "047599b5 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -196744,7 +196872,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/limit.ts": "676843c1 kit",
   "src/kit/live.server.ts": "8ef4d17d kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f5a8fbe6 kit",
+  "src/kit/mail.ts": "db78244f kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
   "src/kit/model.ts": "df13e942 kit",
@@ -196752,7 +196880,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "a14fa9ab kit",
+  "src/kit/outgoing.server.ts": "517953ee kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -196788,7 +196916,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "f4cf01b6 kit",
+  "src/kit/words/en.ts": "e7fc7069 kit",
   "src/kit/zoned.ts": "31d2efc4 kit",
   "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -196797,12 +196925,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
-  "src/router.tsx": "7b1268a3 kit",
+  "src/router.tsx": "08b1e0e1 kit",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "020e3bd9 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "c4b9ab1d generated",
+  "src/routes/__root.tsx": "8523e3c6 generated",
   "src/routes/about/index.tsx": "81a3abdb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "f82fb210 generated",

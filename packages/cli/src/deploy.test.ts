@@ -71,6 +71,33 @@ test("deploying an app with email sign-in and no mail settings warns that no cod
   expect(mailWarning(dir, {})).toBeUndefined();
 });
 
+test("deploying with a MAIL_FROM the mail library refuses says how to write it", () => {
+  const dir = tempDir("deploy-");
+  const said = (from: string) => mailWarning(dir, { SMTP_HOST: "smtp.x", MAIL_FROM: from });
+  for (const from of [
+    "a@b.example",
+    "<a@b.example>",
+    "Acme <a@b.example>",
+    "Kafé (Åland) <a@b.example>",
+    '"Acme, Inc." <a@b.example>',
+    '"Acme @ Work" <a@b.example>',
+    'Acme "The Best" Co <a@b.example>',
+    `"Acme <a@b.example>"`,
+    `'a@b.example'`,
+    "a@b.example <a@b.example>",
+    "",
+  ])
+    expect(said(from), from).toBeUndefined();
+  for (const from of [
+    "Acme @ Work <a@b.example>",
+    "a@b.example Acme",
+    "Acme",
+    "Acme <a@b.example> Work",
+  ])
+    expect(said(from), from).toContain("MAIL_FROM is not a sender");
+  expect(mailWarning(dir, { MAIL_FROM: "Acme" })).toBeUndefined();
+});
+
 test("deploying an app whose outgoing target is not set names its missing settings", () => {
   const dir = tempDir("deploy-");
   writeFileSync(
