@@ -1069,10 +1069,19 @@ async function bookingFlow(dir, base) {
     await open(page, `${base}/schedule`);
     const { nth, schedule } = await openClass(page, panel);
     const session = (p) => p.locator("section ol button").nth(nth);
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
-    await panel.getByText(/^No mats left$/).waitFor();
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^No mats left$/)
+      .waitFor();
     await open(page, `${base}/my-bookings`);
     await page
       .locator("main tbody tr")
@@ -1135,19 +1144,31 @@ async function bookingFlow(dir, base) {
     await session(page).click();
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     // Bookings have a trash here: the cancelled one holds no place, and the same session can be
     // booked again (a unique value holds among live records only).
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).waitFor();
     // Booking and cancelling close when the class starts (closes, cancelUntil: its start): the
     // block says until when; once it has started the member can no longer cancel here.
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByText(/^Cancel until /).waitFor({ timeout: 10000 * P });
     const [booked] = query(
       dir,
@@ -1207,7 +1228,10 @@ async function bookingFlow(dir, base) {
     );
     const again = visit.getByRole("dialog");
     await again.getByRole("button", { name: "Book a mat" }).click();
-    await again.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await again
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     // Close takes the class out of the address; one opened on the schedule is closed by Back.
     await again.getByRole("button", { name: "Close" }).click();
     await visit.waitForURL((url) => !url.searchParams.has("open"), { timeout: 10000 * P });
@@ -1457,7 +1481,10 @@ async function outgoingFlow(dir, base) {
     let count = mails().length;
     await openClass(page, panel);
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     const made = await next(count, "the booking");
     for (const part of [
       /^To: dev-member@/m,
