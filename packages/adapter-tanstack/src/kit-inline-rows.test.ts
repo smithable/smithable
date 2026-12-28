@@ -470,6 +470,9 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   drawInto(shown, list, "page");
   pressEnter(one(shown, (d) => d.props["data-field"] === "quantity" && d.type === "td"));
   await vi.waitFor(() => expect(draw().refused).toBe(refusal));
+  // Another time written since is not the one refused.
+  (draw().onChange as (value: string) => void)("2026-10-05T10:00");
+  expect(draw().refused).toBeUndefined();
   // What the row does not save, it does not hold.
   (draw().set as (name: string, value: string) => void)("barberId", "9");
   expect((draw().values as Props).barberId).toBe(3);
