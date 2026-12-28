@@ -88,7 +88,7 @@ const LINES: Record<string, number> = {
   "call.server.ts": 150,
   "caller.server.ts": 200,
   "chat.css": 250,
-  "clock.ts": 100,
+  "clock.ts": 115, // Find missed times across the recovery window and measure the actual interval.
   "condition.ts": 100,
   "consent.ts": 150,
   "contact-href.ts": 150,

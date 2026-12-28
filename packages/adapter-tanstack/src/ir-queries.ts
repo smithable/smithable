@@ -1,17 +1,30 @@
 // Questions the generator asks of the IR.
 import {
   type AuthIR,
+  channelsOf,
   type FieldIR,
   type ModelIR,
   type PageIR,
   pageModel,
   type SpecIR,
   type StandardActionIR,
+  type TimerIR,
   titleField,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
+
+/** Whether the timer's late notifications need one claim per recipient during recovery. */
+export function groupsLateNotices(ir: SpecIR, timer: TimerIR): boolean {
+  return (
+    timer.schedule.kind === "record" &&
+    timer.schedule.offset?.direction === "after" &&
+    ir.outgoing.some(
+      (entry) => "timer" in entry.when && entry.when.timer === timer.name && channelsOf(entry),
+    )
+  );
+}
 
 /** Fields that refer to a user, e.g. an account manager. */
 export function userFields(fields: FieldIR[] | ModelIR): FieldIR[] {

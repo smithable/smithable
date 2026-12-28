@@ -37,6 +37,7 @@ export {
   composedName,
   crudModel,
   dataKey,
+  groupsLateNotices,
   hasChoices,
   hasFavorites,
   inlineLists,

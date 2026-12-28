@@ -9,7 +9,7 @@ export const timers: SectionGenerator = {
     ir.timers.length
       ? [
           generated("src/generated/timers.server.ts", timersModule(ir, t)),
-          generated("src/generated/timers.test.ts", timersTestModule()),
+          generated("src/generated/timers.test.ts", timersTestModule(ir)),
         ]
       : [],
 };
