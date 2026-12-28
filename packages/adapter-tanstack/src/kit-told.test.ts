@@ -96,6 +96,7 @@ test("headings skip no level, names are not cut at one line and a tip can be clo
   expect(landing.match(/const Under = title \? "h3" : "h2";/g)).toHaveLength(3);
   expect(shell).not.toContain("title={shell.appName}");
   expect(shell).not.toContain("title={viewer.email}");
+  expect(shell).toContain("scroll-mt-[100dvh]");
   const filters = TEMPLATES["src/kit/Filters.tsx"] ?? "";
   expect(filters).toContain('event.key === "Escape" && icon.matches(":hover, :focus-within")');
   expect(filters).not.toContain("pointer-events-none absolute top-full");

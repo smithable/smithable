@@ -14,7 +14,7 @@ const LINES: Record<string, number> = {
   "AiMark.tsx": 250,
   "AppCard.tsx": 450,
   "AppLink.tsx": 50,
-  "AppShell.tsx": 725, // The skip link, and groups and counts told in words.
+  "AppShell.tsx": 726, // The skip link, and groups and counts told in words.
   "AppearancePicker.tsx": 100,
   "Articles.tsx": 200,
   "Ask.tsx": 700,
