@@ -153,10 +153,18 @@ test("a list mail says itself in one sentence, with the timer's clock", () => {
   const words = ir.outgoing.map((o) => outgoingText(o, undefined, ir.timers));
   expect(words).toEqual([
     "Every day at 06:30: the day's bookings (session, attendee, status) to the administrators by mail; nothing to send is skipped.",
-    "Every day at 06:30: the bookings whose session's starts at comes within 2 weeks where status is confirmed, the first 20 (session, status) to every staff by mail; with nothing to send, a mail says so.",
+    "Every day at 06:30: the bookings whose session's starts at comes within 2 weeks, or earlier, where status is confirmed, the first 20 (session, status) to every staff by mail; with nothing to send, a mail says so.",
     "At 06:00 on the 1st of every month: the bookings of “Churn risk” (session, status) to every staff by mail; nothing to send is skipped.",
-    "Every day at 06:30: the bookings whose session's starts at comes within 7 days (session) to the administrators by mail; nothing to send is skipped.",
+    "Every day at 06:30: the bookings whose session's starts at comes within 7 days, or earlier (session) to the administrators by mail; nothing to send is skipped.",
   ]);
+  // A span of one is written as the generator writes it, days and weeks alike.
+  const entry = ir.outgoing[1] as SpecIR["outgoing"][number];
+  for (const unit of ["day", "week"] as const) {
+    const list = { ...entry.list, within: { amount: 1, unit } } as typeof entry.list;
+    expect(outgoingText({ ...entry, list }, undefined, ir.timers)).toContain(
+      `comes within 1 ${unit}, or earlier, where`,
+    );
+  }
   // Without the timers, the sentence still stands.
   expect(outgoingText(ir.outgoing[0] as SpecIR["outgoing"][number])).toContain(
     "When the timer “Morning” comes: the day's bookings",

@@ -23,8 +23,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
-import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
-import { databasePath, snapshotDatabase } from "./database.js";
+import {
+  conversionFills,
+  conversionRecords,
+  conversions,
+  misfits,
+  requiredFills,
+} from "./convert-fields.js";
+import { databasePath, heldRecords, snapshotDatabase } from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
 import {
   applyPending,
@@ -34,10 +40,11 @@ import {
   runTools,
 } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { heldColumns } from "./held-records.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
 import { pendingStops } from "./pending-first.js";
-import { stepsFor } from "./project-worker.js";
+import { stepsFor, stopWorkers } from "./project-worker.js";
 import { publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
@@ -45,6 +52,7 @@ import {
   recordDeployment,
   releaseDeletes,
 } from "./release-review.js";
+import { holdSecretsFromJson, releaseSecretsForTests } from "./secrets.js";
 import { migrationsOf, projectMigrations, sayTakenBack } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
 import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
@@ -93,8 +101,13 @@ vi.mock("node:fs", async (original) => {
 });
 
 const roots: string[] = [];
+/** What a test does before a statement runs in the app's database, inside its transaction too. */
+const probe = globalThis as typeof globalThis & { running?: (statement: string) => void };
 afterEach(() => {
   listed = seen = renaming = undefined;
+  delete probe.running;
+  stopWorkers();
+  releaseSecretsForTests();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -104,7 +117,7 @@ const STUBS: Record<string, string> = {
 module.exports = class {
   constructor(file, o = {}) { this.db = new DatabaseSync(file, { readOnly: !!o.readonly, timeout: 5000 }); }
   pragma(s) { return this.db.prepare("PRAGMA " + s).all(); }
-  exec(s) { this.db.exec(s); return this; }
+  exec(s) { globalThis.running?.(s); this.db.exec(s); return this; }
   prepare(s) {
     // As the package itself, which takes a numbered parameter for a named one.
     if (/\\?\\d/.test(s)) throw new RangeError("Too many parameter values were provided");
@@ -2113,6 +2126,235 @@ test.each([
   },
 );
 
+/** A field about to go, and the yes for the records that hold it now (T6248). */
+async function agreedTo() {
+  const dir = await project();
+  write(dir, app({ name: "string!" }));
+  const file = join(dir, "data/db/app.db");
+  const queries = [
+    `SELECT ${heldColumns("allergens")} FROM "dishes" WHERE "allergens" IS NOT NULL ORDER BY "id"`,
+  ];
+  const plan: MigrationPlan = {
+    name: "removeField",
+    renames: [],
+    apply: true,
+    agreed: { queries, held: heldRecords(dir, queries) },
+  };
+  const io = captureIo();
+  const run = () => runTools(dir, io, plan, ["smithable.yml", "src/db/schema.ts"]);
+  const values = () => sql(file, "SELECT allergens FROM dishes");
+  const journal = readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8");
+  /** Nothing is listed that the app would apply at its next start. */
+  const untouched = () => {
+    expect(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).toBe(journal);
+    expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
+  };
+  return { dir, file, plan, run, io, values, untouched };
+}
+const SAVE = "UPDATE dishes SET allergens = 'urgent' WHERE id = 1";
+
+test.each(["here", "in the worker"])(
+  "a migration runs for the records the yes was given for, and for no others, %s (T6248)",
+  async (where) => {
+    if (where === "in the worker") holdSecretsFromJson('{"studioToken":"studio-token-7f3a"}');
+    const { file, plan, run, io, values, untouched } = await agreedTo();
+    const agreed = plan.agreed;
+    plan.agreed = { queries: agreed?.queries ?? [], held: "other records" };
+    expect(await run(), io.stderr).toBe(1);
+    expect(plan.outcome).toBe("stale");
+    expect(values()).toEqual([{ allergens: "fish" }]);
+    untouched();
+    delete plan.outcome;
+    plan.agreed = agreed;
+    expect(await run(), io.stderr).toBe(0);
+    expect(plan.outcome).toBe("applied");
+    expect(() => values()).toThrow("no such column");
+    expect(sql(file, "SELECT name FROM dishes")).toHaveLength(1);
+  },
+);
+
+test("a value saved as the migration is listed stops it, and stays (T6248)", async () => {
+  const { file, plan, run, values, untouched } = await agreedTo();
+  renaming = (to) => {
+    if (!to.endsWith("_journal.json")) return;
+    renaming = undefined;
+    const app = new DatabaseSync(file);
+    app.exec(SAVE);
+    app.close();
+  };
+  expect(await run()).toBe(1);
+  expect(renaming).toBeUndefined();
+  expect(plan.outcome).toBe("stale");
+  expect(values()).toEqual([{ allergens: "urgent" }]);
+  untouched();
+});
+
+test.each([
+  ["string", "int", "'fish'", "'urgent'", "urgent", null],
+  [
+    "money",
+    "string",
+    "9007199254740990",
+    "9007199254740991",
+    9007199254740991,
+    "90071992547409.91",
+  ],
+] as const)(
+  "a forward conversion from %s to %s refuses a concurrent save (T6248)",
+  async (from, to, original, saved, current, converted) => {
+    const dir = await project({ name: "string!", allergens: from });
+    const file = databasePath(dir);
+    sql(file, `UPDATE dishes SET allergens = ${original} WHERE id = 1`);
+    const journal = join(dir, "drizzle/meta/_journal.json");
+    const listedBefore = readFileSync(journal, "utf8");
+    const ledger = sql(file, "SELECT * FROM __drizzle_migrations");
+    const result = app({ name: "string!", allergens: to });
+    write(dir, result);
+    const before = specAt(dir, "HEAD");
+    const after = validateSpec({
+      path: "smithable.yml",
+      text: result["smithable.yml"],
+    }).ir;
+    if (!before || !after) throw new Error("the spec was not read");
+    const queries = conversionRecords(before, after, {});
+    const plan: MigrationPlan = {
+      name: "changeField",
+      renames: [],
+      converts: conversions(before, after, {}),
+      apply: true,
+      agreed: { queries, held: heldRecords(dir, queries, true), strict: true },
+    };
+    expect(queries).toHaveLength(1);
+    renaming = (path) => {
+      if (path !== journal) return;
+      renaming = undefined;
+      sql(file, `UPDATE dishes SET allergens = ${saved} WHERE id = 1`);
+    };
+    const io = captureIo();
+    const run = () => runTools(dir, io, plan, ["smithable.yml", "src/db/schema.ts"]);
+    expect(await run(), io.stderr).toBe(1);
+    expect(plan.outcome).toBe("stale");
+    expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: current }]);
+    expect(sql(file, "SELECT * FROM __drizzle_migrations")).toEqual(ledger);
+    expect(readFileSync(journal, "utf8")).toBe(listedBefore);
+    expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
+    delete plan.outcome;
+    plan.agreed = { queries, held: heldRecords(dir, queries, true), strict: true };
+    expect(await run(), io.stderr).toBe(0);
+    expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: converted }]);
+  },
+);
+
+test("once the records are compared, no save comes in before the migration is through (T6248)", async () => {
+  const { file, plan, run, io } = await agreedTo();
+  const tried: string[] = [];
+  probe.running = (statement) => {
+    if (!statement.includes("DROP COLUMN")) return;
+    const app = new DatabaseSync(file, { timeout: 0 });
+    try {
+      app.exec(SAVE);
+      tried.push("saved");
+    } catch (error) {
+      tried.push((error as Error).message);
+    } finally {
+      app.close();
+    }
+  };
+  expect(await run(), io.stderr).toBe(0);
+  expect(tried).toEqual(["database is locked"]);
+  expect(plan.outcome).toBe("applied");
+});
+
+test("the app does not apply a migration by itself while its records are being compared (T6248)", async () => {
+  const { dir, file, plan, run, values, untouched } = await agreedTo();
+  const said: string[] = [];
+  seen = () => {
+    const journal = readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8");
+    if (said.length || !journal.includes("removeField")) return;
+    // The save, and the app starting on what is listed, in the same moment.
+    sql(file, SAVE);
+    said.push(publish(dir, "data"));
+  };
+  expect(await run()).toBe(1);
+  expect(said).toEqual([expect.stringContaining("locked")]);
+  expect(plan.outcome).toBe("stale");
+  expect(values()).toEqual([{ allergens: "urgent" }]);
+  seen = undefined;
+  untouched();
+});
+
+test.each(["cut off before it is applied", "refused, and its files cannot be put back"])(
+  "a listed migration that was %s is not run by the development start (T6248)",
+  async (how) => {
+    const { dir, file, plan, run, values } = await agreedTo();
+    const save = () => {
+      const app = new DatabaseSync(file);
+      app.exec(SAVE);
+      app.close();
+    };
+    if (how.startsWith("cut off")) {
+      // As a process that is killed leaves it: in the journal, and not in the database.
+      const { agreed: _, ...listing } = plan;
+      const files = ["smithable.yml", "src/db/schema.ts"];
+      expect(await runTools(dir, captureIo(), { ...listing, apply: false }, files)).toBe(0);
+      save();
+    } else {
+      let times = 0;
+      renaming = (to) => {
+        if (!to.endsWith("_journal.json")) return;
+        if (++times > 1) throw new Error("no room");
+        save();
+      };
+      expect(await run()).toBe(1);
+      expect(times).toBe(2);
+      expect(plan.outcome).toBe("stale");
+      renaming = undefined;
+    }
+    expect(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).toContain("removeField");
+    // The dev server starts again before a next change has put the files back.
+    const index = join(dir, "src/db/index.ts");
+    const own = readFileSync(index, "utf8");
+    writeFileSync(index, own.replaceAll("import.meta.env", "({ DEV: true })"));
+    expect(start(dir, "data")).toContain("This version deletes dishes.allergens (1 record), and");
+    expect(values()).toEqual([{ allergens: "urgent" }]);
+  },
+);
+
+test("where the records cannot be compared in the same step, nothing else applies it (T6248)", async () => {
+  const { dir, plan, run, io, values, untouched } = await agreedTo();
+  write(dir, {
+    "node_modules/drizzle-kit/api.js":
+      'exports.generateSQLiteDrizzleJson = async () => { throw new Error("no such api"); };',
+  });
+  expect(await run()).toBe(1);
+  expect(plan.outcome).toBe("failed");
+  expect(io.stderr).toContain("The migration could not be made here (no such api).");
+  expect(io.stderr).toContain("could not be compared and changed in one step");
+  expect(io.stderr).not.toContain("pnpm exec");
+  expect(values()).toEqual([{ allergens: "fish" }]);
+  untouched();
+});
+
+test.each([
+  ["a column", "ALTER TABLE dishes ADD hint text"],
+  ["a trigger", "CREATE TRIGGER hint AFTER INSERT ON dishes BEGIN SELECT 1; END"],
+])(
+  "an agreed change stops before applying it beside %s added by hand (T6248)",
+  async (kind, ddl) => {
+    const { file, plan, run, io, values, untouched } = await agreedTo();
+    sql(file, ddl);
+    const ledger = sql(file, "SELECT * FROM __drizzle_migrations");
+    expect(await run(), io.stderr).toBe(1);
+    expect(plan.outcome).toBe("failed");
+    expect(io.stderr).toContain(
+      `Something was added by hand to the development database (${kind})`,
+    );
+    expect(values()).toEqual([{ allergens: "fish" }]);
+    expect(sql(file, "SELECT * FROM __drizzle_migrations")).toEqual(ledger);
+    untouched();
+  },
+);
+
 test("a move that fails once the journal is in place leaves what it lists (T5796)", async () => {
   const dir = await madeBy(true);
   renaming = (to) => {
@@ -2587,6 +2829,56 @@ test("a column in no snapshot that a rebuilt table leaves out is counted, and as
   expect(said).toContain("dishes.hint (1 record)");
   expect(start(dir, "live", word(said))).toBe("");
   expect(values(dir, "due")).toEqual([7, 8]);
+});
+
+test.each([
+  ["cleared", "string", "int", ["8", "nuts", "0401", "", "0"], 2],
+  [
+    "replaced by a default",
+    "string",
+    "{ type: fish | nuts, default: fish }",
+    ["nuts", "milk", ""],
+    1,
+  ],
+  ["cleared, an amount", "money", "int", ["100", "150", "0"], 1],
+  ["cleared, a day", "string", "date", ["2026-01-02", "soon", "2026-02-30"], 2],
+] as const)(
+  "the question here and the start there count the same records: %s (T6248)",
+  async (_, from, to, had, lost) => {
+    const was: Fields = { name: "string!", allergens: from };
+    const rows = had.map((v, i) => `(${i + 1}, 'D', ${from === "money" ? v : `'${v}'`})`);
+    const now: Fields = { name: "string!", allergens: to };
+    const dir = await served(was, rows.join(", "), now, retyped("allergens", to));
+    // A project that has the published records itself.
+    const same = mkdtempSync(join(tmpdir(), "smithable-same-"));
+    roots.push(same);
+    mkdirSync(join(databasePath(same), ".."), { recursive: true });
+    cpSync(join(dir, "live/db/app.db"), databasePath(same));
+    const [before, after] = [specAt(dir, "HEAD^"), specAt(dir, "HEAD")];
+    if (!before || !after) throw new Error("the spec was not read");
+    expect(misfits(same, before, after, {})).toMatchObject([{ lost }]);
+    expect(start(dir)).toContain(`dishes.allergens (${lost} record${lost === 1 ? "" : "s"})`);
+  },
+);
+
+test("the newest change of type is not safe to undo because no record here has a value (T6248)", async () => {
+  const text: Fields = { name: "string!", allergens: "string" };
+  const number: Fields = { name: "string!", allergens: "int" };
+  const dir = await served(number, "(1, 'Soup', 8)", text, retyped("allergens", "string"));
+  expect(start(dir)).toBe("");
+  recordDeployment(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { check: true })).toBe(0);
+  const says =
+    "The next publish gives the allergens values on dishes their type from before in the published app, and clears or changes those that do not fit it.";
+  expect(io.stdout).toBe(`Can undo "changeField": it is the newest change. ${says}\n`);
+  // A no changes nothing.
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  const asked = captureIo();
+  expect(await undoLatest(dir, asked)).toBe(1);
+  expect(asked.stderr).toContain(says);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
 });
 
 test("a change's own conversion goes through in development beside what was added by hand", async () => {

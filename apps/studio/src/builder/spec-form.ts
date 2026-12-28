@@ -165,9 +165,12 @@ export const CREATE_WORDS = { model: "kind of record", page: "page", action: "ac
 
 /**
  * A page's kind key in Studio's words (the add form's), not the spec's (crud, "A model to …"):
- * a page's own key names its kind; any other key keeps its label.
+ * a page's own key names its kind; any other key keeps its label. The privacy page's own text in
+ * the content file has a kind's key but is no kind, so it has words of its own.
  */
-export function kindLabel(path: readonly (string | number)[]): string | undefined {
+export function kindLabel(path: readonly (string | number)[], file?: string): string | undefined {
+  if (file === "smithable.content.yml" && path.join(".") === "pages.privacy.custom")
+    return "Your own text";
   return path[0] === "pages" && path.length === 3 ? PAGE_KINDS[String(path[2])] : undefined;
 }
 

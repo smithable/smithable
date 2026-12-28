@@ -31,6 +31,60 @@ test("a hosted project with test data only takes no records from a file", () => 
   expect(refusals(dir)).not.toContain(refused);
 });
 
+test("the dry run finds used and repeated values in the importing owner's live records", () => {
+  const { ir: spec } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Inventory }
+models:
+  Item:
+    trash: true
+    fields:
+      code: { type: string!, unique: owner }
+`,
+  });
+  const { auth } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+    },
+    spec,
+  );
+  if (!spec || !auth) throw new Error("the fixture spec does not read");
+  const dir = tempDir("import-unique-");
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const db = new DatabaseSync(databasePath(dir));
+  try {
+    db.exec(`
+      CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, owner_id TEXT, deleted_at INTEGER);
+      CREATE UNIQUE INDEX item_code ON items(owner_id, code) WHERE deleted_at IS NULL;
+      INSERT INTO items VALUES (1, 'Used', 'one', NULL), (2, 'Used', 'two', NULL),
+        (3, 'Archived', 'one', 5), (4, 'Other', 'two', NULL);
+    `);
+    const preview = prepareImport(
+      dir,
+      {
+        kind: "import-records",
+        model: "Item",
+        source: { text: "Item number\nUsed\nNew\nArchived\nNew\nOther\n" },
+        map: { "Item number": "code" },
+        dryRun: true,
+      },
+      spec,
+      undefined,
+      auth,
+      "one",
+    );
+    expect(preview.refusals).toEqual([
+      { line: 2, column: "Item number", message: "This value is already taken." },
+      { line: 5, column: "Item number", message: "This value is repeated from line 3." },
+    ]);
+    expect(db.prepare("SELECT count(*) AS n FROM items").get()?.n).toBe(4);
+  } finally {
+    db.close();
+  }
+});
+
 test.each([
   { zone: "Europe/Helsinki", day: "2026-12-04" },
   { zone: undefined, day: "2026-12-03" },

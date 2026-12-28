@@ -556,7 +556,7 @@ test("an import cut off on the way: the panel says how far it came, and takes it
     cut = true;
     throw new TypeError("Failed to fetch");
   });
-  const undo = vi.fn(async () => ({ undone: 3, changed: 0, kept: [] }));
+  const undo = vi.fn(async () => ({ undone: 3, changed: 0, kept: [], blocked: [] }));
   const draw = () => render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo });
   const button = (text: string) =>
     childrenMatching(draw(), (e) => e.props.children === text && !!e.props.onClick)[0];
