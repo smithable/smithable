@@ -130,6 +130,8 @@ export interface Misfits {
   given: number;
   /** The records whose value, an empty text too, is none of the new type: they count where one is required. */
   without: number;
+  /** Every value there can be is kept (keepsAll), so no other app loses one either. */
+  always: boolean;
   /** What a required field gets where nothing fits, as SQL; none: it is left without. */
   instead?: string;
 }
@@ -194,6 +196,7 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
             model: c.model,
             field: c.field,
             ...counts,
+            always: keepsAll(c.was.field, c.field),
             ...(instead === undefined ? {} : { instead }),
           },
         ]
@@ -201,9 +204,21 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
   });
 }
 
-/** The stored fields that change type, by the names after the change. */
+const kindOf = ({ type }: FieldIR) => (type.kind === "scalar" ? type.name : type.kind);
+
+/** Whether a change of type keeps every value there can be, whichever records hold it. */
+export function keepsAll(was: FieldIR, field: FieldIR): boolean {
+  if (convertedValue(was, field, "x") === undefined) return true;
+  if (field.unique) return false;
+  const [from, to] = [kindOf(was), kindOf(field)];
+  return ["string", "text"].includes(to)
+    ? ["int", "money", "bool", "date"].includes(from)
+    : (from === "picture" && to === "pictures") || (from === "file" && to === "files");
+}
+
+/** The stored fields whose change of type may take a value from a record, by the names after it. */
 export const retypedFields = (before: SpecIR, after: SpecIR, names: Names) =>
-  converted(before, after, names).map(({ model, field, was }) => ({ model, field, was }));
+  converted(before, after, names).filter(({ was, field }) => !keepsAll(was.field, field));
 
 /**
  * Stops a change of type that would leave a required field without a value: records whose value
@@ -227,9 +242,9 @@ export function requiredMisfits(
 }
 
 /** What a value that is kept in part loses, by the type it gets. */
-function cutWords({ type }: FieldIR, one: boolean): string {
+function cutWords(field: FieldIR, one: boolean): string {
   const verb = (word: string) => (one ? `${word}s` : word);
-  const kind = type.kind === "scalar" ? type.name : type.kind;
+  const kind = kindOf(field);
   if (kind === "date") return `${one ? "loses its" : "lose their"} time of day`;
   if (["datetime", "string", "text"].includes(kind))
     return `${one ? "loses its" : "lose their"} fraction of a second`;
@@ -239,8 +254,8 @@ function cutWords({ type }: FieldIR, one: boolean): string {
 }
 
 /** A value the migration writes, as people read it. */
-function valueWords(sql: string, { type }: FieldIR): string {
-  const kind = type.kind === "scalar" ? type.name : type.kind;
+function valueWords(sql: string, field: FieldIR): string {
+  const kind = kindOf(field);
   if (kind === "money") return String(Number(sql) / 100);
   if (kind === "bool") return Number(sql) ? "yes" : "no";
   if (kind === "datetime") return new Date(Number(sql)).toISOString();
@@ -286,5 +301,8 @@ export function saysMisfits(m: Misfits): string {
     field.required && !value
       ? ` There, the new version does not start while a record has a value that does not fit.`
       : "";
-  return `${start}; ${fate}${gets} The records of an app that is already published are not counted here.${stops}`;
+  const elsewhere = m.always
+    ? ""
+    : ` The records of an app that is already published are not counted here.${stops}`;
+  return `${start}; ${fate}${gets}${elsewhere}`;
 }

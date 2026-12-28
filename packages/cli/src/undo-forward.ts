@@ -1,7 +1,7 @@
 // What an undo does to the database when the change it takes back wrote a migration. A migration
 // may have run where this project cannot see (a published app keeps the list of those it applied,
 // in order), so one that is written is never taken away: a new one takes the change back.
-import { columnOf, convertedValue, emptyValue, plural } from "@smithable/adapter-tanstack";
+import { columnOf, emptyValue, plural } from "@smithable/adapter-tanstack";
 import {
   type Effect,
   type FieldIR,
@@ -17,6 +17,7 @@ import {
 import {
   conversionFills,
   conversions,
+  keepsAll,
   misfits,
   retypedFields,
   saysMisfits,
@@ -252,8 +253,7 @@ export function heldBeyond(
       if (was !== storedAs(typeKey(then.type))) {
         if (storageOf(field) === "value" && storageOf(then) === "value") {
           const fit = converted.find((c) => c.model === back && c.field.name === name);
-          const converts = convertedValue(field, then, "x") !== undefined;
-          if (fit?.lost || (published && converts))
+          if (fit?.lost || (published && !keepsAll(field, then)))
             asks.push({
               key,
               says: fit
@@ -475,7 +475,7 @@ export function deletesPublished(dir: string, sha: string): string | undefined {
   const parts = [
     lost.length ? `deletes ${says(lost)} in the published app, and they do not come back` : "",
     back.length
-      ? `clears or changes ${says(back.map(({ was }) => ({ ...columnOf(was.model, was.field.name), changes: true })))} in the published app`
+      ? `gives ${says(back.map(({ was }) => columnOf(was.model, was.field.name)))} their type from before in the published app, and clears or changes those that do not fit it`
       : "",
   ].filter(Boolean);
   if (!parts.length) return undefined;

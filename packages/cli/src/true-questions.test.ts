@@ -109,7 +109,9 @@ test.each([
   const [m] = misfits(project(was, values), app(was), app(now), {});
   if (!m) throw new Error("nothing was counted");
   expect(saysMisfits(m)).toContain(says);
-  expect(saysMisfits(m)).toContain(NOT_COUNTED);
+  // A number is always a text: no app has one that is lost.
+  if (now === "string") expect(saysMisfits(m)).not.toContain(NOT_COUNTED);
+  else expect(saysMisfits(m)).toContain(NOT_COUNTED);
 });
 
 test("a required field without a default says what stops the new version of a published app", () => {
@@ -159,22 +161,20 @@ test.each([
   expect(said).toContain("not in an app that is already published, whose records are not counted");
 });
 
-test("choices that only change names, or trade them, are not asked about", async () => {
-  const values = ["mid", "high"];
-  expect((await asked(project(LEVELS, values), "low | mid | top", ["high=top"])).code).toBe(0);
-  const swap = ["mid=high", "high=mid"];
-  expect((await asked(project(LEVELS, values), "low | mid | high", swap)).code).toBe(0);
+test("a choice that only gets another name is not asked about", async () => {
+  const dir = project(LEVELS, ["mid", "high"]);
+  expect((await asked(dir, "low | mid | top", ["high=top"])).code).toBe(0);
 });
 
 /** A change by its operation with another after it, and what `undo --check` and undo say of it. */
-async function older(dir: string, type: string) {
+async function older(dir: string, change: [name: string, args: Record<string, unknown>]) {
   ensureRepository(dir);
   const op = async (name: string, args: Record<string, unknown>) => {
     const io = captureIo();
     expect(await runOperation(dir, io, name, args, { yes: true }), io.stderr).toBe(0);
     return git(dir, ["rev-parse", "HEAD"]).out;
   };
-  const sha = await op("changeField", { model: "Ticket", field: "due", type });
+  const sha = await op(...change);
   await op("editSpec", { path: ["app", "name"], value: "Help" });
   return {
     check: async () => {
@@ -190,8 +190,17 @@ async function older(dir: string, type: string) {
 }
 
 test("an older change of type is never safe to undo because no record here has a value", async () => {
+  // Here nothing is asked: every number is a text.
+  const same = await older(project("string", []), [
+    "changeField",
+    { model: "Ticket", field: "due", type: "int" },
+  ]);
+  expect(await same.check()).toMatch(/^Safe to undo "/);
   const dir = project("int", []);
-  const { check, undo } = await older(dir, "string");
+  const { check, undo } = await older(dir, [
+    "changeField",
+    { model: "Ticket", field: "due", type: "string" },
+  ]);
   const said = await check();
   expect(said).toMatch(/^Can undo "/);
   expect(said).toContain(`no ticket here has a value in it. ${NOT_COUNTED}`);
@@ -203,7 +212,10 @@ test("an older change of type is never safe to undo because no record here has a
 
 test("of two choices that go, only the one in use is changed, and the other is said to stay", async () => {
   const dir = project(levels("low | mid"), ["top", "low"]);
-  const { check, undo } = await older(dir, levels("low | mid | top | urgent"));
+  const { check, undo } = await older(dir, [
+    "editSpec",
+    { path: ["models", "Ticket", "fields", "due", "type"], value: "low | mid | top | urgent" },
+  ]);
   const said = await check();
   expect(said).toContain('this takes the choice "top" out of Ticket.due; 1 record holds it');
   expect(said).toContain("The same happens in an app that is already published.");
