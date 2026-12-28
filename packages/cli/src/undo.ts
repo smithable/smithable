@@ -44,7 +44,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
-import { agentAnswer, agentQuestion } from "./op-flags.js";
+import { agentAnswer, agentQuestion, type OpFlags } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -343,10 +343,6 @@ async function undoChangeLocked(
     io.err("Undo the later app changes first, then undo the runtime update.\n");
     return 1;
   }
-  if (flags.confirmation !== undefined && !flags.mcp) {
-    io.err("The change to undo is no longer the newest. Review it again.\n");
-    return 1;
-  }
   // The files as they would be with the change taken out: each spec file three-way merged, what
   // the change left as the base, what it started from as the other side, the file now as ours.
   // Only the spec files: the change's generated files and migration stay, the pipeline makes new
@@ -385,10 +381,11 @@ async function undoChangeLocked(
     return 1;
   }
   for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
-  if (forward && target.lost)
-    io.out(
-      "The values deleted when this version was applied do not come back: the copy of the database from before it is gone.\n",
-    );
+  const dropped =
+    forward && target.lost
+      ? "The values deleted when this version was applied do not come back: the copy of the database from before it is gone."
+      : "";
+  if (dropped) io.out(`${dropped}\n`);
   if (files["smithable.yml"] === null) {
     io.err(`Cannot undo "${target.subject}": it made the app itself.\n`);
     return 1;
@@ -404,41 +401,109 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost, stay, asks } = recordsAfter(
+  const { effects, lost, stay, asks, keeps, records } = recordsAfter(
     dir,
     target.sha,
     spec,
     { ...now, ...files }[SPEC_FILES.auth],
   );
-  const stays = existsSync(databasePath(dir)) ? saysStay(stay) : undefined;
-  if (flags.check) {
+  const stays = [existsSync(databasePath(dir)) ? saysStay(stay) : "", ...keeps]
+    .filter(Boolean)
+    .join(" ");
+  const take = (io: Io, answer: Partial<OpFlags>) =>
+    runFilesChange(
+      dir,
+      io,
+      {
+        files,
+        effects,
+        lost,
+        asks,
+        records,
+        subject: `Revert "smithable: ${target.subject}"`,
+        body: `This reverts commit ${target.sha}.`,
+        description: `Undid: ${target.subject}`,
+        recorded: { op: "undo", args: { change: target.sha } },
+      },
+      {
+        yes: flags.yes === true,
+        files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
+        ...answer,
+      },
+      run,
+    );
+  // Studio's yes holds for exactly what was shown: the plan, and the records that lose something.
+  let offered = false;
+  let asked = { says: "", asks: false };
+  const shownFirst = (outcome: Outcome | undefined, only?: true): Partial<OpFlags> => ({
+    yes: flags.confirmation !== undefined,
+    ...(outcome ? { outcome } : {}),
+    confirmation: {
+      project: "studio",
+      mediaChoice: false,
+      ...(flags.confirmation === undefined ? {} : { digest: flags.confirmation }),
+      ...(only ? { only } : {}),
+      offer: (confirmation, _, { asks }) => {
+        offered = true;
+        const warning =
+          [dropped, stays, asks && `${asks.charAt(0).toUpperCase()}${asks.slice(1)}`]
+            .filter(Boolean)
+            .join(" ") || (only ? "" : "It takes nothing away now.");
+        flags.onPreview?.({
+          change: target.sha,
+          subject: target.subject,
+          tables: [],
+          unknown: [],
+          reshaped: [],
+          added: 0,
+          changed: 0,
+          confirmation,
+          warning,
+        });
+        asked = { says: warning, asks: asks !== "" };
+      },
+    },
+  });
+  if (flags.check && flags.requirePreview) {
+    // The question itself, by the change that would be made: what refuses it refuses here too.
+    const said: string[] = [];
+    const quiet: Io = { out: () => {}, err: (text) => void said.push(text) };
+    const status = await take(quiet, shownFirst(undefined, true));
+    if (!offered) {
+      io.err(said.join(""));
+      return status || 1;
+    }
     io.out(
-      `Safe to undo "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
+      `${asked.asks ? "Can undo" : "Safe to undo"} "${target.subject}".${asked.says ? ` ${asked.says}` : ""}\n`,
+    );
+    if (asked.says && flags.outcome) flags.outcome.summary = asked.says;
+    return 0;
+  }
+  if (flags.check) {
+    const says = [
+      stays,
+      lost.length
+        ? `It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.`
+        : "",
+      asks.length ? `It asks first: ${asks.map((a) => a.says).join(" Also ")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    io.out(
+      `${lost.length || asks.length ? "Can undo" : "Safe to undo"} "${target.subject}".${says ? ` ${says}` : ""}\n`,
     );
     return 0;
   }
   if (stays) io.out(`${stays}\n`);
-  return runFilesChange(
-    dir,
-    io,
-    {
-      files,
-      effects,
-      lost,
-      asks,
-      subject: `Revert "smithable: ${target.subject}"`,
-      body: `This reverts commit ${target.sha}.`,
-      description: `Undid: ${target.subject}`,
-      recorded: { op: "undo", args: { change: target.sha } },
-    },
-    {
-      yes: flags.yes === true,
-      ...(flags.mcp ? agentAnswer(flags.yes, flags.confirmation) : {}),
-      files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
-      ...(flags.outcome ? { outcome: flags.outcome } : {}),
-    },
-    run,
-  );
+  if (flags.requirePreview && !flags.mcp) {
+    const status = await take(io, shownFirst(flags.outcome));
+    if (offered && flags.outcome) flags.outcome.summary = asked.says;
+    return status;
+  }
+  return take(io, {
+    ...(flags.mcp ? agentAnswer(flags.yes, flags.confirmation) : {}),
+    ...(flags.outcome ? { outcome: flags.outcome } : {}),
+  });
 }
 
 /**
@@ -538,8 +603,8 @@ function recordsAfter(
   sha: string,
   text: string | null | undefined,
   auth: string | null | undefined,
-): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
-  const none = { effects: [], lost: [], stay: [], asks: [] };
+): ReturnType<typeof takenBack> & Omit<ReturnType<typeof heldBeyond>, "effects"> {
+  const none = { effects: [], lost: [], stay: [], asks: [], keeps: [], records: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const today = managedOnDisk(dir);
@@ -551,8 +616,9 @@ function recordsAfter(
   const then = specOf({ spec: text, auth, plugins });
   if (!now || !then) return none;
   const taken = takenBack(dir, sha, now, then);
-  const held = heldBeyond(dir, now, then, taken.effects);
-  return { ...taken, effects: [...taken.effects, ...held.effects], asks: held.asks };
+  // Another migration may stand between, so a published app may run this one whichever it has.
+  const held = heldBeyond(dir, now, then, taken.effects, carriesMigration(dir, sha));
+  return { ...taken, ...held, effects: [...taken.effects, ...held.effects] };
 }
 
 /**

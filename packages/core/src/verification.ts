@@ -495,7 +495,7 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
           ? `${e.model}.${e.field}: ${moved.map(([from, to]) => (to ? `${from} becomes ${to}` : `${from} is emptied`)).join(", ")}.`
           : kept
             ? `${e.model}.${e.field} changes; every record keeps its value.`
-            : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
+            : `${e.model}.${e.field} changes; values that do not fit are cleared or replaced.`,
         undo: kept ? "full" : "data-snapshot",
         model: e.model,
         field: e.field,
