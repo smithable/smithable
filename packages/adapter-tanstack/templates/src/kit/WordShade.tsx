@@ -112,9 +112,17 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
   const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
   const top = head + (height - drawnHeight) * y;
   let shade = 0;
-  // As fine as the file is, for any screen, or thin light lines would be read as grey.
-  const fine = Math.max(1, 1 / scale);
-  if (fine > 4) return FULL;
+  // Read by the file's own pixels and one more on each side: no screen shows a lighter one, however
+  // sharp it is or large the picture. One far larger than its place would take too long.
+  if (scale < 0.25) return FULL;
+  const span = (from: number, to: number, size: number) => {
+    const [first, last] = [Math.floor(from / scale) - 1, Math.ceil(to / scale) + 1];
+    // Past the picture's edge only where the words are.
+    return [
+      from > -0.5 ? Math.max(0, first) : first,
+      to < size * scale + 0.5 ? Math.min(size, last) : last,
+    ] as const;
+  };
   const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     // A filled button has a ground of its own.
@@ -126,20 +134,18 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
     for (const line of (button ?? range).getClientRects()) {
       if (line.width <= 1) continue;
       // Two pixels more on each side, for the letters' own reach; the way up ends with the picture.
-      const up = Math.min(way, Math.max(0, line.top - risen - head - 2));
-      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height + 4 + up)];
-      const [across, down] = [Math.ceil(w * fine), Math.ceil(h * fine)];
-      Object.assign(context.canvas, { width: across, height: down });
-      context.scale(fine, fine);
-      // One shown larger than it is gets its edges smoothed on the screen too.
-      context.imageSmoothingEnabled = scale > 1;
+      const rest = line.top - risen;
+      const up = Math.min(way, Math.max(0, rest - head - 2));
+      const [x0, x1] = span(line.left - 2 - left, line.right + 2 - left, file.naturalWidth);
+      const [y0, y1] = span(rest - 2 - up - top, rest + line.height + 2 - top, file.naturalHeight);
+      const [w, h] = [x1 - x0, y1 - y0];
+      Object.assign(context.canvas, { width: w, height: h });
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
       context.filter = filter;
-      const above = top - (line.top - risen) + 2 + up;
-      context.drawImage(file, left - line.left + 2, above, drawnWidth, drawnHeight);
-      shade = Math.max(shade, shadeFor(context.getImageData(0, 0, across, down).data));
+      context.drawImage(file, -x0, -y0);
+      shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
       if (shade >= FULL - 0.02) return shade;
     }
   }
