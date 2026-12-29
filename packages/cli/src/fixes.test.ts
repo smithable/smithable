@@ -184,16 +184,47 @@ test("a theme counts as the app's own or as one page's own, by the name the ux f
   expect(answer("pages: [\n")).toMatchObject({ answer: "unknown" });
 });
 
-test("frame:site is an app with sign-in and a page in the site's frame", () => {
+/** A story page and a list of sessions, with the pages each case puts in the site's frame and
+ * opens to the public. */
+const quay = ({ framed = ["about"], open = ["about", "sessions"], signIn = true } = {}) => {
+  const dir = tempDir("smithable-fix-quay-");
+  const file = (name: string, text: string) => writeFileSync(join(dir, name), text);
+  file(
+    "smithable.yml",
+    "smithable: 0.1\napp: { name: Quay }\nmodels:\n  Session: { fields: { startsAt: datetime } }\npages:\n  about: { sections: { story: { text: } } }\n  sessions: { crud: Session }\nnavigation:\n  main: [sessions]\n",
+  );
+  file(
+    "smithable.auth.yml",
+    signIn
+      ? `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\npublic: { pages: [${open}], read: [Session] }\n`
+      : "smithableAuth: 0.1\nsignIn: none\n",
+  );
+  const pages = framed.map((page) => `  ${page}: { frame: site }\n`).join("");
+  file("smithable.ux.yml", `smithableUx: 0.1\n${pages && `pages:\n${pages}`}`);
+  return dir;
+};
+
+test("frame:site is a page in the site's frame beside a workspace page a guest may open", () => {
   const sited = fix({ features: ["frame:site"] });
-  const answer = (frame: string) => affects(themed(`pages:\n  home: { ${frame} }\n`), sited);
-  expect(answer("frame: site")).toEqual({
+  expect(affects(quay(), sited)).toEqual({
     answer: "yes",
-    reason: "The app has sign-in and a page in the site's frame.",
+    reason:
+      "The app has sign-in, a page in the site's frame and a workspace page a guest may open.",
   });
-  expect(answer("frame: app")).toMatchObject({ answer: "no" });
+  // No page is in the site's frame.
+  expect(affects(quay({ framed: [] }), sited)).toMatchObject({ answer: "no" });
   // Without sign-in there is no one to tell apart.
-  expect(affects(project("product"), sited)).toMatchObject({ answer: "no" });
+  expect(affects(quay({ signIn: false }), sited)).toMatchObject({ answer: "no" });
+});
+
+test("frame:site is not an app with only pages in the site's frame", () => {
+  const dir = quay({ framed: ["about", "sessions"] });
+  expect(affects(dir, fix({ features: ["frame:site"] }))).toMatchObject({ answer: "no" });
+});
+
+test("frame:site is not an app whose workspace pages are all private", () => {
+  const dir = quay({ open: ["about"] });
+  expect(affects(dir, fix({ features: ["frame:site"] }))).toMatchObject({ answer: "no" });
 });
 
 test("the fix ai-badge-one-mark reaches a project where one page only has arcade", async () => {

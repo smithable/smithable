@@ -22,7 +22,7 @@ affects:                       # any one holding makes an app affected
 migration: none                # none, additive (new tables, or columns nullable or with a default), destructive
 ```
 
-`frame:site` holds when the app has sign-in and a page with `frame: site` in the ux file.
+`frame:site` holds when the app has sign-in, a page with `frame: site` in the ux file, and a workspace page that a guest may open. A landing page, onboarding or public blog keeps its own frame and counts as neither.
 
 `theme:<preset>` holds when the app's theme is that preset, or when a page's own theme is (`pages.<name>.theme` in the ux file). A page theme that names no preset keeps the app's.
 

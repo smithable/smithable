@@ -4,6 +4,7 @@
 // logs or custom code. `smithable affected <id> --json` and `smithable fixes --json`.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { siteFrameMeetsGuest } from "@smithable/adapter-tanstack";
 import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
@@ -190,7 +191,7 @@ const FEATURE_WORDS = (feature: string) => {
               : kind === "list"
                 ? "a list that is locked by a condition"
                 : kind === "frame"
-                  ? "sign-in and a page in the site's frame"
+                  ? "sign-in, a page in the site's frame and a workspace page a guest may open"
                   : `the ${value} theme`;
 };
 
@@ -198,9 +199,10 @@ const FEATURE_WORDS = (feature: string) => {
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
  * section:<name> (non-empty), action:touches (a custom action whose contract names what it
- * touches), list:locked (a list with a condition in `locked`), frame:site (sign-in, and a page the ux
- * file gives `frame: site`), theme:<preset> (the app's theme, or a page's own; a page theme
- * that names no preset keeps the app's). One that needs two things together is written here as
+ * touches), list:locked (a list with a condition in `locked`), frame:site (sign-in, a page the ux
+ * file gives `frame: site`, and a workspace page a guest may open: the generator's own test),
+ * theme:<preset> (the app's theme, or a page's own; a page theme that names no preset keeps the
+ * app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
  */
 function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
@@ -241,8 +243,7 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         : plugin !== undefined;
   }
   if (kind === "list") return closedLists(ir).length > 0;
-  if (kind === "frame")
-    return auth.signIn !== "none" && Object.values(ux?.pages ?? {}).some((p) => p.frame === value);
+  if (kind === "frame") return ux !== undefined && siteFrameMeetsGuest(ir, ux, auth);
   if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
     return (

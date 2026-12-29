@@ -6,8 +6,40 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
+
+// The kit's site frame is drawn with stand-ins for React and the parts around it.
+vi.mock("react", () => ({
+  createContext: (value: unknown) => ({ value }),
+  useState: (initial?: unknown) => [initial, () => {}],
+  useRef: (current: unknown) => ({ current }),
+  useId: () => "id",
+  useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+  useEffect: () => {},
+}));
+const element = vi.hoisted(() => (type: unknown, props: Record<string, unknown>) => ({
+  type,
+  props,
+}));
+vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
+vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("@tanstack/react-router", () => ({ Link: "a", useRouter: () => ({ invalidate() {} }) }));
+vi.mock("lucide-react", () =>
+  Object.fromEntries(
+    "ArrowLeft Check ChevronDown Clock Mail MapPin Menu Phone X".split(" ").map((n) => [n, "svg"]),
+  ),
+);
+vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
+vi.mock("#/components/ui/button", () => ({ buttonVariants: () => "" }));
+vi.mock("#/components/ui/card", () => ({ Card: "section" }));
+vi.mock("#/lib/utils", () => ({ cn: () => "" }));
+vi.mock("../templates/src/kit/AppearancePicker.tsx", () => ({ AppearancePicker: "button" }));
+vi.mock("../templates/src/kit/drawn-path.ts", () => ({ useDrawnPath: () => "/about" }));
+vi.mock("../templates/src/kit/ModelTable.tsx", () => ({
+  ModelTable: "table",
+  PicturePlaceholder: "span",
+}));
 
 /** The link in the header of a page in the site's frame, as the generated root works it out for a
  * viewer who may open every page of the workspace. */
@@ -22,6 +54,24 @@ function siteHeader(root = "") {
       () => true,
       words,
     );
+}
+
+/** The kit's site frame, drawn with these props. */
+async function siteFrame(props: Record<string, unknown>) {
+  const path: string = "../templates/src/kit/Landing.tsx";
+  const { LandingLayout } = (await import(path)) as {
+    LandingLayout: (props: Record<string, unknown>) => unknown;
+  };
+  return LandingLayout({ children: null, ...props });
+}
+
+/** Every link in what was drawn: the header's, and any the footer has. */
+function links(node: unknown): { to: unknown; label: unknown }[] {
+  if (Array.isArray(node)) return node.flatMap(links);
+  if (!node || typeof node !== "object") return [];
+  const { type, props } = node as { type: unknown; props: Record<string, unknown> };
+  const own = type === "a" && props.to ? [{ to: props.to, label: props.children }] : [];
+  return [...own, ...links(props.children)];
 }
 
 // Pages as a list of sections (docs/design/page-sections.md): a page of sections alone is laid
@@ -350,7 +400,7 @@ siteNavigation:
 
 // The frame leaves out a link to signing in when the look file says so (Landing.tsx), so a guest
 // sees neither Sign in nor Workspace only while signing in is the one way they are offered (T3902).
-test("with Sign in hidden from visitors, a guest's header offers no other way in", () => {
+test("with Sign in hidden from visitors, a guest's header offers no other way in", async () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: "smithable: 0.1\napp: { name: Quay }\nmodels:\n  Session: { fields: { startsAt: datetime } }\npages:\n  about: { sections: { story: { text: } } }\n  sessions: { crud: Session }\nnavigation:\n  main: [sessions]\n",
@@ -373,7 +423,10 @@ test("with Sign in hidden from visitors, a guest's header offers no other way in
   const file = (path: string) => files.find((f) => f.path === path)?.content;
   expect(file("src/generated/site.ts")).toContain('hidden: ["signIn"]');
   const header = siteHeader(file("src/routes/__root.tsx"));
-  expect(header(null)?.to).toBe("/sign-in");
+  const offered = async (hidden: string[]) =>
+    links(await siteFrame({ appName: "Quay", link: header(null), site: { hidden } }));
+  expect(await offered(["signIn"])).toEqual([]);
+  expect(await offered([])).toContainEqual({ to: "/sign-in", label: "Sign in" });
 });
 
 test("the site's frame says what its top bar leaves out, and nothing when all is shown (T3868)", () => {
