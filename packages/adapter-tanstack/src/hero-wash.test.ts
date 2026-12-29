@@ -191,7 +191,7 @@ test("a brand or paper hero fades both the picture and film below lg", () => {
   for (const layout of ["cover", "photo"]) {
     const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0];
     expect(hero?.split("<img")[0]).toContain("room && ROOM_FOOT");
-    expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{across\}/);
+    expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{!placed && across\}/);
   }
 });
 
