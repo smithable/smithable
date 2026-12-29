@@ -5254,6 +5254,26 @@ async function earlyInputFlow(dir, port) {
       JSON.stringify(holds) !== JSON.stringify([changed.title, changed.notes, null, "small", 0, 3])
     )
       throw new Error(`the changed record holds ${JSON.stringify(now)}`);
+    // Somebody has typed in the longer text and moved on: it is kept, and they stay where they are.
+    held.length = 0;
+    holding = true;
+    await page.goto(`${base}/entries/${row.id}`, { waitUntil: "commit" });
+    await search.waitFor({ timeout: 30_000 * P });
+    await field("notes").fill("Left behind");
+    await field("title").focus();
+    if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
+      throw new Error("the page was ready before the other field was entered");
+    holding = false;
+    for (const route of held) await route.continue();
+    await hydrated(page);
+    if (!(await page.evaluate(() => window.letGo()))) throw new Error("no hand-over was waiting");
+    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
+    const left = [
+      await field("notes").inputValue(),
+      await page.evaluate(() => document.activeElement?.getAttribute("name")),
+    ];
+    if (JSON.stringify(left) !== JSON.stringify(["Left behind", "title"]))
+      throw new Error(`after moving on, the longer text and the focus are ${JSON.stringify(left)}`);
   } finally {
     await browser?.close();
     stop?.();

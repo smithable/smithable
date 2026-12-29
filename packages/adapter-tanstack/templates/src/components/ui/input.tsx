@@ -34,7 +34,8 @@ export function Textarea({ className, ref, ...props }: React.ComponentProps<"tex
   React.useLayoutEffect(() => {
     if (!own.current || typed === undefined || own.current.value === typed.value) return;
     own.current.value = typed.value;
-    own.current.setSelectionRange(...typed.place);
+    // Only while the person is still in the field: in some browsers this takes the focus back.
+    if (own.current === document.activeElement) own.current.setSelectionRange(...typed.place);
   }, [typed]);
   return (
     <textarea ref={own} className={cn(fieldClassName, "min-h-24 py-2", className)} {...props} />
