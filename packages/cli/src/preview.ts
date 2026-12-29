@@ -48,11 +48,18 @@ export function doorSecret(env: NodeJS.ProcessEnv): string | undefined {
 export async function preview(
   dir: string,
   io: Io,
-  options: { live: boolean; fast: boolean; everything?: boolean; minutes: number; port: number },
+  options: {
+    live: boolean;
+    fast: boolean;
+    everything?: boolean;
+    minutes: number;
+    port: number;
+    yes?: boolean;
+  },
 ): Promise<number> {
   // What a closed terminal or a crash left running has the database, and may have the port.
   await endLeftovers(dir, io.err);
-  const code = await prepareDevApp(dir, io);
+  const code = await prepareDevApp(dir, io, { yes: options.yes === true });
   if (code !== 0) return code;
   const base = `http://localhost:${options.port}`;
   const secret = doorSecret(process.env);

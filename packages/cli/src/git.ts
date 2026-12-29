@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { Io } from "./io.js";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -221,6 +222,13 @@ export function ensureRepository(dir: string): string | undefined {
     if (!step.ok) return unusable(step.out);
   }
   return undefined;
+}
+
+/** `ensureRepository`, saying why it could not: false means stop, with nothing written. */
+export function historyReady(dir: string, io: Io): boolean {
+  const why = ensureRepository(dir);
+  if (why) io.err(why);
+  return !why;
 }
 
 export const ROUTE_TREE = "src/routeTree.gen.ts";
