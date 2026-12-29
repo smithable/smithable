@@ -508,6 +508,44 @@ try {
     }
   };
 
+  // A click in select mode that a reload of the preview cannot lose.
+  const pick = async (target, position, timeout) => {
+    const select = page.getByRole("button", { name: "Select", exact: true });
+    if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
+    await preview.locator("html[data-sm-selecting]").waitFor({ state: "attached", timeout });
+    // After a change the preview reloads, and a click on the outgoing page selects nothing
+    // (T1767): the clicked page is marked, and only a new page gets a second click.
+    await preview.locator("html").evaluate((html) => html.setAttribute("data-sm-clicked", ""));
+    await target.click({ position, timeout });
+    // The selection mark sits on the target, on a box around it, or on a part inside it (a
+    // menu link's item).
+    const picked = () =>
+      target
+        .evaluate(
+          (el) => !!(el.closest("[data-sm-selected]") ?? el.querySelector("[data-sm-selected]")),
+          undefined,
+          { timeout: 2000 },
+        )
+        .catch(() => false);
+    const fresh = preview.locator("html[data-sm-selecting]:not([data-sm-clicked])");
+    const until = async (ms, orReloaded) => {
+      for (const end = Date.now() + ms; Date.now() < end; ) {
+        if (await picked()) return "picked";
+        if (orReloaded && (await fresh.count())) return "reloaded";
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return "nothing";
+    };
+    if ((await until(5000, false)) === "picked") return;
+    const next = await until(60000 * P, true);
+    if (next === "nothing")
+      throw new Error("a click selected nothing, and the preview did not reload");
+    if (next === "picked" || (await picked())) return;
+    await target.click({ position, timeout });
+    if ((await until(60000 * P, false)) !== "picked")
+      throw new Error("a click on the reloaded preview selected nothing either");
+  };
+
   console.log("No code");
   await step(
     "Studio docks Smith by default and preserves his thread, hint timing and the settings toggle",
@@ -2217,13 +2255,8 @@ try {
           if (tries === 3) throw error;
         }
       }
-      await page.getByRole("button", { name: "Select", exact: true }).click();
-      await preview
-        .locator("html[data-sm-selecting]")
-        .waitFor({ state: "attached", timeout: 60000 * P });
-      await preview
-        .locator('[data-sm-concept="field:Customer.email"]')
-        .click({ timeout: 60000 * P });
+      // The undos of the step before may still reload the preview under the click.
+      await pick(preview.locator('[data-sm-concept="field:Customer.email"]'), undefined, 60000 * P);
       // Behavior opens at the field picked.
       const email = page
         .getByRole("region", { name: "What the app does" })
@@ -3766,43 +3799,6 @@ try {
       for (let i = 0; i < 60 * P && !framed(); i++) await new Promise((r) => setTimeout(r, 1000));
       if (!framed()) throw new Error("the ux file has no frame for the customers");
       await openPreview("/home");
-      const pick = async (target, position) => {
-        const select = page.getByRole("button", { name: "Select", exact: true });
-        if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
-        await preview.locator("html[data-sm-selecting]").waitFor({ state: "attached" });
-        // After a change the preview reloads, and a click on the outgoing page selects nothing
-        // (T1767): the clicked page is marked, and only a new page gets a second click.
-        await preview.locator("html").evaluate((html) => html.setAttribute("data-sm-clicked", ""));
-        await target.click({ position });
-        // The selection mark sits on the target, on a box around it, or on a part inside it (a
-        // menu link's item).
-        const picked = () =>
-          target
-            .evaluate(
-              (el) =>
-                !!(el.closest("[data-sm-selected]") ?? el.querySelector("[data-sm-selected]")),
-              undefined,
-              { timeout: 2000 },
-            )
-            .catch(() => false);
-        const fresh = preview.locator("html[data-sm-selecting]:not([data-sm-clicked])");
-        const until = async (ms, orReloaded) => {
-          for (const end = Date.now() + ms; Date.now() < end; ) {
-            if (await picked()) return "picked";
-            if (orReloaded && (await fresh.count())) return "reloaded";
-            await new Promise((r) => setTimeout(r, 250));
-          }
-          return "nothing";
-        };
-        if ((await until(5000, false)) === "picked") return;
-        const next = await until(60000 * P, true);
-        if (next === "nothing")
-          throw new Error("a click selected nothing, and the preview did not reload");
-        if (next === "picked" || (await picked())) return;
-        await target.click({ position });
-        if ((await until(60000 * P, false)) !== "picked")
-          throw new Error("a click on the reloaded preview selected nothing either");
-      };
       const topBar = preview.locator('header[data-sm-concept="navigation:landing.home"]');
       const originalPosition = await topBar.getAttribute("data-position");
       const positions =

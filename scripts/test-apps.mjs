@@ -10684,6 +10684,40 @@ async function addChildFlow(dir, base) {
 }
 
 /**
+ * What may still change colour under axe: a submit button that the page has not made ready yet, and
+ * a CSS transition under way (the button fading in from its disabled colours, T5840). A button its
+ * own form holds disabled (nothing typed yet) stays so, and is not waited for: React's parent of the
+ * <button> was then asked for `disabled`.
+ */
+function stillChanging() {
+  const named = (e) =>
+    `<${e?.localName} data-part=${e?.dataset.part ?? "none"}> "${e?.textContent.trim().slice(0, 40)}"`;
+  const held = (button) => {
+    const fiber = Object.keys(button).find((k) => k.startsWith("__reactFiber"));
+    return Boolean(button[fiber]?.return?.memoizedProps?.disabled);
+  };
+  return [
+    ...[...document.querySelectorAll('button[type="submit"]:disabled')]
+      .filter((button) => button.checkVisibility() && !held(button))
+      .map((button) => `not enabled: ${named(button)}`),
+    ...document
+      .getAnimations()
+      .filter((a) => a instanceof CSSTransition && a.playState === "running")
+      .map((a) => `transition of ${a.transitionProperty} runs: ${named(a.effect?.target)}`),
+  ];
+}
+
+/** Waits up to 5 seconds for the page's colours to be its own; what still changes after that. */
+async function settled(page) {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const left = await page.evaluate(stillChanging);
+    if (!left.length || Date.now() > deadline) return left;
+    await page.waitForTimeout(50);
+  }
+}
+
+/**
  * Every page, in light and dark, on desktop and on a phone: no accessibility violations
  * (axe-core, WCAG 2 A and AA, including contrast) and no sideways scrolling.
  */
@@ -10716,6 +10750,7 @@ async function visualChecks(dir, base) {
         await page.setViewportSize({ width, height });
         for (const path of paths) {
           await open(page, `${base}${path}`);
+          const unsettled = await settled(page);
           await page.addScriptTag({ path: axe });
           const violations = await page.evaluate(async () => {
             const result = await window.axe.run(document, {
@@ -10730,6 +10765,10 @@ async function visualChecks(dir, base) {
             () => document.documentElement.scrollWidth - window.innerWidth,
           );
           const where = `${path} (${colorScheme}, ${width} px)`;
+          if (unsettled.length)
+            problems.push(
+              `${where}: still changing after 5 s: ${unsettled.slice(0, 3).join("; ")}`,
+            );
           for (const v of violations) problems.push(`${where}: ${v}`);
           if (overflow > 1) problems.push(`${where}: scrolls sideways by ${overflow} px`);
         }
