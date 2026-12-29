@@ -310,8 +310,10 @@ function insertImportHere(
 }
 
 /**
- * Whom imported records belong to: the user given (by id or email: hosted, the service names who
- * is importing), else the first admin who has signed in, else no one.
+ * Whom imported records belong to: the user given (by id or email), else the first admin who has
+ * signed in, else no one. The hosted service names nobody: it makes the project's owner, the only
+ * one who can open its Studio, the app's admin, and a name given is refused until that user has
+ * signed in to the app.
  */
 function importOwnerHere(
   dir: string,
