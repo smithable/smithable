@@ -172,26 +172,22 @@ applied by its id, never sent back by the page. When another change has landed s
 refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
 app changed since this plan was made; this is what it will do now." The person confirms the
 refreshed plan with one click. A change from a form that loses something is agreed to by a digest
-of what was shown. What a proposal takes away is worked out again at Apply in any case (records
-change without a commit), step by step, so that a loss a later step hides counts too: by which
-records lose which values, who holds a role that goes, and what is in a trash that goes. When a
-record or a person would lose something that was not shown, the confirmation is asked again, in
-the terminal too; other records do not matter. Every count, name and comparison of one look is read
-from one copy of the database, made for it and removed after it (about 0.6 s for 100 MB), and a
-count that fails shows nothing instead of too little. The whole proposal is looked at just before
-its first step. That step looks once more when it holds the project, and what it finds there is what
-its migration compares in the transaction that migrates: when it would take something else, nothing
-is applied and Studio asks again. A question asked again has a name of its own, and only an Apply
-that carries it answers it. When what is taken away cannot be worked out, nothing is applied. A
-proposal that stops once a step is in ends, and its answer says that a part of it is in.
+of what was shown. Records change without a commit, so a proposal that takes something away is held
+to them as well, whether it has one step or several: when it is shown, the host reads one short text
+of every record of the app and of who has which role, at one moment and before it counts anything,
+and reads it again at Apply, just before the first step. When the two differ, the consequences are
+worked out anew and the confirmation is asked again, in the terminal too. A question asked again has
+a name of its own, and only an Apply that carries it answers it. When the records cannot be read,
+nothing is applied. A proposal that takes nothing away reads no records for this.
 
-Two gaps are accepted. The later steps of a proposal are not compared again, because each finds what
-the steps before it left: what is entered between the first step and a later one, some seconds, goes
-with that step though nobody was asked, and undo brings it back. And the app's own database is not
-locked while a change is made: someone given a role that goes, after its migration or where none
-runs, keeps signing in without what it let them do. No record is put back or lost for that. Who has
-a role that the first step takes away is looked at once more right after its commit, and when that
-changed, the change says how many now have a role that is gone, and that it can be undone.
+A proposal of one step says what the same change says in a form. One of several steps says what the
+whole of it does to the app as it is now: how many have a value in what goes or changes, who holds a
+role that goes, and where a published app may not start. What a later step does to the values an
+earlier one leaves is not said, because nothing can count it yet.
+
+Two things are accepted. It asks again also when the record that changed is one the proposal does
+not touch. And what is entered between the comparison at Apply and the migration, or between two
+steps, some seconds, goes with the change though nobody was asked; undo brings it back.
 This is A 232.
 
 ## 5. Where it shows

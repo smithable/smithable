@@ -73,8 +73,8 @@ export interface StudioContext {
         request: string;
         proposal: Proposal;
         base?: string;
-        /** What each step takes away as it was shown: a yes holds for this only (proposal-shown.ts). */
-        takes?: (string | undefined)[];
+        /** The records there were as it was shown: a yes holds for these only (proposal-shown.ts). */
+        held?: string;
         /** Names the question asked again: a yes to the one before it does not answer this one. */
         again?: string;
         /** What it does could not be worked out, so nobody was shown it. */

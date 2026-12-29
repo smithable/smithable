@@ -1,18 +1,21 @@
+import { columnOf } from "@smithable/adapter-tanstack";
 import {
-  applyOperation,
   applyOperations,
-  type Effect,
+  type Consequence,
   type OperationArgs,
-  type ProjectFiles,
+  type SpecIR,
   type Verification,
+  validateAuth,
   verificationBefore,
 } from "@smithable/core";
-import { atOneMoment } from "./database.js";
+import { misfits, saysMisfits } from "./convert-fields.js";
+import { heldRecords } from "./database.js";
 import { projectFiles } from "./op.js";
+import { choicesJoined, namesIn, requiredElsewhere, rolesGone, rolesTaken } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { specOf } from "./spec-of.js";
-import { takenAway } from "./taken-away.js";
+import { trashImpact } from "./trash-off.js";
 import { countConsequences, customUsers, environment, type Where } from "./verify.js";
 
 /** What a proposal does to the project as it is now, before its yes (change-verified.md §4). */
@@ -21,27 +24,25 @@ export interface ProposalShown {
   base: string;
   verification?: Verification;
   /**
-   * What each step takes away, by its name (taken-away.ts). Records change with no commit, so a
-   * yes holds only for these (§4.1).
+   * Of a proposal that takes something away: the records and roles there are, as one short text.
+   * Records change with no commit, so a yes holds only for these (§4.1).
    */
-  takes?: (string | undefined)[];
+  held?: string;
   /** It could not be worked out: no yes counts. */
   failed?: true;
 }
 
+const AUTH = "smithable.auth.yml";
+
+/** Every record of the app, and who has which role: no sessions and no logs. */
+const everything = (ir: SpecIR) => [
+  ...ir.models.map((m) => `SELECT * FROM "${columnOf(m.name, "id").table}" ORDER BY "id"`),
+  'SELECT "id", "role" FROM "user" ORDER BY "id"',
+];
+
 /** Throws when it cannot be worked out. */
 export function proposalShown(
   dir: string,
-  steps: { op: string; args: OperationArgs }[],
-  where?: Where,
-): ProposalShown {
-  return atOneMoment(dir, (records, had) => workedOut(dir, records, had, steps, where));
-}
-
-function workedOut(
-  dir: string,
-  records: string,
-  had: boolean,
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
@@ -57,32 +58,45 @@ function workedOut(
     depth: "change",
     ...(custom ? { custom } : {}),
   });
-  const first = specOf(files);
-  if (result.ok && first)
-    countConsequences(records, first, result.effects, verification.consequences, had);
-  // Step by step, as they are applied: what one clears, a later one may hide.
-  const takes: ProposalShown["takes"] = [];
-  let current: ProjectFiles = files;
-  const earlier: Effect[] = [];
-  for (const { op, args } of result.ok ? steps : []) {
-    const step = applyOperation(current, op, args);
-    const before = specOf(current);
-    const after = step.ok && specOf({ ...step.files, plugins });
-    // The whole of it was accepted, so this is no refusal.
-    if (!step.ok || !before || !after) throw new Error(`the step ${op} could not be followed`);
-    const away = takenAway(dir, records, current, step, before, after, earlier);
-    for (const c of away.says)
-      if (!verification.consequences.some(({ says }) => says === c.says))
-        verification.consequences.push(c);
-    takes.push(away.takes);
-    earlier.push(...step.effects);
-    current = { ...step.files, plugins };
+  const before = specOf(files);
+  const after = result.ok && specOf({ ...result.files, plugins });
+  if (!result.ok || !before || !after) return { base, verification };
+  const { consequences } = verification;
+  const { effects } = result;
+  const auth = (text: string | undefined, ir: SpecIR) =>
+    text ? validateAuth({ path: AUTH, text }, ir).auth : undefined;
+  const [was, now] =
+    result.files.auth === files.auth
+      ? []
+      : [auth(files.auth, before), auth(result.files.auth, after)];
+  const takes =
+    result.destructive ||
+    consequences.some((c) => c.undo !== "full") ||
+    rolesGone(was, now).length > 0;
+  // Before the counts: what comes in between makes Apply ask once more, and never too little.
+  const held = takes ? heldRecords(dir, everything(before)) : undefined;
+  countConsequences(dir, before, effects, consequences);
+  const say = (about: Consequence["about"], undo: Consequence["undo"], all: string[]) => {
+    for (const s of all)
+      consequences.push({ about, says: `${s.charAt(0).toUpperCase()}${s.slice(1)}`, undo });
+  };
+  say("access", "full", rolesTaken(dir, was, now));
+  // What a form says of its one change. Of several, a later one finds what those before it left,
+  // which nothing here can count.
+  if (steps.length === 1) {
+    const trash = trashImpact(dir, before, effects);
+    say("records", "data-snapshot", [
+      ...misfits(dir, before, after, namesIn(effects))
+        .filter((m) => m.lost > 0)
+        .map(saysMisfits),
+      ...choicesJoined(dir, before, effects, []).map((says) => says()),
+      ...(trash ? [trash] : []),
+    ]);
   }
-  return { base, verification, takes };
+  say("records", "full", requiredElsewhere(before, after, effects));
+  return { base, verification, ...(held === undefined ? {} : { held }) };
 }
 
-/** Whether a yes to what was shown is none to what the steps take away now. */
-export const takesOther = (
-  shown: ProposalShown["takes"] = [],
-  now: ProposalShown["takes"] = [],
-): boolean => now.some((takes, i) => takes !== undefined && takes !== shown[i]);
+/** Whether a yes to what was shown is none to what is there now. */
+export const heldOther = (shown: string | undefined, now: ProposalShown): boolean =>
+  now.held !== undefined && now.held !== shown;

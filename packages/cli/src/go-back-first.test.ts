@@ -13,7 +13,7 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { GoBack, Outcome } from "./op-flags.js";
-import { beginOp, cutOffQuestion, goBack, recoverOrAsk, stillCutOff } from "./op-recovery.js";
+import { beginOp, goBack, stillCutOff } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { restore } from "./restore.js";
@@ -331,19 +331,6 @@ test("a yes typed to one count is none to another", async () => {
     if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
     else Reflect.deleteProperty(process.stdin, "isTTY");
   }
-});
-
-test("a yes to one go-back question is compared where it goes back, and answers no other", () => {
-  cutOff();
-  const shown = cutOffQuestion(dir)?.digest ?? "";
-  sql("INSERT INTO customers (name) VALUES ('Cy')");
-  const go = (cutOff: string) => recoverOrAsk(dir, captureIo(), { yes: true, cutOff });
-  expect(go(shown)).toBe("stop");
-  // A step of a proposal, whose yes was to the change alone.
-  expect(go("")).toBe("stop");
-  expect(names()).toEqual(["Ada", "Bo", "Cy"]);
-  expect(go(cutOffQuestion(dir)?.digest ?? "")).toBe("go");
-  expect(names()).toEqual(["Ada"]);
 });
 
 test("a picture and samples made again in Studio ask first", async () => {

@@ -480,18 +480,12 @@ export function recoverOrAsk(
   io: Io,
   flags: Partial<Pick<OpFlags, "yes" | "mcp" | "setup" | "cutOffApart" | "outcome">> & {
     plan?: string;
-    /** The question a person said yes to; any other is none of theirs. */
-    cutOff?: string;
   },
 ): "go" | "stop" | "answered" {
   const asked = flags.setup ? undefined : cutOffQuestion(dir);
   if (asked) {
     const { digest, question } = asked;
-    const agreed =
-      !flags.cutOffApart &&
-      flags.yes &&
-      (!flags.mcp || flags.plan === digest) &&
-      (flags.cutOff ?? digest) === digest;
+    const agreed = !flags.cutOffApart && flags.yes && (!flags.mcp || flags.plan === digest);
     if (!agreed) {
       if (flags.outcome) flags.outcome.cutOff = asked;
       io.err(

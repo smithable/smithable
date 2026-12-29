@@ -3,9 +3,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural, trashQuery } from "@smithable/adapter-tanstack";
-import { type Effect, looseReferrers, type SpecIR, storageOf, trashGroup } from "@smithable/core";
-import { countFailed, countTrash, countValues, databasePath } from "./database.js";
-import { heldColumns } from "./held-records.js";
+import { type Effect, looseReferrers, type SpecIR, trashGroup } from "@smithable/core";
+import { countTrash, countValues } from "./database.js";
 
 /** The schema's snapshot as the newest migration left it. */
 function newestSnapshot(dir: string): string | undefined {
@@ -33,21 +32,15 @@ const some = (n: number, model: string) =>
   `${n} ${n === 1 ? model.toLowerCase() : plural(model).toLowerCase()}`;
 
 /** How many records of each kind go for good, and how many cannot; none without a database. */
-function counted(dir: string, ir: SpecIR, models: string[], records?: string) {
+function counted(dir: string, ir: SpecIR, models: string[]) {
   const snapshot = newestSnapshot(dir);
   const tableOf = (model: string) => columnOf(model, "id").table;
-  const rows = snapshot
-    ? countTrash(records ?? dir, trashQuery(snapshot, models.map(tableOf)))
-    : undefined;
-  if (records && snapshot && !rows && existsSync(databasePath(dir)))
-    throw new Error("what is in the trash could not be counted");
+  const rows = snapshot ? countTrash(dir, trashQuery(snapshot, models.map(tableOf))) : undefined;
   // Without a migration to read, each kind's own trash is counted alone.
   const alone = () =>
     models.map((m) => {
-      const n = countValues(records ?? dir, tableOf(m), "deleted_at");
-      if (!n && records && existsSync(databasePath(dir)))
-        countFailed(records, tableOf(m), "deleted_at");
-      return { t: tableOf(m), held: 0, n: n?.filled ?? 0 };
+      const n = countValues(dir, tableOf(m), "deleted_at")?.filled ?? 0;
+      return { t: tableOf(m), held: 0, n };
     });
   return (rows ?? alone()).flatMap(({ t, held, n }) => {
     const model = ir.models.find((m) => tableOf(m.name) === t);
@@ -56,9 +49,9 @@ function counted(dir: string, ir: SpecIR, models: string[], records?: string) {
 }
 
 /** How many records of each kind go for good with a trash, those of other kinds that go along too. */
-export const trashGoes = (dir: string, before: SpecIR, effects: Effect[], records?: string) => {
+export const trashGoes = (dir: string, before: SpecIR, effects: Effect[]) => {
   const models = losing(effects);
-  return models.length ? counted(dir, before, models, records).filter((c) => !c.held) : [];
+  return models.length ? counted(dir, before, models).filter((c) => !c.held) : [];
 };
 
 /** The records that go for good with a trash, as a query for heldDigest. */
@@ -76,47 +69,11 @@ export function trashRecords(dir: string, effects: Effect[]): string[] {
       );
 }
 
-/** The values that go for good with a trash, and the links to its records that are emptied. */
-export function trashValues(dir: string, before: SpecIR, effects: Effect[]): string[] {
-  const models = losing(effects);
-  if (!models.length) return [];
-  const snapshot = newestSnapshot(dir);
-  const tableOf = (model: string) => columnOf(model, "id").table;
-  const gone = snapshot ? `${trashQuery(snapshot, models.map(tableOf))} ` : "";
-  const ids = (model: string) =>
-    snapshot
-      ? `SELECT "id" FROM "gone" WHERE "t" = '${tableOf(model)}'`
-      : `SELECT "id" FROM "${tableOf(model)}" WHERE "deleted_at" IS NOT NULL`;
-  const kinds = [
-    ...new Set(models.flatMap((m) => [m, ...trashGroup(before, m).map((e) => e.model)])),
-  ];
-  return kinds.flatMap((kind) => [
-    ...(before.models.find((m) => m.name === kind)?.fields ?? [])
-      .filter((f) => storageOf(f) !== "none")
-      .map((f) => {
-        const { table, column } = columnOf(kind, f.name, storageOf(f) === "reference");
-        return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "id" IN (${ids(kind)}) ORDER BY "id"`;
-      }),
-    ...looseReferrers(before, kind).map(({ model, via }) => {
-      const { table, column } = columnOf(model, via, true);
-      return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "${column}" IN (${ids(kind)}) ORDER BY "id"`;
-    }),
-  ]);
-}
-
-/**
- * The question before a trash goes: how many records, and those of other kinds that go along.
- * `records`: the copy to count in (atOneMoment); it throws where they cannot be counted.
- */
-export function trashImpact(
-  dir: string,
-  before: SpecIR,
-  effects: Effect[],
-  records?: string,
-): string | undefined {
+/** The question before a trash goes: how many records, and those of other kinds that go along. */
+export function trashImpact(dir: string, before: SpecIR, effects: Effect[]): string | undefined {
   const models = losing(effects);
   if (!models.length) return undefined;
-  const gone = trashGoes(dir, before, effects, records);
+  const gone = trashGoes(dir, before, effects);
   const own = models.map((m) => some(gone.find((c) => c.model === m)?.n ?? 0, m));
   const along = gone.filter((c) => !models.includes(c.model)).map((c) => some(c.n, c.model));
   return `this removes the ${own.join(" and ")} in the trash for good${along.length ? `, with the ${along.join(" and ")} in the trash that cannot be without them` : ""}. A published app does the same when it is updated, and keeps a record in its trash that another one there requires.`;

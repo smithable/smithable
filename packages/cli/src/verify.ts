@@ -33,7 +33,7 @@ import {
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
 import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
-import { countFailed, countValues, databasePath } from "./database.js";
+import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
@@ -290,8 +290,6 @@ export function countConsequences(
   ir: SpecIR,
   effects: Effect[],
   consequences: Consequence[],
-  /** Throws where a count fails, but for what the database does not have. */
-  strict = false,
 ): void {
   for (const c of consequences) {
     if (c.about !== "records" || !c.model) continue;
@@ -313,7 +311,6 @@ export function countConsequences(
       stored ? storageOf(stored) === "reference" : false,
     );
     const n = countValues(dir, table, column);
-    if (!n && strict) countFailed(dir, table, column);
     if (!n) continue;
     const noun = plural(c.model).toLowerCase();
     c.says = stored

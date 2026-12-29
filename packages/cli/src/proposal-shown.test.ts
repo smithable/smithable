@@ -1,24 +1,19 @@
 // A yes to Smith's proposal holds for what was shown: records change with no commit, so what the
 // proposal takes away is worked out again at Apply, and asked again when it is something else.
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import type { Proposal } from "@smithable/ai";
-import { applyOperation, type OperationArgs } from "@smithable/core";
+import type { OperationArgs } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { ask } from "./ask.js";
-import { atOneMoment, databasePath, heldRecords, snapshotDatabase } from "./database.js";
-import { generate } from "./generate.js";
+import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
-import { projectFiles } from "./op.js";
-import { beginOp } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { type ProposalShown, proposalShown } from "./proposal-shown.js";
-import { specOf } from "./spec-of.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
-import { takenAway } from "./taken-away.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -29,21 +24,11 @@ vi.mock("./generate.js", async (actual) => ({
     return 0;
   }),
 }));
-/** What a person does in the running app before the answer to "Apply it?", as a step is made and as it is committed. */
+/** What a person does in the running app before the answer to "Apply it?", and as a step is made. */
 const meanwhile = vi.hoisted(() => ({
   run: () => {},
   generating: () => {},
-  committed: () => {},
 }));
-vi.mock("./verify.js", async (actual) => {
-  const real = await actual<typeof import("./verify.js")>();
-  // The first thing a change does once it is committed.
-  const countsSaidAfter: typeof real.countsSaidAfter = (consequences) => {
-    meanwhile.committed();
-    real.countsSaidAfter(consequences);
-  };
-  return { ...real, countsSaidAfter };
-});
 vi.mock("node:readline/promises", () => ({
   createInterface: () => ({
     question: async () => {
@@ -56,7 +41,6 @@ vi.mock("node:readline/promises", () => ({
 afterEach(() => {
   meanwhile.run = () => {};
   meanwhile.generating = () => {};
-  meanwhile.committed = () => {};
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -148,7 +132,7 @@ function studio(
         request: "Do it",
         proposal,
         base: shown.base,
-        ...(shown.takes && !unseen ? { takes: shown.takes } : {}),
+        ...(shown.held && !unseen ? { held: shown.held } : {}),
         ...(unseen ? { unseen } : {}),
       },
     },
@@ -157,7 +141,14 @@ function studio(
       const code = await work(io);
       return { ok: code === 0, output: io.stdout + io.stderr };
     },
-    proposalVerification: (steps: Step[]) => works() ?? proposalShown(dir, steps, "studio"),
+    // As studio.ts does it.
+    proposalVerification: (steps: Step[]) => {
+      try {
+        return works() ?? proposalShown(dir, steps, "studio");
+      } catch {
+        return { base: projectRevision(dir), failed: true };
+      }
+    },
   } as unknown as StudioContext;
   const says = (v: ProposalShown["verification"]) => (v?.consequences ?? []).map((c) => c.says);
   let again: unknown;
@@ -177,7 +168,7 @@ function studio(
     again = answer.again;
     return { ...answer, says: says(answer.verification as ProposalShown["verification"]) };
   };
-  return { apply, shown: says(shown.verification) };
+  return { apply, shown: says(shown.verification), held: shown.held };
 }
 
 test("records added since a proposal was shown are asked about before their values go", async () => {
@@ -190,7 +181,7 @@ test("records added since a proposal was shown are asked about before their valu
   expect(again).toMatchObject({
     ok: false,
     stale: true,
-    output: expect.stringContaining("What this takes away changed since this was proposed."),
+    output: expect.stringContaining("Records in the app changed since this was proposed."),
   });
   expect(again.says).toContainEqual(expect.stringContaining("2 of 2 customers have a value."));
   expect(head(dir)).toBe(at);
@@ -208,10 +199,11 @@ test("a proposal is applied at once when the records are as they were shown", as
 
 test("a change that takes nothing away is not asked again for a record more", async () => {
   const dir = project(["1"]);
-  const { apply } = studio(dir, {
+  const { apply, held } = studio(dir, {
     op: "addField",
     args: { model: "Customer", field: "city", type: "string", default: "Turku" },
   });
+  expect(held).toBeUndefined();
   customer(dir, "2");
   expect(await apply()).toMatchObject({ ok: true });
   expect(spec(dir)).toContain("city");
@@ -304,13 +296,6 @@ test("a second press on the first question does not answer the one asked again",
   expect(await apply()).toMatchObject({ ok: true });
 });
 
-test("records that lose nothing are no reason to ask again", async () => {
-  const dir = project(["1"]);
-  const { apply } = studio(dir, REMOVE);
-  customer(dir, "");
-  expect(await apply()).toMatchObject({ ok: true });
-});
-
 test("records entered while a proposal of several steps stands are asked about before its first", async () => {
   const dir = project(["1"]);
   const { apply } = studio(dir, [
@@ -385,60 +370,11 @@ test("a kind renamed and then without its trash goes through both steps", async 
   expect(spec(dir)).not.toContain("trash");
 });
 
-test("what is taken goes to the migration, which compares it once more in its own step", async () => {
-  const dir = project(["1"]);
-  expect(await studio(dir, REMOVE).apply()).toMatchObject({ ok: true });
-  expect(vi.mocked(generate).mock.lastCall?.[2]?.migration?.agreed).toMatchObject({
-    queries: [expect.stringContaining('"phone" IS NOT NULL')],
-    held: expect.any(String),
-  });
-});
-
-test("a step's loss is said and compared also where a later step hides it", async () => {
-  const dir = project(["12", "x"]);
-  const to = (type: string): Step => ({
-    op: "changeField",
-    args: { model: "Customer", field: "phone", type },
-    destructive: true,
-  });
-  const { apply, shown } = studio(dir, [to("int"), to("string")]);
-  expect(shown).toContainEqual(
-    expect.stringContaining("1 of the 2 values in it does not fit and is cleared"),
-  );
-  customer(dir, "y");
-  const again = await apply();
-  expect(again).toMatchObject({ ok: false, stale: true });
-  expect(again.says).toContainEqual(expect.stringContaining("2 of the 3 values in it do not fit"));
-});
-
 test("a role that goes from another person is asked about, though as many hold it", async () => {
   const dir = project([], ["support", "sales"]);
   const { apply } = studio(dir, ONLY_SALES);
   sql(dir, `UPDATE "user" SET role = CASE id WHEN 1 THEN 'sales' ELSE 'support' END`);
   expect(await apply()).toMatchObject({ ok: false, stale: true });
-});
-
-test("a role given to someone while the change is made is told of, and puts no record back", async () => {
-  const dir = project([], ["support", "sales"]);
-  sql(
-    dir,
-    "CREATE TABLE __drizzle_migrations (hash TEXT, created_at INTEGER); INSERT INTO __drizzle_migrations VALUES ('a', 1)",
-  );
-  const { apply } = studio(dir, ONLY_SALES);
-  meanwhile.generating = () => {
-    meanwhile.generating = () => {};
-    // It has migrated the database, and the app is used meanwhile.
-    sql(dir, "INSERT INTO __drizzle_migrations VALUES ('b', 2)");
-    customer(dir, "1");
-    person(dir, "support");
-  };
-  expect(await apply()).toMatchObject({
-    ok: true,
-    recovered: expect.stringMatching(/2 people have the role support, which is gone.*undo/),
-  });
-  const db = new DatabaseSync(databasePath(dir));
-  expect(db.prepare(`SELECT phone FROM "${table}"`).all()).toEqual([{ phone: "1" }]);
-  db.close();
 });
 
 test("a value edited in a record that is in the trash is asked about before the trash goes", async () => {
@@ -480,39 +416,6 @@ test("a step after a rename says and compares what it takes under the name the d
   };
   expect(await apply()).toMatchObject({ ok: true });
   expect(spec(dir)).not.toContain("mobile");
-});
-
-test("a record that only gets the default is no reason to ask again", async () => {
-  const dir = project(["12", "x"]);
-  const { apply } = studio(dir, {
-    op: "changeField",
-    args: { model: "Customer", field: "phone", type: "int! = 0" },
-    destructive: true,
-  });
-  sql(dir, `INSERT INTO "${table}" (name) VALUES ('Bo')`);
-  expect(await apply()).toMatchObject({ ok: true });
-});
-
-test("a step that is in is not offered again, also when it says that something failed", async () => {
-  const dir = project(["1"]);
-  const { apply } = studio(dir, [
-    { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
-    REMOVE,
-  ]);
-  // After the first step's commit, before its answer.
-  meanwhile.committed = () => {
-    throw new Error("no room");
-  };
-  expect(await apply()).toMatchObject({
-    ok: false,
-    output: expect.stringContaining("The first 1 operation(s) were applied"),
-  });
-  expect(spec(dir)).toContain("city");
-  expect(spec(dir)).toContain("phone");
-  expect(await apply()).toMatchObject({
-    ok: false,
-    output: expect.stringContaining("no longer the latest"),
-  });
 });
 
 /** Customer.x as each storage there is, or another kind's; and gone, or its whole kind. */
@@ -590,20 +493,6 @@ test("a value edited in a kind that goes whole is asked about, though its record
   expect(spec(dir)).toContain("Customer");
 });
 
-test("someone given a role as the change that takes it is committed is told of", async () => {
-  const dir = project([], ["sales"]);
-  const { apply } = studio(dir, ONLY_SALES);
-  meanwhile.committed = () => person(dir, "support");
-  expect(await apply()).toMatchObject({
-    ok: true,
-    recovered: expect.stringMatching(/1 person has the role support, which is gone.*undo/),
-  });
-  // As it is each time else.
-  const quiet = await studio(project([], ["support"]), ONLY_SALES).apply();
-  expect(quiet).toMatchObject({ ok: true });
-  expect(quiet).not.toHaveProperty("recovered");
-});
-
 test("a proposal whose effect could not be worked out at first is shown before it is applied", async () => {
   const dir = project([]);
   const args = { model: "Customer", field: "city", type: "string!" };
@@ -614,47 +503,54 @@ test("a proposal whose effect could not be worked out at first is shown before i
   expect(await apply()).toMatchObject({ ok: true });
 });
 
-test("an app that makes its database during a look is not read halfway", () => {
-  const dir = project([]);
-  const saved = readFileSync(databasePath(dir));
-  rmSync(databasePath(dir));
-  const counted = atOneMoment(dir, (records, had) => {
-    writeFileSync(databasePath(dir), saved);
-    customer(dir, "1");
-    return { had, held: heldRecords(records, [`SELECT "phone" FROM "${table}"`]) };
-  });
-  expect(counted).toEqual({ had: false, held: heldRecords(dir, []) });
-});
-
-test("what is shown is read from a copy that is gone afterwards, and nothing is shown without one", () => {
+test("records that cannot be read: nothing is applied, and the proposal stays", async () => {
   const dir = project(["1"]);
-  proposalShown(dir, [REMOVE]);
-  const copies = join(dir, "data", ".smithable", "trials");
-  expect(readdirSync(copies)).toEqual([]);
-  rmSync(copies, { recursive: true });
-  writeFileSync(copies, "");
+  const { apply } = studio(dir, REMOVE);
+  const saved = readFileSync(databasePath(dir));
+  writeFileSync(databasePath(dir), "no database at all, but long enough to be looked at");
   expect(() => proposalShown(dir, [REMOVE])).toThrow();
+  const at = head(dir);
+  expect(await apply()).toMatchObject({ ok: false, retry: true });
+  expect(head(dir)).toBe(at);
+  writeFileSync(databasePath(dir), saved);
+  expect(await apply()).toMatchObject({ ok: true });
 });
 
-test("a value that comes during a look is not in it, and is found by what the look hands on", () => {
-  const dir = project([]);
-  sql(dir, `INSERT INTO "${table}" (name) VALUES ('Bo')`);
-  const files = projectFiles(dir, []);
-  const step = applyOperation(files, REMOVE.op, REMOVE.args);
-  const before = specOf(files);
-  const after = step.ok && specOf(step.files);
-  if (!step.ok || !before || !after) throw new Error("the step was refused");
-  const away = atOneMoment(dir, (records) => {
-    // There while it looks, gone at the end of it, and back before the migration.
-    sql(dir, `UPDATE "${table}" SET phone = '1'`);
-    const found = takenAway(dir, records, files, step, before, after);
-    sql(dir, `UPDATE "${table}" SET phone = NULL`);
-    return found;
+test("a choice given another name and then cleared: nothing untrue is said, and its records are compared", async () => {
+  const dir = project(["a", "c"]);
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    spec(dir).replace("phone: string", "phone: { type: a | b | c | d, default: none }"),
+  );
+  git(dir, ["commit", "-qam", "Choices"]);
+  const to = (type: string, renames: string[]): Step => ({
+    op: "changeField",
+    args: { model: "Customer", field: "phone", type, renames },
+    destructive: true,
   });
-  expect(away.takes).toBeUndefined();
-  expect(heldRecords(dir, away.queries)).toBe(away.held);
-  sql(dir, `UPDATE "${table}" SET phone = '1'`);
-  expect(heldRecords(dir, away.queries)).not.toBe(away.held);
+  const steps = [to("b | c | d", ["a=b"]), to("c | d", ["b="])];
+  const { apply, shown, held } = studio(dir, steps);
+  expect(held).toBeDefined();
+  expect(shown.join(" ")).not.toMatch(/no records? holds?/);
+  sql(dir, `UPDATE "${table}" SET phone = 'a'`);
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+});
+
+test("a field added and converted while another is removed can be applied", async () => {
+  const dir = project(["1"]);
+  const text = spec(dir).replace("      phone: string\n", "      city: int\n");
+  const { apply } = studio(dir, [
+    { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
+    { op: "editSpec", args: { text }, destructive: true },
+  ]);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    sql(dir, `ALTER TABLE "${table}" ADD COLUMN city TEXT`);
+  };
+  const answer = await apply();
+  expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+  expect(spec(dir)).toContain("city: int");
+  expect(spec(dir)).not.toContain("phone");
 });
 
 /** `smithable ask` in a terminal, with a model that proposes these steps. */
@@ -690,7 +586,7 @@ test("the terminal says what goes before its question, and stops when that is no
     const stopped = captureIo();
     expect(await ask(dir, stopped, request, { yes: false })).toBe(1);
     expect(stopped.stdout).toContain("1 of 1 customers have a value.");
-    expect(stopped.stderr).toContain("What this takes away changed meanwhile. Nothing was changed");
+    expect(stopped.stderr).toContain("Records in the app changed meanwhile. Nothing was changed");
     expect(head(dir)).toBe(at);
     meanwhile.run = () => {};
     const io = captureIo();
@@ -712,31 +608,4 @@ test("the terminal says that a published app may not start on a new required fie
     expect(await ask(dir, io, request, { yes: false }), io.stderr).toBe(0);
     expect(asked).toContain("Customer.city is required");
   });
-});
-
-test("another's change during the go-back question is not taken over by the yes to the proposal", async () => {
-  for (const between of [false, true]) {
-    const dir = project(["1"]);
-    expect(snapshotDatabase(dir, "op-1")).toBe(true);
-    expect(beginOp(dir, { id: "op-1", snapshot: true, importing: false })).toBe(true);
-    sql(
-      dir,
-      "CREATE TABLE __drizzle_migrations (hash TEXT, created_at INTEGER); INSERT INTO __drizzle_migrations VALUES ('m', 1)",
-    );
-    customer(dir, "1");
-    await inTerminal([REMOVE], async (request) => {
-      let questions = 0;
-      meanwhile.run = () => {
-        if (++questions < 2 || !between) return;
-        writeFileSync(join(dir, "smithable.yml"), spec(dir).replace("Shop", "Store"));
-        git(dir, ["commit", "-qam", "Someone else's"]);
-      };
-      const io = captureIo();
-      const code = await ask(dir, io, request, { yes: false });
-      expect(code === 0, io.stdout + io.stderr).toBe(!between && !io.stderr.includes("changed"));
-      expect(questions).toBe(2);
-      if (between) expect(spec(dir)).toContain("Store");
-      if (between) expect(spec(dir)).toContain("phone");
-    });
-  }
 });

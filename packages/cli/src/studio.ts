@@ -609,7 +609,7 @@ export async function studio(
         request: string;
         proposal: Proposal;
         base?: string;
-        takes?: (string | undefined)[];
+        held?: string;
         again?: string;
         unseen?: true;
       }

@@ -291,15 +291,10 @@ export const rolesGone = (before?: AuthIR, after?: AuthIR): string[] =>
  * The roles a change takes away while people hold them, each in a sentence with how many: they keep
  * signing in, without what the role let them do. When the people cannot be read, it says that.
  */
-export function rolesTaken(
-  dir: string,
-  before?: AuthIR,
-  after?: AuthIR,
-  read = () => roleHolders(dir),
-): string[] {
+export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string[] {
   const gone = rolesGone(before, after);
   if (!gone.length) return [];
-  const holders = read();
+  const holders = roleHolders(dir);
   if (!holders)
     return [
       `this takes away the ${gone.length === 1 ? "role" : "roles"} ${gone.join(", ")}, and who has ${gone.length === 1 ? "it" : "them"} could not be read just now.`,
@@ -324,7 +319,6 @@ export function choicesJoined(
   before: SpecIR,
   effects: Effect[],
   records: string[],
-  count: typeof countValue = countValue,
 ): (() => string)[] {
   return effects.flatMap((e) => {
     if (e.kind !== "change-field" || !e.renamed) return [];
@@ -337,7 +331,7 @@ export function choicesJoined(
       (Object.hasOwn(renamed, value) ? renamed[value] : undefined) ?? value;
     const { table, column } = columnOf(e.model, e.field);
     const held = (value: string) => {
-      const n = count(dir, table, column, value) ?? 0;
+      const n = countValue(dir, table, column, value) ?? 0;
       return `${n || "no"} ${n === 1 ? "record holds" : "records hold"} "${value}"`;
     };
     const after =

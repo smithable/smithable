@@ -30,7 +30,6 @@ test.each([false, true])(
       .mockImplementation(async (_dir, _io, op, _args, flags) => {
         if (flags.expectedRevision !== current) return 1;
         current = op;
-        if (flags.outcome) flags.outcome.change = op;
         flags.onSuccessRevision?.(current);
         if (interleaved && op === "first") current = "external";
         return 0;
@@ -64,25 +63,6 @@ test.each([false, true])(
     }
   },
 );
-
-test("a step that committed nothing is none to undo when the next one fails", async () => {
-  const run = vi
-    .spyOn(operations, "runOperation")
-    .mockImplementation(async (_dir, _io, op) => (op === "first" ? 0 : 1));
-  const io = captureIo();
-  const onStep = vi.fn();
-  const operation = { args: {}, description: "", destructive: false };
-  const steps = ["first", "second"].map((op) => ({ ...operation, op }));
-  try {
-    const proposal = { kind: "change" as const, files: { spec: "" }, operations: steps, usage: [] };
-    const dir = tempDir("smithable-proposal-");
-    expect(await applyProposal(dir, io, "Two", proposal, "original", { onStep })).toBe(1);
-    expect(io.stderr).not.toContain("undo");
-    expect(onStep).not.toHaveBeenCalled();
-  } finally {
-    run.mockRestore();
-  }
-});
 
 test("a change's record leaves an unknown cost out, never as 0", async () => {
   const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);

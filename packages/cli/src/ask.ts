@@ -28,7 +28,6 @@ import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.j
 import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
-import { git } from "./git.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
@@ -38,7 +37,7 @@ import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { PolicyError, projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
-import { type ProposalShown, proposalShown, takesOther } from "./proposal-shown.js";
+import { heldOther, type ProposalShown, proposalShown } from "./proposal-shown.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
@@ -490,24 +489,16 @@ export async function applyProposal(
   base = projectRevision(dir),
   {
     onApplied,
-    onStep,
-    takes,
     ...status
   }: Pick<OpFlags, "outcome" | "cutOffApart" | "runtimeChecking" | "runtimeProgress"> & {
     /** Told the revision it left, read before anything else could change the app. */
     onApplied?: (revision: string) => void;
-    /** Told of each step that is in, one too that is committed and then says something failed. */
-    onStep?: () => void;
-    /** What each step was shown to take away: when the first takes something else, none is applied. */
-    takes?: ProposalShown["takes"];
   } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = costOf(proposal.usage);
   const last = proposal.usage.at(-1);
   let revision = base;
-  const outcome = status.outcome ?? {};
-  let done = 0;
   for (const [i, { op, args }] of proposal.operations.entries()) {
     // A change a wording rule read (no model) is recorded as the generator's, with the rule.
     const trailer = `Smithable-AI: ${JSON.stringify({
@@ -519,30 +510,19 @@ export async function applyProposal(
       cost: i === 0 ? cost && Number(cost.toFixed(6)) : 0,
       currency: last?.currency,
     })}`;
-    const before = outcome.change;
     const code = await runOperation(dir, io, op, args, {
       yes: true,
       from: "model",
       trailer,
       expectedRevision: revision,
-      // Only the first is looked at on the records the whole was shown on: a later one finds what the
-      // steps before it left (change-verified.md §4.1).
-      ...(i === 0 ? { proposed: { takes: takes?.[0] } } : {}),
-      // What was interrupted went back before this, on a yes of its own.
-      cutOff: "",
       ...status,
-      outcome,
       onSuccessRevision: (after) => {
         revision = after;
       },
     });
-    if (outcome.change !== before) {
-      done++;
-      onStep?.();
-    }
     if (code !== 0) {
-      if (done > 0 && proposal.operations.length > 1)
-        io.err(`The first ${done} operation(s) were applied; undo them with smithable undo.\n`);
+      if (i > 0)
+        io.err(`The first ${i} operation(s) were applied; undo them with smithable undo.\n`);
       return code;
     }
   }
@@ -619,13 +599,8 @@ export function planLines(plan: Extract<Proposal, { kind: "plan" }>, build?: Bui
  * The yes to a change is none to what an interrupted one takes with it: that is asked by itself.
  * True to go on, otherwise the exit code (confirm).
  */
-export async function confirmGoingBack(
-  dir: string,
-  io: Io,
-  yes: boolean,
-  read = () => cutOffQuestion(dir),
-): Promise<true | number> {
-  const asked = read();
+export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promise<true | number> {
+  const asked = cutOffQuestion(dir);
   if (!asked) return true;
   io.out(`${asked.question}\n`);
   return confirm(io, "Go back and continue?", yes);
@@ -639,11 +614,9 @@ export async function confirmGoingBack(
  */
 export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Promise<true | number> {
   const terminal = !flags.cutOffApart && !flags.mcp;
-  // Read once: what is printed is what the yes is held to.
-  const question = terminal ? cutOffQuestion(dir) : undefined;
-  const shown = flags.yes ? undefined : question?.digest;
+  const shown = terminal && !flags.yes ? cutOffQuestion(dir)?.digest : undefined;
   if (terminal) {
-    const agreed = await confirmGoingBack(dir, io, flags.yes === true, () => question);
+    const agreed = await confirmGoingBack(dir, io, flags.yes === true);
     if (agreed !== true) return agreed;
   }
   const code = await projectCommand(dir, io, async (root) => {
@@ -653,11 +626,7 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
       io.err("More was entered in the app meanwhile. Nothing was changed: run it again.\n");
       return 1;
     }
-    const went = recoverOrAsk(
-      root,
-      io,
-      terminal ? { ...flags, yes: true, ...(flags.yes ? {} : { cutOff: shown ?? "" }) } : flags,
-    );
+    const went = recoverOrAsk(root, io, terminal ? { ...flags, yes: true } : flags);
     return went === "stop" || stillCutOff(root) ? 1 : 0;
   });
   return code === 0 || code;
@@ -679,8 +648,6 @@ function shownNow(
   }
 }
 
-const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out;
-
 /** Shows a change with what to know of it, and applies it on its yes. */
 async function applyShown(
   dir: string,
@@ -692,9 +659,6 @@ async function applyShown(
   yes: boolean,
   onApplied?: (revision: string) => void,
 ): Promise<number> {
-  // The head it was made on: read before the revision, so that no commit comes in between unseen.
-  const head = headOf(dir);
-  const made = projectRevision(dir) === base;
   io.out("Proposed change:\n");
   for (const [i, o] of proposal.operations.entries())
     io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
@@ -711,20 +675,15 @@ async function applyShown(
   for (const { says } of shown.verification?.consequences ?? [])
     if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
-  // An interrupted change goes back first, for the records its own question counted.
-  const cutOff = agreed === true && made && stillCutOff(dir);
-  const confirmed = agreed === true ? await goBackFirst(dir, io, { yes }) : agreed;
-  // Going back changes the files and no commit: with another head, someone else changed the app.
-  const back = cutOff && confirmed === true ? projectRevision(dir) : base;
-  const start = headOf(dir) === head ? back : base;
+  const confirmed = agreed === true ? await confirmGoingBack(dir, io, yes) : agreed;
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
     return confirmed;
   }
-  // The yes was to the records counted then; more may have been entered while it was thought over.
+  // The yes was to the records there were then; more may have been entered while it was thought over.
   const now = shownNow(dir, io, proposal);
-  if (!now || takesOther(shown.takes, now.takes)) {
-    if (now) io.err("What this takes away changed meanwhile. Nothing was changed: run it again.\n");
+  if (!now || heldOther(shown.held, now)) {
+    if (now) io.err("Records in the app changed meanwhile. Nothing was changed: run it again.\n");
     proposalOutcome(dir, id, "failed");
     return 1;
   }
@@ -733,10 +692,7 @@ async function applyShown(
     left = revision;
     onApplied?.(revision);
   };
-  const applied = await applyProposal(dir, io, request, proposal, start, {
-    onApplied: leaves,
-    takes: shown.takes,
-  });
+  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied: leaves });
   proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
   if (applied !== 0) return applied;
   // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).

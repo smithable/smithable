@@ -44,7 +44,6 @@ import {
 } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
-  atOneMoment,
   databasePath,
   endSessions,
   heldRecords,
@@ -53,7 +52,6 @@ import {
   migratedSince,
   pruneSnapshots,
   restoreDatabase,
-  roleHolders,
   snapshotBeforeRepeat,
   snapshotDatabase,
   snapshotRows,
@@ -122,7 +120,6 @@ import {
   writtenByUpdate,
 } from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
-import { type TakenAway, takenAway } from "./taken-away.js";
 import { migrationsOf, projectMigrations } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
@@ -704,8 +701,7 @@ export async function applyAndCheckpoint(
   // The records the yes is given for, looked at once more in the transaction that migrates.
   let agreed: Agreed | undefined;
   const forwardRecords = plan ? [] : [...conversionRecords(before, after, names), ...choiceRecords];
-  const hadDatabase =
-    (forwardRecords.length > 0 || flags.proposed !== undefined) && existsSync(databasePath(dir));
+  const hadDatabase = forwardRecords.length > 0 && existsSync(databasePath(dir));
   const readHeld = (queries: string[], strict: boolean) => {
     try {
       return heldRecords(dir, queries, strict);
@@ -718,28 +714,6 @@ export async function applyAndCheckpoint(
     const held = readHeld(forwardRecords, true);
     if (held === undefined) return 1;
     agreed = { queries: forwardRecords, held, strict: true };
-  }
-  let sameHolders: (() => boolean) | undefined;
-  let rolesGone: string[] = [];
-  if (flags.proposed && !plan) {
-    let away: TakenAway;
-    try {
-      away = atOneMoment(dir, (records) => takenAway(dir, records, files, result, before, after));
-    } catch {
-      io.err("What this takes away could not be worked out. Nothing was changed.\n");
-      return 1;
-    }
-    if (away.takes !== undefined && away.takes !== flags.proposed.takes) {
-      io.err("What this takes away changed since it was shown. Nothing was changed.\n");
-      return 1;
-    }
-    const { queries, held, roles, holders, gone } = away;
-    rolesGone = gone;
-    // What comes in from here on is not in the copy: a migration compares it all once more. Who holds
-    // a role is looked at again when the change is in, and only told of: no record goes back for it.
-    if (roles.length) sameHolders = () => heldRecords(dir, roles) === holders;
-    if (queries.length)
-      agreed = { queries, held, ...(forwardRecords.length > 0 ? { strict: true } : {}) };
   }
   const choices = joined.map((say) => say());
   for (const says of choices)
@@ -1301,12 +1275,6 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
-    // No lock of the app's database lasts over a change: who came in between is told of.
-    const given = sameHolders && givenMeanwhile(dir, sameHolders, rolesGone);
-    if (given) {
-      if (flags.outcome) flags.outcome.given = given;
-      io.err(`${given}\n`);
-    }
     if (commit.behind)
       io.err(
         `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,
@@ -1332,25 +1300,6 @@ export async function applyAndCheckpoint(
     return fail(`The change stopped halfway (${why}), so it is rolled back.`);
   } finally {
     if (began && !leftAsIs) endOp(dir);
-  }
-}
-
-/** Who was given a role that is gone by the time the change is in. */
-function givenMeanwhile(dir: string, same: () => boolean, gone: string[]): string | undefined {
-  const last = "Give another role to those who have it, or undo this change.";
-  try {
-    if (same()) return undefined;
-    const holders = roleHolders(dir);
-    if (!holders) throw new Error("unread");
-    const now = gone.flatMap((role) => {
-      const n = holders.get(role);
-      return n ? [`${n} ${n === 1 ? "person has" : "people have"} the role ${role}`] : [];
-    });
-    return now.length
-      ? `Who has a role that this change took away was changed while it was made: ${now.join(" and ")}, which is gone. ${last}`
-      : undefined;
-  } catch {
-    return `Whether someone was given a role that this change took away (${gone.join(", ")}) while it was made could not be read. ${last}`;
   }
 }
 
