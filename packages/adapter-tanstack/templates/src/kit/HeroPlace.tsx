@@ -22,13 +22,14 @@ export function placeHero(hero: HTMLElement) {
   const shortcuts = hero.hasAttribute("data-shortcuts");
   const size = words.offsetHeight;
   const most = Number.parseFloat(getComputedStyle(hero).getPropertyValue("--hero-most"));
-  // A cover is as high as its words with their room, a photo as high as it may be.
-  const cover = hero.dataset.layout === "cover";
-  const height = cover ? Math.min(most, size + (shortcuts ? 17 : 16) * rem) : most;
   const lead = title.getBoundingClientRect().top - words.getBoundingClientRect().top;
   const line = title.querySelector("img")
     ? title.offsetHeight
     : Number.parseFloat(getComputedStyle(title).lineHeight) || title.offsetHeight;
+  // A cover is as high as its words with their room, and a photo as high as it may be; a cover of
+  // few words so much higher that its title is high enough in it.
+  const own = Math.max(size + (shortcuts ? 17 : 16) * rem, bar + (2 * rem + lead + line) / 0.4 + 1);
+  const height = hero.dataset.layout === "cover" ? Math.min(most, own) : most;
   // The title's first line whole between a tenth and four tenths of what shows below the header;
   // under the words, room for the picture's marks, its film's button, the arrow or the shortcuts.
   const seen = height - bar;
@@ -37,7 +38,8 @@ export function placeHero(hero: HTMLElement) {
   // In the middle, as it was: a little higher with an arrow or shortcuts under them.
   const under = shortcuts ? 3 : hero.querySelector(':scope > [data-part="cue"]') ? 5.75 : 0;
   const middle = (height - size - under * rem) / 2;
-  hero.toggleAttribute("data-above", from > to);
+  const narrow = !window.matchMedia("(width >= 64rem)").matches;
+  hero.toggleAttribute("data-above", narrow || from > to);
   hero.style.setProperty("--hero-top", `${Math.max(from, Math.min(to, middle))}px`);
   hero.style.setProperty("--hero-height", `${height}px`);
 }

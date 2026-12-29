@@ -1932,7 +1932,13 @@ function HeroView({
             {text}
             {!placed && !shortcutList && cue && (
               <div
-                className={cn("mt-8 sm:mt-12", wash === "paper" ? "[&_a]:text-foreground" : CUE)}
+                className={cn(
+                  "mt-8 sm:mt-12",
+                  wash === "paper" ? "[&_a]:text-foreground" : CUE,
+                  // Over the brand's rule for its links; in dark mode the arrow wears that one.
+                  wash === "brand" &&
+                    "not-dark:[&_a]:bg-black/60! not-dark:[&_a]:text-white! not-dark:[&_a:hover]:bg-black/70!",
+                )}
               >
                 {cue}
               </div>

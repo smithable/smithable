@@ -346,6 +346,19 @@
   [data-header="over"] [data-placed][data-above] {
     padding-top: 4.5rem;
   }
+  /* With no picture under it the header over the hero takes its own surface at once. */
+  [data-kit="landing"]:has([data-above]:not([data-hero] ~ *)) [data-part="header"][data-over] {
+    border-color: var(--border) !important;
+    background-color: var(--card) !important;
+    color: var(--card-foreground) !important;
+    & > [aria-hidden] {
+      display: none;
+    }
+    & :is(a, button) {
+      border-color: var(--input) !important;
+      color: inherit !important;
+    }
+  }
   /* On a wide window over the picture, unless they do not fit there. */
   @media (width >= 64rem) {
     [data-placed]:not([data-above]) {

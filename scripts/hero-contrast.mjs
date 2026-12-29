@@ -80,7 +80,7 @@ export async function heroUnreadable(page) {
         .waitForFunction(
           () => {
             const under = document.querySelector("[data-hero] [data-part='word-shade']");
-            return !under || getComputedStyle(under).opacity === "0";
+            return !under?.checkVisibility() || getComputedStyle(under).opacity === "0";
           },
           null,
           { timeout: 5000 },
@@ -165,7 +165,10 @@ export async function heroUnreadable(page) {
     // White words need nothing under them on a black picture.
     const shade = await hero.evaluate((el) => {
       const under = el.querySelector("[data-part='word-shade']");
-      return under && !el.querySelector("[data-part='film']") ? getComputedStyle(under).opacity : 0;
+      // Words above their picture have none (the kit's HeroPlace.tsx).
+      return under?.checkVisibility() && !el.querySelector("[data-part='film']")
+        ? getComputedStyle(under).opacity
+        : 0;
     });
     if (color === "black" && Number(shade) > 0) low.push(`a shade of ${shade} on a black picture`);
     lines.forEach((line, i) => {
