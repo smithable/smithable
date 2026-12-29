@@ -12,7 +12,8 @@ const oldFixtureHash = "bad1b2136f61894a6ef4867e50071357d89703343069af1206ea95c1
 export function unpackOldApp(archive, scratch, expectedHash = oldFixtureHash) {
   if (createHash("sha256").update(archive).digest("hex") !== expectedHash)
     throw new Error("historical app archive checksum does not match");
-  for (const [path, content] of Object.entries(JSON.parse(archive.toString("utf8")))) {
+  const entries = Object.entries(JSON.parse(archive.toString("utf8")));
+  for (const [path] of entries) {
     if (
       isAbsolute(path) ||
       win32.isAbsolute(path) ||
@@ -20,6 +21,8 @@ export function unpackOldApp(archive, scratch, expectedHash = oldFixtureHash) {
       path.split("/").includes("..")
     )
       throw new Error(`unsafe historical app path: ${path}`);
+  }
+  for (const [path, content] of entries) {
     const file = join(scratch, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(
