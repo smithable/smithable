@@ -151,9 +151,12 @@ function runsOfMain(ask) {
   const of = recent.map((sha) =>
     lacks.includes(sha) ? ask.runsOf(sha) : runs.filter((r) => r.head_sha === sha),
   );
-  const older = cut ? [] : runs.filter((r) => !recent.includes(r.head_sha));
+  // What stands before them in the list is newer still, when it is the commits that are behind.
+  const first = cut ? runs.length : runs.findIndex((r) => recent.includes(r.head_sha));
+  const newer = cut ? [] : runs.slice(0, first);
+  const older = runs.slice(first).filter((r) => !recent.includes(r.head_sha));
   return {
-    runs: [...of.flat(), ...older],
+    runs: [...newer, ...of.flat(), ...older],
     cut,
     recent,
     unknown: recent.filter((_, i) => i && !of[i].length),

@@ -165,6 +165,12 @@ test("a list of main's runs that is older than main is no answer: neither red no
     jobs,
   });
   assert.match(moved.why, /^main is red: .* in run red, on 444444444/);
+  // The commits are the ones that are behind: a newer run than theirs still speaks first.
+  const behind = [run("red", fourth), run("green", first), run("green", third)];
+  assert.match(
+    of({ lists: [behind], jobs, byCommit: { [second]: [run("green", second)] } }).why,
+    /^main is red: .* in run red, on 444444444/,
+  );
   // A trigger that is not read is no reason to go on, and none to call main red.
   assert.match(
     of({ lists: [old], jobs, on: "on: *events\n" }).why,
