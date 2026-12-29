@@ -474,6 +474,12 @@ function drawnStrip(width: number, at: number) {
           resized();
         });
     },
+    /** Its labels make it longer or shorter, with no resize: the browser keeps it within its end. */
+    length: (to: number) =>
+      moving(() => {
+        strip.scrollWidth = to;
+        strip.scrollLeft = Math.min(strip.scrollLeft, to - strip.clientWidth);
+      }),
     fontsLoaded: () => moving(() => fonts.dispatchEvent(new Event("loadingdone"))),
   };
 }
@@ -529,6 +535,23 @@ test("a scroll of the person's counts though the strip then widens past it (T614
   expect(strip.scrollLeft).toBe(100);
   resize(300);
   expect(strip.scrollLeft).toBe(100);
+});
+
+test("a strip the browser moved to its end shows the chosen day again once it is longer (T5624)", () => {
+  const { strip, scroll, length, fontsLoaded } = drawnStrip(300, 500);
+  expect(strip.scrollLeft).toBe(390);
+  length(400);
+  expect(strip.scrollLeft).toBe(100);
+  length(1400);
+  expect(strip.scrollLeft).toBe(100);
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(390);
+  // From that end too, a scroll of the person's own counts.
+  length(400);
+  scroll(50);
+  length(1400);
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(50);
 });
 
 test("another day chosen after the person has scrolled the strip is shown, and kept so (T6141)", () => {

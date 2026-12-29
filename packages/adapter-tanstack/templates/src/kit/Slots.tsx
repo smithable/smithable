@@ -84,12 +84,13 @@ function reveal(day: HTMLElement | null) {
   show();
   if (typeof ResizeObserver === "undefined") return;
   // Again when the strip narrows (a phone turned upright) or a web font that has come makes its
-  // labels wider, but never once the person has scrolled it: away from where it was put and from
-  // its end, where the browser moves a strip that widens past it.
+  // labels wider, but never once the person has scrolled it: away from where it was put, or from
+  // its end if the browser has since moved it there, which is then where it was put.
   let scrolled = false;
   const moved = () => {
     const end = strip.scrollWidth - strip.clientWidth;
-    scrolled ||= Math.abs(Math.abs(strip.scrollLeft) - Math.min(Math.abs(left), end)) > 1;
+    left = Math.sign(left) * Math.min(Math.abs(left), end);
+    scrolled ||= Math.abs(strip.scrollLeft - left) > 1;
     return scrolled;
   };
   const again = () => void (moved() || show());
