@@ -536,6 +536,38 @@ test("an infinite number is another value than none", async () => {
   const { apply } = studio(dir, REMOVE);
   sql(dir, `UPDATE "${table}" SET size = NULL`);
   expect(await apply()).toMatchObject({ ok: false, stale: true });
+  sql(dir, `ALTER TABLE "${table}" ADD COLUMN any; UPDATE "${table}" SET any = 1e999`);
+  const { apply: other } = studio(dir, REMOVE);
+  sql(dir, `UPDATE "${table}" SET any = 'Infinity'`);
+  expect(await other()).toMatchObject({ ok: false, stale: true });
+});
+
+test("a proposal that mends a spec with errors and takes something is held to the records too", async () => {
+  const dir = project(["1"]);
+  const text = spec(dir);
+  writeFileSync(join(dir, "smithable.yml"), text.replace("phone: string", "phone: strin"));
+  git(dir, ["commit", "-qam", "Broken"]);
+  const { apply, held } = studio(dir, [{ op: "editSpec", args: { text } }, REMOVE]);
+  expect(held).toBeDefined();
+  customer(dir, "2");
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+});
+
+test("a required field that takes a renamed one's name is a new one", () => {
+  const { shown } = studio(project([]), [
+    { op: "renameField", args: { model: "Customer", from: "phone", to: "mobile" } },
+    { op: "addField", args: { model: "Customer", field: "city", type: "string!" } },
+    { op: "renameField", args: { model: "Customer", from: "city", to: "phone" } },
+  ]);
+  expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
+});
+
+test("a required field that stops a change of the whole spec: no value is said to be cleared", () => {
+  const dir = project(["x"]);
+  const text = spec(dir).replace("phone: string", "phone: int\n      city: string!");
+  const { shown } = studio(dir, { op: "editSpec", args: { text }, destructive: true });
+  expect(shown.join(" ")).toContain("city");
+  expect(shown.join(" ")).not.toContain("cleared");
 });
 
 test("a required field added and renamed in one proposal may stop a published app too", () => {

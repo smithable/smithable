@@ -11,7 +11,14 @@ import {
 import { misfits, requiredMisfits, saysMisfits } from "./convert-fields.js";
 import { heldRecords } from "./database.js";
 import { projectFiles } from "./op.js";
-import { choicesJoined, namesIn, requiredElsewhere, rolesGone, rolesTaken } from "./op-data.js";
+import {
+  choicesJoined,
+  namesIn,
+  requiredButEmpty,
+  requiredElsewhere,
+  rolesGone,
+  rolesTaken,
+} from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { specOf } from "./spec-of.js";
@@ -60,6 +67,13 @@ export function proposalShown(
   });
   const before = specOf(files);
   const after = result.ok && specOf({ ...result.files, plugins });
+  const read = (ir: SpecIR) => ({ held: heldRecords(dir, everything(ir)) });
+  if (result.ok && !before && result.destructive) {
+    // The first step mends a spec that has errors: the app is then what that step leaves.
+    const first = applyOperations(files, steps.slice(0, 1));
+    const mended = first.ok && specOf({ ...first.files, plugins });
+    return { base, verification, ...(mended ? read(mended) : {}) };
+  }
   if (!result.ok || !before || !after) return { base, verification };
   const { effects } = result;
   const names = namesIn(effects);
@@ -74,9 +88,13 @@ export function proposalShown(
     verification.consequences.some((c) => c.undo !== "full") ||
     rolesGone(was, now).length > 0;
   // Before the counts: what comes in between makes Apply ask once more, and never too little.
-  const held = takes ? heldRecords(dir, everything(before)) : undefined;
+  const held = takes ? read(before) : {};
   // Values that stop a change are not cleared by it, and it takes nothing.
-  const stops = steps.length === 1 ? requiredMisfits(dir, before, after, names) : undefined;
+  const stops =
+    steps.length === 1
+      ? (requiredButEmpty(dir, before, after, effects) ??
+        requiredMisfits(dir, before, after, names))
+      : undefined;
   if (stops) verification.consequences = verification.consequences.filter((c) => c.undo === "full");
   const { consequences } = verification;
   countConsequences(dir, before, effects, consequences);
@@ -99,7 +117,7 @@ export function proposalShown(
     ]);
   }
   say("records", "full", requiredElsewhere(before, after, effects));
-  return { base, verification, ...(held === undefined ? {} : { held }) };
+  return { base, verification, ...held };
 }
 
 /** Whether a yes to what was shown is none to what is there now. */

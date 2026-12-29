@@ -197,8 +197,9 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
         : [],
     );
     // One that is added and then renamed in the same go was not there either.
+    const named = (name: string) => renames.some((e) => e.to === name);
     const renamed = (name: string) =>
-      renames.some((e) => e.to === name) &&
+      named(name) &&
       old.fields.some(
         (f) => f.name === renames.reduceRight((n, e) => (e.to === n ? e.from : n), name),
       );
@@ -206,7 +207,7 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
       .filter((field) => {
         if (!field.required || field.default !== undefined || storageOf(field) === "none")
           return false;
-        const same = old.fields.find((f) => f.name === field.name);
+        const same = named(field.name) ? undefined : old.fields.find((f) => f.name === field.name);
         return !renamed(field.name) && (!same || storageOf(same) !== storageOf(field));
       })
       .map(({ name, defaultFormula, defaultMe }) => {
