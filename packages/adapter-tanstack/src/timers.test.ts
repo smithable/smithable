@@ -5,7 +5,8 @@ import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
 const zonedPath: string = "../templates/src/kit/zoned.ts";
-const { timerNoticeExpired } = (await import(zonedPath)) as {
+const { instantOf, timerNoticeExpired } = (await import(zonedPath)) as {
+  instantOf(wall: string, timeZone?: string): Date;
   timerNoticeExpired(deadline: number | undefined, now: number): boolean;
 };
 
@@ -782,4 +783,196 @@ test("every clock starts with the server: one module loads them, and it asks for
   );
   expect(all).toContain("#/generated/timers.server");
   expect(all).toContain("#/kit/outgoing.server");
+});
+
+test("a timer on a plain date reads only the records that may be due, and runs the same ones", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Office }
+models:
+  Client:
+    fields: { name: string!, renewOn: date }
+  Invoice:
+    fields: { name: string!, client: Client, dueOn: date, seen: bool }
+  Task:
+    fields: { name: string!, dueOn: date, parent: Task, seen: bool }
+actions:
+  see: { on: Invoice, set: { seen: true } }
+  look: { on: Task, set: { seen: true } }
+timers:
+  onTheDay: { on: Invoice, at: dueOn, run: see }
+  daysBefore: { on: Invoice, at: 14 days before dueOn, run: see }
+  daysAfter: { on: Invoice, at: 7 days after dueOn, run: see }
+  hoursBefore: { on: Invoice, at: 30 hours before dueOn, run: see }
+  hoursAfter: { on: Invoice, at: 17 hours after dueOn, run: see }
+  renewal: { on: Invoice, at: client.renewOn, run: see }
+  afterParent: { on: Task, at: 1 day after parent.dueOn, run: look }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    ir,
+  ).auth as AuthIR;
+  const timers =
+    generateApp(ir, { smithableVersion: "0.0.0", auth }).find(
+      (f) => f.path === "src/generated/timers.server.ts",
+    )?.content ?? "";
+
+  // The written timers themselves, run on rows whose columns are named table.field.
+  type Row = Record<string, unknown>;
+  type Test = (row: Row) => boolean;
+  type Window = { now: number; from: number };
+  const table = (name: string) => new Proxy({}, { get: (_, field) => `${name}.${String(field)}` });
+  const compared =
+    (fits: (a: string | number, b: string | number) => boolean) =>
+    (name: string, value: string | number): Test =>
+    (row) =>
+      fits(row[name] as string | number, value);
+  const run = async (name: string, zone: string, rows: Row[], w: Window, bounded = true) => {
+    const code = new RegExp(`^const ${name}Timer: RecordTimer = ([\\s\\S]*?^\\});`, "m").exec(
+      timers,
+    );
+    const read: number[] = [];
+    const runs: string[] = [];
+    const where = (columns: Record<string, string>) => ({
+      where: (fits: Test) => ({
+        all: () => {
+          const found = rows.filter(fits);
+          read.push(found.length);
+          return found.map((row) =>
+            Object.fromEntries(Object.entries(columns).map(([k, column]) => [k, row[column]])),
+          );
+        },
+      }),
+    });
+    const db = {
+      select: (columns: Record<string, string>) => ({
+        from: () => ({ ...where(columns), innerJoin: () => where(columns) }),
+      }),
+    };
+    const bound = (test: ReturnType<typeof compared>) => (column: string, value: string) =>
+      bounded ? test(column, value) : undefined;
+    const record = async (_id: number, inWrite: (tx: unknown) => void) => {
+      inWrite(db);
+      return "done";
+    };
+    const data = { get: async () => ({ name: "one" }) };
+    const scope = {
+      db,
+      schema: { invoices: table("invoices"), clients: table("clients"), tasks: table("tasks") },
+      alias: () => table("referenced"),
+      and:
+        (...all: (Test | undefined)[]): Test =>
+        (row) =>
+          all.every((test) => !test || test(row)),
+      eq: compared((a, b) => a === b),
+      gte: bound(compared((a, b) => a >= b)),
+      lte: bound(compared((a, b) => a <= b)),
+      isNull:
+        (column: string): Test =>
+        (row) =>
+          row[column] == null,
+      instantOf,
+      app: { timeZone: zone },
+      attempt: async (
+        at: { record: number; due: string },
+        _model: string,
+        work: (owned: () => void) => Promise<string>,
+      ) => {
+        runs.push(`${at.record} ${at.due}`);
+        return work(() => {});
+      },
+      emptyRecovery: () => ({ madeUp: 0, expired: 0, arrivedLate: 0, records: [] }),
+      invoiceData: data,
+      taskData: data,
+      as: (who: string) => who,
+      [`${name}Record`]: record,
+      NotOurs: Error,
+    };
+    const timer = new Function(
+      ...Object.keys(scope),
+      `return (${stripTypeScriptTypes(`const timer = ${code?.[1]}`).replace("const timer = ", "")});`,
+    )(...Object.values(scope)) as (
+      now: Date,
+      from: number,
+      ordinaryFrom: number,
+      actualNow: () => number,
+    ) => Promise<unknown>;
+    await timer(new Date(w.now), w.from, w.from, () => w.now);
+    return { read: read[0], runs };
+  };
+
+  // Month ends, clock changes at midnight (Havana, Santiago), a year's end, and two dates no
+  // calendar has, which the date check lets through and the timer reads as early March.
+  const dates = [
+    "2026-02-26",
+    "2026-02-28",
+    "2026-02-29",
+    "2026-02-31",
+    "2026-03-01",
+    "2026-03-07",
+    "2026-03-08",
+    "2026-03-09",
+    "2026-04-04",
+    "2026-04-05",
+    "2026-12-31",
+    "2027-01-01",
+  ];
+  const rowsOf = (model: string, field: string) =>
+    dates.map((date, i) => ({ [`${model}.id`]: i + 1, [`${model}.${field}`]: date }));
+  const cases: [string, Row[]][] = [
+    ["onTheDay", rowsOf("invoices", "dueOn")],
+    ["daysBefore", rowsOf("invoices", "dueOn")],
+    ["daysAfter", rowsOf("invoices", "dueOn")],
+    ["hoursBefore", rowsOf("invoices", "dueOn")],
+    ["hoursAfter", rowsOf("invoices", "dueOn")],
+    ["renewal", dates.map((date, i) => ({ "invoices.id": i + 1, "clients.renewOn": date }))],
+    ["afterParent", dates.map((date, i) => ({ "tasks.id": i + 1, "referenced.dueOn": date }))],
+  ];
+  const DAY = 86_400_000;
+  const zones = [
+    "UTC",
+    "Pacific/Kiritimati",
+    "Pacific/Pago_Pago",
+    "Etc/GMT+12",
+    "America/Havana",
+    "America/Santiago",
+  ];
+  const ever = {
+    from: Date.parse("2025-01-01T00:00:00Z"),
+    now: Date.parse("2028-01-01T00:00:00Z"),
+  };
+  for (const zone of zones)
+    for (const [name, rows] of cases) {
+      const all = await run(name, zone, rows, ever, false);
+      expect(all.runs, name).toHaveLength(dates.length);
+      expect((await run(name, zone, rows, ever)).runs, name).toEqual(all.runs);
+      // The tightest window there is around each due time, and the command's one day.
+      for (const due of new Set(all.runs.map((one) => Date.parse(one.split(" ")[1] as string))))
+        for (const w of [
+          { from: due - 1, now: due },
+          { from: due - 1, now: due + DAY - 1 },
+        ]) {
+          const unbounded = (await run(name, zone, rows, w, false)).runs;
+          expect((await run(name, zone, rows, w)).runs, `${zone} ${name} ${due}`).toEqual(
+            unbounded,
+          );
+        }
+    }
+
+  // 10,000 records that fit, none due: the query returns none of them.
+  const far = Array.from({ length: 10_000 }, (_, i) => ({
+    "invoices.id": i + 1,
+    "invoices.dueOn": `2030-0${(i % 9) + 1}-15`,
+  }));
+  const week = {
+    from: Date.parse("2026-06-01T00:00:00Z"),
+    now: Date.parse("2026-06-08T00:00:00Z"),
+  };
+  for (const name of ["onTheDay", "daysBefore", "daysAfter", "hoursBefore", "hoursAfter"]) {
+    expect(await run(name, "Europe/Mariehamn", far, week)).toEqual({ read: 0, runs: [] });
+  }
+  // Without the bounds the same query returns every one of them.
+  expect((await run("onTheDay", "Europe/Mariehamn", far, week, false)).read).toBe(10_000);
 });
