@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/Document.tsx, src/kit/ModelTable.tsx, src/kit/InlineRows.tsx, src/kit/AppShell.tsx]
+  kit: [src/kit/Document.tsx, src/kit/ModelTable.tsx, src/kit/InlineRows.tsx]
 migration: none

@@ -11907,10 +11907,14 @@ async function recordDocumentFlow(dir, base) {
       .locator('[data-kit="document"]')
       .evaluate((doc) =>
         [doc, ...doc.querySelectorAll("*")]
-          .filter((e) => e.checkVisibility() && getComputedStyle(e).color !== "rgb(0, 0, 0)")
+          .filter((e) => {
+            const { color, backgroundColor } = getComputedStyle(e);
+            const clear = e === doc ? "rgb(255, 255, 255)" : "rgba(0, 0, 0, 0)";
+            return e.checkVisibility() && (color !== "rgb(0, 0, 0)" || backgroundColor !== clear);
+          })
           .map((e) => e.tagName),
       );
-    if (pale.length) throw new Error(`printed from dark mode, words are not black: ${pale}`);
+    if (pale.length) throw new Error(`printed from dark mode, not black on white: ${pale}`);
     await page.emulateMedia({ media: null, colorScheme: null });
     await page.setViewportSize(size);
     console.log(
@@ -11951,6 +11955,10 @@ async function recordDocumentFlow(dir, base) {
       .filter({ visible: true })
       .count();
     if (printed) throw new Error(`a printed list still shows ${printed} buttons or tick boxes`);
+    const over = await page
+      .locator('[data-kit="model-table"] table')
+      .evaluate((table) => table.getBoundingClientRect().right - innerWidth);
+    if (over > 0) throw new Error(`a printed list's last column is ${over}px off the paper`);
     await page.emulateMedia({ media: null });
     await page.setViewportSize(size);
     console.log("  ✓ browser: a printed list leaves out its buttons and tick boxes");

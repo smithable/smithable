@@ -835,9 +835,16 @@
   [data-kit="document"] {
     background: #fff !important;
   }
-  [data-kit="document"],
+  [data-kit="document"] {
+    color: #000 !important;
+  }
   [data-kit="document"] * {
     color: #000 !important;
+    background-color: transparent !important;
+  }
+  /* A printed list has no use for the buttons above it; another page's stay. */
+  body:has([data-kit="model-table"]) [data-part="header"] [data-part="actions"] {
+    display: none !important;
   }
   [data-kit="document"] {
     max-width: none;
