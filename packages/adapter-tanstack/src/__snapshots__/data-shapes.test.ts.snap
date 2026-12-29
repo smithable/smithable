@@ -506,7 +506,7 @@ import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { type BookingSettable } from "./booking";
-import { keepPaid, keepPaidAmount } from "./paid.server";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -910,7 +910,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { bookingAccess, bookingData } from "./booking.server";
 import { sessionData } from "./session.server";
-import { paidAndKept } from "./paid.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
 import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -8291,7 +8291,7 @@ import { askPayment } from "#/kit/payments.server";
 import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type OrderSettable } from "./order";
-import { keepPaid, keepPaidAmount } from "./paid.server";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -8635,7 +8635,7 @@ import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { orderAccess, orderData } from "./order.server";
-import { paidAndKept } from "./paid.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
 import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";

@@ -514,7 +514,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   shuts.length || inList || mixed.length
     ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
-}${paid ? 'import { paidAndKept } from "./paid.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
+}${paid ? 'import { paidAndKept } from "./paid.guard.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
@@ -4385,7 +4385,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${keeping.length ? `import { ${keeping.join(", ")} } from "./paid.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${keeping.length ? `import { ${keeping.join(", ")} } from "./paid.guard.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** tally: the records the viewer may read added up in the query, for a dashboard and a chart. */

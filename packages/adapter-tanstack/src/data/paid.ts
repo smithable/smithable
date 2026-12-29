@@ -1,4 +1,4 @@
-// The app's paid.server.ts: who may change what a record was paid for, once it is paid
+// The app's paid.guard.server.ts: who may change what a record was paid for, once it is paid
 // (docs/design/payments.md §4.8). Asked wherever a record, or a list its amount adds up, is written.
 
 import { type AuthIR, type FieldIR, type ModelIR, modelAccess, type SpecIR } from "@smithable/core";
@@ -78,7 +78,7 @@ export const costFields = (ir: SpecIR, model: ModelIR): string[] => {
     .map(dataKey);
 };
 
-/** What a model's writes ask paid.server.ts: it is paid for itself, or is in a list such a record's amount adds up. */
+/** What a model's writes ask paid.guard.server.ts: it is paid for itself, or is in a list such a record's amount adds up. */
 export function paidFor(ir: SpecIR, model: ModelIR): { self: boolean; listed: boolean } {
   return {
     self: amountsOf(ir, model).length > 0,
@@ -86,7 +86,7 @@ export function paidFor(ir: SpecIR, model: ModelIR): { self: boolean; listed: bo
   };
 }
 
-/** paid.server.ts, for an app that takes payments. */
+/** paid.guard.server.ts, for an app that takes payments. */
 export function paidModule(ir: SpecIR, auth: AuthIR): string {
   const counted = countedLists(ir);
   const paid = ir.models.filter((m) => amountsOf(ir, m).length);

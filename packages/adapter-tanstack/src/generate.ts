@@ -985,7 +985,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
         : []),
       ...(ir.payments.length
-        ? [generated("src/generated/paid.server.ts", paidModule(ir, options.auth))]
+        ? [generated("src/generated/paid.guard.server.ts", paidModule(ir, options.auth))]
         : []),
       ...(closedLists(ir).length
         ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]

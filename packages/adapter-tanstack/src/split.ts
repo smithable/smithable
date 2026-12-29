@@ -204,7 +204,7 @@ import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from
 import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
-${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}${kept ? 'import { keepPaid } from "#/generated/paid.server";\n' : ""}import { ${n.schema} } from "${n.module}.schema";
+${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}${kept ? 'import { keepPaid } from "#/generated/paid.guard.server";\n' : ""}import { ${n.schema} } from "${n.module}.schema";
 import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 

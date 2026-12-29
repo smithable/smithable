@@ -322,7 +322,7 @@ import { refusal } from "#/kit/log.server";${needed.length ? '\nimport { fits } 
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${viewKit.length ? `import { ${viewKit.join(", ")} } from "#/kit/view.server";\n` : ""}import { w } from "#/kit/words";
 ${[n, ...(combine ? [] : readers)].map((x) => `import { ${x.access}, ${x.data} } from "${x.module}.server";`).join("\n")}
 ${[...new Set([model, ...(combine ? [] : tables)])].map((m) => `import { ${names(m, t).ui} } from "${names(m, t).module}";`).join("\n")}
-${closing.size ? `import { ${combine ? "keepListed" : "keepMoves"} } from "#/generated/closed.server";\n` : ""}${paying ? `import { ${combine ? "keepPaid" : "keepPaidMoves"} } from "#/generated/paid.server";\n` : ""}import { ${a.access} } from "./${kebab(action.name)}";
+${closing.size ? `import { ${combine ? "keepListed" : "keepMoves"} } from "#/generated/closed.server";\n` : ""}${paying ? `import { ${combine ? "keepPaid" : "keepPaidMoves"} } from "#/generated/paid.guard.server";\n` : ""}import { ${a.access} } from "./${kebab(action.name)}";
 
 ${combine ? "" : tables.length ? `${tableOf}\n` : "const TABLES = {} as const;\n"}/**
  * What becomes of each field (docs/design/intents.md §3): keep (the kept record's, the first
