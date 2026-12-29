@@ -166,7 +166,8 @@ export function endRecords(
   kept: boolean,
 ): void {
   if (!snapshot || (kept && named)) return;
-  const changed = git(dir, ["status", "--porcelain"]);
+  // New files too, whatever the person's own Git leaves out of a status.
+  const changed = git(dir, ["status", "--porcelain", "--untracked-files=all"]);
   const clean = changed.ok && !changed.out;
   const migrated = settleSnapshot(dir, id, !named && clean);
   if (kept || (clean && migrated === false)) return;

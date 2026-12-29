@@ -395,6 +395,7 @@ test.each([
 
 test("a migration that could not be put back may still run: the copy from before it is told of and kept", async () => {
   const dir = app();
+  git(dir, ["config", "status.showUntrackedFiles", "no"]);
   writes = ADDS;
   written = () => {
     // Someone saves the new file again, so the upgrade leaves it as it is.
