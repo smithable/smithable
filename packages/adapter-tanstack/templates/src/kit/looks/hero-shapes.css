@@ -41,9 +41,9 @@
     background-image: none !important;
   }
   /* A bar standing over this hero is on the same field: the strip behind its words is that color.
-     With a picture's hero on the page as well, the bar may stand on that: it keeps the wash. */
+     Where another hero comes before it on the page, the bar stands on that one. */
   [data-kit="landing"]:has([data-hero][data-field-tone="wash"]):not(
-      :has([data-hero]:not([data-field-tone="wash"]))
+      :has([data-hero]:not([data-field-tone="wash"]) ~ [data-hero][data-field-tone="wash"])
     )
     [data-part="header"]
     > [data-wash] {
@@ -52,7 +52,7 @@
   }
   [data-appearance="dark"]
     [data-kit="landing"]:has([data-hero][data-field-tone="wash"]):not(
-      :has([data-hero]:not([data-field-tone="wash"]))
+      :has([data-hero]:not([data-field-tone="wash"]) ~ [data-hero][data-field-tone="wash"])
     )
     [data-part="header"]
     > [data-wash] {
