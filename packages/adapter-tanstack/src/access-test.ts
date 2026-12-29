@@ -1507,20 +1507,18 @@ ${cases.join("\n")}
     const mayCarry = (role: string | null, whose: "readOthers" | "readOwn") =>
       carried.every((f) => expected(readWith(modelNamed(ir, f.type.model)), role)[whose]);
     // Someone else's that is read only while it is shown to all is made as one that is.
-    const shown = carried.flatMap((f) => {
+    const shown = new Map<FieldIR, (owner: string) => string>();
+    for (const f of carried) {
       const target = modelNamed(ir, f.type.model);
       const { where } = modelAccess(target, auth).read;
-      if (wants.some((w) => w.f === f) || (!where && !heldUnder(target))) return [];
+      if (!where && !heldUnder(target)) continue;
       const values = literal(
         Object.fromEntries(
           Object.entries(where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
         ),
       );
-      return [
-        (owner: string) =>
-          `${JSON.stringify(dataKey(f))}: insert${target.name}(${owner}, ${heldValues(target, values)}).id`,
-      ];
-    });
+      shown.set(f, (owner) => `insert${target.name}(${owner}, ${heldValues(target, values)}).id`);
+    }
     const filled = readForRequired(action, model, ir);
     /** The values of a record of `owner` that it fits, for a run by `runner` (code for their ids). */
     const held = (owner: string, runner: string, more: Record<string, unknown> = {}) => {
@@ -1544,7 +1542,13 @@ ${cases.join("\n")}
                   : `insert${target}(${owner}).id`;
           return `${JSON.stringify(dataKey(f))}: ${value}`;
         });
-      if (owner !== "viewer.id") given.push(...shown.map((code) => code(owner)));
+      if (owner !== "viewer.id")
+        for (const [f, record] of shown) {
+          const key = `${JSON.stringify(dataKey(f))}: `;
+          // In place of the one its condition wants, where it wants any.
+          const at = given.findIndex((entry) => entry.startsWith(key));
+          given.splice(at < 0 ? given.length : at, at < 0 ? 0 : 1, key + record(owner));
+        }
       if (!given.length && !filled.length) return JSON.stringify(plain);
       // What its formulas read comes first: what the condition wants holds over it.
       const entries = [

@@ -534,6 +534,16 @@ test("a reference read only while it is shown to all is one that is, or is left 
     /const others = insertEntry\(.*insertTopic\(stranger\.id, .*"?status"?: "shown"/,
   );
   expect(again).toContain("toEqual({ others: true, own: true })");
+  // So does one whose condition wants a topic, whichever it is, required or not.
+  const wants = entries.replace("{ on: Entry,", "{ on: Entry, when: { topic: any },");
+  for (const spec of [wants, wants.replace("Topic!", "Topic")]) {
+    const porter = ofRole(testsOf(spec, roles, "the again action"), "porter");
+    expect(porter).toMatch(
+      /const others = insertEntry\(.*insertTopic\(stranger\.id, .*"?status"?: "shown"/,
+    );
+    expect(porter.match(/"topicId"/g)).toHaveLength(2);
+    expect(porter).toContain("toEqual({ others: true, own: true })");
+  }
   // A change of it sends none: that topic need not be one of them.
   const entry = ofRole(testsOf(entries, roles, "Entry"), "porter");
   expect(entry).toContain('without(entryValues(stranger.id), "topicId")');
