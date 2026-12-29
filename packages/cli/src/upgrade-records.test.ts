@@ -2,6 +2,8 @@
 // runs there, applied with a snapshot when it only adds, and left to the app's next start when it
 // may delete. The app's own src/db/index.ts runs each time; the database packages are stubs
 // (node:sqlite, the migrator's own reading of the files), and so are pnpm and the app's generator.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   cpSync,
@@ -18,7 +20,7 @@ import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
-import { databasePath } from "./database.js";
+import { databasePath, pruneSnapshots } from "./database.js";
 import { hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
@@ -32,6 +34,7 @@ import { upgrade } from "./upgrade.js";
 import {
   applyToRecords,
   beginRecords,
+  endRecords,
   START,
   tryOnCopy,
   type UpgradeRecords,
@@ -39,13 +42,14 @@ import {
 
 const RECORD = ".smithable/files.json";
 const record = (files: Record<string, string>) => JSON.stringify({ files });
-/** The migration the upgrade writes. */
+/** The migration the upgrade writes; none: there is nothing to upgrade. */
 let writes = "";
 /** What a test does once it is written, before the type check. */
 let written: ((dir: string) => void) | undefined;
 vi.mock(import("./generate.js"), async (original) => ({
   ...(await original()),
   generate: async (dir, _io, flags) => {
+    if (!writes) return 0;
     const journal = join(dir, "drizzle/meta/_journal.json");
     const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
     const n = `000${entries.length}`;
@@ -170,6 +174,10 @@ const BEFORE = [
   { id: 1, name: "Soup", allergens: "fish" },
   { id: 2, name: "Soup", allergens: null },
 ];
+const snapshots = (dir: string) => {
+  const folder = join(dir, "data/.smithable/snapshots");
+  return existsSync(folder) ? readdirSync(folder) : [];
+};
 /** Nothing of a try stays. */
 function tidy(dir: string): void {
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
@@ -202,6 +210,48 @@ test("a migration that only adds is on the records after the upgrade, and undo t
   tidy(dir);
 });
 
+test("an upgrade with nothing to do leaves no snapshot, and the one a commit names stays", async () => {
+  const dir = app();
+  writes = ADDS;
+  expect(await upgrade(dir, captureIo())).toBe(0);
+  const named = [`${/^Smithable-Snapshot: ([\w-]+)$/m.exec(message(dir))?.[1]}.db`];
+  expect(snapshots(dir)).toEqual(named);
+  writes = "";
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("Already up to date");
+  expect(snapshots(dir)).toEqual(named);
+  // Undone by it, as if there had been no second upgrade.
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("the snapshot stays while anything may lead to it", async () => {
+  const dir = app();
+  const records = beginRecords(dir);
+  const [own, told] = [`${records.id}.db`, `failed-${records.id}.db`];
+  const io = captureIo();
+  // A commit that names it was made.
+  endRecords(dir, io, { ...records, named: true }, { kept: true, undone: false });
+  expect(snapshots(dir)).toEqual([own]);
+  // A migration ran.
+  sql(dir, ADDS);
+  endRecords(dir, io, records, { kept: true, undone: true });
+  expect(snapshots(dir)).toEqual([own]);
+  sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
+  // Such a commit was tried, and the files are back: nobody needs to be told.
+  endRecords(dir, io, { ...records, named: true }, { kept: false, undone: true });
+  expect(snapshots(dir)).toEqual([own]);
+  expect(io.stderr).toBe("");
+  // A file was left behind.
+  endRecords(dir, io, records, { kept: false, undone: false });
+  expect(snapshots(dir).sort()).toEqual([own, told]);
+  expect(io.stderr).toContain(`the snapshot failed-${records.id} `);
+  // Nothing leads to it; the one that was told of stays.
+  endRecords(dir, io, records, { kept: false, undone: true });
+  expect(snapshots(dir)).toEqual([told]);
+});
+
 test("a migration the records refuse stops the upgrade: files and records are as they were", async () => {
   const dir = app();
   writes = "CREATE UNIQUE INDEX `dishes_name` ON `dishes` (`name`);";
@@ -212,6 +262,7 @@ test("a migration the records refuse stops the upgrade: files and records are as
   expect(io.stderr).toContain("not on the records themselves");
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "drizzle/0001_upgrade.sql"))).toBe(false);
+  expect(snapshots(dir)).toEqual([]);
   expect(dishes(dir)).toEqual(BEFORE);
   expect(startApp(dir)).toBe(true);
   tidy(dir);
@@ -275,10 +326,106 @@ test("an upgrade that fails after the running app took the migration in leaves e
   expect(dishes(dir)).toHaveLength(3);
   // The one from before the upgrade is there under the name that is said.
   const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  expect(snapshots(dir)).toContain(`${name}.db`);
   const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
   expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
   before.close();
   tidy(dir);
+});
+
+/** Another process has the lock of the app's start when this returns, and changes the database after `ms`. */
+function migratesFor(dir: string, ms: number): Promise<unknown[]> {
+  const ready = join(dir, "../migrating");
+  const start = spawn(process.execPath, [
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+    const [, folder, change, ready, ms] = process.argv;
+    const turn = new DatabaseSync(folder + "/migrating.lock");
+    turn.exec("BEGIN EXCLUSIVE");
+    require("node:fs").writeFileSync(ready, "");
+    setTimeout(() => {
+      new DatabaseSync(folder + "/app.db").exec(change);
+      turn.close();
+    }, Number(ms));`,
+    dirname(databasePath(dir)),
+    ADDS,
+    ready,
+    String(ms),
+  ]);
+  for (const until = Date.now() + 10_000; !existsSync(ready); ) {
+    if (Date.now() > until) throw new Error("The other process did not start.");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  return once(start, "exit");
+}
+
+test.each([
+  ["the type check fails", 2000, "The type check fails"],
+  ["Git refuses the commit", 5000, "Could not checkpoint the upgrade"],
+])(
+  "a start still migrating when %s is waited for, and the copy from before it is told of and kept",
+  async (_, ms, says) => {
+    const dir = app();
+    writes = ADDS;
+    const lock = join(dir, ".git", `${git(dir, ["symbolic-ref", "HEAD"]).out}.lock`);
+    let ended: Promise<unknown[]> | undefined;
+    written = () => {
+      ended = migratesFor(dir, ms);
+      if (says.startsWith("Could")) writeFileSync(lock, "");
+      else writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+    };
+    const io = captureIo();
+    expect(await upgrade(dir, io)).toBe(1);
+    rmSync(lock, { force: true });
+    expect(io.stderr).toContain(says);
+    expect(await ended).toEqual([0, null]);
+    const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+    // The next edit takes away what nobody was told of.
+    pruneSnapshots(dir, new Set());
+    expect(snapshots(dir)).toEqual([`${name}.db`]);
+    const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
+    expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
+    before.close();
+    tidy(dir);
+  },
+  30_000,
+);
+
+test("a migration that could not be put back may still run: the copy from before it is told of and kept", async () => {
+  const dir = app();
+  // Nor does it matter that Git does not see the file.
+  writeFileSync(join(dir, ".git/info/exclude"), "drizzle/0001_upgrade.sql\n");
+  writes = ADDS;
+  written = () => {
+    // Someone saves the new file again, so the upgrade leaves it as it is.
+    writeFileSync(join(dir, "drizzle/0001_upgrade.sql"), `${ADDS}\n`);
+    writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+  };
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Some files could not be put back");
+  expect(io.stderr).toContain("may still take its database change");
+  expect(dishes(dir)).toEqual(BEFORE);
+  const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  pruneSnapshots(dir, new Set());
+  expect(snapshots(dir)).toEqual([`${name}.db`]);
+});
+
+test("an upgrade that fails without the lock to look under says so, and keeps the copy", async () => {
+  const dir = app();
+  writes = ADDS;
+  written = () => {
+    const lock = join(dirname(databasePath(dir)), "migrating.lock");
+    rmSync(lock, { force: true });
+    mkdirSync(lock);
+    writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+  };
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("It could not be told whether the running app took");
+  const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  pruneSnapshots(dir, new Set());
+  expect(snapshots(dir)).toEqual([`${name}.db`]);
 });
 
 test("one the running app took in by itself is undone with its snapshot, whatever it changes", async () => {
@@ -595,6 +742,8 @@ test("a commit that Git refuses leaves the records alone: they are changed after
   expect(io.stderr).toContain("Could not checkpoint the upgrade");
   rmSync(lock);
   expect(head(dir)).toBe(before);
+  // It was to be named: left to the next edit, which looks at what the commits name.
+  expect(snapshots(dir)).toHaveLength(1);
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
 });
