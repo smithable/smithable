@@ -32,6 +32,7 @@ const said = (
   {
     mark,
     main = [GREEN],
+    metadata = [],
     base = "main",
     runs = [],
     jobs = {},
@@ -43,7 +44,8 @@ const said = (
   mainState(
     {
       mark: () => mark,
-      mainRuns: () => main.map((_, i) => ({ id: `main${i}`, head_sha: "d".repeat(40) })),
+      mainRuns: () =>
+        main.map((_, i) => ({ id: `main${i}`, head_sha: "d".repeat(40), ...metadata[i] })),
       jobs: (id) => (String(id).startsWith("main") ? main[Number(id.slice(4))] : jobs[id]),
       pull: () => ({ base: { ref: base } }),
       headRuns: () => runs,
@@ -76,6 +78,38 @@ test("the last run of main that finished its short checks speaks for main", () =
   // Plain documents are asked about main's state alone.
   assert.equal(said({ main: [RED] }, true).ok, false);
   assert.equal(said({ own: ["a.ts"], since: { [FORKED]: ["a.ts"] } }, true).ok, true);
+});
+
+test("a scheduled report of the same full failure needs earlier green short checks on that head", () => {
+  const sha = "dc10a91687a52f9b22cd66f28f242a8795d32e6b";
+  const schedule = { event: "schedule", head_sha: sha };
+  const push = { event: "push", head_sha: sha };
+  const plan = { name: "Full check or short run", conclusion: "success" };
+  const report = { name: `Repeat scheduled full failure on ${sha}`, conclusion: "failure" };
+  const scope = { ...job("scope", "failure"), steps: [plan, report] };
+  const full = [...GREEN, job("full-studio", "failure"), job("full-result", "failure")];
+  const sequence = { main: [[scope], full, GREEN], metadata: [schedule, schedule, push] };
+  assert.equal(said(sequence).ok, true);
+  assert.equal(said({ ...sequence, mark: "broken" }).ok, false);
+  assert.equal(said({ ...sequence, since: { [FORKED]: ["src/a.ts"] } }).ok, false);
+  for (const main of [[[scope]], [[scope], RED, GREEN], [[scope], CUT, RED]]) {
+    assert.equal(said({ ...sequence, main }).ok, false);
+  }
+  assert.equal(
+    said({ ...sequence, metadata: [schedule, { ...schedule, head_sha: HEAD }] }).ok,
+    false,
+  );
+  assert.equal(said({ ...sequence, metadata: [push, schedule, push] }).ok, false);
+  for (const first of [
+    [job("scope", "failure")],
+    [{ ...scope, conclusion: "timed_out" }],
+    [{ ...scope, steps: [report] }],
+    [{ ...scope, steps: [plan, { ...report, name: "other" }] }],
+    [{ ...scope, steps: [plan, report, { name: "post", conclusion: "failure" }] }],
+    [scope, job("policy", "failure")],
+    [scope, job("units", "timed_out")],
+  ])
+    assert.equal(said({ ...sequence, main: [first, full, GREEN] }).ok, false);
 });
 
 test("a mark holds everything but the mend it names, also when main's runs are green", () => {
