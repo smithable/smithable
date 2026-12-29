@@ -2,13 +2,17 @@
 // then the strongest allowed model adapts its spec files to the description, once per project.
 // The draft is validated like a hand-written spec and shown in plain language before use.
 import {
+  applyOperation,
   buildJsonSchema,
+  type Condition,
   type Diagnostic,
   formatDiagnostic,
   type Language,
+  type ProjectFiles,
   sectionImages,
   THEME_AREAS,
   themeCharacters,
+  unplacedTransitions,
   validateAuth,
   validateContent,
   validateSpec,
@@ -16,6 +20,7 @@ import {
   words,
   YamlEditor,
 } from "@smithable/core";
+import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
 import { languageNote } from "./language.js";
 import { type Provider, REPAIRS, type Usage } from "./provider.js";
@@ -216,6 +221,73 @@ export function closesBookings(yaml: string): string {
   return spec.text;
 }
 
+export const toProject = (files: SpecFiles): ProjectFiles => ({
+  spec: files["smithable.yml"] ?? "",
+  auth: files["smithable.auth.yml"],
+  content: files["smithable.content.yml"],
+  ux: files["smithable.ux.yml"],
+});
+
+/** Only on the final draft, when all pages, timers and outgoing messages are known.
+ * Keep even an explicitly empty list. Group the missing buttons in declaration order. */
+export function offerTransitions(files: ProjectFiles, done: Step[]): ProjectFiles {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  if (!ir?.actions.length) return files;
+  if (!files.auth) return files;
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
+  if (!auth || auth.signIn === "none") return files;
+  const spec = new YamlEditor(files.spec);
+  const buttons = new Map<string, string[]>();
+  for (const { action, stage, pages } of unplacedTransitions(ir, auth)) {
+    const [page] = pages;
+    if (!page || pages.length !== 1 || spec.has(["pages", page.id, "actions"])) continue;
+    // One fixed status only. Leave publication, payments and notifications to the author.
+    // A change can send a message under its own name or as a model edit.
+    const [set] = action.set;
+    // A computed flag can depend on the status through other formulas. Leave such
+    // conditions alone too, even when they do not name the status directly.
+    const fields = ir.models.find((m) => m.name === action.on)?.fields;
+    const mayDepend = (where?: Condition) =>
+      Object.keys(where ?? {}).some(
+        (key) =>
+          key === stage.name ||
+          fields?.some((f) => f.name === key && (f.formula || f.defaultFormula)),
+      );
+    if (
+      action.add ||
+      action.set.length !== 1 ||
+      !set ||
+      !("value" in set) ||
+      action.when?.[stage.name] === set.value ||
+      stage.byPerson ||
+      mayDepend(auth.public.readWhere[action.on]) ||
+      ir.timers.some((t) => t.on === action.on && mayDepend(t.where)) ||
+      action.asksRequired?.length ||
+      ir.payments.some((p) => p.on === action.on) ||
+      ir.outgoing.some(
+        ({ when, where, list }) =>
+          ("model" in when && when.model === action.on && mayDepend(where)) ||
+          (list?.model === action.on && mayDepend(list.where)) ||
+          ("action" in when && when.action === action.name) ||
+          ("event" in when && when.event === "changed" && when.model === action.on),
+      )
+    )
+      continue;
+    const names = buttons.get(page.id);
+    if (names) names.push(action.name);
+    else buttons.set(page.id, [action.name]);
+  }
+  let next = files;
+  for (const [page, value] of buttons) {
+    const step = { op: "editSpec", args: { path: ["pages", page, "actions"], value } };
+    const result = applyOperation(next, step.op, step.args);
+    if (!result.ok) continue;
+    next = result.files;
+    done.push(step);
+  }
+  return next;
+}
+
 /** Files a draft can do without: the app falls back to its default presentation and texts. */
 const OPTIONAL = ["smithable.ux.yml", "smithable.content.yml"];
 
@@ -314,6 +386,7 @@ export async function draftProject(options: {
       }
       if (errors.length === 0) {
         kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
+        kept["smithable.yml"] = offerTransitions(toProject(kept), []).spec;
         return { kind: "draft", files: kept, usage };
       }
       problem = errors.map(formatDiagnostic).join("\n");

@@ -1,3 +1,4 @@
+import { applyOperations, explainAccess, readProject } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import {
   checkSpecFiles,
@@ -5,11 +6,13 @@ import {
   closesBookings,
   closestStarter,
   draftProject,
+  offerTransitions,
   quoteTexts,
   REFERENCE,
   type SpecFiles,
+  toProject,
 } from "./draft.js";
-import { draftProjectByOperations } from "./draft-operations.js";
+import { BLANK, draftProjectByOperations } from "./draft-operations.js";
 import type { Provider } from "./provider.js";
 
 const load = (example: string): SpecFiles => {
@@ -31,7 +34,7 @@ const starters = {
   records: load("records"),
 };
 
-function scripted(answers: SpecFiles[], name = "frontier"): Provider & { prompts: string[] } {
+function scripted(answers: unknown[], name = "frontier"): Provider & { prompts: string[] } {
   const prompts: string[] = [];
   return {
     name,
@@ -254,4 +257,192 @@ test("both draft formats share gallery guidance, the neutral starter and an expl
     providers: [capture(files)],
   });
   expect(systems.at(-1)).not.toContain("stillwater: Warm paper");
+});
+
+const enquiries = `smithable: 0.1
+app: { name: Enquiries }
+models:
+  Enquiry:
+    fields:
+      subject: string!
+      stage: { type: new | contacted | won, by: app }
+      due: date
+actions:
+  contact: { on: Enquiry, when: { stage: new }, set: { stage: contacted } }
+  win: { on: Enquiry, when: { stage: contacted }, set: { stage: won } }
+`;
+const inbox = "pages:\n  inbox: { crud: Enquiry }\n";
+const auth = `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { member: { pages: all, create: all } }
+public: { create: [Enquiry] }
+`;
+
+test("a file draft offers missing transitions once, with the original owner and state checks", async () => {
+  const starter = { "smithable.yml": enquiries + inbox, "smithable.auth.yml": auth };
+  const draft = await draftProject({
+    description: "Enquiries",
+    starter,
+    providers: [scripted([starter])],
+  });
+  if (draft.kind !== "draft") throw Error(draft.message);
+  const files = toProject(draft.files);
+  const project = readProject({ spec: files.spec, auth: files.auth });
+  const { ir, auth: access } = project;
+  if (!ir || !access) throw Error("Invalid draft");
+  expect(files.auth).toBe(auth);
+  expect(ir.pages[0]?.actions).toEqual(["contact", "win"]);
+  expect(offerTransitions(files, [])).toBe(files);
+  const action = { kind: "action", action: "contact" } as const;
+  const owner = { as: "member", record: "own" } as const;
+  expect(
+    explainAccess(ir, access, { ...owner, values: { stage: "new" } }, action, "run").verdict,
+  ).toBe("allowed");
+  expect(
+    explainAccess(ir, access, { ...owner, values: { stage: "won" } }, action, "run").verdict,
+  ).toBe("denied");
+  expect(explainAccess(ir, access, { values: { stage: "new" } }, action, "run").verdict).toBe(
+    "denied",
+  );
+});
+
+test("an action drafted before its page is offered by a replayable operation", async () => {
+  const operations = [
+    { op: "setApp", args: { name: "Enquiries" } },
+    {
+      op: "addModel",
+      args: { model: "Enquiry", fields: { subject: "string!", stage: "new | contacted" } },
+    },
+    { op: "setFieldRules", args: { model: "Enquiry", field: "stage", by: "app" } },
+    { op: "addAction", args: { action: "contact", on: "Enquiry", set: { stage: "contacted" } } },
+    { op: "addPage", args: { page: "inbox", model: "Enquiry" } },
+  ];
+  const draft = await draftProjectByOperations({
+    description: "Enquiries",
+    providers: [scripted([{ operations }])],
+    repairs: 0,
+  });
+  if (draft.kind !== "draft") throw Error(draft.message);
+  expect(draft.operations?.at(-1)).toEqual({
+    op: "editSpec",
+    args: { path: ["pages", "inbox", "actions"], value: ["contact"] },
+  });
+  const replay = applyOperations(toProject(BLANK), draft.operations ?? []);
+  expect(replay.ok && replay.files.spec).toBe(draft.files["smithable.yml"]);
+});
+
+test("unplaced transitions warn in the project without guessing or replacing a page's choices", () => {
+  for (const [pages, hint, count] of [
+    ["", "Add a crud page for Enquiry", 2],
+    [`${inbox}  other: { crud: Enquiry }\n`, "inbox, other", 2],
+    ["pages: { inbox: { crud: Enquiry, actions: [] } }", "pages.inbox.actions", 2],
+    ["pages: { inbox: { crud: Enquiry, actions: [win] } }", "pages.inbox.actions", 1],
+    ["pages: { inbox: { crud: Enquiry, actions: [win, contact] } }", "", 0],
+  ] as const) {
+    const files = { spec: enquiries + pages, auth };
+    expect(offerTransitions(files, [])).toBe(files);
+    const warnings = readProject(files)
+      .files.flatMap((f) => f.diagnostics)
+      .filter((d) => d.code === "unplaced-transition");
+    expect(warnings).toHaveLength(count);
+    if (count)
+      expect(warnings[0]).toMatchObject({
+        file: "smithable.yml",
+        line: 10,
+        severity: "warning",
+        message: expect.stringContaining("contact"),
+        hint: expect.stringContaining(hint),
+      });
+  }
+});
+
+test("timers, the API and an assistant allowed to make changes can run actions without buttons", () => {
+  for (const [extra, access] of [
+    [
+      "timers: { follow: { on: Enquiry, at: due, run: contact } }\n",
+      "api: { models: all, actions: [win] }\n",
+    ],
+    ["", "api: { models: all, actions: all }\n"],
+    ["", "assistant: { for: signed-in, may: change }\n"],
+  ] as const) {
+    const files = { spec: enquiries + inbox + extra, auth: auth + access };
+    const project = readProject({ spec: files.spec, auth: files.auth });
+    expect(
+      project.files
+        .flatMap((f) => f.diagnostics)
+        .filter((d) => d.severity === "error" || d.code === "unplaced-transition"),
+    ).toEqual([]);
+    expect(offerTransitions(files, [])).toBe(files);
+  }
+});
+
+test("a first build leaves custom actions, copies, extra writes and outgoing effects alone", () => {
+  const spec = `${enquiries}  process: { custom: true }
+  duplicate: { on: Enquiry, copy: { stage: new } }
+  rewrite: { on: Enquiry, set: { stage: won, subject: done } }
+  choose: { on: Enquiry, set: { stage: } }
+${inbox}`;
+  for (const when of ["contact", "Enquiry changed"]) {
+    const files = {
+      spec: `${spec}outgoing: { notice: { when: ${when}, to: mail, recipient: admin } }\n`,
+      auth,
+    };
+    const result = readProject({ spec: offerTransitions(files, []).spec, auth });
+    expect(result.ir?.pages[0]?.actions).toEqual(when === "contact" ? ["win"] : undefined);
+    expect(
+      result.files[0]?.diagnostics.some(
+        (d) => d.code === "unplaced-transition" && d.message.includes('"contact"'),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("a draft leaves a status that controls publication to the author", () => {
+  const files = {
+    spec: enquiries + inbox,
+    auth: auth.replace("create: [Enquiry]", "read: [{ Enquiry: { where: { stage: won } } }]"),
+  };
+  expect(readProject(files).auth?.public.readWhere.Enquiry).toEqual({ stage: "won" });
+  expect(offerTransitions(files, [])).toBe(files);
+});
+
+test("a transition can publish through a computed flag or select records for scheduled messages", () => {
+  const spec =
+    enquiries.replace("due: date", 'due: date\n      live: bool = (stage = "contacted")') + inbox;
+  for (const files of [
+    {
+      spec,
+      auth: auth.replace("create: [Enquiry]", "read: [{ Enquiry: { where: { live: true } } }]"),
+    },
+    {
+      spec: `${spec}timers: { follow: { on: Enquiry, at: due } }
+outgoing: { nudge: { when: follow, where: { stage: contacted }, to: mail, recipient: admin } }
+`,
+      auth,
+    },
+    {
+      spec: `${spec}timers: { weekly: { every: week, at: "08:00" } }
+outgoing:
+  digest:
+    when: weekly
+    to: mail
+    recipient: admin
+    list: { model: Enquiry, columns: [subject], where: { stage: contacted } }
+`,
+      auth,
+    },
+  ]) {
+    const diagnostics = readProject(files).files.flatMap((f) => f.diagnostics);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(diagnostics.filter((d) => d.code === "unplaced-transition")).toHaveLength(2);
+    expect(offerTransitions(files, [])).toBe(files);
+  }
+});
+
+test("a draft without sign-in leaves record buttons to the author", () => {
+  const spec = enquiries + inbox;
+  for (const files of [{ spec }, { spec, auth: "smithableAuth: 0.1\nsignIn: none\n" }]) {
+    expect(offerTransitions(files, [])).toBe(files);
+  }
 });

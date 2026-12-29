@@ -387,6 +387,7 @@ export { threadBindings } from "./thread.js";
 export { type GroupEdge, looseReferrers, trashGroup } from "./trash-group.js";
 export { signInsGoneText } from "./undo-words.js";
 export { writeUniqueScopes } from "./unique-scopes.js";
+export { unplacedTransitions } from "./unplaced-transitions.js";
 export type { Band, Icon, ListReadIR, PageUx, ReadIR, ThemePreset, UxIR, Voice } from "./ux.js";
 export {
   BANDS,

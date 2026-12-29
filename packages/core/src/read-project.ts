@@ -12,6 +12,7 @@ import { requiredWarnings } from "./required-paths.js";
 import { ASK_FILE, PEOPLE_FILE, type SamplesIR, validateSamples } from "./samples.js";
 import { validateSpec } from "./spec.js";
 import { parseTheme, type ThemeIR } from "./theme.js";
+import { transitionWarnings } from "./unplaced-transitions.js";
 import { sectionImages, type UxIR, validateUx } from "./ux.js";
 
 /** A project's files as text. A file it does not have is left out, or undefined. */
@@ -88,6 +89,9 @@ export function readProject(
     spec.diagnostics.push(
       ...requiredWarnings(ir, authRead.auth, fileOf("smithable.yml", texts.spec)),
     );
+
+  if (ir && (!authFile || authRead?.auth))
+    spec.diagnostics.push(...transitionWarnings(ir, auth, fileOf("smithable.yml", texts.spec)));
 
   say("smithable.yml", spec.diagnostics);
   if (authRead) say("smithable.auth.yml", authRead.diagnostics);
