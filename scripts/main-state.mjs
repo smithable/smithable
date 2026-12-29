@@ -7,6 +7,8 @@
 // pull request changes too, since the commit of main its green run was built with, main is brought in and checked
 // first. Markdown and the embedded *.gen.ts are left out. A snapshot counts (T5778): git merges two changes of one
 // without a clash, and it can then hold neither's output. With --docs (plain documents) only the first is asked.
+// GitHub's list of main's runs can be hours old (T6697): it is held against main's own commits, and what it lacks is
+// asked by commit. A list that is older than main says neither that main is red nor that it is green.
 // Exit 0: it may. 1: it may not, with the reason; also whenever GitHub's answer cannot be read.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -18,6 +20,9 @@ const BUILT = /^Built with main ([0-9a-f]{40})$/;
 const LEFT_OUT = /(\.md|\.gen\.ts)$/;
 /** How many of main's runs are looked through for one with finished short checks. */
 const RUNS = 40;
+/** How many of main's last commits are looked for in that list, and how often it is asked for again. */
+const RECENT = 5;
+const AGAIN = 3;
 
 /** Whether the mark names this pull request as the mend: "mend #1", "mend #1, #2". */
 export function mends(mark, pr) {
@@ -54,6 +59,43 @@ function repeatsFullFailure(run, jobs) {
   );
 }
 
+/** Whether a workflow runs on every push to main: `on` names push, and leaves no paths out. */
+export function runsOnPush(workflow) {
+  const on = /^on:.*(?:\n(?:[ #].*)?)*/m.exec(workflow)?.[0] ?? "";
+  if (/^on:.*\bpush\b/.test(on)) return true;
+  const push = /^ {2}push:.*(?:\n(?: {3,}.*| *#.*| *$))*/m.exec(on)?.[0];
+  return !!push && !/^ +paths(-ignore)?:/m.test(push);
+}
+
+/** The last commits of main itself, newest first: the first parents, from GitHub's list of commits. */
+export function firstParents(commits, most = RECENT) {
+  const parent = new Map(commits.map((c) => [c.sha, c.parents[0]?.sha]));
+  const line = [];
+  for (let sha = commits[0]?.sha; parent.has(sha) && line.length < most; sha = parent.get(sha))
+    line.push(sha);
+  return line;
+}
+
+/**
+ * Main's runs, newest first, and whether they are `cut`: the list held none of main's last commits, so that only the
+ * runs asked for by commit are given, and nothing is known of those before.
+ */
+function runsOfMain(ask) {
+  const recent = ask.recent();
+  let runs = ask.mainRuns();
+  const listed = () => recent.findIndex((sha) => runs.some((r) => r.head_sha === sha));
+  let at = listed();
+  // A workflow that does not run on each push to main has no run to miss.
+  if (at === 0 || !recent.length || !runsOnPush(ask.workflow())) return { runs, cut: false };
+  for (let i = 0; at < 0 && i < AGAIN; i++) {
+    ask.wait();
+    runs = ask.mainRuns();
+    at = listed();
+  }
+  const newer = (at < 0 ? recent : recent.slice(0, at)).flatMap((sha) => ask.runsOf(sha));
+  return at < 0 ? { runs: newer, cut: true } : { runs: [...newer, ...runs], cut: false };
+}
+
 /** The files both have changed, a renamed one under both its names. */
 export function shared(own, main) {
   const names = (files) => files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
@@ -62,8 +104,8 @@ export function shared(own, main) {
 }
 
 /**
- * The verdict. `ask` holds GitHub's answers, each asked for when it is needed: mark(), mainRuns(), jobs(run id),
- * pull(), headRuns(), files(), forked(), since(commit).
+ * The verdict. `ask` holds GitHub's answers, each asked for when it is needed: mark(), mainRuns(), recent(),
+ * workflow(), runsOf(commit), wait(), jobs(run id), pull(), headRuns(), files(), forked(), since(commit).
  */
 export function mainState(ask, { pr, head, docs = false }) {
   const refuse = (why) => ({ ok: false, why });
@@ -74,7 +116,9 @@ export function mainState(ask, { pr, head, docs = false }) {
   if (mark && !mend) return refuse(`main is marked as broken ("${mark}"): only its mend merges`);
   if (!mend) {
     let repeated;
-    for (const run of ask.mainRuns()) {
+    let green = false;
+    const { runs, cut } = runsOfMain(ask);
+    for (const run of runs) {
       const jobs = ask.jobs(run.id);
       const said = shortChecks(jobs);
       if (said?.failed === "scope" && repeatsFullFailure(run, jobs)) {
@@ -86,10 +130,15 @@ export function mainState(ask, { pr, head, docs = false }) {
           `main is red: ${said.failed} failed in run ${run.id}, on ${run.head_sha.slice(0, 9)}. Only its mend merges, once the orchestrator or HA has named it (docs/ci.md). The mend's merge starts a run on main, and main opens again when its short checks are green`,
         );
       if (said) {
+        green = true;
         if (run.head_sha === repeated) repeated = undefined;
         break;
       }
     }
+    if (cut && !green)
+      return refuse(
+        "GitHub's list of main's runs is older than main, and no finished run was found by its last commits: that says nothing about main. Try again in a few minutes",
+      );
     if (repeated) return refuse(`no green short checks found for ${repeated.slice(0, 9)}`);
   }
   if (docs) return { ok: true, why: "main is not broken" };
@@ -141,6 +190,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       throw error;
     }
   };
+  const RAW = "Accept: application/vnd.github.raw";
   let said;
   try {
     said = mainState(
@@ -152,6 +202,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             () => api(`actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS}`).workflow_runs,
             [],
           ).filter((r) => r.event !== "pull_request"),
+        recent: () => firstParents(api("commits?sha=main&per_page=100")),
+        workflow: () =>
+          orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), ""),
+        runsOf: (sha) =>
+          api(`actions/runs?head_sha=${sha}&per_page=100`).workflow_runs.filter(
+            (r) => r.path === WORKFLOW && r.head_branch === "main" && r.event !== "pull_request",
+          ),
+        wait: () => execFileSync("sleep", ["5"]),
         // Every page: a full run has more than a hundred jobs.
         jobs: (id) => pages(`actions/runs/${id}/jobs?per_page=100`).flatMap((p) => p.jobs),
         pull: () => api(`pulls/${pr}`),

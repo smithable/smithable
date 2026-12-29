@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { mainState, mends, shared, shortChecks } from "./main-state.mjs";
+import { firstParents, mainState, mends, runsOnPush, shared, shortChecks } from "./main-state.mjs";
 
 const HEAD = "a".repeat(40);
 const BUILT = "b".repeat(40);
@@ -46,6 +46,7 @@ const said = (
       mark: () => mark,
       mainRuns: () =>
         main.map((_, i) => ({ id: `main${i}`, head_sha: "d".repeat(40), ...metadata[i] })),
+      recent: () => [metadata[0]?.head_sha ?? "d".repeat(40)],
       jobs: (id) => (String(id).startsWith("main") ? main[Number(id.slice(4))] : jobs[id]),
       pull: () => ({ base: { ref: base } }),
       headRuns: () => runs,
@@ -78,6 +79,79 @@ test("the last run of main that finished its short checks speaks for main", () =
   // Plain documents are asked about main's state alone.
   assert.equal(said({ main: [RED] }, true).ok, false);
   assert.equal(said({ own: ["a.ts"], since: { [FORKED]: ["a.ts"] } }, true).ok, true);
+});
+
+test("a list of main's runs that is older than main is no answer: neither red nor green (T6697)", () => {
+  const recent = ["1", "2", "3"].map((c) => c.repeat(40));
+  const run = (id, sha) => ({ id, head_sha: sha });
+  const of = ({
+    lists,
+    byCommit = {},
+    jobs,
+    on = "on:\n  push:\n    branches: [main]\njobs:\n",
+  }) => {
+    let asked = 0;
+    let waits = 0;
+    const verdict = mainState(
+      {
+        mark: () => undefined,
+        mainRuns: () => lists[Math.min(asked++, lists.length - 1)],
+        recent: () => recent,
+        workflow: () => on,
+        runsOf: (sha) => byCommit[sha] ?? [],
+        wait: () => waits++,
+        jobs: (id) => jobs[id],
+        pull: () => ({ base: { ref: "main" } }),
+      },
+      { pr: PR, head: HEAD, docs: true },
+    );
+    return { ...verdict, asked, waits };
+  };
+  const [first, second, third] = recent;
+  const jobs = { old: RED, was: GREEN, red: RED, green: GREEN, going: [job("build", null)] };
+  const old = [run("old", BUILT)];
+  const wasGreen = [run("was", BUILT)];
+  for (const list of [old, wasGreen, []]) {
+    const none = of({ lists: [list], jobs });
+    assert.equal(none.ok, false);
+    assert.match(none.why, /^GitHub's list of main's runs is older than main/);
+    assert.deepEqual([none.asked, none.waits], [4, 3]);
+    // By commit: the newest that has finished speaks for main, and the old list never does.
+    const going = { [first]: [run("going", first)] };
+    assert.match(of({ lists: [list], jobs, byCommit: going }).why, /older than main/);
+    const red = { ...going, [second]: [run("red", second)], [third]: [run("green", third)] };
+    assert.match(of({ lists: [list], jobs, byCommit: red }).why, /^main is red: .* in run red/);
+    const green = { ...going, [second]: [run("green", second)], [third]: [run("red", third)] };
+    assert.equal(of({ lists: [list], jobs, byCommit: green }).ok, true);
+  }
+  // Asked again, the list is whole.
+  const late = of({ lists: [old, [run("green", first)]], jobs });
+  assert.deepEqual([late.ok, late.asked, late.waits], [true, 2, 1]);
+  // It lacks only the last merges: those are asked by commit, before it and without a wait.
+  const short = [run("green", third)];
+  assert.match(
+    of({ lists: [short], jobs, byCommit: { [second]: [run("red", second)] } }).why,
+    /^main is red: .* in run red/,
+  );
+  const fresh = of({ lists: [short], jobs });
+  assert.deepEqual([fresh.ok, fresh.asked, fresh.waits], [true, 1, 0]);
+  // Where a push to main starts no run, the last one stands, however old.
+  assert.equal(of({ lists: [wasGreen], jobs, on: "on:\n  pull_request:\njobs:\n" }).ok, true);
+});
+
+test("whether a push to main starts a run is read from the workflow, and main's commits by first parent", () => {
+  assert.equal(runsOnPush(readFileSync(".github/workflows/ci.yml", "utf8")), true);
+  assert.equal(runsOnPush("name: CI\non: [push, pull_request]\njobs:\n"), true);
+  assert.equal(runsOnPush("on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n"), true);
+  for (const none of [
+    "on:\n  pull_request:\n    paths-ignore: [a]\n  workflow_dispatch:\njobs:\n  push:\n    x: 1\n",
+    'on:\n  push:\n    branches: [main]\n    paths-ignore:\n      - "*.md"\njobs:\n',
+  ])
+    assert.equal(runsOnPush(none), false);
+  const commit = (sha, ...parents) => ({ sha, parents: parents.map((p) => ({ sha: p })) });
+  const list = [commit("m2", "m1", "x"), commit("x", "m0"), commit("m1", "m0"), commit("m0", "l")];
+  assert.deepEqual(firstParents(list), ["m2", "m1", "m0"]);
+  assert.deepEqual(firstParents(list, 2), ["m2", "m1"]);
 });
 
 test("a scheduled report of the same full failure needs earlier green short checks on that head", () => {
