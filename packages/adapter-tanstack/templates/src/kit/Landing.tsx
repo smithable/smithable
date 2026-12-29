@@ -1583,7 +1583,10 @@ function HeroView({
     </Link>
   );
   const text = (
-    <div data-part="hero-text" className={onPicture ? "relative w-fit" : undefined}>
+    <div
+      data-part="hero-text"
+      className={onPicture ? "relative w-fit [--leave-fade:1]" : undefined}
+    >
       {onPicture && <WordShade film={!!film} />}
       {/* In the hero's own text color, so it reads on a picture and on the cover's wash too. */}
       {eyebrow && (

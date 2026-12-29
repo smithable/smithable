@@ -1044,12 +1044,9 @@
 }
 /* The hero leaving (--hero-leave, --hero-recede, --field-travel). */
 @keyframes kit-leave {
-  /* The words fade, and the shade under them, only once most of them have left the screen. */
-  50% {
-    opacity: 1;
-  }
   to {
-    opacity: 0.15;
+    /* Words on a picture do not fade: the shade under them would go with them (Landing.tsx). */
+    opacity: var(--leave-fade, 0.15);
     translate: 0 -6rem;
   }
 }

@@ -79,13 +79,13 @@ function needed(words: Element, picture: HTMLImageElement): number {
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   // Also while they lean back together as the page scrolls on (styles.css, --hero-recede).
   if (!around || !place || !context || Math.abs(place.width - around.offsetWidth) > 1) return FULL;
-  // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave): from their place
-  // at rest, all of that way counts.
+  // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave), and the picture
+  // sink by 18% of its height (--hero-recede): from their place at rest, all of that way counts.
   const risen = Number.parseFloat(getComputedStyle(words).translate.split(" ")[1] ?? "") || 0;
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const way = words.getAnimations().length ? Math.ceil(6 * rem) : 0;
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
+  const way = words.getAnimations().length ? Math.ceil(6 * rem + 0.18 * height) : 0;
   const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
   const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
   const { filter, objectPosition } = getComputedStyle(picture);

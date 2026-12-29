@@ -61,6 +61,13 @@ test("a hero with white words lays nothing over its picture but the shade under 
   // The brand and paper washes alone are laid, each on its words.
   expect(landing.match(/\{roomy && \(?\s*<div\s+aria-hidden\s+data-wash=/g)).toHaveLength(2);
   expect(landing).toContain("{onPicture && <WordShade film={!!film} />}");
+  // Nor do the words fade as they leave: their shade would fade with them.
+  expect(landing).toContain(
+    'className={onPicture ? "relative w-fit [--leave-fade:1]" : undefined}',
+  );
+  expect(kit("src/styles.css")).toMatch(
+    /@keyframes kit-leave \{\s*to \{[^}]*opacity: var\(--leave-fade, 0\.15\);/,
+  );
   // The second button gets darker under the pointer, never lighter: its label is white.
   expect(landing).not.toMatch(/text-white hover:bg-white/);
   // The primary button's label has the button's own ground.
