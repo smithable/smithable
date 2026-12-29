@@ -17,9 +17,10 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  realpathSync,
   writeSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { childOptions, projectUser } from "./secrets.js";
 
@@ -147,10 +148,13 @@ const LATE = join("data", ".smithable", "late-children.log");
 export function stopIfAlone(at: string): void {
   if (!starterGone()) return;
   try {
-    let root = at;
-    while (!existsSync(join(root, "smithable.yml")) && dirname(root) !== root) root = dirname(root);
+    let root = resolve(at);
+    // A folder reached through a link may be another project's.
+    const project = (path: string) =>
+      existsSync(join(path, "smithable.yml")) && realpathSync(path) === path;
+    while (!project(root) && dirname(root) !== root) root = dirname(root);
     const real = (...path: string[]) => lstatSync(join(root, ...path)).isDirectory();
-    if (existsSync(join(root, "smithable.yml")) && real("data") && real("data", ".smithable")) {
+    if (project(root) && real("data") && real("data", ".smithable")) {
       // Never through a link, nor into anything but a file with this one name.
       const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants;
       const log = openSync(

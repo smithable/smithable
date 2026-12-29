@@ -186,6 +186,15 @@ test.skipIf(windows)("a late child's line goes through no link", () => {
     expect(readFileSync(databasePath(dir)).equals(before)).toBe(true);
     rmSync(log);
   }
+  // What it was to remove leads into another project.
+  const other = tempDir("smithable-late-other-");
+  mkdirSync(join(other, "data", ".smithable"), { recursive: true });
+  writeFileSync(join(other, "smithable.yml"), SPEC);
+  symlinkSync(other, join(dir, "link"));
+  expect(call("gone", "removeTree", join(dir, "link")).error?.message).toContain("is gone");
+  expect(readdirSync(join(other, "data", ".smithable"))).toEqual([]);
+  expect(readFileSync(log, "utf8")).toContain("removeTree stopped");
+  rmSync(log);
   // Its folder leads elsewhere.
   const elsewhere = tempDir("smithable-late-elsewhere-");
   rmSync(join(dir, "data/.smithable"), { recursive: true });

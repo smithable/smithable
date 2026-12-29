@@ -104,8 +104,8 @@ function writeMarker(path: string, value: OpMarker): void {
  * it holds nothing of the waiting change either. Any other commit leaves the marker as it is. Throws
  * when Git could not tell, which is not the same as another commit.
  */
-function followed(dir: string, marker: OpMarker | undefined): OpMarker | undefined {
-  if (!marker?.next) return marker;
+function followed(dir: string, marker: OpMarker): OpMarker {
+  if (!marker.next) return marker;
   const { next, ...rest } = marker;
   const read = git(dir, ["rev-parse", "HEAD", "HEAD^@", "HEAD^{tree}"]);
   if (!read.ok) throw new Error("The project's last commit could not be read.");
@@ -127,9 +127,11 @@ function placeOf(dir: string): { head: string; branch: string } {
 
 /** The change that was cut off, and whether the project is still where it would go back. Throws when Git could not tell. */
 function cutOffAt(dir: string, path: string) {
+  const found = readMarker(path);
+  if (!found) return { marker: undefined, branch: "", here: false };
   const { head, branch } = placeOf(dir);
-  const marker = followed(dir, readMarker(path));
-  return { marker, head, branch, here: head === marker?.base && branch === marker.branch };
+  const marker = followed(dir, found);
+  return { marker, branch, here: head === marker.base && branch === marker.branch };
 }
 
 /**
@@ -138,7 +140,7 @@ function cutOffAt(dir: string, path: string) {
  */
 export function cutOffLeftFiles(dir: string): boolean {
   const path = markerPath(dir);
-  if (!path || !existsSync(path)) return false;
+  if (!path) return false;
   try {
     const { marker, here } = cutOffAt(dir, path);
     return here && !marker?.runtime && uncommittedRefusal(dir) !== undefined;
@@ -154,7 +156,6 @@ export function cutOffLeftFiles(dir: string): boolean {
 export function cutOffFollows(dir: string): boolean {
   const path = markerPath(dir);
   if (!path) return false;
-  if (!existsSync(path)) return true;
   try {
     const { marker, here } = cutOffAt(dir, path);
     // None of a change that would go back: the next change takes it away.
@@ -171,7 +172,7 @@ export function cutOffFollows(dir: string): boolean {
 /** Before a change's first write in the database that is not its migration: cut off from here on, it goes back. */
 export function markWrite(dir: string): void {
   const path = markerPath(dir);
-  const marker = path && existsSync(path) ? readMarker(path) : undefined;
+  const marker = path ? readMarker(path) : undefined;
   if (path && marker && !marker.wrote) writeMarker(path, { ...marker, wrote: true });
 }
 
@@ -189,7 +190,11 @@ const marksOf = (marker: OpMarker) => marker.tries?.map((t) => t.mark);
 /** Whether a change that was cut off is still not put back, which recoverCutOff said why. */
 export function stillCutOff(dir: string): boolean {
   const path = markerPath(dir);
-  return path !== undefined && existsSync(path);
+  try {
+    return path !== undefined && lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -258,7 +263,7 @@ export function recoverRuntime(dir: string, io: Io): boolean {
     if (recovered) io.err(recovered);
     // The attempted undo did commit. An unqualified retry must not undo the preceding change.
     if (finishedUndo) return false;
-    return !existsSync(path);
+    return !stillCutOff(dir);
   } catch (error) {
     io.err(
       `Cannot recover the runtime update: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -376,7 +381,7 @@ export function keepFailed(dir: string, id: string): string | undefined {
 export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): string | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
-  if (!path || !existsSync(path)) return undefined;
+  if (!path) return undefined;
   let at: ReturnType<typeof cutOffAt>;
   try {
     at = cutOffAt(dir, path);
@@ -529,7 +534,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
 export function cutOffQuestion(dir: string, made = 0): CutOffQuestion | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
-  if (!path || !existsSync(path)) return undefined;
+  if (!path) return undefined;
   let at: ReturnType<typeof cutOffAt>;
   try {
     at = cutOffAt(dir, path);

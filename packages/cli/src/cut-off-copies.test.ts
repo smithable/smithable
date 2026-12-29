@@ -11,6 +11,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -451,15 +452,19 @@ test("a theme is not let through while Git cannot tell where the project is", ()
 test("a marker that cannot be read is kept, and nothing is let through or cleaned beside it", () => {
   failedTry();
   const text = readFileSync(marker(), "utf8");
-  // In its place something that is there and cannot be read as a file, for any user.
-  rmSync(marker());
-  mkdirSync(marker());
-  expect(cutOffFollows(dir)).toBe(false);
-  expect(cutOffLeftFiles(dir)).toBe(true);
-  expect(keptForCutOff(dir)).toBeUndefined();
-  expect(recoverRuntime(dir, captureIo())).toBe(false);
-  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
-  expect(stillCutOff(dir)).toBe(true);
+  // In its place what no user can read as a file: a folder, and a link to itself, for which even
+  // existsSync says there is nothing.
+  for (const put of [() => mkdirSync(marker()), () => symlinkSync(marker(), marker())]) {
+    rmSync(marker(), { recursive: true, force: true });
+    put();
+    expect(cutOffFollows(dir)).toBe(false);
+    expect(cutOffLeftFiles(dir)).toBe(true);
+    expect(keptForCutOff(dir)).toBeUndefined();
+    expect(() => markWrite(dir)).toThrow("could not be read");
+    expect(recoverRuntime(dir, captureIo())).toBe(false);
+    expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+    expect(stillCutOff(dir)).toBe(true);
+  }
   rmSync(marker(), { recursive: true });
   writeFileSync(marker(), text);
   expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
