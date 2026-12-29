@@ -17,12 +17,15 @@ const light = (r: number, g: number, b: number) =>
 /** How dark the shade must be for white words over these pixels (red, green, blue, alpha), 0 for none. */
 export function shadeFor(pixels: ArrayLike<number>): number {
   let most = 0;
-  let color = [0, 0, 0];
+  let at = 0;
   for (let i = 0; i < pixels.length; i += 4) {
-    const [r = 0, g = 0, b = 0] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-    const its = light(r, g, b);
-    if (its > most) [most, color] = [its, [r, g, b]];
+    const its = light(pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0);
+    if (its > most) {
+      most = its;
+      at = i;
+    }
   }
+  const color = [pixels[at] ?? 0, pixels[at + 1] ?? 0, pixels[at + 2] ?? 0];
   for (let shade = 0; shade < FULL; shade += 0.02) {
     const [r = 0, g = 0, b = 0] = color.map((v) => Math.ceil(v * (1 - shade)));
     if (light(r, g, b) <= LIGHTEST) return shade;
@@ -46,7 +49,7 @@ export function isStill(bytes: Uint8Array): boolean {
       if (text(at + 4) === "IDAT") return true;
     }
   if (text(4) !== "ftyp" || view.getUint32(0) > Math.min(bytes.length, 1024)) return false;
-  const brands = text(8, view.getUint32(0)).match(/.{4}/gs) ?? [];
+  const brands: string[] = text(8, view.getUint32(0)).match(/.{4}/gs) ?? [];
   return brands.includes("avif") && !brands.includes("avis");
 }
 
@@ -58,9 +61,13 @@ export const isKept = (src: string, origin: string) =>
   src.startsWith(`${origin}/`) &&
   /^[^?#]*\/(images\/[^?#]+\?v=[0-9a-f]{16}|media\/m_[0-9a-z]{26}\/w\d+\.webp)$/.test(src);
 
-/** The answer for each picture's address, from the file the browser has already loaded. */
-const STILL = new Map<string, boolean | Promise<boolean>>();
-async function readStill(src: string): Promise<boolean> {
+/**
+ * For each picture's address the picture itself, or false for one that may move, from the file the
+ * browser has already loaded. By itself, as the one on the page tells its size by the screen's.
+ */
+type Still = HTMLImageElement | false;
+const STILL = new Map<string, Still | Promise<Still>>();
+async function readStill(src: string): Promise<Still> {
   if (!isKept(src, window.location.origin)) return false;
   try {
     const file = await fetch(src, { cache: "force-cache" });
@@ -68,14 +75,18 @@ async function readStill(src: string): Promise<boolean> {
     const varies = (file.headers.get("vary") ?? "").toLowerCase().split(/[\s,]+/);
     if (file.redirected || varies.some((by) => by && by !== "accept-encoding" && by !== "origin"))
       return false;
-    return file.ok && isStill(new Uint8Array(await file.arrayBuffer()));
+    const still = file.ok && isStill(new Uint8Array(await file.arrayBuffer())) && new Image();
+    if (!still) return false;
+    still.src = src;
+    await still.decode();
+    return still;
   } catch {
     return false;
   }
 }
 
 /** How dark the shade must be for the words of an element, as the picture is cropped to its place. */
-function needed(words: Element, picture: HTMLImageElement): number {
+function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElement): number {
   const around = picture.offsetParent as HTMLElement | null;
   const place = around?.getBoundingClientRect();
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -89,8 +100,8 @@ function needed(words: Element, picture: HTMLImageElement): number {
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
   const way = words.getAnimations().length ? Math.ceil(6 * rem + 0.18 * height) : 0;
-  const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
-  const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
+  const scale = Math.max(width / file.naturalWidth, height / file.naturalHeight);
+  const [drawnWidth, drawnHeight] = [file.naturalWidth * scale, file.naturalHeight * scale];
   const { filter, objectPosition } = getComputedStyle(picture);
   // The theme's tone can make a picture lighter (--picture-filter); not every browser draws it here.
   if (filter !== "none" && !("filter" in context)) return FULL;
@@ -122,7 +133,7 @@ function needed(words: Element, picture: HTMLImageElement): number {
         line.right + 2,
         Math.min(start + width, line.right + aside(line.right - middle)),
       );
-      const up = Math.min(way, Math.max(0, line.top - risen - head));
+      const up = Math.min(way, Math.max(0, line.top - risen - head - 2));
       const [w, h] = [Math.ceil(to - from), Math.ceil(line.height + 4 + up)];
       const [across, down] = [Math.ceil(w * fine), Math.ceil(h * fine)];
       Object.assign(context.canvas, { width: across, height: down });
@@ -132,8 +143,9 @@ function needed(words: Element, picture: HTMLImageElement): number {
       context.fillRect(0, 0, w, h);
       context.filter = filter;
       const above = top - (line.top - risen) + 2 + up;
-      context.drawImage(picture, left - from, above, drawnWidth, drawnHeight);
+      context.drawImage(file, left - from, above, drawnWidth, drawnHeight);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, across, down).data));
+      if (shade >= FULL - 0.02) return shade;
     }
   }
   return shade;
@@ -142,7 +154,7 @@ function needed(words: Element, picture: HTMLImageElement): number {
 /**
  * The shade under the words of the element it stands in, a hero's over its picture: it goes softly
  * out into the picture, further on a wide screen, or it would look like a box on a light one. It
- * reaches twice its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, and a
+ * reaches two and a half times its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, and a
  * picture that may move, it stays as dark as a white one needs: a canvas sees the first frame alone.
  */
 export function WordShade({ film }: { film?: boolean }) {
@@ -169,7 +181,7 @@ export function WordShade({ film }: { film?: boolean }) {
         .getAnimations()
         .filter((motion) => motion.timeline === document.timeline)
         .map((motion) => motion.finished);
-      if (settling.length || typeof STILL.get(src) !== "boolean") setShade(FULL);
+      if (settling.length || !STILL.has(src) || STILL.get(src) instanceof Promise) setShade(FULL);
       if (!STILL.has(src)) {
         const read = readStill(src);
         STILL.set(src, read);
@@ -181,7 +193,7 @@ export function WordShade({ film }: { film?: boolean }) {
       if (!here || !picture.complete || picture.currentSrc !== src) return;
       if (!still) return setShade(FULL);
       try {
-        setShade(needed(words, picture));
+        setShade(needed(words, picture, still));
       } catch {
         // A picture of another site's is not read: enough for any.
         setShade(FULL);
@@ -213,7 +225,7 @@ export function WordShade({ film }: { film?: boolean }) {
       ref={ref}
       aria-hidden
       data-part="word-shade"
-      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[4rem] transition-opacity duration-(--motion-slow)"
+      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[3rem] transition-opacity duration-(--motion-slow)"
       // At once where the words need it, slowly where they no longer do.
       style={{ opacity: shade, transitionDuration: darker ? "0s" : undefined }}
     />
