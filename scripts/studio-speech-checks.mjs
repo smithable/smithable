@@ -290,7 +290,19 @@ export async function checkStudioSpeech(
         );
       }
       await speed.selectOption("1.5");
+      const cancelled = await page.evaluate(() => window.speechFixture.cancelledSpeech);
       await speed.press("Escape");
+      // While Smith speaks, Escape in his panel only stops him; the next one closes the settings.
+      if ((await settings.getAttribute("aria-expanded")) === "true") {
+        assert.ok(
+          await page.evaluate(
+            (before) => window.speechFixture.cancelledSpeech > before,
+            cancelled,
+          ),
+          `Escape neither closed the voice settings nor stopped Smith (${support}).`,
+        );
+        await speed.press("Escape");
+      }
       await settings
         .and(page.locator(":focus"))
         .waitFor()
