@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { findings } from "./workflow-guards.mjs";
 
@@ -50,19 +51,27 @@ test("this repository's workflows pass", () => {
 });
 
 // An app walk writes its failed page as smithable-failure-<time>.png in the temp folder itself
-// (test-apps.mjs), a Studio check as failure.png in a folder of its own (T6528).
+// (test-apps.mjs), a Studio check as failure.png in a folder of its own (T6528). The repository
+// is public: each upload step takes these files and nothing wider.
 test("a failed app walk's picture is kept with the run", () => {
   const walk = readFileSync(new URL("test-apps.mjs", import.meta.url), "utf8");
-  assert.ok(
-    walk.includes("join(tmpdir(), `smithable-failure-${Date.now()}.png`)"),
-    "the walk's file name",
+  assert.match(walk, /join\(tmpdir\(\), `smithable-failure-\$\{Date\.now\(\)\}\.png`\)/);
+  const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))(
+    "yaml",
   );
-  for (const file of ["ci.yml", "one.yml"]) {
-    const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
-    for (const name of ["smithable-*/failure.png", "smithable-failure-*.png"])
-      assert.ok(
-        text.includes(`            \${{ runner.temp }}/${name}\n`),
-        `${file} uploads ${name}`,
-      );
+  for (const [file, artifact] of [
+    ["ci.yml", /^full-apps-failure-/],
+    ["one.yml", /^one-app-failure$/],
+  ]) {
+    const url = new URL(`../.github/workflows/${file}`, import.meta.url);
+    const steps = Object.values(parse(readFileSync(url, "utf8")).jobs).flatMap(
+      (j) => j.steps ?? [],
+    );
+    const uploads = steps.filter((s) => artifact.test(s.with?.name ?? ""));
+    assert.equal(uploads.length, 1, `${file}: one upload step`);
+    assert.deepEqual(uploads[0].with.path.trim().split("\n"), [
+      "${{ runner.temp }}/smithable-*/failure.png",
+      "${{ runner.temp }}/smithable-failure-*.png",
+    ]);
   }
 });
