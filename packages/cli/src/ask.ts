@@ -28,6 +28,7 @@ import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.j
 import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
+import { git } from "./git.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
@@ -495,7 +496,7 @@ export async function applyProposal(
   }: Pick<OpFlags, "outcome" | "cutOffApart" | "runtimeChecking" | "runtimeProgress"> & {
     /** Told the revision it left, read before anything else could change the app. */
     onApplied?: (revision: string) => void;
-    /** Told after each step that is in. */
+    /** Told of each step that is in, one too that is committed and then says something failed. */
     onStep?: () => void;
     /** What each step was shown to take away; one that takes something else is not applied. */
     takes?: ProposalShown["takes"];
@@ -505,6 +506,8 @@ export async function applyProposal(
   const cost = costOf(proposal.usage);
   const last = proposal.usage.at(-1);
   let revision = base;
+  const outcome = status.outcome ?? {};
+  let done = 0;
   for (const [i, { op, args }] of proposal.operations.entries()) {
     // A change a wording rule read (no model) is recorded as the generator's, with the rule.
     const trailer = `Smithable-AI: ${JSON.stringify({
@@ -516,6 +519,7 @@ export async function applyProposal(
       cost: i === 0 ? cost && Number(cost.toFixed(6)) : 0,
       currency: last?.currency,
     })}`;
+    const before = outcome.change;
     const code = await runOperation(dir, io, op, args, {
       yes: true,
       from: "model",
@@ -525,16 +529,20 @@ export async function applyProposal(
       // What was interrupted went back before this, on a yes of its own.
       cutOff: "",
       ...status,
+      outcome,
       onSuccessRevision: (after) => {
         revision = after;
       },
     });
+    if (code === 0 || outcome.change !== before) {
+      done++;
+      onStep?.();
+    }
     if (code !== 0) {
-      if (i > 0)
-        io.err(`The first ${i} operation(s) were applied; undo them with smithable undo.\n`);
+      if (done > 0 && proposal.operations.length > 1)
+        io.err(`The first ${done} operation(s) were applied; undo them with smithable undo.\n`);
       return code;
     }
-    onStep?.();
   }
   if (revision !== base) onApplied?.(revision);
   return 0;
@@ -669,6 +677,8 @@ function shownNow(
   }
 }
 
+const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out;
+
 /** Shows a change with what to know of it, and applies it on its yes. */
 async function applyShown(
   dir: string,
@@ -680,6 +690,9 @@ async function applyShown(
   yes: boolean,
   onApplied?: (revision: string) => void,
 ): Promise<number> {
+  // The head it was made on: read before the revision, so that no commit comes in between unseen.
+  const head = headOf(dir);
+  const made = projectRevision(dir) === base;
   io.out("Proposed change:\n");
   for (const [i, o] of proposal.operations.entries())
     io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
@@ -697,9 +710,11 @@ async function applyShown(
     if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
   // An interrupted change goes back first, for the records its own question counted.
-  const cutOff = agreed === true && cutOffQuestion(dir) && projectRevision(dir) === base;
+  const cutOff = agreed === true && made && stillCutOff(dir);
   const confirmed = agreed === true ? await goBackFirst(dir, io, { yes }) : agreed;
-  const start = cutOff && confirmed === true ? projectRevision(dir) : base;
+  // Going back changes the files and no commit: with another head, someone else changed the app.
+  const back = cutOff && confirmed === true ? projectRevision(dir) : base;
+  const start = headOf(dir) === head ? back : base;
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
     return confirmed;

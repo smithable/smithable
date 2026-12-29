@@ -76,8 +76,12 @@ export function trashRecords(dir: string, effects: Effect[]): string[] {
       );
 }
 
-/** The values that go for good with a trash, and the links to its records that are emptied. */
-export function trashValues(dir: string, before: SpecIR, effects: Effect[]): string[] {
+/** The values that go for good with a trash, and the links to its records that are emptied, by field. */
+export function trashValues(
+  dir: string,
+  before: SpecIR,
+  effects: Effect[],
+): { model: string; field: string; records: string }[] {
   const models = losing(effects);
   if (!models.length) return [];
   const snapshot = newestSnapshot(dir);
@@ -95,11 +99,13 @@ export function trashValues(dir: string, before: SpecIR, effects: Effect[]): str
       .filter((f) => storageOf(f) !== "none")
       .map((f) => {
         const { table, column } = columnOf(kind, f.name, storageOf(f) === "reference");
-        return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "id" IN (${ids(kind)}) ORDER BY "id"`;
+        const records = `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "id" IN (${ids(kind)}) ORDER BY "id"`;
+        return { model: kind, field: f.name, records };
       }),
     ...looseReferrers(before, kind).map(({ model, via }) => {
       const { table, column } = columnOf(model, via, true);
-      return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "${column}" IN (${ids(kind)}) ORDER BY "id"`;
+      const records = `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "${column}" IN (${ids(kind)}) ORDER BY "id"`;
+      return { model, field: via, records };
     }),
   ]);
 }

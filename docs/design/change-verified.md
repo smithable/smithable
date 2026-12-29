@@ -180,9 +180,10 @@ the terminal too; other records do not matter. Every count, name and comparison 
 from one copy of the database, made for it and removed after it (about 0.6 s for 100 MB), and a
 count that fails shows nothing instead of too little. Each step looks once more when it holds the
 project, and what it finds there is what its migration compares in the transaction that migrates: a
-step that would take something else stops, and Studio asks about the steps that are left. A question
-asked again has a name of its own, and only an Apply that carries it answers it. When what is taken
-away cannot be worked out, nothing is applied.
+step that would take something else stops. With no step in yet, Studio asks again; otherwise the
+proposal ends, and its answer says that a part of it is in. A question asked again has a name of its
+own, and only an Apply that carries it answers it. When what is taken away cannot be worked out,
+nothing is applied.
 
 One gap is accepted. A role that goes is compared until just before the commit, and the app's own
 database is not locked while Git commits: someone given the role in that moment keeps signing in

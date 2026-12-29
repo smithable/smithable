@@ -45,10 +45,11 @@ function workedOut(
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
+  // Before the files: what is changed after this makes the base an old one, and is asked about.
+  const base = projectRevision(dir);
   const plugins = loadPlugins(dir);
   const files = projectFiles(dir, plugins);
   const result = applyOperations(files, steps);
-  const base = projectRevision(dir);
   const custom = result.ok ? customUsers(dir) : undefined;
   const verification = verificationBefore(files, result, {
     base,

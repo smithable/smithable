@@ -624,7 +624,6 @@ export function Ask({
         setProposal({
           ...rest,
           ...(result.again ? { again: result.again } : {}),
-          ...(result.operations ? { operations: result.operations } : {}),
           ...(result.verification ? { verification: result.verification } : {}),
         });
         setOutput(result.output);

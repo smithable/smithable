@@ -77,8 +77,6 @@ export interface StudioContext {
         takes?: (string | undefined)[];
         /** Names the question asked again: a yes to the one before it does not answer this one. */
         again?: string;
-        /** Some of its steps are in, and are no longer among its operations. */
-        partly?: boolean;
         /** What it does could not be worked out, so nobody was shown it. */
         unseen?: true;
         /** The plan this change is a part of: what is left of it is offered once the part is in. */

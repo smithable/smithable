@@ -974,7 +974,6 @@ export const api = {
         Result & {
           rest?: Proposal;
           again?: string;
-          operations?: Extract<Proposal, { kind: "change" }>["operations"];
         }
       >("/api/ask/apply", { id, scope, again }),
     ),

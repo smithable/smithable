@@ -189,17 +189,15 @@ export function Wizard({
           ok = false;
           // What it did before is not what it does now: without a new answer, none is shown.
           const { verification: _old, warnings: _said, ...rest } = proposal;
-          const { verification, again, operations: left } = result;
+          const { verification, again } = result;
           setProposal({
             ...rest,
             ...(again ? { again } : {}),
-            ...(left ? { operations: left } : {}),
             ...(verification ? { verification } : {}),
           });
-          if (left) setOperations(left);
           // Said here, not as the server words it: the button to press again is Create.
           setMoved(
-            `${left ? "A part of this is in, and is not made again. " : ""}The app changed since this was proposed. ${verification?.consequences.length ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
+            `The app changed since this was proposed. ${verification?.consequences.length ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
           );
         } else if (!ok) setRefused(plainRefusal(result));
       }
