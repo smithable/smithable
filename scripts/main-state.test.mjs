@@ -168,10 +168,10 @@ test("a list of main's runs that is older than main is no answer: neither red no
   const late = { list: [run("green", second), run("green", third)], jobs };
   assert.equal(of(late).ok, true);
   assert.match(of({ ...late, age: 3 }).why, /^GitHub names no run of 111111111 on main/);
-  // Where only some pushes start a run, one that is found speaks, and none is missed.
+  // With a path filter the list alone speaks, however old, and nothing else is asked.
   const some = { ...late, age: 3, on: "on:\n  push:\n    paths-ignore: [docs]\n" };
-  assert.equal(of(some).ok, true);
-  assert.match(of({ ...some, byCommit: { [first]: [run("red", first)] } }).why, /^main is red/);
+  assert.equal(of({ ...some, byCommit: { [first]: [run("red", first)] } }).ok, true);
+  assert.match(of({ ...some, list: old }).why, /^main is red: .* in run old/);
   // Only the newest is listed, and is going; no run of the others is found.
   assert.match(of({ list: [run("going", first)], jobs }).why, /lacks some/);
   // Or runs of each of the last five are found, none has finished, and the list has nothing before them.
@@ -211,7 +211,7 @@ test("whether a push to main starts a run is read from the workflow, and main's 
     ["on:\n  pull_request:\n    paths-ignore: [a]\njobs:\n  push:\n    x: 1\n", false],
     ["on:\n  push:\n    branches: [release]\n", false],
     ["on:\n  push:\n    tags: [v1]\n", false],
-    [`on:\n  push:\n${main}    paths-ignore:\n      - "*.md"\njobs:\n`, "some"],
+    [`on:\n  push:\n${main}    paths-ignore:\n      - "*.md"\njobs:\n`, false],
     ["on:\n  push:\n    branches: [release]\n    paths: [a]\n", false],
     // Not read, and so not guessed.
     ['on:\n  push: { branches: [main], paths-ignore: ["*.md"] }\n', undefined],

@@ -22,7 +22,11 @@ const LEFT_OUT = /(\.md|\.gen\.ts)$/;
 const RUNS = 40;
 /** How many of main's last commits are asked for their runs one by one. */
 const RECENT = 5;
-/** How long the newest commit may be without a run, in ms: in that time no check of it can have failed. */
+/**
+ * How long the newest commit may be without a run, in ms. A chance taken: a check that fails in that time, while GitHub
+ * names the run nowhere, is missed by this merge and seen by the next. Without it each merge would have to wait until
+ * the run of the one before is listed.
+ */
 const STARTS = 2 * 60_000;
 
 /** Whether the mark names this pull request as the mend: "mend #1", "mend #1, #2". */
@@ -62,7 +66,7 @@ function repeatsFullFailure(run, jobs) {
 
 /**
  * Whether a workflow runs on every push to main, from its `on`. Undefined for a form that is not read here, so that
- * nothing is guessed: no package reads YAML where this runs. "some" with paths, and for tags alone it does not.
+ * nothing is guessed: no package reads YAML where this runs. With paths, or for tags alone, it does not.
  */
 export function runsOnPush(workflow) {
   const lines = workflow.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "").trimEnd());
@@ -104,12 +108,9 @@ export function runsOnPush(workflow) {
   const has = (key) => filters.find((f) => f.key === key);
   if (filters.some((f) => !/^(branches|tags|tags-ignore|paths|paths-ignore)$/.test(f.key)))
     return undefined;
+  if (has("paths") || has("paths-ignore")) return false;
   const branches = has("branches");
-  const paths = has("paths") || has("paths-ignore");
-  const main = branches
-    ? words(branches.value, branches.block)?.includes("main")
-    : !!paths || !filters.length;
-  return main && paths ? "some" : main;
+  return branches ? words(branches.value, branches.block)?.includes("main") : !filters.length;
 }
 
 /**
@@ -159,12 +160,9 @@ function runsOfMain(ask) {
   const older = first < 0 ? [] : runs.slice(first).filter((r) => !recent.includes(r.head_sha));
   return {
     runs: [...newer, ...of.flat(), ...older],
-    // Where only some pushes start a run, a commit without one is no gap.
-    cut: each === true && (first < 0 || (!older.length && recent.length === RECENT)),
+    cut: first < 0 || (!older.length && recent.length === RECENT),
     recent,
-    unknown: recent.filter(
-      (sha, i) => each === true && !of[i].length && (i || Date.now() - ask.made(sha) > STARTS),
-    ),
+    unknown: recent.filter((sha, i) => !of[i].length && (i || Date.now() - ask.made(sha) > STARTS)),
   };
 }
 
