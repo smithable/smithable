@@ -24,6 +24,7 @@ import {
   partSections,
   paymentText,
   type RoleIR,
+  type Said,
   type SpecIR,
   type SpecPlugin,
   type StandardActionIR,
@@ -91,7 +92,7 @@ export function summarize(
   /** smithable.ux.yml, for the assistant's voice and a record's conversations; plain without it. */
   ux?: Pick<UxIR, "assistant"> & Partial<Pick<UxIR, "pages">>,
 ): SummarySection[] {
-  const { pluralLabel, one, many, fieldLabel, choice, modelNamed, words, item, condition } =
+  const { pluralLabel, one, many, fieldLabel, choice, modelNamed, words, item, condition, said } =
     wordsFor(ir, content, auth);
 
   const sections: SummarySection[] = [];
@@ -123,7 +124,9 @@ export function summarize(
       const labels = (names: string[] | undefined) =>
         (names ?? []).map((name) => {
           const field = model?.fields.find((f) => f.name === name);
-          return model && field ? fieldLabel(model, field) : (AUTOMATIC[name] ?? name);
+          if (model && field) return fieldLabel(model, field);
+          // "session.startsAt" is the session's start, under the names both have.
+          return AUTOMATIC[name] ?? said.field(model?.name ?? "", name.split("."));
         });
       const searched = labels(p.search);
       const filtered = labels(p.filters);
@@ -141,28 +144,33 @@ export function summarize(
             )
           : [];
       const notes = [
-        model ? `lists ${many(model)}` : "",
+        model ? `a list of ${many(model)}` : "",
         p.pattern.kind === "landing"
-          ? `a landing page: ${listed(landingWords(p.pattern.sections))}`
+          ? `${p.route === "/" ? "a front page" : "a landing page"} with ${listed(landingWords(p.pattern.sections))}`
           : p.pattern.kind === "sections"
             ? `a page of parts: ${listed(landingWords(partSections(p)))}`
             : (PATTERN_WORDS[p.pattern.kind] as (p: PageIR["pattern"]) => string)(p.pattern),
         p.pattern.kind !== "landing" && p.pattern.kind !== "sections" && partSections(p).length
-          ? `with ${listed(landingWords(partSections(p)))}`
+          ? `also on the page: ${listed(landingWords(partSections(p)))}`
           : "",
         searched.length ? `search by ${listed(searched, "or")}` : "",
         filtered.length ? `filter by ${listed(filtered, "or")}` : "",
         sorted.length ? `sort by ${listed(sorted, "or")}` : "",
-        p.mine ? "only the viewer's own records" : "",
+        p.mine ? "each person sees only their own" : "",
         p.favorites === "only"
-          ? "only the viewer's saved records"
+          ? "each person sees only what they have saved"
           : p.favorites
             ? "records can be saved as favorites"
             : "",
-        p.contact ? contactWords(p.contact, model, fieldLabel) : "",
+        p.contact
+          ? contactWords(p.contact, model, fieldLabel, (name) => {
+              const kept = modelNamed(name);
+              return kept ? many(kept) : several(humanize(name)).toLowerCase();
+            })
+          : "",
         // A record printed or saved as PDF (record-documents.md §4).
         p.document && model
-          ? `${article(one(model))} can be printed as a document with its ${listed(
+          ? `${article(one(model))} can be printed or saved as PDF, with its ${listed(
               [
                 ...p.document.show,
                 ...(p.document.lines ? [p.document.lines.list] : []),
@@ -182,13 +190,15 @@ export function summarize(
               ]
             : [];
         }),
-        ...(p.actions ?? []).map((a) => `“${humanize(a)}”`),
+        p.actions?.length
+          ? `buttons: ${listed(p.actions.map((a) => `“${content.actions[a]?.label ?? humanize(a)}”`))}`
+          : "",
         narrowed ? `only for ${who(opens)}` : "",
         shown.length && model
           ? `visitors see ${many(model)} on the ${listed(shown.map((o) => content.pages[o.id]?.title ?? humanize(o.id)))} page`
           : "",
       ].filter(Boolean);
-      return `${title} (${notes.join("; ")})`;
+      return `${title}: ${notes.map((note, i) => (i ? capitalize(note) : note)).join(". ")}.`;
     });
     sections.push({ concept: "pages", title: "Pages", sentences: pages.map((p) => `- ${p}`) });
   }
@@ -203,9 +213,7 @@ export function summarize(
       hoursText(schedule.hours) || "never open",
       breaks.length ? `${breaks.length > 1 ? "breaks" : "a break"} ${listed(breaks)}` : "",
       schedule.gap ? `${schedule.gap} minutes kept free after each booking` : "",
-      away && schedule.away
-        ? `away during their ${many(away)} (by their fields ${humanize(schedule.away.from).toLowerCase()} and ${humanize(schedule.away.until).toLowerCase()})`
-        : "",
+      away && schedule.away ? `away during their ${many(away)}` : "",
     ].filter(Boolean);
     return `${capitalize(many(model))} are booked by their time: ${parts.join(", ")}.`;
   }
@@ -224,26 +232,33 @@ export function summarize(
     const unit = { m: "minute", h: "hour", d: "day" }[o.cancelUntil?.slice(-1) ?? "m"];
     const amount = Number(o.cancelUntil?.slice(0, -1));
     const cancel = o.cancel
-      ? `; whoever made it may cancel it${o.cancelUntil ? ` until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : " until it starts"}${
+      ? `. Whoever made it can cancel it ${o.cancelUntil ? `until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : "until it starts"}${
           o.closesChanges
             ? ", and from then on cannot move or delete it either"
             : o.cancelUntil
-              ? ", but can still move or delete it after that (closesChanges: true in occupies closes that too)"
+              ? ", but can still move or delete it after that"
               : ""
         }`
       : "";
     const holds = o.while ? ` while ${condition(model, o.while)}` : "";
-    return `${capitalize(article(one(model)))} takes its ${field(o.resource)}'s time from its ${field(o.starts)} for the number of minutes in ${length}${holds}${cancel}.`;
+    return `${capitalize(article(one(model)))} books its ${field(o.resource)}'s time from its ${field(o.starts)}, for the number of minutes in ${length}${holds}${cancel}.`;
   }
 
   /** A landing page's sections in words: what a records section shows, and the footer last. */
   function landingWords(sections: LandingSection[]): string[] {
+    // A section named as its kind is said for what it shows; a name of its own is kept.
+    const PART: Partial<Record<LandingSection["kind"], string>> = {
+      hero: "a top banner",
+      faq: "questions and answers",
+      callToAction: "a button to act on",
+      footer: "a footer",
+    };
     const ordered = [...sections].sort(
       (a, b) => Number(a.kind === "footer") - Number(b.kind === "footer"),
     );
     return ordered.map((x) => {
       const shownModel = x.kind === "records" && x.model ? modelNamed(x.model) : undefined;
-      if (!shownModel) return humanize(x.name).toLowerCase();
+      if (!shownModel) return (x.name === x.kind && PART[x.kind]) || humanize(x.name).toLowerCase();
       const only = x.where ? ` where ${condition(shownModel, x.where)}` : "";
       return `${many(shownModel)}${only}`;
     });
@@ -262,47 +277,55 @@ export function summarize(
     for (const f of model.fields) {
       if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
         sentences.push(
-          `Each ${single} can have ${article(fieldLabel(model, f))} (${["a user", ...ruleNotes(f, (w) => condition(model, w))].join(", ")}).`,
+          `Each ${single} can name ${labelled(fieldLabel(model, f))}, one of the people who use the app${((n) => (n.length ? ` (${n.join(", ")})` : ""))(ruleNotes(f, (w) => condition(model, w)))}.`,
         );
       } else if (f.type.kind === "relation" && f.type.many) {
         const target = modelNamed(f.type.model);
-        if (target) sentences.push(`Each ${single} lists its ${many(target)}.`);
+        if (target) sentences.push(`On each ${single} you see its ${many(target)}.`);
         // Closed by its record (closed-lines.md §6), in the words of validate's --explain.
         if (f.locked && f.locked !== true)
           sentences.push(
             `While its ${condition(model, f.locked)}, its ${fieldLabel(model, f)} are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.`,
           );
       } else if (f.formula) {
-        sentences.push(`The ${fieldLabel(model, f)} is calculated as ${words(model, f.formula)}.`);
+        sentences.push(`${capitalize(fieldLabel(model, f))}: ${words(model, f.formula)}.`);
       }
     }
     const owner = model.fields.find((f) => f.name === model.ownedBy);
-    if (owner) sentences.push(`The ${fieldLabel(model, owner)} owns the ${single}.`);
+    if (owner) {
+      const by =
+        owner.type.kind === "relation"
+          ? `its ${fieldLabel(model, owner)}`
+          : `the person with its ${fieldLabel(model, owner)}`;
+      sentences.push(`${capitalize(article(single))} belongs to ${by}.`);
+    }
     if (model.capacity) {
       const per = model.fields.find((f) => f.name === model.capacity?.per);
       const target = per?.type.kind === "relation" ? per.type.model : model.capacity.per;
-      const limit =
-        typeof model.capacity.max === "number"
-          ? String(model.capacity.max)
-          : `the ${humanize(target).toLowerCase()}'s ${humanize(model.capacity.max.split(".")[1] ?? "").toLowerCase()}`;
-      const counted = Object.entries(model.capacity.where ?? {})
-        .map(([k, v]) => `${humanize(k).toLowerCase()} ${valueWords(v)}`)
-        .join(" and ");
-      sentences.push(
-        `At most ${limit} ${many(model)} per ${humanize(target).toLowerCase()}${counted ? ` (counting those with ${counted})` : ""}.`,
-      );
       // The deadlines (booking.md §6): "until 2 hours before the session's start".
       const targetModel = ir.models.find((m) => m.name === target);
+      const whole = targetModel ? one(targetModel) : humanize(target).toLowerCase();
+      const max = model.capacity.max;
+      const counted = model.capacity.where ? condition(model, model.capacity.where) : "";
+      const counting = counted ? ` (counting those where ${counted})` : "";
+      sentences.push(
+        typeof max === "number"
+          ? `At most ${max} ${many(model)} per ${whole}${counting}.`
+          : `${capitalize(article(whole))} takes no more ${many(model)} than its ${said.field(target, [max.split(".")[1] ?? ""])}${counting}.`,
+      );
       const untilWords = (deadline: NonNullable<CapacityIR["closes"]>) => {
         const name = deadline.field.split(".")[1] ?? "";
         const field = targetModel?.fields.find((f) => f.name === name);
-        const said =
-          field && targetModel
-            ? fieldLabel(targetModel, field).toLowerCase()
-            : humanize(name).toLowerCase();
+        const own = field && targetModel ? fieldLabel(targetModel, field) : humanize(name);
+        // A quoted label keeps its letters.
+        const label = own.startsWith("“") ? own : own.toLowerCase();
         // "until the session starts", where the field is named by what happens then.
-        const happens = /^(starts|ends|begins|opens|closes)( at| on)?$/.exec(said)?.[1];
-        const when = `the ${humanize(target).toLowerCase()}${happens ? ` ${happens}` : `'s ${said}`}`;
+        const happens = /^(starts|ends|begins|opens|closes)( at| on)?$/.exec(label)?.[1];
+        const when = happens
+          ? `the ${whole} ${happens}`
+          : `${label}${whole}`.includes("“")
+            ? `the ${label} of the ${whole}`
+            : `the ${whole}'s ${label}`;
         if (!deadline.before) return when;
         const { amount, unit } = deadline.before;
         return `${amount} ${amount === 1 ? unit.slice(0, -1) : unit} before ${when}`;
@@ -315,10 +338,10 @@ export function summarize(
         sentences.push(
           `${model.ownedBy ? `Whoever ${article(single)} is for` : "Whoever booked"} can cancel ${model.ownedBy ? "it " : ""}until ${untilWords(model.capacity.cancelUntil)}${
             model.capacity.closesChanges
-              ? `, and from then on cannot move it to another ${humanize(target).toLowerCase()} either`
+              ? `, and from then on cannot move it to another ${whole} either`
               : per?.locked === true
                 ? ""
-                : `, but can still move it to another ${humanize(target).toLowerCase()} after that (closesChanges: true in capacity closes that too)`
+                : `, but can still move it to another ${whole} after that`
           }.`,
         );
     }
@@ -346,7 +369,7 @@ export function summarize(
         ];
       });
       if (words.length)
-        sentences.push(`${capitalize(article(one(model)))} is named after ${listed(words)}.`);
+        sentences.push(`${capitalize(article(one(model)))} is shown by ${listed(words)}.`);
     }
     if (model.thread) {
       const t = model.thread;
@@ -380,7 +403,7 @@ export function summarize(
       sentences.push(
         `${capitalize(plain)} of ${many(model)} are reviewed before others see them${
           holding.length
-            ? `; ${article(humanize(model.name).toLowerCase())} waits until its ${listed(holding.map(word))} ${holding.length > 1 || /s$/.test(holding[0]?.name ?? "") ? "are" : "is"}`
+            ? `; others see ${article(one(model))} only once its ${listed(holding.map(word))} ${holding.length > 1 || /s$/.test(holding[0]?.name ?? "") ? "are" : "is"} approved`
             : ""
         }.`,
       );
@@ -423,16 +446,23 @@ export function summarize(
       ];
     });
     const only = [...(when.length ? [`that is ${listed(when)}`] : []), ...whose].join(" and ");
+    const quoted = (name: string) => `“${capitalize(name.replace(/^“|”$/g, ""))}”`;
+    // A label that ends in "on" or "at" is quoted, so the "to" after it does not run into it.
+    const changed = (name: string) =>
+      /\b(at|on|by|from|to|until|since|in)$/.test(name) ? `“${capitalize(name)}”` : `the ${name}`;
     // A value in words, on the model it is written to: "status to resolved", "the cancel reason".
     const valueWords = (target: ModelIR, v: StandardActionIR["set"][number]) => {
       const f = target.fields.find((x) => x.name === v.field);
       const name = f ? fieldLabel(target, f) : v.field;
       if ("asked" in v) return { asked: name };
       if ("me" in v)
-        return { set: `${name} to whoever presses it`, pair: `${name} whoever pressed it` };
+        return {
+          set: `${changed(name)} to whoever presses it`,
+          pair: `${name} whoever pressed it`,
+        };
       const value =
         "formula" in v
-          ? words(model, v.formula)
+          ? words(model, v.formula).replace(/^today plus (\d+ days?)$/, "$1 from today")
           : f?.type.kind === "choice"
             ? choice(target, f, String(v.value))
             : typeof v.value === "boolean"
@@ -440,7 +470,13 @@ export function summarize(
                 ? "yes"
                 : "no"
               : String(v.value);
-      return { set: `${name} to ${value}`, pair: `${name} ${value}` };
+      const what =
+        f?.type.kind === "scalar" && f.type.name === "bool"
+          ? name.startsWith("“")
+            ? name
+            : `“${capitalize(name)}”`
+          : "";
+      return { set: `${what || changed(name)} to ${value}`, pair: `${name} ${value}` };
     };
     const own = action.set.map((v) => valueWords(model, v));
     const sets = own.flatMap((w) => ("set" in w && w.set ? [w.set] : []));
@@ -543,14 +579,14 @@ export function summarize(
       ];
     }
     const does = [
-      ...(sets.length ? [`sets ${listed(sets)}`] : []),
+      ...(sets.length ? [`changes ${listed(sets)}`] : []),
       ...(asked.length
-        ? [`asks for ${listed(asked.map((a) => (a.startsWith("the ") ? a : `the ${a}`)))}`]
+        ? [`asks you for ${listed(asked.map((a) => (a.startsWith("the ") ? a : quoted(a))))}`]
         : []),
       ...(adds.length ? [`adds ${listed(adds)}`] : []),
     ].join("; ");
     return [
-      `${only ? `For ${article(item)} ${only}; ${does}` : `${does.charAt(0).toUpperCase()}${does.slice(1)}`}.`,
+      `${capitalize(does)}.${only ? ` Possible for ${article(item)} ${only}.` : ""}`,
       ...(action.intent ? [action.intent] : []),
     ];
   };
@@ -607,8 +643,12 @@ export function summarize(
             return model ? one(model) : humanize(name).toLowerCase();
           },
           ir.timers,
+          said,
         ),
-        ...(subject ? [`The mail's subject is “${subject}”.`] : []),
+        // What is filled in when it is sent stands in brackets: "Your booking: [session]".
+        ...(subject
+          ? [`The mail's subject is “${subject.replace(/\{([^{}]*)\}/g, "[$1]")}”.`]
+          : []),
       ],
     });
   }
@@ -619,10 +659,14 @@ export function summarize(
       concept: `timer:${t.name}`,
       title: humanize(t.name),
       sentences: [
-        timerText(t, (name) => {
-          const model = modelNamed(name);
-          return model ? one(model) : humanize(name).toLowerCase();
-        }),
+        timerText(
+          t,
+          (name) => {
+            const model = modelNamed(name);
+            return model ? one(model) : humanize(name).toLowerCase();
+          },
+          said,
+        ),
       ],
     });
   }
@@ -633,10 +677,15 @@ export function summarize(
       concept: `payment:${p.name}`,
       title: humanize(p.name),
       sentences: [
-        paymentText(p, ir.models, (name) => {
-          const model = modelNamed(name);
-          return model ? one(model) : humanize(name).toLowerCase();
-        }),
+        paymentText(
+          p,
+          ir.models,
+          (name) => {
+            const model = modelNamed(name);
+            return model ? one(model) : humanize(name).toLowerCase();
+          },
+          said,
+        ),
       ],
     });
   }
@@ -647,10 +696,14 @@ export function summarize(
       concept: `incoming:${incoming.name}`,
       title: humanize(incoming.name),
       sentences: [
-        incomingText(incoming, (name) => {
-          const model = modelNamed(name);
-          return model ? one(model) : humanize(name).toLowerCase();
-        }),
+        incomingText(
+          incoming,
+          (name) => {
+            const model = modelNamed(name);
+            return model ? one(model) : humanize(name).toLowerCase();
+          },
+          said,
+        ),
       ],
     });
   }
@@ -661,7 +714,7 @@ export function summarize(
       concept: `query:${query.name}`,
       title: humanize(query.name),
       sentences: [
-        `${query.intent ?? query.description ?? "Chosen by custom code."} (${model ? many(model) : query.returns})`,
+        `Shows ${model ? many(model) : query.returns}. ${query.intent ?? query.description ?? "Chosen by custom code."}`,
         ...(query.rules ?? []).map((r) => `Rule: ${r.text}`),
       ],
     });
@@ -688,12 +741,12 @@ export function summarize(
           }),
         );
     const run = offered.actions.length
-      ? `, and run ${listed(offered.actions.map((a) => humanize(a).toLowerCase()))}`
+      ? `, and can use ${listed(offered.actions.map((a) => `“${content.actions[a]?.label ?? humanize(a)}”`))}`
       : "";
     const api =
       auth.api && (everything || offered.models.length)
         ? [
-            `Other programs can read and change ${records} with a key${run}.${auth.api.assistants ? " AI assistants can use it too." : ""}`,
+            `Other programs can read and change ${records} with a secret key${run}.${auth.api.assistants ? " AI assistants can use it too." : ""}`,
           ]
         : [];
     // "Ask", the assistant in the app (docs/design/assistant.md §6).
@@ -706,7 +759,7 @@ export function summarize(
               : ask.for === "signed-in"
                 ? "Everyone who signs in"
                 : capitalize(listed(ask.for.map((r) => several(humanize(r).toLowerCase()))))
-          } can ask the app questions${content.assistant?.name ? ` as ${content.assistant.name}` : ""}; ${ask.may === "change" ? "it may also add and change records and run actions, each confirmed by the person" : "it changes nothing"}.${ask.for === "anyone" ? " Visitors are answered without a model, over what is public." : ""} ${VOICE_WORDS[ux?.assistant.voice ?? "plain"]}`,
+          } can ask the app questions${content.assistant?.name ? ` as ${content.assistant.name}` : ""}; ${ask.may === "change" ? "it may also add and change records and run actions, each confirmed by the person" : "the answers never change anything"}.${ask.for === "anyone" ? " Visitors are answered without a model, over what is public." : ""} ${VOICE_WORDS[ux?.assistant.voice ?? "plain"]}`,
         ]
       : [];
     sections.push({
@@ -779,7 +832,8 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
       if (f.default !== undefined) notes.push(`${choice(model, f, String(f.default))} by default`);
     } else if (f.type.kind === "relation") {
       const target = modelNamed(f.type.model);
-      if (target) notes.push(article(one(target)));
+      // "a project (required)": the field's name has said which kind it is.
+      if (target && one(target) !== name) notes.push(article(one(target)));
     } else if (KINDS[f.type.name] && !name.includes(f.type.name)) {
       notes.push(KINDS[f.type.name] as string);
     }
@@ -797,15 +851,18 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
       );
     else if (scope === "app") notes.push("no two the same");
     else if (f.unique) notes.push("unique");
-    if (f.default !== undefined && f.type.kind !== "choice") notes.push(`${f.default} by default`);
+    if (f.default !== undefined && f.type.kind !== "choice")
+      notes.push(
+        `${typeof f.default === "boolean" ? (f.default ? "yes" : "no") : f.default} by default`,
+      );
     if (f.defaultFormula) notes.push(`${words(model, f.defaultFormula)} by default`);
     notes.push(...ruleNotes(f, (where) => condition(model, where)));
     // A field named by a bare preposition ("at", "on", "from") is said by what it holds:
     // "a date and time (at, required)", not "an at (a date and time, required)".
     const kind = f.type.kind === "scalar" ? KINDS[f.type.name] : undefined;
     if (kind && /^(at|on|by|from|to|until|since|in)$/.test(name)) {
-      const rest = [name, ...notes.filter((n) => n !== kind)];
-      return `${kind} (${rest.join(", ")})`;
+      const rest = [kind.replace(/^an? /, ""), ...notes.filter((n) => n !== kind)];
+      return `${name} (${rest.join(", ")})`;
     }
     // "notes" and "issued on" read better without "a"; a date named by a verb ("added",
     // "created", "due", "sent") reads "the date added", not "an added".
@@ -822,10 +879,57 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
       /s$| (on|at)$/.test(name) ||
       (f.type.kind === "scalar" && f.type.name === "bool") ||
       /^(about|where|when|who|what|how|why|with|for|after|before)$/.test(name);
-    const named = name.startsWith("“") ? `a field ${name}` : bare ? name : article(name);
+    const named = name.startsWith("“")
+      ? `a field ${name}`
+      : asked(name) || (!bare && labelled(name) === `“${capitalize(name)}”`)
+        ? `“${capitalize(name)}”`
+        : bare
+          ? name
+          : article(name);
     return notes.length ? `${named} (${notes.join(", ")})` : named;
   };
-  return { label, pluralLabel, one, many, fieldLabel, choice, modelNamed, words, item, condition };
+  // The same words for the sentences core makes (when a mail goes, a timer comes, a payment).
+  const said: Said = {
+    many: (name) => {
+      const model = modelNamed(name);
+      return model ? many(model) : several(humanize(name)).toLowerCase();
+    },
+    condition: (name, where) => {
+      const model = modelNamed(name);
+      return model ? condition(model, where) : conditionWords(where);
+    },
+    field: (name, path) => {
+      let model = modelNamed(name);
+      const words = path.map((part) => {
+        const f = model?.fields.find((x) => x.name === part);
+        const word = model && f ? fieldLabel(model, f) : humanize(part).toLowerCase();
+        model = f?.type.kind === "relation" ? modelNamed(f.type.model) : undefined;
+        return word;
+      });
+      // A quoted label takes no "'s": "“Datum” of the “Pass”".
+      return words.some((w) => w.startsWith("“"))
+        ? words.reverse().join(" of the ")
+        : words.join("'s ");
+    },
+    value: (name, field, value) => {
+      const model = modelNamed(name);
+      const f = model?.fields.find((x) => x.name === field);
+      return model && f ? choice(model, f, value) : humanize(value).toLowerCase();
+    },
+  };
+  return {
+    label,
+    pluralLabel,
+    one,
+    many,
+    fieldLabel,
+    choice,
+    modelNamed,
+    words,
+    item,
+    condition,
+    said,
+  };
 }
 
 type Where = Record<string, string | boolean | string[]>;
@@ -966,20 +1070,28 @@ export function grantWords(
   const names = (g: GrantNames | undefined, one: (n: string) => string, every: string) =>
     g === "all" ? every : g?.length ? listed(g.map(one)) : undefined;
   const { kinds } = said;
+  // What is done to the same records is said once: "sees, changes and deletes everyone's bookings".
+  // Grouped by which records, not by their words: two kinds may share a label.
+  const done = new Map<string, { what: string; verbs: string[] }>();
+  for (const [verb, granted] of [
+    ["sees", role.grants.read],
+    ["changes", role.grants.write],
+    ["deletes", role.grants.delete],
+  ] as const) {
+    const what = names(granted, kinds, "records");
+    if (!what) continue;
+    const key = JSON.stringify(granted);
+    done.set(key, { what, verbs: [...(done.get(key)?.verbs ?? []), verb] });
+  }
+  const everyones = [...done.values()].map((d) => `${listed(d.verbs)} everyone's ${d.what}`);
   const opened = role.grants.pages;
   const parts = [
     ((p) => (p ? `opens ${p}` : undefined))(
       opened === "all" ? "every page" : opened?.length ? said.pages(opened) : undefined,
     ),
-    ((m) => (m ? `sees everyone's ${m}` : undefined))(names(role.grants.read, kinds, "records")),
+    ...everyones,
     ((m) => (m ? `adds ${m}` : undefined))(
       names(role.grants.create, kinds, "every kind of record"),
-    ),
-    ((m) => (m ? `changes everyone's ${m}` : undefined))(
-      names(role.grants.write, kinds, "records"),
-    ),
-    ((m) => (m ? `deletes everyone's ${m}` : undefined))(
-      names(role.grants.delete, kinds, "records"),
     ),
     ((a) => (a ? `runs ${a}` : undefined))(
       names(role.grants.actions, (a) => `“${humanize(a)}”`, "every custom action"),
@@ -1019,13 +1131,13 @@ export function who(roles: string[]): string {
 const PATTERN_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } = {
   custom: (p) => `a page of your own (${p.component}), written in code`,
   legal: () =>
-    "a privacy page written from the app: who runs it, what it stores and why, cookies, mail, logs, your rights",
+    "a privacy page written from the app: who runs it, what it stores and why, cookies, email, what the server records, and your rights",
   crud: () => "",
   landing: (p) =>
     `a landing page: ${listed(p.sections.map((s) => humanize(s.name).toLowerCase()))}`,
   sections: () => "a page of sections",
   dashboard: (p) => `a dashboard: ${listed(p.items.map((i) => humanize(i.name).toLowerCase()))}`,
-  settings: (p) => `settings: edits your ${humanize(p.model).toLowerCase()}`,
+  settings: (p) => `where you edit your ${humanize(p.model).toLowerCase()}`,
   onboarding: (p) =>
     `a first-time setup of your ${humanize(p.model).toLowerCase()} in ${p.steps.length} steps`,
   users: () => "who has access: invite people, change roles, remove users",
@@ -1049,25 +1161,38 @@ function contactWords(
   contact: NonNullable<PageIR["contact"]>,
   model: ModelIR | undefined,
   fieldLabel: (model: ModelIR, field: FieldIR) => string,
+  kept: (model: string) => string,
 ): string {
-  if (!contact.to) return `write to the app about it (kept in ${contact.keep})`;
+  if (!contact.to)
+    return `people can send a question about one; it is saved under ${kept(contact.keep ?? "")}`;
   const field = model?.fields.find((f) => f.name === contact.to);
   const who =
     contact.to === "owner" || !model || !field
       ? "the owner"
       : `the ${fieldLabel(model, field).toLowerCase()}`;
-  return `contact ${who} by mail${contact.keep ? ` (kept in ${contact.keep})` : ""}`;
+  return `contact ${who} by email${contact.keep ? `; a copy is saved under ${kept(contact.keep)}` : ""}`;
 }
+
+/** A label that is a question or starts with a word no "a" goes before: "how it is priced". */
+const asked = (name: string) =>
+  /^(how|our|your|their|my|about|where|when|who|what|why|with|for|works)\b|^days? to\b/.test(name);
+/** "a delivery date"; a label that is no thing is quoted, "“How it is priced”". */
+const labelled = (name: string) =>
+  asked(name) || name.startsWith("“") || /\b(at|on|by|from|to|until|since|in)$/.test(name)
+    ? `“${capitalize(name.replace(/^“|”$/g, ""))}”`
+    : article(name);
 
 /** A field's rules on the record (record-rules.md) in words: who fills it, when it is fixed or required. */
 function ruleNotes(f: FieldIR, condition: (where: Where) => string): string[] {
   return [
-    ...(f.defaultMe ? ["who makes it, by default"] : []),
-    ...(f.sequence ? ["numbered by the app, counting up"] : f.byApp ? ["filled by the app"] : []),
+    ...(f.defaultMe
+      ? [f.byApp ? "whoever adds it by default" : "whoever adds it, unless changed"]
+      : []),
+    ...(f.sequence ? ["numbered by the app, counting up"] : f.byApp ? ["not on the form"] : []),
     ...(f.locked === true
-      ? ["fixed once made"]
+      ? ["cannot be changed later"]
       : f.locked
-        ? [`fixed when ${condition(f.locked)}`]
+        ? [`cannot be changed when ${condition(f.locked)}`]
         : []),
     ...(f.requiredWhen ? [`required when ${condition(f.requiredWhen)}`] : []),
   ];
@@ -1086,10 +1211,14 @@ export function conditionWords(
       const value =
         typeof v === "boolean"
           ? valueWords(v)
-          : [v]
-              .flat()
-              .map((x) => own?.(k, x).value ?? valueWords(x))
-              .join(" or ");
+          : v === "ME()"
+            ? "you"
+            : v === "not ME()"
+              ? "not you"
+              : listed(
+                  [v].flat().map((x) => own?.(k, x).value ?? valueWords(x)),
+                  "or",
+                );
       return `${own?.(k).field ?? humanize(k).toLowerCase()} is ${value}`;
     })
     .join(" and ");
@@ -1098,5 +1227,8 @@ export function conditionWords(
 /** A condition's value in words: "yes", "published", "investigating or identified". */
 function valueWords(v: string | boolean | string[]): string {
   if (typeof v === "boolean") return v ? "yes" : "no";
-  return (Array.isArray(v) ? v : [v]).map((x) => humanize(x).toLowerCase()).join(" or ");
+  return listed(
+    (Array.isArray(v) ? v : [v]).map((x) => humanize(x).toLowerCase()),
+    "or",
+  );
 }

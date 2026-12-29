@@ -6,7 +6,7 @@ import { type At, mapEntries, type ParseContext } from "./context.js";
 import type { YamlEditor } from "./edit.js";
 import { valueTypeOf } from "./formula.js";
 import { type Condition, conditionFits, type FieldIR, type ModelIR, referenceWant } from "./ir.js";
-import { article } from "./naming.js";
+import { article, humanize } from "./naming.js";
 import { plainly, plainMissingIn } from "./plain.js";
 import { didYouMean } from "./suggest.js";
 
@@ -256,3 +256,25 @@ export const isNone = (v: unknown) =>
     !Array.isArray(v) &&
     (!Object.keys(v).length ||
       (Object.keys(v).length === 1 && "none" in v && !(v as Record<string, unknown>).none)));
+
+/**
+ * A model's fields, values and conditions as the app names them: the summary passes the content
+ * file's labels; without it they are said by their names.
+ */
+export interface Said {
+  condition(model: string, where: Condition): string;
+  field(model: string, path: string[]): string;
+  value(model: string, field: string, value: string): string;
+  /** The records' plural, where the app has one of its own. */
+  many?(model: string): string;
+}
+
+/** "a booking's session"; a quoted label takes no "'s": "the “Datum” of a “Bokning”". */
+export const belonging = (one: string, field: string) =>
+  one.startsWith("“") ? `the ${field} of ${article(one)}` : `${article(one)}'s ${field}`;
+
+export const PLAIN_SAID: Said = {
+  condition: (_, where) => conditionText(where),
+  field: (_, path) => path.map((p) => humanize(p).toLowerCase()).join("'s "),
+  value: (_, __, value) => humanize(value).toLowerCase(),
+};
