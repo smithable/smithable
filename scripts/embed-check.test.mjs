@@ -199,6 +199,17 @@ test("in a Git checkout an ignored file is not embedded, and a new one is named 
   assert.ok(!keys(repo).includes("new.txt"));
 });
 
+test("in a checkout an error from Git ends the run", (t) => {
+  const { repo, embed } = embedFixture(t);
+  git(repo, "init", "-q");
+  writeFileSync(join(repo, ".git/index"), "broken");
+  for (const run of [embed(), embed("--check")]) {
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /index/);
+    assert.doesNotMatch(run.stdout, /No Git/);
+  }
+});
+
 test("outside a checkout of its own every file is embedded, and it says so", (t) => {
   const outer = mkdtempSync(join(tmpdir(), "embed-packed-"));
   t.after(() => rmSync(outer, { recursive: true, force: true }));

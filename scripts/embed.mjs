@@ -28,29 +28,32 @@ function walk(dir) {
   });
 }
 
-// The source files under the folders read below. Without Git, or where the repository is not this
-// folder (a packed build, perhaps inside someone else's repository), all that lies there.
+// The source files under the folders read below. A folder that is no checkout of its own (a packed
+// build, perhaps inside someone else's repository) or has no Git: all that lies there. In a checkout
+// an error from Git ends the run, so no stray file gets in by way of a broken index.
 function listSources(folders) {
-  // A hook's GIT_DIR or GIT_WORK_TREE would answer for another folder than this one.
-  const { GIT_DIR, GIT_WORK_TREE, ...env } = process.env;
-  const git = (...args) =>
-    execFileSync("git", ["-C", repo, ...args], {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
-  try {
-    if (git("rev-parse", "--show-prefix").trim() === "") {
-      const which = check ? ["--cached"] : ["--cached", "--others", "--exclude-standard"];
+  if (existsSync(join(repo, ".git"))) {
+    // A hook's GIT_DIR or GIT_WORK_TREE would answer for another folder than this one.
+    const { GIT_DIR, GIT_WORK_TREE, ...env } = process.env;
+    const which = check ? ["--cached"] : ["--cached", "--others", "--exclude-standard"];
+    try {
+      const listed = execFileSync(
+        "git",
+        ["-C", repo, "ls-files", "-z", ...which, "--", ...folders],
+        {
+          encoding: "utf8",
+          env,
+          maxBuffer: 64 * 1024 * 1024,
+        },
+      );
       // A path in a merge conflict is listed once per side; a deleted one is still listed.
-      return [...new Set(git("ls-files", "-z", ...which, "--", ...folders).split("\0"))]
+      return [...new Set(listed.split("\0"))]
         .filter(Boolean)
         .map((path) => join(repo, path))
         .filter((path) => existsSync(path));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
     }
-  } catch {
-    // No Git here, or no repository.
   }
   console.log("No Git checkout here: embedding every file in the source folders.");
   return folders
