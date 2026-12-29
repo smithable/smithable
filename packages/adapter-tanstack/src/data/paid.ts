@@ -266,27 +266,38 @@ export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: numb
   keepAsked(tx, viewer, losing(tx, viewer, model, ids));
 }
 
+/** A record that comes back from the trash, and what comes back along with it, by model. */
+export interface Back {
+  model: string;
+  id: number;
+  along?: Record<string, Set<number>>;
+}
+
+/** What these records bring back, read before they do: after that nothing tells what went with them. */
+export function comesBack(tx: Tx, model: string, ids: number[]): Back[] {
+  return ids.map((id) => ({ model, id, along: Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, new Set(k.along?.(tx, \`\${model}:\${id}\`))])) }));
+}
+
 /**
- * The lists that records come back into from the trash, with what comes back with each, asked before
- * any of it does. A list whose own record comes back too is as it was; a paid one itself may come back.
+ * The lists that records have come back into, asked once all of them have and each is where it
+ * stays: the undo of a merge moves some. A list whose own record came back along is as it was; a
+ * paid one itself may come back.
  */
-export function paidBack(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): PaidFor[] {
-  const along = ids.flatMap((id) => {
-    const tag = \`\${model}:\${id}\`;
-    const back = Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, new Set(k.along?.(tx, tag))]));
-    return COUNTED.flatMap((c) => {
-      const rows = rowsOf(tx, c.child, [...(back[c.child] ?? [])]).filter((row) => {
+export function paidBack(tx: Tx, viewer: Viewer | null, all: Back[]): PaidFor[] {
+  return all.flatMap(({ model, id, along = {} }) => [
+    ...rootsOf(tx, viewer, rowsOf(tx, model, [id]), listsOf(model)),
+    ...COUNTED.flatMap((c) => {
+      const rows = rowsOf(tx, c.child, [...(along[c.child] ?? [])]).filter((row) => {
         const parent = row[c.key] as number;
-        return !(c.parent === model && parent === id) && !back[c.parent]?.has(parent);
+        return !(c.parent === model && parent === id) && !along[c.parent]?.has(parent);
       });
       const its = (row: Row) => KINDS[c.child]?.may?.(viewer, row) ?? true;
       return [
         ...rootsOf(tx, viewer, rows.filter(its), [c]),
         ...rootsOf(tx, viewer, rows.filter((row) => !its(row)), [c]).map((root) => ({ ...root, theirs: true })),
       ];
-    });
-  });
-  return [...rootsOf(tx, viewer, rowsOf(tx, model, ids), listsOf(model)), ...along];
+    }),
+  ]);
 }
 
 interface Moves {

@@ -4337,10 +4337,10 @@ function importsFunction(c: ImportsBlock): string {
     ...(paid.self || paid.listed ? ["keepPaid", "keepPaidAmount"] : []),
     ...(paid.listed ? ["keepPaidNew"] : []),
     ...((paid.listed && trashing) || c.groupPaid || unmerge.includes("paidMoves(")
-      ? ["keepAsked", "paidBack"]
+      ? ["comesBack", "keepAsked", "paidBack"]
       : []),
     ...["paidAmount", "paidMoves"].filter((name) => unmerge.includes(`${name}(`)),
-    ...(unmerge.includes("PaidFor[]") ? ["type PaidFor"] : []),
+    ...(unmerge.includes("PaidFor[]") ? ["type Back", "type PaidFor"] : []),
   ];
   // The related records whose totals its page is sent (summed).
   const totalled = shownModels(model, ir).filter((m) => totalsOf(m).length);
@@ -4620,8 +4620,8 @@ ${members
       }
     // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
     try {
-      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${asks ? `\n        // Nor into one that a paid record's amount adds up: all that comes back is asked first, and decided on last.\n        const asked = paidBack(tx, viewer, "${model.name}", rows.map((row) => row.id));` : ""}
-        for (const row of rows) {${unmerge ? `\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt${unmerge.includes("paidMoves(") ? ", asked" : ""});` : ""}${
+      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${asks ? `\n        // Nor into one that a paid record's amount adds up: decided on last, when each is where it stays.\n        const cameBack = comesBack(tx, "${model.name}", rows.map((row) => row.id));${unmerge.includes("paidMoves(") ? "\n        const asked: PaidFor[] = [];" : ""}` : ""}
+        for (const row of rows) {${unmerge ? `\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt${unmerge.includes("paidMoves(") ? ", asked, cameBack" : ""});` : ""}${
           sends
             ? `
           // A link made before it went to the trash ends now, as its trash ends one today.
@@ -4636,7 +4636,7 @@ ${members
 ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.name}:\${row.id}\`);`).join("\n")}`
               : ""
           }
-        }${asks ? "\n        keepAsked(tx, viewer, asked);" : ""}
+        }${asks ? `\n        keepAsked(tx, viewer, ${unmerge.includes("paidMoves(") ? "[...asked, ...paidBack(tx, viewer, cameBack)]" : "paidBack(tx, viewer, cameBack)"});` : ""}
       });
     } catch (error) {
       throw refusal(error);

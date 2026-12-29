@@ -855,7 +855,7 @@ const MERGED_OWNERS: Record<keyof typeof MERGED_TABLES, string | null> = { ${tab
  * Puts back what merging this ${inert(n.label.toLowerCase())} away moved, as far as it is still as the merge left it;
  * returns how many things were changed since and stay as they are.
  */
-function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer | null, id: number, deletedAt: Date | null${paying ? ", asked: PaidFor[]" : ""}): number {
+function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer | null, id: number, deletedAt: Date | null${paying ? ", asked: PaidFor[], back: Back[]" : ""}): number {
   const line = tx.select({ details: schema.auditLog.details }).from(schema.auditLog).where(and(eq(schema.auditLog.model, ${JSON.stringify(model.name)}), eq(schema.auditLog.recordId, id), eq(schema.auditLog.action, "merged"))).orderBy(desc(schema.auditLog.id)).get();
   const merged = line?.details as { into: number; moved: { model: keyof typeof MERGED_TABLES; key: string; id: number }[]; trashed: { model: keyof typeof MERGED_TABLES; id: number }[]; cleared: { model: keyof typeof MERGED_TABLES; key: string; id: number; from?: number }[]; before: Record<string, unknown>; after: Record<string, unknown>; trashedAt: number | null } | undefined;
   // Only the merge that put it in the trash this time.
@@ -889,9 +889,12 @@ ${
 }${
   paying
     ? `  // What it would change of a paid record, for the restore to decide on when all is asked (payments.md §4.8).
+  // Only what the viewer may change goes back: the rest stays where it is.
+  const mine = merged.trashed.filter((d) => mayChange(d.model, d.id));
+  // The merge may have moved it before, or this moves it: asked here and again where it stays.
+  back.push(...mine);
   asked.push(...paidMoves(tx, viewer, {
-    // Only what the viewer may change goes back: the rest stays where it is.
-    back: merged.trashed.filter((d) => mayChange(d.model, d.id)),
+    back: mine,
     moved: [
       ...merged.moved.filter((m) => mayChange(m.model, m.id) && still(m.model, m.id, m.key, merged.into)).map((m) => ({ ...m, to: id })),
       ...merged.cleared.filter((c) => mayChange(c.model, c.id) && still(c.model, c.id, c.key, null)).map((c) => ({ ...c, to: c.from ?? id })),

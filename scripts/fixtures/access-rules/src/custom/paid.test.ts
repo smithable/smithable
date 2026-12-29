@@ -320,6 +320,101 @@ test("another person's line that comes back with a record does not tell whether 
   await done(() => orderData.restore(payer, [back(ownerId, admin.id, false)]));
 });
 
+// Every way back from the trash, each into the list of a paid record and of one that is not, which the
+// payer may read or not, of a line that is theirs or another person's. All go through `restore`.
+const inParcel = (whose: string, parcel: number, orderId = order("Mine")) => {
+  const id = line(orderId);
+  db.update(lines)
+    .set({ parcelId: parcel, freight: 100, ownerId: whose })
+    .where(eq(lines.id, id))
+    .run();
+  return id;
+};
+const WAYS: Record<string, (whose: string, parcel: number) => Promise<() => unknown>> = {
+  one: async (whose, parcel) => {
+    const id = inParcel(whose, parcel);
+    await done(() => lineData.remove(admin, id));
+    return () => lineData.restore(payer, [id]);
+  },
+  many: async (whose, parcel) => {
+    const both = [line(order("Mine")), inParcel(whose, parcel)];
+    await done(() => lineData.removeMany(admin, both));
+    return () => lineData.restore(payer, both);
+  },
+  nested: async (whose, parcel) => {
+    // An extra of a line whose cost an order adds up: here the order is what is paid for.
+    const id = line(parcel);
+    const extra = db
+      .insert(extras)
+      .values({ name: "Extra", price: 5, lineId: id, ownerId: whose })
+      .returning()
+      .get().id;
+    await done(() => extraData.remove(admin, extra));
+    return () => extraData.restore(payer, [extra]);
+  },
+  "with its record": async (whose, parcel) => {
+    const id = order("Mine");
+    inParcel(whose, parcel, id);
+    await done(() => orderData.remove(admin, id, true));
+    return () => orderData.restore(payer, [id]);
+  },
+  "with one of several": async (whose, parcel) => {
+    const [id, other] = [order("Mine"), order("Mine")];
+    inParcel(whose, parcel, id);
+    line(other);
+    for (const each of [id, other]) await done(() => orderData.remove(admin, each, true));
+    return () => orderData.restore(payer, [other, id]);
+  },
+  "a merge undone": async (whose, kept) => {
+    const other = order("Order");
+    db.update(lines)
+      .set({ ownerId: whose })
+      .where(eq(lines.id, line(other)))
+      .run();
+    await runJoinOrders(admin, [kept, other]);
+    return () => orderData.restore(payer, [other]);
+  },
+};
+test.each(Object.keys(WAYS))(
+  "back from the trash, %s: paid or not is told only by what the payer may read",
+  async (way) => {
+    const byOrder = way === "nested" || way === "a merge undone";
+    // Another person's record is not the payer's to restore, and an undone merge leaves it: it stays, paid or not.
+    const leaves = ["one", "many", "nested", "a merge undone"].includes(way);
+    for (const readable of [true, false])
+      for (const whose of [ownerId, admin.id]) {
+        const answers: unknown[] = [];
+        for (const isPaid of [true, false]) {
+          const into = byOrder
+            ? order("Order")
+            : db.insert(parcels).values({ name: "Parcel", ownerId }).returning().get().id;
+          const run = await (WAYS[way] as (typeof WAYS)[string])(whose, into);
+          const table = byOrder ? orders : parcels;
+          if (!readable)
+            db.update(table).set({ ownerId: admin.id }).where(eq(table.id, into)).run();
+          if (isPaid) pay(byOrder ? "orderPaid" : "parcelPaid", into);
+          const [before, answer] = [db.select().from(lines).all(), await said(run)];
+          // Refused as a whole: nothing has come back or moved.
+          if (answer !== undefined) expect(db.select().from(lines).all()).toEqual(before);
+          answers.push(answer);
+        }
+        const expected =
+          whose !== ownerId && leaves
+            ? [undefined, undefined]
+            : readable
+              ? [w.paidKept, undefined]
+              : whose === ownerId
+                ? [w.notAllowed, undefined]
+                : [w.notAllowed, w.notAllowed];
+        expect([readable, whose === ownerId, ...answers]).toEqual([
+          readable,
+          whose === ownerId,
+          ...expected,
+        ]);
+      }
+  },
+);
+
 test("a merge undone leaves a line the payer may not change with the paid record", async () => {
   const [kept, other] = [order("Same"), order("Same")];
   const theirs = line(other);
