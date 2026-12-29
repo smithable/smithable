@@ -229,29 +229,27 @@ test("an upgrade with nothing to do leaves no snapshot, and the one a commit nam
 test("the snapshot stays while anything may lead to it", async () => {
   const dir = app();
   const records = beginRecords(dir);
-  const kept = [`${records.id}.db`];
+  const [own, told] = [`${records.id}.db`, `failed-${records.id}.db`];
   const io = captureIo();
-  // Git does not answer.
-  renameSync(join(dir, ".git"), join(dir, "../git"));
-  endRecords(dir, io, records, true);
-  expect(snapshots(dir)).toEqual(kept);
-  renameSync(join(dir, "../git"), join(dir, ".git"));
-  // A file was not put back.
-  writeFileSync(join(dir, "left.txt"), "");
-  endRecords(dir, io, records, true);
-  expect(snapshots(dir)).toEqual(kept);
-  rmSync(join(dir, "left.txt"));
-  // A commit that names it was tried.
-  endRecords(dir, io, { ...records, named: true }, true);
-  expect(snapshots(dir)).toEqual(kept);
+  // A commit that names it was made.
+  endRecords(dir, io, { ...records, named: true }, { kept: true, undone: false });
+  expect(snapshots(dir)).toEqual([own]);
   // A migration ran.
   sql(dir, ADDS);
-  endRecords(dir, io, records, true);
-  expect(snapshots(dir)).toEqual(kept);
-  // As it was once more: nothing leads to it.
+  endRecords(dir, io, records, { kept: true, undone: true });
+  expect(snapshots(dir)).toEqual([own]);
   sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
-  endRecords(dir, io, records, true);
-  expect(snapshots(dir)).toEqual([]);
+  // Such a commit was tried, and the files are back: nobody needs to be told.
+  endRecords(dir, io, { ...records, named: true }, { kept: false, undone: true });
+  expect(snapshots(dir)).toEqual([own]);
+  expect(io.stderr).toBe("");
+  // A file was left behind.
+  endRecords(dir, io, records, { kept: false, undone: false });
+  expect(snapshots(dir).sort()).toEqual([own, told]);
+  expect(io.stderr).toContain(`the snapshot failed-${records.id} `);
+  // Nothing leads to it; the one that was told of stays.
+  endRecords(dir, io, records, { kept: false, undone: true });
+  expect(snapshots(dir)).toEqual([told]);
 });
 
 test("a migration the records refuse stops the upgrade: files and records are as they were", async () => {
@@ -395,7 +393,8 @@ test.each([
 
 test("a migration that could not be put back may still run: the copy from before it is told of and kept", async () => {
   const dir = app();
-  git(dir, ["config", "status.showUntrackedFiles", "no"]);
+  // Nor does it matter that Git does not see the file.
+  writeFileSync(join(dir, ".git/info/exclude"), "drizzle/0001_upgrade.sql\n");
   writes = ADDS;
   written = () => {
     // Someone saves the new file again, so the upgrade leaves it as it is.

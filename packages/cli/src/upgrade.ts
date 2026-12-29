@@ -45,8 +45,12 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   const records = beginRecords(dir);
-  const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  endRecords(dir, io, records, code === 0);
+  let writes: ProjectWrites | undefined;
+  const code = await withProjectWrites(dir, io, (own) => {
+    writes = own;
+    return upgradeFiles(dir, io, own, records);
+  });
+  endRecords(dir, io, records, { kept: code === 0, undone: writes?.undone === true });
   return code;
 }
 

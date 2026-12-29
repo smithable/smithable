@@ -19,7 +19,6 @@ import {
   snapshotDatabase,
 } from "./database.js";
 import { hash, hashFile, migrationHashes } from "./generate.js";
-import { git } from "./git.js";
 import type { Io } from "./io.js";
 import { otherData, startApp } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
@@ -151,9 +150,9 @@ export async function applyToRecords(
 }
 
 /**
- * After the upgrade. Its snapshot goes when nothing can lead to it: no commit was to name it, the
- * files are as they are committed (nothing to upgrade, or all put back), and the database is as it
- * was. When one of these cannot be told, it stays.
+ * After the upgrade: `kept`, or `undone` with every file it wrote as it was. Its snapshot goes when
+ * nothing can lead to it: no commit was to name it, no file was left behind, and the database is as
+ * it was. When one of these cannot be told, it stays.
  *
  * When the upgrade was not kept, the running app may have started on its files and taken its
  * migration in. The database then stays as it is, since what people enter meanwhile is in no copy,
@@ -163,20 +162,17 @@ export function endRecords(
   dir: string,
   io: Io,
   { id, snapshot, named }: UpgradeRecords,
-  kept: boolean,
+  { kept, undone }: { kept: boolean; undone: boolean },
 ): void {
   if (!snapshot || (kept && named)) return;
-  // New files too, whatever the person's own Git leaves out of a status.
-  const changed = git(dir, ["status", "--porcelain", "--untracked-files=all"]);
-  const clean = changed.ok && !changed.out;
-  const migrated = settleSnapshot(dir, id, !named && clean);
-  if (kept || (clean && migrated === false)) return;
+  const migrated = settleSnapshot(dir, id, !named && (kept || undone));
+  if (kept || (undone && migrated === false)) return;
   io.err(
     `${
       migrated
         ? "The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files."
         : migrated === false
-          ? "The upgrade's files may not all be put back (see git status), so the running app may still take its database change into your development database."
+          ? "Not every file of the upgrade could be put back, so the running app may still take its database change into your development database."
           : "It could not be told whether the running app took the upgrade's database change into your development database before the upgrade stopped. If it did, the database is ahead of the files."
     } Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
   );
