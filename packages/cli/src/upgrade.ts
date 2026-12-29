@@ -128,9 +128,9 @@ async function upgradeFiles(
   // Rows it changes, such as those that go by an earlier name, are more than an addition here.
   const database =
     migration === "none"
-      ? { applied: false, says: "" }
+      ? ""
       : await migrateRecords(dir, io, records, migrationKind(written) === "additive");
-  if (!database) return 1;
+  if (database === undefined) return 1;
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const behind = copiesBehind(dir, record, readRecord(dir))
@@ -138,7 +138,7 @@ async function upgradeFiles(
     .join("");
   const said = `${rulesSaid(rules)}${behind}`;
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${database.applied ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
@@ -156,7 +156,7 @@ async function upgradeFiles(
         : migration === "additive"
           ? "The database change only adds: the build before this one still runs on it.\n"
           : "The database change is not only additive: the build before this one may not run on it.\n"
-    }${database.says}`,
+    }${database}`,
   );
   return 0;
 }

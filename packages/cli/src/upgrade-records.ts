@@ -51,15 +51,16 @@ export function beginRecords(dir: string): UpgradeRecords {
 
 /**
  * Tries the upgrade's migration on a copy of the records, and runs it on them when it only adds.
- * What to say of it, with whether it ran; undefined when the upgrade cannot be kept, as said.
+ * What to say of it; undefined when the upgrade cannot be kept, as said. The commit names the
+ * snapshot either way, as an edit's does: the running app may take the migration in at any moment.
  */
 export async function migrateRecords(
   dir: string,
   io: Io,
   { id, snapshot, from, waited }: UpgradeRecords,
   additive: boolean,
-): Promise<{ applied: boolean; says: string } | undefined> {
-  if (!snapshot) return { applied: false, says: "" };
+): Promise<string | undefined> {
+  if (!snapshot) return "";
   if (!waited) {
     io.err(
       "The development database's list of migrations could not be read, so the upgrade's database change could not be tried. Try again when the database is available.\n",
@@ -92,28 +93,17 @@ export async function migrateRecords(
     dropTrials(dir);
   }
   // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
-  if (!additive || asks || waited.length) {
-    // The preview's server may have started again on the new files and run it: undo needs the snapshot.
-    if (migratedSince(dir, id))
-      return {
-        applied: true,
-        says: "The running app has taken it into your development database.\n",
-      };
-    return {
-      applied: false,
-      says: `It ran on a copy of your records. Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`,
-    };
-  }
+  if (!additive || asks || waited.length)
+    return migratedSince(dir, id)
+      ? "The running app has taken it into your development database.\n"
+      : `It ran on a copy of your records. Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
   const listed = { from, hashes: migrationHashes(dir).slice(from) };
   const plan = { name: "upgrade", renames: [], apply: true, listed };
   if (!(await applyPending(dir, io, undefined, plan))) {
     io.err("Migrating the development database failed.\n");
     return undefined;
   }
-  return {
-    applied: true,
-    says: "It ran on a copy of your records first, and your development database has it now.\n",
-  };
+  return "It ran on a copy of your records first, and your development database has it now.\n";
 }
 
 /** After an upgrade that was not kept: the database as it was, when a migration ran on it. */
@@ -123,10 +113,12 @@ export function endRecords(dir: string, io: Io, records: UpgradeRecords): void {
     if (!committed && snapshot && migratedSince(dir, id)) {
       // An upgrade takes minutes: what was entered in the running app meanwhile stays in a copy.
       const found = `failed-${id}`;
-      snapshotDatabase(dir, found);
-      restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
+      const kept = snapshotDatabase(dir, found);
+      const back = restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
       io.err(
-        `The development database is as it was before the upgrade. Its records as they were when the upgrade failed are kept in the copy ${found}.\n`,
+        back
+          ? `The development database is as it was before the upgrade.${kept ? ` Its records as they were when the upgrade failed are kept in the copy ${found}.` : ""}\n`
+          : `The copy of the development database from before the upgrade (${id}) is gone, so the database was left as it is, ahead of the files.\n`,
       );
     }
   } catch (error) {

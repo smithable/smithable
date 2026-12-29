@@ -36,7 +36,7 @@ vi.mock(import("./generate.js"), async (original) => ({
   generate: async (dir, _io, flags) => {
     const journal = join(dir, "drizzle/meta/_journal.json");
     const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
-    const more = { idx: 1, version: "6", when: 200, tag: "0001_upgrade", breakpoints: true };
+    const more = { ...entries[0], idx: 1, when: 200, tag: "0001_upgrade" };
     flags.writes?.change([
       { path: join(dir, "drizzle/0001_upgrade.sql"), data: writes },
       { path: journal, data: JSON.stringify({ ...rest, entries: [...entries, more] }) },
@@ -196,8 +196,21 @@ test.each([
   const io = captureIo();
   expect(await upgrade(dir, io), io.stderr).toBe(0);
   expect(io.stdout).toContain(says);
-  expect(message(dir)).not.toContain("Smithable-Snapshot");
   expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+  const ran = startApp(dir);
+  if (typeof ran === "object") {
+    // What the start asks about is not run by an undo either.
+    expect(await undoLatest(dir, io, { yes: true })).toBe(1);
+    expect(dishes(dir)).toEqual(BEFORE);
+    expect(startApp(dir, ran.word)).toBe(true);
+  }
+  expect(dishes(dir)).not.toEqual(BEFORE);
+  // Undone after the start: what it deleted or changed is back from the snapshot.
+  const undone = captureIo();
+  expect(await undoLatest(dir, undone, { yes: true }), undone.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(readFileSync(join(dir, "src/db/schema.ts"), "utf8")).toBe(schema("allergens"));
   tidy(dir);
 });
 
@@ -235,21 +248,27 @@ test("one the running app took in by itself is undone with its snapshot, whateve
   tidy(dir);
 });
 
-test("a start that does not open the copy is given no yes: nothing is kept or deleted", async () => {
-  const dir = app();
-  writes = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
-  const visitor = join(dir, "src/kit/visitor.ts");
-  writeFileSync(
-    visitor,
-    readFileSync(visitor, "utf8").replace('process.env.DATA_DIR ?? "data"', '"data"'),
-  );
-  git(dir, ["commit", "-qam", "Always the app's own folder"]);
-  const io = captureIo();
-  expect(await upgrade(dir, io)).toBe(1);
-  expect(io.stderr).toContain("did not open the copy");
-  expect(dishes(dir)).toEqual(BEFORE);
-  tidy(dir);
-});
+test.each([
+  ["would delete", "ALTER TABLE `dishes` DROP COLUMN `allergens`;"],
+  ["has changed rows", "UPDATE `dishes` SET `name` = 'x';"],
+])(
+  "a start that does not open the copy and %s stops the upgrade, with the records as they were",
+  async (_, text) => {
+    const dir = app();
+    writes = text;
+    const visitor = join(dir, "src/kit/visitor.ts");
+    writeFileSync(
+      visitor,
+      readFileSync(visitor, "utf8").replace('process.env.DATA_DIR ?? "data"', '"data"'),
+    );
+    git(dir, ["commit", "-qam", "Always the app's own folder"]);
+    const io = captureIo();
+    expect(await upgrade(dir, io)).toBe(1);
+    expect(io.stderr).toContain("did not open the copy");
+    expect(dishes(dir)).toEqual(BEFORE);
+    tidy(dir);
+  },
+);
 
 test("a commit that Git refuses puts the records back with the files", async () => {
   const dir = app();

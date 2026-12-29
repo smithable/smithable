@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
+import { statements } from "./publish-drops.js";
 import { loadSpec } from "./validate.js";
 
 export const SEVERITIES = ["urgent", "security", "fix"] as const;
@@ -287,24 +288,21 @@ export function fixesCommand(io: Io, json: boolean): number {
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
 export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
-  // Comments out first, then every statement on its own, wherever its semicolon is.
-  const statements = sql
-    .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (statements.length === 0) return "none";
+  // Split as the migrator splits it, and each piece read as SQLite does: quotes, comments and all.
+  const split = (text: string) => text.split("--> statement-breakpoint").flatMap(statements);
+  const all = sql.flatMap(split);
+  if (all.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
-  const names = new Set(carried.map((s) => s.replace(/--.*$/gm, "").replace(/;\s*$/, "").trim()));
+  const names = new Set(carried.flatMap(split));
   const adds = (s: string) =>
     names.has(s) ||
-    /^CREATE TABLE\b/i.test(s) ||
-    /^CREATE INDEX\b/i.test(s) ||
-    (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&
+    /^create (?:table|index) /.test(s) ||
+    (/^alter table \S+ add /.test(s) &&
       // One clause only: "ADD a text, DROP b" is not an addition.
       !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      (!/\bNOT NULL\b/i.test(s) || /\bDEFAULT\b/i.test(s)) &&
-      !/\b(?:UNIQUE|PRIMARY KEY|REFERENCES|CHECK|CONSTRAINT)\b/i.test(s));
-  return statements.every(adds) ? "additive" : "destructive";
+      (!/\bnot null\b/.test(s) || /\bdefault\b/.test(s)) &&
+      !/\b(?:unique|primary key|references|check|constraint)\b/.test(s));
+  return all.every(adds) ? "additive" : "destructive";
 }
 
 /** A schema as drizzle-kit keeps it after each migration (drizzle/meta/NNNN_snapshot.json). */
