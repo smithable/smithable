@@ -37,6 +37,23 @@ export function shortChecks(jobs) {
     : undefined;
 }
 
+// Only the dedicated report may fail. An older workflow with a failed planning step
+// gives no such evidence, even when the previous full run failed on the same commit.
+function repeatsFullFailure(run, jobs) {
+  if (run.event !== "schedule" || !/^[0-9a-f]{40}$/.test(run.head_sha)) return false;
+  const scopes = jobs.filter((j) => j.name === "scope");
+  const steps = scopes[0]?.steps ?? [];
+  const failed = steps.filter((s) => !["success", "skipped"].includes(s.conclusion));
+  return (
+    scopes.length === 1 &&
+    scopes[0].conclusion === "failure" &&
+    steps.some((s) => s.name === "Full check or short run" && s.conclusion === "success") &&
+    failed.length === 1 &&
+    failed[0].conclusion === "failure" &&
+    failed[0].name === `Repeat scheduled full failure on ${run.head_sha}`
+  );
+}
+
 /** The files both have changed, a renamed one under both its names. */
 export function shared(own, main) {
   const names = (files) => files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
@@ -56,14 +73,24 @@ export function mainState(ask, { pr, head, docs = false }) {
   const mend = mends(mark, pr);
   if (mark && !mend) return refuse(`main is marked as broken ("${mark}"): only its mend merges`);
   if (!mend) {
+    let repeated;
     for (const run of ask.mainRuns()) {
-      const said = shortChecks(ask.jobs(run.id));
+      const jobs = ask.jobs(run.id);
+      const said = shortChecks(jobs);
+      if (said?.failed === "scope" && repeatsFullFailure(run, jobs)) {
+        repeated ??= run.head_sha;
+        continue;
+      }
       if (said?.state === "red")
         return refuse(
           `main is red: ${said.failed} failed in run ${run.id}, on ${run.head_sha.slice(0, 9)}. Only its mend merges, once the orchestrator or HA has named it (docs/ci.md). The mend's merge starts a run on main, and main opens again when its short checks are green`,
         );
-      if (said) break;
+      if (said) {
+        if (run.head_sha === repeated) repeated = undefined;
+        break;
+      }
     }
+    if (repeated) return refuse(`no green short checks found for ${repeated.slice(0, 9)}`);
   }
   if (docs) return { ok: true, why: "main is not broken" };
   // The newest green run of this head; one from before that step was there says nothing, and the commit the branch

@@ -941,10 +941,19 @@ test("a version with another type for a field names the values that do not fit, 
   const io = captureIo();
   expect(await restore(dir, io, numbers, {})).toBe(1);
   expect(io.stderr).toContain("1 value that does not fit");
-  // With none to lose it is applied without a question, and its migration converts.
+  // With none to lose here a published app may have one all the same; its migration converts.
   run("UPDATE customers SET notes = '9' WHERE id = 2");
   expect(lost()).toEqual([]);
-  await applied(dir, numbers);
+  const asked = captureIo();
+  expect(await restore(dir, asked, numbers, {})).toBe(1);
+  expect(asked.stderr).toContain(
+    "Customer.notes gets a different type. The records of an app that is already published are not counted here: a value there that does not fit is cleared or changed.",
+  );
+  const plan = restorePlan(dir, numbers);
+  expect(typeof plan === "string" ? plan : planText(plan)).toContain(
+    "No record here loses a value.",
+  );
+  await applied(dir, numbers, { yes: true });
   const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
   expect(migration?.converts?.map((c) => [c.table, c.column])).toEqual([["customers", "notes"]]);
 });

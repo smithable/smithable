@@ -189,6 +189,7 @@ export const w = {
     arrivedLate: "poster som lades till eller ändrades för sent",
     back: "tillbaka",
     because: "på grund av",
+    blocked: "kunde inte tas tillbaka",
     by: "genom",
     call: "anrop",
     column: "kolumn",
@@ -332,6 +333,7 @@ export const w = {
   day: "Dag",
   findingTimes: "Letar efter lediga tider…",
   lookAgain: "Sök igen",
+  timesFound: (count: number) => `${count} ${count === 1 ? "ledig tid" : "lediga tider"}.`,
   noFreeTimes: "Inga lediga tider den här dagen.",
   timesNotRead: "De lediga tiderna kunde inte läsas.",
   notFree: (times: string) =>
@@ -634,6 +636,11 @@ export const w = {
   nothingToPreview: "Inget att förhandsgranska.",
   olderArticles: "Äldre artiklar",
   openIt: "Öppna den",
+  skipToContent: "Hoppa till innehållet",
+  countWaiting: (count: number) => `${count} väntar`,
+  fromYou: "Du",
+  fromThem: "Motparten",
+  shownOf: (shown: number, total: number) => `${shown} av ${total} visas.`,
   openMenu: "Öppna menyn",
   openingHours: "Öppettider",
   otherArticles: "Andra artiklar",
@@ -862,8 +869,8 @@ export const w = {
   noticeSoundOffer: "Spela ett ljud för dessa?",
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
-  smsNoProvider: (name: string) =>
-    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoProvider:
+    "Sms-leverantören i SMS_PROVIDER stöds inte (46elks gör det). Be den som driver appen att byta.",
   smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
@@ -906,7 +913,10 @@ export const w = {
   importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
   importWorkedOut: (columns: string) =>
     `Appen beräknar de här värdena, så importen utelämnade ${columns}.`,
-  importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
+  importWillAdd: (n: number) =>
+    n === 1
+      ? "1 rad går att läsa. Den kontrolleras igen när den läggs till."
+      : `${n} rader går att läsa. Varje rad kontrolleras igen när den läggs till.`,
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
   importRefusals: "Problem",
@@ -915,8 +925,11 @@ export const w = {
   importMore: (n: number) => `och ${n} till`,
   importGo: (n: number) => (n === 1 ? "Importera 1 post" : `Importera ${n} poster`),
   importUndo: "Ångra importen",
-  importUndone: (n: number, kept: string[]) =>
-    `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}`,
+  importUndone: (n: number, kept: string[], blocked: string[]) =>
+    `${n === 1 ? "1 post togs tillbaka" : `${n} poster togs tillbaka`}.${kept.length ? ` Ändrade sedan dess, så de behölls: ${kept.join(", ")}.` : ""}${blocked.length ? ` ${blocked.join(" ")}` : ""}`,
+  importUndoSkipped: (n: number) =>
+    n === 1 ? "1 post hoppades över." : `${n} poster hoppades över.`,
+  importUndoInUse: (title: string) => `"${title}" behölls eftersom den fortfarande används.`,
   importCannotFill: (label: string) => `"${label}" kan inte fyllas från en fil.`,
   importTwoColumns: (label: string) => `Två kolumner fyller "${label}".`,
   importNoSuchField: "Kolumnen är satt att fylla ett fält som filen inte kan fylla.",
@@ -939,6 +952,7 @@ export const w = {
     `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
+  importRepeated: (line: number) => `Det här värdet finns redan på rad ${line}.`,
   importStopped: (row: number, of: number, n: number) =>
     `En import av den här filen stannade efter ${row} av dess ${of} rader, med ${n === 1 ? "1 post" : `${n} poster`} tillagda. Ångra den innan du importerar filen igen, annars läggs de till två gånger.`,
   importStillGoing: (row: number, of: number) =>

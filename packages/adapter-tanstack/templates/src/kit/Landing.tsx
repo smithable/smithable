@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { MAIN } from "./SkipLink";
 import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
@@ -180,7 +181,8 @@ function SiteMenu({
       // Over a field the header's own color, which core checks there; underlined instead.
       activeProps={{
         "aria-current": "page",
-        className: onField ? "underline" : "text-primary-text",
+        // Underlined too: a colour alone does not say which page is open.
+        className: onField ? "underline" : "text-primary-text underline",
       }}
     >
       {m.label}
@@ -191,7 +193,7 @@ function SiteMenu({
   };
   // A line between two links, none after the last.
   const links = (items: LandingLink[], label?: string) => (
-    <ul aria-label={label} className="divide-y">
+    <ul aria-label={label} className="divide-y divide-divider">
       {items.map((m) => (
         <li key={String(m.to)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
       ))}
@@ -352,7 +354,7 @@ function GroupedMenu({
   return (
     <ul
       ref={list}
-      className="mx-auto max-w-(--landing-width) divide-y px-5 py-2 [overflow-wrap:anywhere]"
+      className="mx-auto max-w-(--landing-width) divide-y divide-divider px-5 py-2 [overflow-wrap:anywhere]"
     >
       {menu.map((m) =>
         isGroup(m) ? (
@@ -367,7 +369,7 @@ function GroupedMenu({
                 {tx(m.label)}
                 <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
               </summary>
-              <ul className="divide-y pl-3">
+              <ul className="divide-y divide-divider pl-3">
                 {m.items.map((l) => (
                   <li key={String(l.to)}>
                     {one(l, "flex min-h-12 items-center px-2 py-2 font-medium")}
@@ -918,7 +920,7 @@ function LandingLayoutView({
           )}
         </header>
       )}
-      <main className="relative flex-1">
+      <main id={MAIN} tabIndex={-1} className="relative flex-1">
         {home && (
           <div className="mx-auto max-w-(--landing-width) px-5 pt-4">
             <Link
@@ -2200,6 +2202,8 @@ function FeaturesView({
   /** A short line over the title, e.g. what the section is ("Why us"). */
   eyebrow?: string;
 }) {
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "features"}
@@ -2234,9 +2238,9 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
+                <Under className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
-                </h3>
+                </Under>
               )}
               {item.text && (
                 <p className="text-muted-foreground" {...mark(texts, `items.${i}.text`)}>
@@ -2410,6 +2414,8 @@ function RecordCardsView({
       )}
     </>
   );
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id}
@@ -2474,10 +2480,10 @@ function RecordCardsView({
             .slice(0, 7)
             .map((day) => (
               <section key={day} data-part="day" aria-label={longDate(day)}>
-                <h3 className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
+                <Under className="border-b-2 border-foreground pb-2 text-sm font-semibold label-text">
                   {longDate(day)}
-                </h3>
-                <ul className="divide-y">
+                </Under>
+                <ul className="divide-y divide-divider">
                   {cards
                     .filter((card) => card.day === day)
                     .map((card) => (
@@ -2512,7 +2518,7 @@ function RecordCardsView({
                       {timesText(card.when, card.until)}
                     </p>
                   )}
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2526,12 +2532,12 @@ function RecordCardsView({
             <li
               key={card.key}
               className={cn(
-                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b py-4",
+                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-divider py-4 last:border-border",
                 card.href && "hover:bg-hover",
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2554,7 +2560,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "list" ? (
-        <ul className="divide-y border-y">
+        <ul className="divide-y divide-divider border-y">
           {cards.map((card) => (
             <li
               key={card.key}
@@ -2565,7 +2571,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg">{heading(card)}</h3>
+                <Under className="text-lg">{heading(card)}</Under>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2602,7 +2608,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg">{heading(card)}</h3>
+                  <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2648,6 +2654,8 @@ function PricingView({
 }) {
   const forward = (name?: string) =>
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
+  // With no title over them, the cards are the next level under the page's.
+  const Under = title ? "h3" : "h2";
   return (
     <Section
       id={id ?? "pricing"}
@@ -2668,9 +2676,9 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
+              <Under className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
-              </h3>
+              </Under>
               {plan.price && (
                 <p>
                   <span
@@ -2864,7 +2872,7 @@ function FaqView({
       layout="accordion"
       heading={heading}
     >
-      <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
+      <div className={cn("max-w-3xl divide-y divide-divider border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
             <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

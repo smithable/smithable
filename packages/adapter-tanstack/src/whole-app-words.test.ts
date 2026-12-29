@@ -174,7 +174,7 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "the database's queries, and what stops a start or a migration: for who runs the app",
-    in: /^src\/db\/(index|schema)\.ts$/,
+    in: /^src\/db\/(index|schema|changed-values)\.ts$/,
   },
   {
     why: "a setting that is missing or a fault of the app's own, for its log",
@@ -183,8 +183,13 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "kept or compared, never shown",
-    in: /^src\/(kit\/((audit|outgoing|sms)\.server|mail)|generated\/timers\.server)\.ts$/,
-    says: /^(the app|waiting for its address|phone code|given up|Invalid sender)$/,
+    in: /^src\/(kit\/(audit|outgoing|sms)\.server|generated\/timers\.server)\.ts$/,
+    says: /^(the app|waiting for its address|phone code|given up)$/,
+  },
+  {
+    why: "compared when the mail provider refuses its sender",
+    in: /^src\/kit\/mail\.ts$/,
+    says: /^Invalid sender$/,
   },
   {
     why: "put in words where it is shown (refusalText in kit/refusal.ts)",

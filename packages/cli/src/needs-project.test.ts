@@ -43,6 +43,7 @@ test("every command says whether it needs a project", () => {
     "media",
     "new",
     "read-page",
+    "release-deletes",
     "starters",
     "themes",
     "validate",

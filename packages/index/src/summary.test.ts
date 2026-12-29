@@ -7,7 +7,7 @@ const crm = import.meta.glob("../../../examples/crm/smithable*.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-// The CRM without its saved query, timer and mail: these tests add their own.
+// The CRM without its saved query, timer and mail, for the tests of everything else.
 const file = (name: string) =>
   (crm[`../../../examples/crm/${name}`] as string)
     .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
@@ -54,6 +54,46 @@ test("the CRM in plain language, with labels from the content file", () => {
     "- Follow ups (lists follow ups; search by customer or note; filter by done; sort by due on)",
     "- Team (who has access: invite people, change roles, remove users; only for admins)",
     "- Privacy (a privacy page written from the app: who runs it, what it stores and why, cookies, mail, logs, your rights)",
+  ]);
+});
+
+test("the CRM with its saved query, timer and mail says each of them", () => {
+  const whole = (name: string) => crm[`../../../examples/crm/${name}`] as string;
+  const ir = validateSpec({ path: "smithable.yml", text: whole("smithable.yml") }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const auth = validateAuth({ path: "smithable.auth.yml", text: whole("smithable.auth.yml") }).auth;
+  const content = validateContent(
+    { path: "smithable.content.yml", text: whole("smithable.content.yml") },
+    ir,
+  ).content;
+  const sections = summarize(ir, auth, content);
+  expect(sections.map((s) => s.concept)).toEqual([
+    "app",
+    "pages",
+    "model:Customer",
+    "model:Order",
+    "model:FollowUp",
+    "action:mergeCustomers",
+    "action:scheduleFollowUps",
+    "outgoing:followUpsThisWeek",
+    "timer:mondaySummary",
+    "query:quietCustomers",
+    "auth",
+  ]);
+  const said = (concept: string) => sections.find((s) => s.concept === concept)?.sentences;
+  expect(said("pages")?.[0]).toBe(
+    "- Overview (a dashboard: customers, open orders, follow ups due, quiet and recent; with briefing)",
+  );
+  expect(said("outgoing:followUpsThisWeek")).toEqual([
+    "Every Monday at 08:00: the follow ups whose due on comes within 1 week, or earlier, where done is false (customer, due on, note) to the administrators by mail; nothing to send is skipped.",
+  ]);
+  expect(said("timer:mondaySummary")).toEqual([
+    "Every Monday at 08:00: raises its event, for outgoing to tell someone.",
+  ]);
+  expect(said("query:quietCustomers")).toEqual([
+    "Customers worth a call, with no order in the last 90 days. (customers)",
+    "Rule: An order that was cancelled does not count.",
+    "Rule: A customer who has never ordered is quiet too.",
   ]);
 });
 

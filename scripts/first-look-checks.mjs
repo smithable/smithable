@@ -278,11 +278,23 @@ export async function checkFirstLook(browser, base, shot) {
     // A change while the picker is open (as the build's own later writes, pictures and starter
     // content, made in T2465's case) moves the revision the page opened on.
     // Studio reads the project again on the change's event, as it does for any change.
-    const reread = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === "/api/project" && r.request().method() === "GET",
-    );
+    // Only the answer that carries the moved revision counts: an earlier read can still be on
+    // its way (T2488).
+    let tell;
+    const movedTo = new Promise((resolve) => {
+      tell = resolve;
+    });
+    const reread = page.waitForResponse(async (r) => {
+      if (new URL(r.url()).pathname !== "/api/project" || r.request().method() !== "GET")
+        return false;
+      const body = await r.json().catch(() => undefined);
+      return body !== undefined && body.revision === (await movedTo);
+    });
     const moved = await write("setApp", { timezone: "Europe/Mariehamn" });
     assert.ok(moved.ok, moved.output);
+    // Asked outside the page, so that this read is not the one waited for.
+    const asked = await page.request.get(`${base}/api/project`, { maxRetries: 1 });
+    tell((await asked.json()).revision);
     await reread;
     await picker.getByText("Hi, I’m Smith. Let’s give your app a look.", { exact: true }).waitFor();
     await picker.getByRole("heading", { name: "Which look feels right?", exact: true }).waitFor();
