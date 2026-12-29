@@ -125,6 +125,7 @@ test("only a picture whose file says it is one still frame is measured", async (
     ["png cut short", png("IHDR"), false],
     ["avif", "\0\0\0\x18ftypavif\0\0\0\0mif1miaf", true],
     ["avif sequence", "\0\0\0\x18ftypavis\0\0\0\0avifmsf1", false],
+    ["avif with a brand past the file", "\0\0\x02\0ftypavif\0\0\0\0mif1miaf", false],
     ["gif", "GIF89a", false],
     ["svg", "<svg xmlns=", false],
     ["nothing", "", false],

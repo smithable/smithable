@@ -45,8 +45,8 @@ export function isStill(bytes: Uint8Array): boolean {
       if (text(at + 4) === "acTL") return false;
       if (text(at + 4) === "IDAT") return true;
     }
-  if (text(4) !== "ftyp") return false;
-  const brands = text(8, Math.min(view.getUint32(0), 256));
+  if (text(4) !== "ftyp" || view.getUint32(0) > Math.min(bytes.length, 1024)) return false;
+  const brands = text(8, view.getUint32(0));
   return brands.includes("avif") && !brands.includes("avis");
 }
 
@@ -59,13 +59,15 @@ export const isKept = (src: string, origin: string) =>
   /\/(images\/[^?]+\?v=[0-9a-f]{16}|media\/m_[0-9a-z]{26}\/w\d+\.webp)$/.test(src);
 
 /** The answer for each picture's address, from the file the browser has already loaded. */
-const STILL = new Map<string, Promise<boolean>>();
+const STILL = new Map<string, boolean | Promise<boolean>>();
 async function readStill(src: string): Promise<boolean> {
   if (!isKept(src, window.location.origin)) return false;
   try {
     const file = await fetch(src, { cache: "force-cache" });
-    // One that depends on what is asked for can be another file for the picture itself.
-    if (file.redirected || /\*|accept(?!-)/i.test(file.headers.get("vary") ?? "")) return false;
+    // One that depends on how it is asked for can be another file for the picture itself.
+    const varies = (file.headers.get("vary") ?? "").toLowerCase().split(/[\s,]+/);
+    if (file.redirected || varies.some((by) => by && by !== "accept-encoding" && by !== "origin"))
+      return false;
     return file.ok && isStill(new Uint8Array(await file.arrayBuffer()));
   } catch {
     return false;
@@ -98,24 +100,30 @@ function needed(words: Element, picture: HTMLImageElement): number {
   const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
   const top = place.top + picture.offsetTop + (height - drawnHeight) * y;
   let shade = 0;
+  // As fine as the screen shows it, or thin light lines would be read as grey.
+  const fine = Math.max(1, window.devicePixelRatio);
   const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     // A filled button has a ground of its own.
     if (texts.currentNode.parentElement?.closest("[data-filled]")) continue;
     const range = document.createRange();
     range.selectNodeContents(texts.currentNode);
-    for (const line of range.getClientRects()) {
+    // A button's white outline counts too.
+    const button = texts.currentNode.parentElement?.closest("[data-part='second-button']");
+    for (const line of (button ?? range).getClientRects()) {
       if (line.width <= 1) continue;
       // Two pixels more on each side, for the letters' own reach.
       const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4 + way];
-      Object.assign(context.canvas, { width: w, height: h });
+      const [across, down] = [Math.ceil(w * fine), Math.ceil(h * fine)];
+      Object.assign(context.canvas, { width: across, height: down });
+      context.scale(fine, fine);
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
       context.filter = filter;
       const above = top - (line.top - risen) + 2 + way;
       context.drawImage(picture, left - line.left + 2, above, drawnWidth, drawnHeight);
-      shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
+      shade = Math.max(shade, shadeFor(context.getImageData(0, 0, across, down).data));
     }
   }
   return shade;
@@ -146,9 +154,16 @@ export function WordShade({ film }: { film?: boolean }) {
       // One that did not come leaves the page's own ground, which may be white.
       if (!picture.naturalWidth) return setShade(FULL);
       // Lively motion lets it settle once from a little larger (--hero-motion).
-      const settling = picture.getAnimations().map((motion) => motion.finished);
-      if (settling.length || !STILL.has(src)) setShade(FULL);
-      if (!STILL.has(src)) STILL.set(src, readStill(src));
+      const settling = picture
+        .getAnimations()
+        .filter((motion) => motion.timeline === document.timeline)
+        .map((motion) => motion.finished);
+      if (settling.length || typeof STILL.get(src) !== "boolean") setShade(FULL);
+      if (!STILL.has(src)) {
+        const read = readStill(src);
+        STILL.set(src, read);
+        read.then((still) => STILL.set(src, still));
+      }
       const still = await STILL.get(src);
       await Promise.allSettled(settling);
       // Another picture has come meanwhile, or the hero is drawn anew: that one is measured itself.
@@ -167,12 +182,15 @@ export function WordShade({ film }: { film?: boolean }) {
     for (const end of ["load", "error"]) picture.addEventListener(end, measure);
     // A font that comes late moves the lines, in a block that may keep its size.
     document.fonts.addEventListener("loadingdone", measure);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    motion.addEventListener("change", measure);
     // Light and dark mode can tone the picture differently.
     const mode = new MutationObserver(measure);
     mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
     return () => {
       here = false;
       document.fonts.removeEventListener("loadingdone", measure);
+      motion.removeEventListener("change", measure);
       mode.disconnect();
       sizes.disconnect();
       for (const end of ["load", "error"]) picture.removeEventListener(end, measure);
