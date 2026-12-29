@@ -3,7 +3,10 @@ import type { Project } from "./api";
 import { useCodeModeOn } from "./code-jump";
 import { cx } from "./ui";
 
-/** The same ordered theme cards in Look settings and the first-look picker. */
+/**
+ * The same theme cards in Look settings and the first-look picker: the app's own theme first
+ * (T1195, T4530), then the rest in the gallery's order. Trying one on moves no card.
+ */
 export function ThemeCards({
   themes,
   preset,
@@ -20,9 +23,13 @@ export function ThemeCards({
   onCustomize?: (preset: string) => void;
 }) {
   const codeMode = useCodeModeOn();
+  const ordered = [
+    ...themes.filter((t) => t.name === inUse),
+    ...themes.filter((t) => t.name !== inUse),
+  ];
   return (
     <ul aria-label="Themes" className="grid grid-cols-2 gap-2">
-      {themes.map((t) => {
+      {ordered.map((t) => {
         const current = t.name === preset;
         const said = t.name === inUse ? "In use" : current ? "Trying on" : undefined;
         return (
