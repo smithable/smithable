@@ -191,7 +191,8 @@ type NamesBefore = (
 
 /**
  * Back through a change's steps, each in the names of its time. A name that a step took away from
- * something was free after it, so what has that name in the end is new.
+ * something was free after it, so what has that name in the end is new, and so is a field that was
+ * removed and added again. A kind of record made again has no records: its fields are not told of.
  */
 export const stepsBack =
   (effects: Effect[]): NamesBefore =>
@@ -205,6 +206,10 @@ export const stepsBack =
         // One that leaves its column behind (the app's own, core's names.ts) has no values yet.
         if (e.to === was.field) was.field = e.storage === "none" ? undefined : e.from;
         else if (e.from === was.field) was.field = undefined;
+      } else if (e.kind === "remove-model" && e.model === was.model) {
+        return was;
+      } else if (e.kind === "remove-field" && e.model === was.model && e.field === was.field) {
+        was.field = undefined;
       }
     }
     return was;

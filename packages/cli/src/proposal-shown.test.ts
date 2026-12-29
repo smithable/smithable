@@ -570,6 +570,24 @@ test("a required field added under a name that a rename freed is a new one", () 
   expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
 });
 
+test("a required field removed and added again is a new one, and a kind made again has no records", () => {
+  const { shown } = studio(project([]), [
+    REMOVE,
+    { op: "addField", args: { model: "Customer", field: "phone", type: "string!" } },
+  ]);
+  expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
+  const dir = project([]);
+  const agents = "  Agent:\n    fields:\n      name: string!\npages:";
+  writeFileSync(join(dir, "smithable.yml"), spec(dir).replace("pages:", agents));
+  git(dir, ["commit", "-qam", "Agents"]);
+  const again = studio(dir, [
+    { op: "removeModel", args: { model: "Agent" }, destructive: true },
+    { op: "addModel", args: { model: "Agent", fields: { name: "string!" } } },
+  ]);
+  expect(again.held).toBeDefined();
+  expect(again.shown.join(" ")).not.toContain("is required");
+});
+
 test("a kind of record that takes another's name keeps its own fields apart from the other's", () => {
   const dir = project([]);
   const text = spec(dir)
