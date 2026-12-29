@@ -16,7 +16,7 @@ import type { Words } from "./Ask";
 import { ProposedActionRows } from "./action-rows";
 import type { Run } from "./ChangeForms";
 import { type DraftClose, useDraftClose } from "./draft-close";
-import { PlanView } from "./ProposalView";
+import { Consequences, PlanView } from "./ProposalView";
 import { createdReferenceNames } from "./reference-creation";
 
 export type WizardKind = "model" | "page" | "action";
@@ -103,6 +103,8 @@ export function Wizard({
       return next;
     });
   const [refused, setRefused] = useState<string>();
+  // Said when the app moved under the proposal: what it does now is shown, and Create asks again.
+  const [moved, setMoved] = useState<string>();
   // The newest request: an answer to an older one (Enter, then Next) is left.
   const asking = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -132,6 +134,7 @@ export function Wizard({
   const dismiss = () => {
     setChosen("");
     setProblems({});
+    setMoved(undefined);
     setProposal(undefined);
   };
   const propose = async () => {
@@ -140,6 +143,7 @@ export function Wizard({
     setChosen("");
     setBusy(true);
     setRefused(undefined);
+    setMoved(undefined);
     setProblems({});
     let next: Proposal;
     try {
@@ -173,6 +177,7 @@ export function Wizard({
     setBusy(true);
     onBusyChange?.(true);
     setRefused(undefined);
+    setMoved(undefined);
     // As proposed, or as edited in the form, one change (a refusal of the edited one is said in
     // the notice at the top).
     let ok = true;
@@ -180,7 +185,14 @@ export function Wizard({
       if (!edited) {
         const result = await api.applyProposal(proposal.id);
         ok = result.ok;
-        if (!ok) setRefused(plainRefusal(result));
+        if (result.stale) {
+          ok = false;
+          // What it did before is not what it does now: without a new answer, none is shown.
+          const { verification: _old, warnings: _said, ...rest } = proposal;
+          const { verification } = result;
+          setProposal({ ...rest, ...(verification ? { verification } : {}) });
+          setMoved(result.output);
+        } else if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).
       else {
@@ -346,6 +358,17 @@ export function Wizard({
               </label>
             )}
           </fieldset>
+          {/* What was worked out is of the change as proposed, not as edited here. */}
+          {!edited && (
+            <>
+              {moved && (
+                <p role="status" className="text-sm text-muted">
+                  {moved}
+                </p>
+              )}
+              <Consequences all={proposal.verification?.consequences ?? []} />
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={busy || Boolean(problem) || Boolean(onCreated && !returned)}
