@@ -99,7 +99,7 @@ test("a list of main's runs that is older than main is no answer: neither red no
         mark: () => undefined,
         mainRuns: () => lists[Math.min(asked++, lists.length - 1)],
         recent: () => commits[Math.min(looks++, commits.length - 1)],
-        workflow: () => on,
+        workflow: () => on ?? undefined,
         runsOf: (sha) => byCommit[sha] ?? [],
         wait: () => waits++,
         jobs: (id) => jobs[id],
@@ -176,6 +176,8 @@ test("a list of main's runs that is older than main is no answer: neither red no
     of({ lists: [old], jobs, on: "on: *events\n" }).why,
     /could not be read from ci\.yml/,
   );
+  // Nor has a repository without the workflow a run to miss.
+  assert.equal(of({ lists: [[]], jobs, on: null }).ok, true);
   // Where a push to main starts no run, the last one stands, however old.
   assert.equal(of({ lists: [wasGreen], jobs, on: "on:\n  pull_request:\njobs:\n" }).ok, true);
 });

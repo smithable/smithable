@@ -134,7 +134,9 @@ function runsOfMain(ask) {
   };
   let now = look();
   if (!now.lacks.length) return { runs: now.runs };
-  const each = runsOnPush(ask.workflow());
+  // A repository without the workflow has no runs to miss.
+  const workflow = ask.workflow();
+  const each = workflow === undefined ? false : runsOnPush(workflow);
   if (each === undefined)
     return {
       why: "GitHub's list of main's runs lacks some, and whether each push to main starts one could not be read from ci.yml (runsOnPush in scripts/main-state.mjs)",
@@ -280,7 +282,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         recent: () =>
           firstParents(api("commits?sha=main&per_page=100"), (sha) => api(`commits/${sha}`)),
         workflow: () =>
-          orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), ""),
+          orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), undefined),
         runsOf: (sha) =>
           api(`actions/runs?head_sha=${sha}&per_page=100`).workflow_runs.filter(
             (r) => r.path === WORKFLOW && r.head_branch === "main" && r.event !== "pull_request",
