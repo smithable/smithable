@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Proposal } from "@smithable/ai";
-import type { OperationArgs, Verification } from "@smithable/core";
+import type { OperationArgs } from "@smithable/core";
 import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
 import type { MediaSource } from "./media-cache.js";
 import type { OpFlags } from "./op-flags.js";
 import type { LibraryVersion } from "./picture-style.js";
+import type { ProposalShown } from "./proposal-shown.js";
 import type { sampleRunner } from "./sample-run.js";
 import type { StudioInkWash } from "./studio-ink-wash.js";
 
@@ -72,6 +73,8 @@ export interface StudioContext {
         request: string;
         proposal: Proposal;
         base?: string;
+        /** What it takes away as it was shown: a yes holds for this only (proposal-shown.ts). */
+        takes?: string;
         /** The plan this change is a part of: what is left of it is offered once the part is in. */
         plan?: Extract<Proposal, { kind: "plan" }>;
         /** A style rule's: the page and section the preview showed, asked about (T3060). */
@@ -82,10 +85,7 @@ export interface StudioContext {
     >
   >;
   /** What a proposal will do before Apply, and the revision it was worked out on. */
-  proposalVerification: (steps: { op: string; args: OperationArgs }[]) => {
-    base: string;
-    verification?: Verification;
-  };
+  proposalVerification: (steps: { op: string; args: OperationArgs }[]) => ProposalShown;
   /** Where Studio listens behind a proxy (--host); none on the person's own machine. */
   host: string | undefined;
   /** Runs an undo inside its timing, what is left of its run being its lap. */

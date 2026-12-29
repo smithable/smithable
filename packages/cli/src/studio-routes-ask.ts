@@ -12,6 +12,7 @@ import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
+import { takesOther } from "./proposal-shown.js";
 import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -142,7 +143,13 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // A kept plan was made when the question was asked: its base is that one's.
     const base = steps || proposal?.kind === "plan" ? asked : undefined;
     pending[slot] = proposal
-      ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
+      ? {
+          id,
+          request: String(request),
+          proposal,
+          ...(base ? { base } : {}),
+          ...(before?.takes ? { takes: before.takes } : {}),
+        }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
     if (proposal.kind === "style") {
@@ -197,13 +204,14 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         id,
       });
     const usage = current.proposal.usage;
+    const { verification, takes } = proposalVerification(part.operations);
     // The plan's own base stays: an app that changed since is found at Apply, and asked again.
     pending[slot] = {
       ...current,
+      ...(takes ? { takes } : {}),
       proposal: { ...part, usage },
       ...(current.proposal.kind === "plan" ? { plan: current.proposal } : {}),
     };
-    const { verification } = proposalVerification(part.operations);
     return json({
       ...part,
       files: undefined,
@@ -301,21 +309,35 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         output: "That proposal is no longer the latest one; describe the change again.",
       });
     const proposal = confirmed.proposal;
-    // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
-    // its consequences are worked out again on the app as it is now, and asked again.
-    if (
-      confirmed.base &&
+    // A plan is not applied as it was shown (change-verified.md §4.1) when its base moved, or when
+    // the records did and it takes away something else: worked out again on the app as it is now,
+    // and asked again.
+    const now = proposalVerification(proposal.operations);
+    const moved =
+      !!confirmed.base &&
       confirmed.base !== projectRevision(dir) &&
-      !runtimeContinues(dir, confirmed.base)
-    ) {
-      const now = proposalVerification(proposal.operations);
-      pending[slot] = { ...confirmed, base: now.base };
+      !runtimeContinues(dir, confirmed.base);
+    if (moved || takesOther(confirmed.takes, now)) {
+      const { takes: _shown, ...rest } = confirmed;
+      pending[slot] = {
+        ...rest,
+        ...(moved ? { base: now.base } : {}),
+        ...(now.takes ? { takes: now.takes } : {}),
+      };
       return json({
         ok: false,
         stale: true,
-        output:
-          "The app changed since this was proposed. Here is what it does now; apply again if you still want it.",
+        output: `${moved ? "The app" : "What this takes away"} changed since this was proposed. Here is what it does now; apply again if you still want it.`,
         ...(now.verification ? { verification: now.verification } : {}),
+      });
+    }
+    if (!now.verification && (confirmed.takes || proposal.operations.some((o) => o.destructive))) {
+      pending[slot] = confirmed;
+      return json({
+        ok: false,
+        retry: true,
+        output:
+          "What this takes away could not be worked out, so nothing was changed. Try again in a moment.",
       });
     }
     const packages = ctx.installed();

@@ -172,9 +172,11 @@ applied by its id, never sent back by the page. When another change has landed s
 refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
 app changed since this plan was made; this is what it will do now." The person confirms the
 refreshed plan with one click. A change from a form that loses something is agreed to by a digest
-of what was shown. The counts are
-made again at Apply in any case (records change without a commit); when a destructive count
-grew, the confirmation is asked again. This is A 232.
+of what was shown. What it takes away
+is worked out again at Apply in any case (records change without a commit); when that is no longer
+what was shown, its counts and the records that lose a value included, the confirmation is asked
+again, in the terminal too. When it cannot be worked out, a change that loses data is not applied.
+This is A 232.
 
 ## 5. Where it shows
 

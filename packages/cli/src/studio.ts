@@ -7,15 +7,12 @@ import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
-  applyOperations,
   builtInThemes,
   KEPT_PATH,
   type OperationArgs,
   PLUGIN_IMPORTS,
   pluginImports,
   themeThumbnail,
-  type Verification,
-  verificationBefore,
 } from "@smithable/core";
 import { aiState, providersFor } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
@@ -49,10 +46,9 @@ import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
 import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
-import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
 import { stillCutOff } from "./op-recovery.js";
-import { declaredPlugins, loadPlugins, pluginFile, pluginPath } from "./plugins.js";
+import { declaredPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
   PREVIEW_TOKEN_HEADER,
@@ -66,6 +62,7 @@ import { holdsProject, ProjectBusyError } from "./project-mutation.js";
 import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
+import { type ProposalShown, proposalShown } from "./proposal-shown.js";
 import { canRedo } from "./redo.js";
 import {
   type AskingStage,
@@ -87,7 +84,6 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
-import { specOf } from "./spec-of.js";
 import { sweepScratch } from "./stale-work.js";
 import type { StudioContext } from "./studio-context.js";
 import {
@@ -116,7 +112,7 @@ import { versionRoutes } from "./studio-routes-versions.js";
 import { changeDetail, trace } from "./studio-trace.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec, projectTranslations } from "./validate.js";
-import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
+import { readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
 export {
@@ -587,7 +583,7 @@ export async function studio(
   const pending: Partial<
     Record<
       "standard" | "referenceHelp",
-      { id: string; request: string; proposal: Proposal; base?: string }
+      { id: string; request: string; proposal: Proposal; base?: string; takes?: string }
     >
   > = {};
   // An undo of the newest change (a revert and the snapshot put back) runs none of a change's
@@ -620,35 +616,15 @@ export async function studio(
   };
   // What a proposal will do before Apply (change-verified.md §4, §5.2): its consequences on
   // the project as it is now, every check not run, and the revision it was made against.
-  const proposalVerification = (
-    steps: { op: string; args: OperationArgs }[],
-  ): { base: string; verification?: Verification } => {
-    // What it will do is worked out beside the proposal: a failure here never loses the proposal.
+  const proposalVerification = (steps: { op: string; args: OperationArgs }[]): ProposalShown => {
+    // What it will do is worked out beside the proposal: a failure here never loses the proposal,
+    // and its Apply does not take anything away unseen (studio-routes-ask.ts).
     try {
-      return consequencesOf(steps);
+      return proposalShown(dir, steps, "studio");
     } catch (error) {
       log(`Could not work out what the proposal will do: ${(error as Error).message}\n`);
       return { base: projectRevision(dir) };
     }
-  };
-  const consequencesOf = (steps: { op: string; args: OperationArgs }[]) => {
-    const plugins = loadPlugins(dir);
-    const files = projectFiles(dir, plugins);
-    const result = applyOperations(files, steps);
-    const base = projectRevision(dir);
-    const custom = result.ok ? customUsers(dir) : undefined;
-    const v = verificationBefore(files, result, {
-      base,
-      environment: environment("studio"),
-      depth: "change",
-      ...(custom ? { custom } : {}),
-    });
-    if (result.ok) {
-      const before = specOf(files);
-      if (before && specOf({ ...result.files, plugins: files.plugins }))
-        countConsequences(dir, before, result.effects, v.consequences);
-    }
-    return { base, verification: v };
   };
   /**
    * Smith's thread lines that left no change (answers, questions, discarded proposals; A 152):
