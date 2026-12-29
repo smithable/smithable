@@ -118,6 +118,12 @@ describe("an amount to the cent", () => {
     }
   });
 
+  test("two large amounts a cent apart stay apart", () => {
+    expect(F.decimal(10000000000000.01)).toBe(10000000000000.01);
+    expect(holds(10000000000000, 10000000000000.01)).toBe(LESS);
+    expect(holds(9999999999999.99, 10000000000000)).toBe(LESS);
+  });
+
   test("a whole number keeps every digit", () => {
     expect(F.decimal(1234567890123457)).toBe(1234567890123457);
     expect(holds(1234567890123456, 1234567890123457)).toBe(LESS);

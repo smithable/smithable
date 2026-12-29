@@ -184,6 +184,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const confirmTell = useRef<HTMLDialogElement>(null);
   const [telling, setTelling] = useState<{
     values: z.output<S>;
+    entered: typeof inputs;
     changes: { label: string; from: string; to: string }[];
     /** Each list the save mails: how many records it has and what they are called. */
     told: { count: number; label: string }[];
@@ -282,7 +283,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       )
         return;
       if (tell || question) {
-        setTelling({ values: result.data, changes: [], told: [], ...tell, question });
+        setTelling({
+          values: result.data,
+          entered: inputs,
+          changes: [],
+          told: [],
+          ...tell,
+          question,
+        });
         confirmTell.current?.showModal();
       } else await save(result.data);
       return;
@@ -292,17 +300,18 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     if (first) focusField(`${formId}field-${first}`);
   }
 
-  async function save(values: z.output<S>) {
+  /** `entered`: the inputs the values were read from, which may have changed since. */
+  async function save(values: z.output<S>, entered = inputs) {
     if (hold) return;
     leaving.current = true;
     once.current ??= newOnce();
     const sent = once.current;
-    const saved = await run(() => onSubmit(values, sent));
+    const saved = await run(() => onSubmit(values, sent), entered);
     // A form that stays after its save (a dialog's, a page that does not move on) guards again,
     // from what was saved.
     leaving.current = false;
     if (saved) {
-      setStart(inputs);
+      setStart(entered);
       once.current = undefined;
     }
   }
@@ -364,7 +373,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   }
 
   /** Runs a save or a delete; whether it went through. What was entered stays when it fails. */
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
+  async function run(action: () => Promise<unknown>, entered = inputs): Promise<boolean> {
     setBusy(true);
     setFailure(undefined);
     try {
@@ -373,7 +382,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       setRefused(undefined);
       return true;
     } catch (error) {
-      setRefused({ error, sent: inputs });
+      setRefused({ error, sent: entered });
       const facts = inUseFacts(error);
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
@@ -843,7 +852,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   disabled={busy || hold}
                   onClick={() => {
                     confirmTell.current?.close();
-                    if (telling) void save(telling.values);
+                    if (telling) void save(telling.values, telling.entered);
                   }}
                 >
                   {submitLabel}
