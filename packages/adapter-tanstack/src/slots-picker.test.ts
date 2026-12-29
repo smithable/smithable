@@ -301,7 +301,8 @@ test("a time chosen while the form asked is not taken for the one confirmed and 
   let answer = () => {};
   const { look, submit, confirm } = await form(
     async () => {
-      taken.add("2026-10-05T09:00:00.000Z");
+      // 10:00 goes from the server's list too: it shows only as the time still chosen.
+      taken.add("2026-10-05T09:00:00.000Z").add("2026-10-05T10:00:00.000Z");
       throw new Error("not-free:2026-10-05T10:00:00.000Z");
     },
     () => new Promise((resolve) => (answer = () => resolve("Sure?"))),
