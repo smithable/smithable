@@ -90,6 +90,7 @@ function FilmPlayer({
       aria-hidden
       tabIndex={-1}
       data-part="film"
+      data-photo={framed ? "full" : "tone"}
       data-playing={playing ? "" : undefined}
       onPlaying={() => setPlaying(true)}
       onError={() => setFailed(true)}
