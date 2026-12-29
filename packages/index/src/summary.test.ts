@@ -35,7 +35,7 @@ test("the CRM in plain language, with labels from the content file", () => {
   expect(sections[2]?.sentences).toEqual([
     "Customers have:",
     "- a name (required)",
-    "- an email (unique)",
+    "- an email (no two the same)",
     "- a phone",
     "- a segment (small business, enterprise or government, small business by default)",
     "- a credit limit (an amount)",
@@ -85,7 +85,7 @@ test("the CRM with its saved query, timer and mail says each of them", () => {
     "- Overview (a dashboard: customers, open orders, follow ups due, quiet and recent; with briefing)",
   );
   expect(said("outgoing:followUpsThisWeek")).toEqual([
-    "Every Monday at 08:00: the follow ups whose due on comes within 1 week, or earlier, where done is false (customer, due on, note) to the administrators by mail; nothing to send is skipped.",
+    "Every Monday at 08:00: the follow ups due no later than 1 week from now, where done is false (customer, due on, note) to the administrators by mail; nothing to send is skipped.",
   ]);
   expect(said("timer:mondaySummary")).toEqual([
     "Every Monday at 08:00: raises its event, for outgoing to tell someone.",
@@ -167,7 +167,7 @@ models:
       .find((s) => s.concept === "model:Booking")
       ?.sentences.join(" ");
   expect(said("Session!", ", closesChanges: true")).toMatch(
-    /Its owner deletes it until .*, and from then on cannot move it to another session either\./,
+    /Whoever booked can cancel until .*, and from then on cannot move it to another session either\./,
   );
   expect(said("Session!", "")).toContain(
     ", but can still move it to another session after that (closesChanges: true in capacity closes that too).",
@@ -611,4 +611,79 @@ pages:
     "until 12 hours before, but can still move or delete it after that (closesChanges: true in occupies closes that too).",
   );
   expect(said("cancelTo: cancelled")).toContain("whoever made it may cancel it until it starts.");
+});
+
+const words = (spec: string, auth: string) => {
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = validateAuth({ path: "smithable.auth.yml", text: auth }, ir).auth;
+  if (!read) throw new Error("invalid auth");
+  const content = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: `smithableContent: 0.1
+pages:
+  menu: { title: Order from the truck }
+  stops: { title: Where we are }
+models:
+  Employee: { label: Mentor }
+  Repair: { fields: { status: { values: { ready: Ready to collect } } } }
+`,
+    },
+    ir,
+  ).content;
+  return summarize(ir, read, content);
+};
+
+const truck = `smithable: 0.1
+app: { name: Truck }
+models:
+  Person: { fields: { name: string! } }
+  TimeOff: { fields: { day: date! } }
+  Employee: { fields: { name: string! unique } }
+  Repair:
+    fields:
+      status: received | ready
+      estimate: { type: money, required: { status: ready } }
+actions:
+  take: { on: Repair, when: { status: received }, set: { status: ready } }
+pages:
+  menu: { crud: Repair }
+  stops: { crud: Employee }
+`;
+
+test("access names what says otherwise, pages by title and records by their labels", () => {
+  const said = words(
+    truck,
+    `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  staff: { pages: [menu, stops], read: [Employee] }
+public: { pages: [menu, stops], read: [Employee] }
+`,
+  ).find((s) => s.concept === "auth")?.sentences;
+  expect(said).toContain(
+    "Unless a role or the public list below says otherwise, people see, change and delete only what they added.",
+  );
+  expect(said).toContain(
+    "- staff: opens the pages “Order from the truck” and “Where we are”; sees everyone's mentors",
+  );
+  expect(said).toContain(
+    "Open to anyone without signing in: the pages “Order from the truck” and “Where we are”; reading mentors.",
+  );
+});
+
+test("plurals, uniqueness and choices read as the app's own words", () => {
+  const sections = words(
+    truck,
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+  );
+  const said = (concept: string) => sections.find((s) => s.concept === concept)?.sentences;
+  expect(said("model:Person")?.[0]).toBe("People have:");
+  expect(said("model:TimeOff")?.[0]).toBe("Times off have:");
+  expect(said("model:Employee")).toContain("- a name (required, no two the same for one person)");
+  expect(said("model:Repair")).toContain(
+    "- an estimate (an amount, required when status is ready to collect)",
+  );
 });
