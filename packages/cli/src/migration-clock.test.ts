@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -369,7 +370,16 @@ function server(dir: string, meet: string) {
     "utf8",
   );
   mkdirSync(join(dir, "src/kit"), { recursive: true });
-  writeFileSync(join(dir, "src/db/index.ts"), text.replace('"./schema"', '"./schema.ts"'));
+  writeFileSync(
+    join(dir, "src/db/index.ts"),
+    text
+      .replace('"./schema"', '"./schema.ts"')
+      .replace('"./changed-values"', '"./changed-values.ts"'),
+  );
+  cpSync(
+    new URL("../../adapter-tanstack/templates/src/db/changed-values.ts", import.meta.url),
+    join(dir, "src/db/changed-values.ts"),
+  );
   writeFileSync(
     join(dir, "src/kit/visitor.ts"),
     'export const dataDir = "data", demo = false, visitor = () => undefined;\n',

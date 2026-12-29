@@ -174,7 +174,7 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "the database's queries, and what stops a start or a migration: for who runs the app",
-    in: /^src\/db\/(index|schema)\.ts$/,
+    in: /^src\/db\/(index|schema|changed-values)\.ts$/,
   },
   {
     why: "a setting that is missing or a fault of the app's own, for its log",
@@ -505,19 +505,28 @@ test("every payment note and delivery reason has words at display time in both l
     );
     expect(w.smsNoSettings).not.toContain("SMS_");
   }
-  expect(detailTexts({ error: "constructor", note: "raw reason" }, String)).toEqual({
-    error: "constructor",
-    note: "raw reason",
-  });
+  // The words go by the line's action, never by the text alone.
+  const said = (details: Record<string, string>, action: string) =>
+    detailTexts(details, String, action);
+  expect(said({ note: "raw reason" }, "paid")).toEqual({ note: "raw reason" });
+  expect(said({ error: "constructor" }, "mail not sent")).toEqual({ error: "constructor" });
   expect(translations[0]?.every((line, i) => line !== translations[1]?.[i])).toBe(true);
-  expect(
-    detailTexts(
-      { note: "declined", error: "the push service answered 503", title: "declined" },
-      String,
-    ),
-  ).toEqual({
-    note: paymentNote("declined"),
-    error: deliveryReason("the push service answered 503"),
-    title: "declined",
-  });
+  for (const action of ["paid", "payment failed"])
+    for (const note of ["cancelled", "declined", "disputed"])
+      expect(said({ note }, action)).toEqual({ note: paymentNote(note) });
+  const error = "the push service answered 503";
+  for (const action of [
+    "mail not sent",
+    "text not sent",
+    "text unknown",
+    "call not made",
+    "push not sent",
+  ])
+    expect(said({ error }, action)).toEqual({ error: deliveryReason(error) });
+  for (const action of ["created", "timer given up", "markPaid"])
+    expect(said({ note: "declined", error, title: "declined" }, action)).toEqual({
+      note: "declined",
+      error,
+      title: "declined",
+    });
 });

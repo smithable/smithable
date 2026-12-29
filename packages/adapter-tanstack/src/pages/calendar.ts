@@ -5,7 +5,6 @@
 import {
   camel,
   type FieldIR,
-  humanize,
   type LandingSection,
   type ModelIR,
   type PageIR,

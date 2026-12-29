@@ -95,7 +95,7 @@ claude mcp add --transport http team-tasks https://tasks.example.com/mcp \
   --header "Authorization: Bearer $KEY"
 ```
 
-Other assistants that speak MCP over HTTP take the settings shown with the key (step 2). The app offers seven tools, the same in every app (an eighth, `delete`, where the auth file allows it): **find** (with a condition, a search, a sort), **measure** (count, sum, average, smallest or largest, split by a field), **read**, **add**, **change**, **run** (an action) and **describe**. With them comes a short summary of the app, which the assistant reads first:
+Other assistants that speak MCP over HTTP take the settings shown with the key (step 2). The app offers seven tools, the same in every app (plus **people** for a key that sets a field referring to a user, and **delete** where the auth file allows it): **find** (with a condition, a search, a sort), **measure** (count, sum, average, smallest or largest, split by a field), **read**, **add**, **change**, **run** (an action) and **describe**. With them comes a short summary of the app, which the assistant reads first:
 
 ```text
 Team Tasks: Tasks and notes, grouped in projects, that an AI assistant keeps for a small team.
@@ -140,12 +140,11 @@ A test bench on the administrator's pages, to try the tools as an assistant with
 
 ## 6. An app with pages: the front desk's assistant
 
-An app with pages can be used by programs and assistants too. This is the `booking` starter, Stillwater Yoga, whose reception (the role `staff`) runs the sessions and the bookings but not the teachers or the website. Two operations open it to assistants:
+An app with pages can be used by programs and assistants too. This is the `booking` starter, Stillwater Yoga, whose reception (the role `staff`) runs the sessions and the bookings but not the teachers or the website. The starter already has a **Team** page, where the owner invites people and makes keys. One operation opens it to assistants:
 
 ```sh
 smithable new stillwater --starter booking
 cd stillwater
-smithable op addUsersPage team /team          # where the owner invites people and makes keys
 smithable op setApi all --assistants true      # every model, offered to programs and assistants
 smithable run
 ```

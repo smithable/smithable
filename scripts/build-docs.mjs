@@ -64,7 +64,7 @@ const PAGES = [
     src: "docs/site/starters.md",
     out: "starters.html",
     description:
-      "Fourteen complete apps to begin from, with pictures: a CRM, booking, invoicing, a marketplace, a status page, a support desk, a food truck, a barbershop and more.",
+      "Fifteen complete apps to begin from, with pictures: a CRM, booking, invoicing, a marketplace, a status page, a support desk, a food truck, a barbershop and more.",
     nav: "Starters",
     group: "Start",
   },

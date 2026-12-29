@@ -1,7 +1,6 @@
 // What the next publish deletes in the published app. A published app runs every migration it has
 // not run yet, so a table or a column that one of them drops goes with its values there, whatever
 // the project's own copy of the database holds.
-import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
@@ -16,6 +15,8 @@ export interface Dropped {
   column?: string;
   /** Only what belonged to something that goes. */
   some?: true;
+  /** It stays, and a value goes only where the change does not keep it: the app itself looks. */
+  changes?: true;
 }
 
 /** Tables given another name, and the columns that got one, as `table.column` before it. */
@@ -95,7 +96,11 @@ const ALONG =
  * change dropped comes back empty. The app's own start carries the same rule (deletes in
  * templates/src/db/index.ts), and counts what is there before and after.
  */
-export function publishDrops(dir: string, published: number): Dropped[] {
+export const publishDrops = (dir: string, published: number): Dropped[] =>
+  publishLosses(dir, published).filter((l) => !l.changes);
+
+/** The same with the columns whose type or choices change on the way (changeLines). */
+export function publishLosses(dir: string, published: number): Dropped[] {
   if (published < 1) return [];
   const files = projectMigrations(dir);
   const shape = (i: number) => madeAt(dir, i);
@@ -106,6 +111,7 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   const under = (key: string) => [...names].filter(([k]) => k === key || k.startsWith(`${key}.`));
   const lost: Dropped[] = [];
   const along: Dropped[] = [];
+  const changed = new Set<string>();
   const drop = (key: string) => {
     const [table = "", column] = names.get(key)?.split(".").map(decodeURIComponent) ?? [];
     if (table) lost.push(column === undefined ? { table } : { table, column });
@@ -175,6 +181,17 @@ export function publishDrops(dir: string, published: number): Dropped[] {
       if (moved.has(key)) theirs.add(name);
       if (!theirs.has(name)) drop(key);
     }
+    for (const [, line = ""] of (files[i]?.sql ?? "").matchAll(/^-- Changes (\{.*\})$/gm)) {
+      const { column } = JSON.parse(line) as { column: string };
+      const name = names.get(column.split(".").map(plain).join("."));
+      if (name) changed.add(name);
+    }
+  }
+  const stays = new Set(names.values());
+  for (const name of changed) {
+    const [table = "", column = ""] = name.split(".").map(decodeURIComponent);
+    // What goes later is said there.
+    if (stays.has(name)) lost.push({ table, column, changes: true });
   }
   const all = new Set<string>();
   const trash = (d: Dropped) => !d.column && all.has(keyOf({ ...d, column: "deleted_at" }));
@@ -186,32 +203,16 @@ export function publishDrops(dir: string, published: number): Dropped[] {
   });
 }
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-
-/**
- * What the app is started with once those deletions are agreed to (MIGRATION_DELETES), as its own
- * start reckons it: the plan, which is how many migrations the published app has run and the name and
- * hash of each in order, those to come too, a mark of its own, since each yes counts once, and what goes. Any other plan, or anything
- * more that goes, is not agreed to.
- */
-export const agreement = (dir: string, published: number, lost: Dropped[]): string =>
-  `${planOf(dir, published)}.${randomUUID().slice(0, 8)}:${lost.map(keyOf).join(",")}`;
-
-const planOf = (dir: string, published: number): string =>
-  sha256(
-    [published, ...projectMigrations(dir).map((m) => `${m.tag} ${sha256(m.sql)}`)].join("\n"),
-  ).slice(0, 32);
-
-/**
- * Whether a yes is for these migrations, from wherever the published database is: the version last
- * published here may be an older one put back on it. The app itself, which knows how many it has and
- * what each holds, sees to that the yes covers it, names all that is lost, and counts once.
- */
-export const agreesTo = (yes: string | undefined, dir: string): boolean =>
-  !!yes &&
-  Array.from({ length: projectMigrations(dir).length + 1 }, (_, from) =>
-    planOf(dir, from),
-  ).includes(yes.split(".")[0] ?? "");
+/** What the app keeps on a record beside its fields (core's OWN_COLUMNS), as people know it. */
+const OWN_WORDS: Record<string, (kind: string) => string> = {
+  owner_id: (kind) => `the owners of ${kind}`,
+  deleted_at: (kind) => `the trash of ${kind}`,
+  deleted_by: (kind) => `who put ${kind} in the trash`,
+  deleted_with: (kind) => `what ${kind} went to the trash with`,
+  window_from: (kind) => `the show dates of ${kind}`,
+  window_until: (kind) => `the show dates of ${kind}`,
+  pay_held_at: (kind) => `the marks on ${kind} that wait for payment`,
+};
 
 /** The dropped values in the app's own words, by the spec and the labels of a commit. */
 export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost: Dropped[]) {
@@ -225,12 +226,11 @@ export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost:
     const words = content?.models[model.name];
     return (words?.pluralLabel ?? plural(words?.label ?? humanize(model.name))).toLowerCase();
   };
-  const says = lost.map(({ table, column, some }) => {
+  const says = lost.map(({ table, column, some, changes }) => {
     if (table === "record_links" && some) return "the links sent of what goes";
     if (table === "sent_documents" && some) return "the copies sent of what goes";
     if (column === undefined)
       return some ? `the ${kind(table)} that go with it` : `all ${kind(table)}`;
-    if (column === "deleted_at") return `the trash of ${kind(table)}`;
     const model = models.get(table);
     const field = model?.fields.find((f) => {
       const storage = storageOf(f);
@@ -239,10 +239,17 @@ export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost:
         columnOf(model.name, f.name, storage === "reference").column === column
       );
     });
+    // Without its model a column may be a field of that name: only the trash is known by itself.
+    if (!field && (model || column === "deleted_at")) {
+      // Who put a record in the trash, and with what, goes unsaid beside the trash itself.
+      const trash = lost.some((d) => d.table === table && d.column === "deleted_at");
+      const own = OWN_WORDS[trash && column.startsWith("deleted_") ? "deleted_at" : column];
+      if (own) return own(kind(table));
+    }
     const label =
       (model && field && content?.models[model.name]?.fields[field.name]?.label) ??
       humanize(field?.name ?? column);
-    return `the ${label.toLowerCase()} ${some ? "" : "values "}on ${kind(table)}${some ? " that go with it" : ""}`;
+    return `the ${label.toLowerCase()} ${some ? "" : "values "}on ${kind(table)}${some ? " that go with it" : changes ? " that this version cannot keep" : ""}`;
   });
   return [...new Set(says)];
 }

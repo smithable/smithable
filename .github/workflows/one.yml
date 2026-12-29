@@ -110,7 +110,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: one-app-failure
-          path: ${{ runner.temp }}/smithable-*/failure.png
+          path: |
+            ${{ runner.temp }}/smithable-*/failure.png
+            ${{ runner.temp }}/smithable-failure-*.png
           if-no-files-found: ignore
 
   studio:
@@ -136,8 +138,11 @@ jobs:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
+      # Figures to read by hand, which no check reads: a lost upload does not turn a passed burst red.
       - name: Save burst timings
         if: ${{ !cancelled() && matrix.part == 'burst' }}
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: studio-burst-timings

@@ -1249,9 +1249,10 @@ function Key({
   path: Path;
 }) {
   const nested = ["group", "entries", "list"].includes(controlOf(schema)?.kind ?? "");
-  const label = kindLabel(path) ?? labelOf(name, schema);
   const opened = useContext(Opened);
   const openScope = useContext(OpenScope);
+  // The scope ends in the file's name (SpecForm): one path can mean two things in two files.
+  const label = kindLabel(path, openScope.split(":").at(-1)) ?? labelOf(name, schema);
   // The areas of a file (the app, kinds of record, pages, menus…) are closed at first, as their
   // entries are, whatever the value's shape: the tab's own folding (A 167).
   if (path.length === 1 && (nested || AREAS[name]))

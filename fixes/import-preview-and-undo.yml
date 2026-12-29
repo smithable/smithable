@@ -1,0 +1,9 @@
+id: import-preview-and-undo
+title: Import previews report taken values, and undo keeps and names records still in use.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:crud]
+  kit: [src/kit/import.server.ts, src/kit/ImportDialog.tsx, src/kit/ActivityLog.tsx]
+migration: none

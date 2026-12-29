@@ -209,7 +209,7 @@ test("a past booking opens on its own two weeks, and Previous goes no further ba
 });
 
 /** A booking's form, whose save the server answers as a test says. */
-async function form(onSubmit: () => Promise<void>) {
+async function form(onSubmit: () => Promise<void>, asks?: () => Promise<string>) {
   const { ModelForm } = (await import(formPath)) as { ModelForm: unknown };
   vi.stubGlobal("document", { cookie: "", getElementById: () => null });
   const startsAt = {
@@ -221,7 +221,7 @@ async function form(onSubmit: () => Promise<void>) {
   const page = () =>
     draw(
       element(ModelForm, {
-        ui: { model: "Visit", label: "Visit", titleField: "startsAt", fields: [startsAt] },
+        ui: { model: "Visit", label: "Visit", titleField: "startsAt", fields: [startsAt], asks },
         app: { timeZone: "UTC" },
         schema: { safeParse: (data: unknown) => ({ success: true, data }) },
         submitLabel: "Save",
@@ -230,6 +230,13 @@ async function form(onSubmit: () => Promise<void>) {
     );
   return {
     look: () => seen(page),
+    confirm: () => {
+      const found = page().find(
+        (d) => d.type === "button" && text(d.props.children) === "Save" && d.props.onClick,
+      );
+      if (!found) throw new Error("nothing to confirm");
+      (found.props.onClick as () => void)();
+    },
     alerts: () =>
       page()
         .filter((d) => d.props.role === "alert")
@@ -263,6 +270,55 @@ test("a time somebody else has just taken is no longer offered once the save is 
   await submit();
   look();
   expect(load).toHaveBeenCalledTimes(asked + 2);
+});
+
+test("a time chosen while the save of another ran stays, and the one refused goes", async () => {
+  let refuse = () => {};
+  const { look, submit } = await form(
+    () =>
+      new Promise((_, reject) => {
+        refuse = () => {
+          taken.add("2026-10-05T09:00:00.000Z");
+          reject(new Error("not-free:2026-10-05T10:00:00.000Z"));
+        };
+      }),
+  );
+  look();
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  look().button("09:00").press();
+  // The day found is read once more by itself.
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  const saved = submit();
+  look().button("10:00").press();
+  look();
+  refuse();
+  await saved;
+  await vi.waitFor(() => expect(look().times).toEqual(["10:00"]));
+  expect(look().time).toEqual(["10:00"]);
+});
+
+test("a time chosen while the form asked is not taken for the one confirmed and refused", async () => {
+  let answer = () => {};
+  const { look, submit, confirm } = await form(
+    async () => {
+      // 10:00 goes from the server's list too: it shows only as the time still chosen.
+      taken.add("2026-10-05T09:00:00.000Z").add("2026-10-05T10:00:00.000Z");
+      throw new Error("not-free:2026-10-05T10:00:00.000Z");
+    },
+    () => new Promise((resolve) => (answer = () => resolve("Sure?"))),
+  );
+  look();
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  look().button("09:00").press();
+  await vi.waitFor(() => expect(look().times).toEqual(["09:00", "10:00"]));
+  const asked = submit();
+  look().button("10:00").press();
+  look();
+  answer();
+  await asked;
+  confirm();
+  await vi.waitFor(() => expect(look().times).toEqual(["10:00"]));
+  expect(look().time).toEqual(["10:00"]);
 });
 
 test("a save refused for something else keeps the time chosen", async () => {

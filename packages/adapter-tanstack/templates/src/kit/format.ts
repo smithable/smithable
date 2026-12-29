@@ -112,6 +112,17 @@ const forUndo = (value: unknown): boolean =>
   value == null ||
   (Array.isArray(value) ? !value.length || value.some(forUndo) : typeof value === "object");
 
+/** The lines on which the payments write a note: another line's note is shown as written. */
+const PAYMENT_LINES = new Set(["paid", "payment failed"]);
+/** The lines on which a mail, text, call or push writes why it failed. */
+const DELIVERY_LINES = new Set([
+  "mail not sent",
+  "text not sent",
+  "text unknown",
+  "call not made",
+  "push not sent",
+]);
+
 /**
  * What a line of the log says besides, each value as text: an action by what `did` calls it, the
  * app's own sentences in its language. The names get their words where the line is drawn.
@@ -119,6 +130,7 @@ const forUndo = (value: unknown): boolean =>
 export function detailTexts(
   details: Record<string, unknown> | null,
   did: (action: string) => string,
+  action: string,
 ): Record<string, string> | null {
   if (!details) return null;
   const said = w.detailSaid as Record<string, Record<string, string>>;
@@ -129,10 +141,11 @@ export function detailTexts(
         const text = String(value);
         if (name === "by" || name === "action") return [name, did(text)];
         if (typeof value === "boolean") return [name, small(value ? w.yes : w.no)];
-        if (name === "note") return [name, paymentNote(text)];
+        if (name === "note" && PAYMENT_LINES.has(action)) return [name, paymentNote(text)];
         const known = said[name]?.[text];
         if (typeof known === "string") return [name, known];
-        return [name, name === "error" ? deliveryReason(text) : text];
+        const delivery = name === "error" && DELIVERY_LINES.has(action);
+        return [name, delivery ? deliveryReason(text) : text];
       }),
   );
 }

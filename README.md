@@ -47,7 +47,7 @@ A [TanStack Start](https://tanstack.com/start) app with React, Tailwind, shadcn/
 Node 26 and pnpm (`npm install -g pnpm`), then:
 
 ```sh
-npm install -g smithable                        # or run any command once with npx smithable@latest
+npm install -g smithable                        # or run any command once with npx smithable@latest (not the agent tools)
 smithable --version                             # smithable 0.1.1 (spec 0.1)
 smithable new my-crm                            # a CRM from the starter, with sample data
 smithable new torget --starter marketplace      # or business, booking, invoicing and others
@@ -55,6 +55,8 @@ smithable new dogs --describe "a site to show my dogs"   # up to three questions
 smithable new cafe --from https://example.com            # a page as the description; --with-pictures takes its pictures
 cd my-crm && smithable studio                   # the editor, with Smith, in the browser
 ```
+
+Agent tools need Smithable installed: `npm install -g smithable`, because an app's `.mcp.json` runs `smithable mcp`.
 
 From inside a project, the everyday commands:
 
@@ -78,9 +80,11 @@ The fifteen starters, with pictures: [docs.smithable.ai/starters](https://docs.s
 | `packages/adapter-tanstack` | The generator for the TanStack stack, and the app kit it copies into apps |
 | `packages/index` | The implementation index, the context builder for AI, the plain-language summary |
 | `packages/ai` | Model providers, the AI policy, requests to operations |
+| `packages/look-editor` | The theme editor that Studio and the theme lab share |
 | `packages/cli` | The `smithable` command, the Studio server, the MCP server, deploy and backup targets |
 | `packages/create-smithable` | `npm create smithable`, which starts an app with `smithable new` (on npm, like the other packages) |
 | `apps/studio` | The editor: Smith, the preview, and the No code and Code views (called Builder and Studio in the source), one web app served by `smithable studio` |
+| `apps/theme-lab` | The theme lab, where a theme is made on a real app's pages |
 | `examples/` | The starters' apps, one folder each ([the starters](https://docs.smithable.ai/starters.html)) |
 | `docs/` | The pages of [docs.smithable.ai](https://docs.smithable.ai) (`docs/site/`), [vision](docs/VISION.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), the [spec reference](docs/spec/v0.1.md), [AI setup](docs/ai.md), [how things were built and measured](docs/as-built.md), benchmarks and research |
 

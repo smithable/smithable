@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { databasePath } from "./database.js";
 import { generate } from "./generate.js";
@@ -158,4 +158,52 @@ test("a dry run says that an owner every record needs is not there yet", async (
     'Every order needs its "seller", the one who imports, and no admin has signed in to the app yet.',
   );
   expect(shown.code).not.toBe(0);
+});
+
+test("imported records belong to the first admin who has signed in, or to the user the setting names", async () => {
+  const dir = await project(true, {
+    owned: "seller: User, ",
+    auth: "signIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [ann@shop.example, bo@shop.example]",
+  });
+  writeFileSync(join(dir, "data", "orders.csv"), CSV);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(
+    "ALTER TABLE orders ADD COLUMN seller_id TEXT; CREATE TABLE user (id TEXT PRIMARY KEY, email TEXT NOT NULL)",
+  );
+  const signIn = (id: string, email: string) =>
+    db.prepare("INSERT INTO user (id, email) VALUES (?, ?)").run(id, email);
+  const dry = () => smithable(dir, "import", "Order", "data/orders.csv", "--dry-run");
+  try {
+    // Nobody has signed in: the records are nobody's, and a named owner is refused.
+    expect(await dry()).toMatchObject({
+      code: 0,
+      said: expect.stringContaining("They will belong to no one"),
+    });
+    vi.stubEnv("SMITHABLE_IMPORT_OWNER", "ann@shop.example");
+    expect(await dry()).toMatchObject({
+      code: 1,
+      said: expect.stringContaining('No user "ann@shop.example" has signed in to the app.'),
+    });
+    vi.unstubAllEnvs();
+    // Someone who is no admin never gets them, and the order is the auth file's.
+    signIn("u-cy", "cy@shop.example");
+    expect((await dry()).said).toContain("They will belong to no one");
+    signIn("u-bo", "bo@shop.example");
+    expect((await dry()).said).toContain("They will belong to bo@shop.example.");
+    signIn("u-ann", "ann@shop.example");
+    expect((await dry()).said).toContain("They will belong to ann@shop.example.");
+    expect((await smithable(dir, "import", "Order", "data/orders.csv")).code).toBe(0);
+    writeFileSync(join(dir, "data", "more.csv"), CSV.replaceAll("A-1", "B-1"));
+    vi.stubEnv("SMITHABLE_IMPORT_OWNER", "Bo@Shop.example");
+    expect((await smithable(dir, "import", "Order", "data/more.csv")).code).toBe(0);
+    expect(db.prepare("SELECT number, seller_id AS seller FROM orders ORDER BY id").all()).toEqual([
+      { number: "A-1001", seller: "u-ann" },
+      { number: "A-1002", seller: "u-ann" },
+      { number: "B-1001", seller: "u-bo" },
+      { number: "B-1002", seller: "u-bo" },
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+    db.close();
+  }
 });

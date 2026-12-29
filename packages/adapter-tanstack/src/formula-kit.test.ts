@@ -10,7 +10,9 @@ const { F } = (await import(path)) as {
   F: {
     compare(op: Op, a: unknown, b: unknown): boolean;
     decimal(value: number): number;
+    ROUND(value: number, digits?: number): number;
     SUM(values: number[]): number;
+    toCents(value: number): number;
     TODAY(): string;
     NOW(): string;
     DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): string;
@@ -78,6 +80,55 @@ describe("a number to nine decimals", () => {
     [123456789, 123456789],
   ])("%d is %d", (value, expected) => {
     expect(F.decimal(value)).toBe(expected);
+  });
+});
+
+describe("an amount to the cent", () => {
+  test.each([
+    ["half a cent on a large amount", 72.5 * 999.99, 72499.28],
+    ["the smallest one found a cent low before", 1983.5 * 16.83, 33382.31],
+    ["1.005", 1.005, 1.01],
+    ["9.995", 0.5 * 19.99, 10],
+    ["VAT of 25.5% on 612,345.00", (612345 * 25.5) / 100, 156147.98],
+    ["a hair below the half, from four decimals", 1000000.005 - 0.0001 * 0.0001, 1000000],
+    ["just below the half", 72499.2749, 72499.27],
+    ["just above the half", 72499.2751, 72499.28],
+    // The limit: a number holds fifteen digits, and this one differs from the half in the sixteenth.
+    ["the ninth decimal at a million is not seen", 1000000.005 - 0.000000001, 1000000.01],
+    // The same at a hundred billion: with the cents counted as wholes, one decimal is left.
+    ["just under half a cent at a hundred billion", 100000000000.0049, 100000000000.01],
+  ])("%s", (_, value, expected) => {
+    const cents = Math.round(expected * 100);
+    expect(F.ROUND(value, 2)).toBe(expected);
+    expect(F.ROUND(-value, 2)).toBe(-expected);
+    expect(F.toCents(value)).toBe(cents);
+    expect(F.toCents(-value)).toBe(-cents);
+  });
+
+  test("a long sum, and VAT on every amount, as whole numbers give them", () => {
+    let sum = 0;
+    let exact = 0;
+    for (let i = 1; i <= 20_000; i++) {
+      const cents = i * 4999 + 7; // up to a million
+      const vat = Math.floor((cents * 255 + 500) / 1000);
+      expect(F.toCents(((cents / 100) * 25.5) / 100)).toBe(vat);
+      sum += cents / 1000;
+      exact += cents;
+      if (i % 100 === 0) expect(F.toCents(sum)).toBe(Math.floor((exact + 5) / 10));
+    }
+  });
+
+  test("two large amounts a cent apart stay apart", () => {
+    expect(F.decimal(10000000000000.01)).toBe(10000000000000.01);
+    expect(holds(10000000000000, 10000000000000.01)).toBe(LESS);
+    expect(holds(9999999999999.99, 10000000000000)).toBe(LESS);
+  });
+
+  test("a whole number keeps every digit", () => {
+    expect(F.decimal(1234567890123457)).toBe(1234567890123457);
+    expect(holds(1234567890123456, 1234567890123457)).toBe(LESS);
+    expect(holds(1000000000000001, 1000000000000001.5)).toBe(LESS);
+    expect(holds(999999999999999.9, 1000000000000001)).toBe(LESS);
   });
 });
 

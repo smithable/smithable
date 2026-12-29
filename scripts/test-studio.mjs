@@ -517,12 +517,13 @@ try {
       await docked.waitFor();
       await page.locator("iframe[title='App preview']").waitFor();
       const face = await openSmith(page);
+      if (await face.isVisible()) throw new Error("Smith's badge remains visible while open");
       const hint = page.getByRole("button", {
         name: "Tap or click Smith to bring him back.",
         exact: true,
       });
       await openSuggestedTopics(page);
-      await face.click();
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
       await docked.waitFor({ state: "hidden" });
       await hint.waitFor();
       await hint.hover();
@@ -536,7 +537,7 @@ try {
       await docked.waitFor();
       if (!(await page.getByRole("group", { name: "Ready prompts" }).isVisible()))
         throw new Error("hiding docked Smith reset his thread controls");
-      await face.click();
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
       await docked.waitFor({ state: "hidden" });
       if (await hint.isVisible()) throw new Error("the first-hide hint was shown twice");
 
@@ -640,8 +641,11 @@ try {
       if (!(await help.evaluate((button) => document.activeElement === button)))
         throw new Error("Help did not return focus");
       const smith = page.getByRole("button", { name: "Smith", exact: true });
+      await page.getByRole("button", { name: "Close Smith", exact: true }).press("Enter");
+      if (!(await smith.evaluate((button) => document.activeElement === button)))
+        throw new Error("Smith did not return focus");
       await smith.press("Enter");
-      await smith.press("Enter");
+      await page.getByRole("button", { name: "Close Smith", exact: true }).waitFor();
       if ((await draft.inputValue()) !== "Unsubmitted customer")
         throw new Error("the preview lost the unsubmitted form");
       const encodedPath = "/customers?label=two%20words&kind=member#results";
@@ -1488,6 +1492,43 @@ try {
         // Changes is closed here, so its stop is left out: three stops.
         if (docked.join() !== "preview,behavior,change")
           throw new Error(`docked tour: ${docked.join()}`);
+        // With Code mode on the shown change has its Code step too (T2418). The change is the
+        // tour's own notes field, made and undone once more.
+        await fresh.reload();
+        await codeModeOnIn(fresh);
+        const kept = readFileSync(join(dir, "smithable.yml"), "utf8");
+        await openStudioGuide(fresh);
+        const press = (name) => card.getByRole("button", { name, exact: true }).click();
+        for (const stop of ["preview", "behavior", "change"]) {
+          await fresh
+            .locator(`[data-guide-card="${stop}"]`)
+            .waitFor({ state: "attached", timeout: 20000 * P });
+          await press("Next");
+        }
+        await press("Yes");
+        for (const place of ["shown-smith", "shown-byHand", "shown-code"]) {
+          await fresh
+            .locator(`[data-guide-lit="${place}"]`)
+            .waitFor({ state: "attached", timeout: 30000 * P });
+          await press("Next");
+        }
+        // As above: the undo of a shown field asks first.
+        await press("Undo");
+        await fresh
+          .getByRole("alert")
+          .getByRole("button", { name: "Undo anyway", exact: true })
+          .click({ timeout: 30000 * P });
+        for (
+          let i = 0;
+          i < 300 * P && readFileSync(join(dir, "smithable.yml"), "utf8") !== kept;
+          i++
+        )
+          await new Promise((r) => setTimeout(r, 100));
+        if (readFileSync(join(dir, "smithable.yml"), "utf8") !== kept)
+          throw new Error("Undo left the Code step's field");
+        // Code mode off again, as this browser had it.
+        await openSettings(fresh);
+        await fresh.locator("[data-part=code-mode]").uncheck();
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
         throw error;
@@ -3673,14 +3714,16 @@ try {
         const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
         const from = spec.indexOf("\n  home:");
         if (from < 0) return "";
-        // Home's own lines only: up to the next key at its indent or less (the next page) or the end.
-        const next = spec.slice(from + 1).search(/\n {0,2}[^ \n]/);
-        const home = next < 0 ? spec.slice(from) : spec.slice(from, from + 1 + next);
-        return ["contact", "hero", "footer"]
-          .map((key) => [key, home.indexOf(`${key}:`)])
-          .filter(([, at]) => at >= 0)
-          .sort((a, b) => a[1] - b[1])
-          .map(([key]) => key)
+        // Home's own lines only, comment lines left out: up to the next key at its indent or less
+        // (the next page) or the end.
+        const [, ...rest] = spec
+          .slice(from + 1)
+          .split("\n")
+          .filter((line) => !/^\s*#/.test(line));
+        const next = rest.findIndex((line) => /^ {0,2}[^ \r]/.test(line));
+        // A section's key is six spaces in; the same word deeper down is a section's own.
+        return (next < 0 ? rest : rest.slice(0, next))
+          .flatMap((line) => line.match(/^ {6}(contact|hero|footer):/)?.[1] ?? [])
           .join(", ");
       };
       if (homeOrder() !== "hero, contact, footer")
@@ -3811,13 +3854,30 @@ try {
       const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
       if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
         throw new Error("Look does not keep the page menu's choice while the bar is hidden");
-      await barSwitch.click();
+      // Each of these loads the preview again, and a page that loads closes what was selected on the
+      // one before it: the pick below waits for the new page, not for what the old one shows (T6396).
+      // Studio answers a new page's "ready" with select mode in the same turn that it closes the
+      // selection, so a new page in select mode has nothing left to close.
+      const loadedAnew = async (change) => {
+        const select = page.getByRole("button", { name: "Select", exact: true });
+        if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
+        const frame = page.locator('iframe[title="App preview"]');
+        await frame.evaluate((node) => node.setAttribute("data-walk-before", ""));
+        await change();
+        await page
+          .locator('iframe[title="App preview"]:not([data-walk-before])')
+          .waitFor({ timeout: 60000 * P });
+        await preview
+          .locator("html[data-sm-selecting] body[data-hydrated=true]")
+          .waitFor({ timeout: 60000 * P });
+      };
+      await loadedAnew(() => barSwitch.click());
       await topBar.waitFor();
       if (barHides().join() !== "menu" || (await menuInBar.count()))
         throw new Error(
           `the bar came back without the saved choice: ${barHides().join() || "none"}`,
         );
-      await menuSwitch.click();
+      await loadedAnew(() => menuSwitch.click());
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
       await closeLookPanel(page);
@@ -5521,7 +5581,9 @@ try {
           dir && existsSync(join(dir, "src/routeTree.gen.ts"))
             ? readFileSync(join(dir, "src/routeTree.gen.ts"), "utf8").includes("/health")
             : "no route list";
-        const home = await fetch(`http://localhost:${at}/`).then(
+        const home = await fetch(`http://localhost:${at}/`, {
+          signal: AbortSignal.timeout(5000),
+        }).then(
           (r) => r.status,
           (e) => e.message,
         );
@@ -5954,6 +6016,77 @@ try {
         } finally {
           await watcher.close();
         }
+
+        // "Which AI?" over the making screen (T3615): whole on a phone and a computer; an app done
+        // behind it waits, with the screen and the box, and shows once the box is closed.
+        await again();
+        const reading = await lookSeen.newPage({ viewport: { width: 1440, height: 900 } });
+        try {
+          await reading.goto(`${other}/?guide=off`);
+          await reading
+            .locator("header")
+            .first()
+            .waitFor({ timeout: 60000 * P });
+          const third = await replace(port + 2, {
+            describe: "A status page for our services",
+            ask: true,
+            wait: false,
+          });
+          if (third.status !== 202) throw new Error(JSON.stringify(third));
+          const screen = reading.locator('section[aria-label="Your app is being made"]');
+          const whichAi = screen.locator('[data-part="which-ai"]');
+          const box = screen.locator('[data-part="which-ai-overlay"]');
+          const close = box.getByRole("button", { name: "Close" });
+          await whichAi.waitFor({ timeout: 15000 * P });
+          for (const size of [
+            { width: 390, height: 844 },
+            { width: 1440, height: 900 },
+          ]) {
+            await reading.setViewportSize(size);
+            await whichAi.click();
+            await box.waitFor();
+            await wholeInWindow(box, `the Which AI? box (${size.width} px)`);
+            await close.scrollIntoViewIfNeeded();
+            await wholeInWindow(close, `its Close button (${size.width} px)`);
+            await close.click();
+            await box.waitFor({ state: "detached" });
+          }
+          await whichAi.click();
+          await box.waitFor();
+          // The page has read the finished project before the box is looked at: a held app
+          // changes nothing on the screen to wait for.
+          const read = reading.waitForResponse(
+            async (response) => {
+              if (response.url() !== `${other}/api/project`) return false;
+              const project = await response.json().catch(() => undefined);
+              return project?.name === "Lotus Pilates" && !project.making;
+            },
+            { timeout: 90000 * P },
+          );
+          read.catch(() => {});
+          const sent = await post("/api/making/answer", { answers: ["Yes, they can look"] });
+          if (!sent.ok) throw new Error(`the answer was refused: ${sent.status}`);
+          await (await read).finished();
+          // A later read answered to the same page, and two frames: the earlier one is applied.
+          await reading.evaluate(async () => {
+            await (await fetch("/api/project")).text();
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          });
+          await reading.waitForTimeout(1000);
+          if (!(await screen.isVisible()) || !(await box.isVisible()))
+            throw new Error("the app opened over the Which AI? box");
+          await close.click();
+          await screen.waitFor({ state: "detached", timeout: 30000 * P });
+          await reading
+            .locator("[data-studio-header]")
+            .getByText("Studio for Lotus Pilates", { exact: true })
+            .waitFor({ timeout: 30000 * P });
+        } catch (error) {
+          await reading.screenshot({ path: join(root, "making.png") }).catch(() => {});
+          throw error;
+        } finally {
+          await reading.close();
+        }
       },
     );
   } finally {
@@ -6105,7 +6238,10 @@ function ownHistory(dir) {
   if (log.status !== 0 || log.stdout.trim() !== "smithable: start of history")
     throw new Error(`the new app's history: ${log.status} ${log.stdout}${log.stderr}`);
   // Its own: the commit holds the spec now on disk, not an old one with the same subject (T2515).
-  const spec = spawnSync("git", ["-C", dir, "show", "HEAD:smithable.yml"], { encoding: "utf8" });
-  if (spec.status !== 0 || spec.stdout !== readFileSync(join(dir, "smithable.yml"), "utf8"))
+  // Git compares, so a CRLF checkout of the same file is the same (T2631); a diff says nothing of
+  // a file the commit does not have, so that is asked first.
+  const held = spawnSync("git", ["-C", dir, "cat-file", "-e", "HEAD:smithable.yml"]);
+  const same = spawnSync("git", ["-C", dir, "diff", "--quiet", "HEAD", "--", "smithable.yml"]);
+  if (held.status !== 0 || same.status !== 0)
     throw new Error("the new app's first commit does not hold its smithable.yml");
 }

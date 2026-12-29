@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ColumnConversion,
   type ColumnFill,
+  changeLines,
   convertColumns,
   copyKeptColumns,
   customPageSource,
@@ -26,13 +27,14 @@ import {
   wholeReferences,
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
-import { cardFiles } from "./card.js";
+import { cardFiles, isOldAppCard } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { addedByHand, reopenDatabase } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
+import { type Agreed, RECORDS_CHANGED } from "./held-records.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
@@ -42,7 +44,7 @@ import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
-import { publishDrops } from "./publish-drops.js";
+import { publishLosses } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
 import {
@@ -148,8 +150,13 @@ export interface MigrationPlan {
   replay?: { from: number; hashes: string[] };
   /** Set by the tools: the change's own migrations as they were written, after the `from` before them. */
   listed?: { from: number; hashes: string[] };
-  /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
-  outcome?: "applied" | "failed";
+  /** Set by the tools: the migration was applied to the dev database, that failed, or `agreed` no longer held. */
+  outcome?: "applied" | "failed" | "stale";
+  /**
+   * The records the yes was given for. The migration is then listed, compared with them and applied in
+   * one step that neither the app's start nor a save can come between, or it is not made at all.
+   */
+  agreed?: Agreed;
   /**
    * Set by the tools when the refusal is that the applied list has its end twice
    * (repeated-migrations.ts): how many migrations the journal had before this change.
@@ -229,7 +236,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     .filter(([path, hash]) => existsSync(join(dir, path)) && hashFile(join(dir, path)) !== hash)
     .filter(([path]) => {
       const text = readFileSync(join(dir, path), "utf8");
-      return text !== writing.get(path) && !(path === OLD_CARD_PATH && text === OLD_CARD);
+      return text !== writing.get(path) && !isOldAppCard(path, text);
     })
     .map(([path]) => path)
     .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
@@ -523,6 +530,11 @@ export async function runTools(
   const steps = stepsFor(dir, {
     err: (text) => {
       if (migration && text.includes(`(${REPEATED_MIGRATIONS})`)) migration.repeated = known;
+      if (migration && text.includes(`(${RECORDS_CHANGED})`)) {
+        // The operation says it, in its own words.
+        migration.outcome = "stale";
+        return;
+      }
       io.err(text);
     },
   });
@@ -552,6 +564,14 @@ export async function runTools(
   }
   lap("install");
   if (!ok) return 1;
+  // Before the migration, which may be applied as it is made. In this process well under 0.1 s.
+  const finishRoutes = writes?.watch(() => [join(dir, "src/routeTree.gen.ts")]);
+  try {
+    if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
+  } finally {
+    finishRoutes?.();
+  }
+  lap("route generator");
   if (schema) {
     const journal = join(dir, "drizzle", "meta", "_journal.json");
     const existing = writes ? new Set(migrationOutputs(dir, journal)) : undefined;
@@ -578,6 +598,8 @@ export async function runTools(
       const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
+      // drizzle-kit's command lists a migration in a process of its own: the app could apply it first.
+      if (made !== true && migration?.agreed) return unapplied(migration, io);
       if (made === undefined) {
         const whole = stagedMigrations(dir, (stage) => {
           const out = ["--out", `${STAGE}/drizzle`, ...KIT];
@@ -614,21 +636,20 @@ export async function runTools(
     }
   }
   lap("drizzle-kit");
-  // In this process it costs well under 0.1 s.
-  const finishRoutes = writes?.watch(() => [join(dir, "src/routeTree.gen.ts")]);
-  try {
-    if (!(await steps.routeTree()) && !run(["exec", "tsr", "generate"])) return 1;
-  } finally {
-    finishRoutes?.();
-  }
-  lap("route generator");
   if (schema && migration?.apply) {
-    const applied = await applyPending(dir, io, steps, migration);
-    migration.outcome = applied ? "applied" : "failed";
-    if (!applied) return 1;
+    if (!(await applyPending(dir, io, steps, migration))) return unapplied(migration, io);
+    migration.outcome = "applied";
     lap("migration");
   }
   return 0;
+}
+
+/** A migration that was not applied: said here, unless its records are others than the yes was for. */
+function unapplied(migration: MigrationPlan, io: Io): 1 {
+  migration.outcome ??= "failed";
+  if (migration.agreed && migration.outcome === "failed")
+    io.err("The records asked about could not be compared and changed in one step.\n");
+  return 1;
 }
 
 /** Brings the dev database up to date with the project's migrations. */
@@ -647,23 +668,29 @@ export async function applyPending(
   // What was added by hand (a trigger, a column) the change's own SQL knows nothing of and may
   // delete: then always the app's own, which looks. Else only what the change is about can go.
   let hand = addedByHand(dir);
-  const applied = hand ? undefined : await steps.applyMigrations(migration);
+  const applied = hand && !migration?.agreed ? undefined : await steps.applyMigrations(migration);
   // A dev server that met the migration first refused to start on it, and stays so until told.
   if (applied && existsSync(join(dir, "src", "db", "index.ts"))) reopenDatabase(dir);
   if (applied !== undefined) return applied;
+  // The app's own module compares no records, and its word for a yes would not be the owner's.
+  if (migration?.agreed) return false;
   // What was there before the change has run or was refused (pending-first.ts): this is the change's
   // own, which its owner agreed to.
   let ran = startApp(dir, undefined, migration?.listed);
   // Looked at again: it may have been added since. What comes after this changes the list, and is refused.
   if (typeof ran === "object") hand = addedByHand(dir);
   if (typeof ran === "object" && hand) {
+    // As the start names them: a column whose values change with a ~ before it, and a mark after each.
     const own = new Set([
-      ...publishDrops(dir, hand.applied).flatMap((d) => (d.some ? [] : [keyOf(d)])),
-      ...(hand.what === "a column" ? hand.made : []),
+      ...publishLosses(dir, hand.applied).flatMap((d) =>
+        d.some ? [] : [`${d.changes ? "~" : ""}${keyOf(d)}`],
+      ),
+      ...(hand.what === "a column" ? hand.made.flatMap((name) => [name, `~${name}`]) : []),
     ]);
-    if (!(ran.word.split(":")[1] ?? "").split(",").every((name) => own.has(name))) {
+    const names = (ran.word.split(":")[1] ?? "").split(",").map((name) => name.split("=")[0] ?? "");
+    if (!names.every((name) => own.has(name))) {
       io.err(
-        `This change would also delete ${ran.says} in your development database, which does not come back: something was added there by hand (${hand.what}) that the change knows nothing of. The change is stopped and nothing was deleted. Take that out of the database, or make it part of the app, and try again.\n`,
+        `In your development database this change also ${ran.says}. Something was added there by hand (${hand.what}) that the change knows nothing of. The change is stopped and nothing was changed there. Take that out of the database, or make it part of the app, and try again.\n`,
       );
       return false;
     }
@@ -905,6 +932,11 @@ function migrate(
         .join("--> statement-breakpoint\n"),
     );
   }
+  const changes = changeLines(migration?.converts, migration?.fill, migration?.values);
+  if (changes && tag && tag !== before) {
+    const file = join(dir, "drizzle", `${tag}.sql`);
+    writeTreeFile(file, changes + treeText(file));
+  }
   return true;
 }
 
@@ -944,22 +976,6 @@ function journalTags(dir: string): string[] {
   };
   return journal.entries.map((e) => e.tag);
 }
-
-/** The app card's server function as it was written before it moved to src/lib (T1236). */
-const OLD_CARD_PATH = "src/generated/card.ts";
-const OLD_CARD = `// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { createServerFn } from "@tanstack/react-start";
-import { AccessDenied } from "#/kit/access";
-import { currentViewer } from "#/lib/viewer.server";
-import { CARDS, MAIN } from "./card.server";
-
-/** The app card's facts, in every language: for the administrators only. */
-export const appCard = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  if (viewer?.role !== "admin") throw new AccessDenied(Boolean(viewer));
-  return { cards: CARDS, main: MAIN };
-});
-`;
 
 /**
  * Why the record of what Smithable wrote cannot be used in a project that must have one, or
