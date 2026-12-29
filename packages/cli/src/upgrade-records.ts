@@ -52,7 +52,10 @@ export const START = [
   "src/kit/people-match.ts",
   "src/kit/visitor.ts",
 ];
-/** Whether all of it is as Smithable wrote it. */
+/**
+ * Whether all of it is as Smithable wrote it. The upgrade has just written every file of Smithable's
+ * anew, and the record with them, from the generator (generate.ts): this finds what changed since.
+ */
 function startIsOurs(dir: string): boolean {
   const { files } = readRecord(dir);
   return START.every((path) => {

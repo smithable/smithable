@@ -313,7 +313,11 @@ test.each(START)("nor is one whose %s was edited", async (path) => {
   expect(dishes(dir)).toEqual(BEFORE);
 });
 
-/** Something the app's start does when it runs on the copy: a moment between the trial and the commit. */
+/**
+ * Something the app's start does when it runs on the copy: a moment between the trial and the commit.
+ * Only the generator's stand-in here leaves such a start: the real one writes it anew, whatever the
+ * record says (old-app-texts.test.ts).
+ */
 function onTheCopy(dir: string, code: string): void {
   const index = join(dir, "src/db/index.ts");
   writeFileSync(index, `${readFileSync(index, "utf8")}\nif (process.env.DATA_DIR) { ${code} }\n`);

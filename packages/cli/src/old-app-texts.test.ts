@@ -11,6 +11,7 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 import { upgrade } from "./upgrade.js";
+import { START } from "./upgrade-records.js";
 
 const SPEC = `smithable: 0.1
 app: { name: Shop }
@@ -89,6 +90,23 @@ test.each([
     expect(text(dir, KIT)).not.toContain("// Mine.");
   },
 );
+
+test("an edited start is written anew before the upgrade runs it, also when the record says it is Smithable's", async () => {
+  const dir = await oldApp();
+  const before = START.map((path) => text(dir, path));
+  const record = readRecord(dir);
+  for (const path of START) {
+    put(dir, path, `// Mine.\n${text(dir, path)}`);
+    record.files[path] = hashFile(join(dir, path));
+  }
+  put(dir, ".smithable/files.json", JSON.stringify(record));
+  save(dir);
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(START.map((path) => text(dir, path))).toEqual(before);
+  const { files } = readRecord(dir);
+  for (const path of START) expect(files[path], path).toBe(hashFile(join(dir, path)));
+});
 
 test("an undone update says it comes back, and another undo does not", async () => {
   const dir = await oldApp();

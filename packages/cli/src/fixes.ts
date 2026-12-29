@@ -302,11 +302,10 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
     (/^alter table \S+ add /.test(s) &&
       // One clause only: "ADD a text, DROP b" is not an addition.
       !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      // After the column's name, which may itself be "default".
+      // After the column's name, which may itself be "default". A default that is worked out, in
+      // brackets, may come to null.
       (!/\bnot null\b/.test(s) ||
-        /\bdefault (?!(?:\( )*null\b)/.test(
-          s.replace(/^alter table \S+ add (?:column )?\S+/, ""),
-        )) &&
+        /\bdefault (?!null\b|\()/.test(s.replace(/^alter table \S+ add (?:column )?\S+/, ""))) &&
       !/\b(?:unique|primary key|references|check|constraint)\b/.test(s) &&
       // Such a column takes the place of the row's own number, which queries may read.
       !/^alter table \S+ add (?:column )?(?:rowid|_rowid_|oid)(?: |$)/.test(s));
