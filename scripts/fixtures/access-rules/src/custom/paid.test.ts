@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { bills, lines, orders, parcels, payments } from "#/db/schema";
@@ -47,6 +47,7 @@ const paidOrder = () => {
   pay("orderPaid", id);
   return { id, its };
 };
+const LINE = { name: "More", note: null, price: 1, count: 1 };
 /** What a change was refused with, or nothing. */
 const said = async (run: () => unknown) => {
   try {
@@ -179,6 +180,22 @@ test("a line that two records add up is held by the paid one alone, for what tha
   await done(() => lineData.update(payer, open, { price: 1 }));
 });
 
+test("whether another person's record is paid is not told by a refusal", async () => {
+  const [open, paid] = [order("Theirs"), order("Theirs")];
+  db.update(orders)
+    .set({ ownerId: admin.id })
+    .where(inArray(orders.id, [open, paid]))
+    .run();
+  pay("orderPaid", paid);
+  const mine = line(order("Mine"));
+  const into = (orderId: number) => said(() => lineData.update(payer, mine, { orderId }));
+  const added = (orderId: number) => said(() => lineData.create(payer, { ...LINE, orderId }));
+  expect(await into(paid)).toBeDefined();
+  expect(await into(paid)).toBe(await into(open));
+  expect(await added(paid)).toBeDefined();
+  expect(await added(paid)).toBe(await added(open));
+});
+
 test("what a paid record in the trash adds up stays as it was paid", async () => {
   const { id, its } = paidOrder();
   await done(() => orderData.remove(admin, id, true));
@@ -199,6 +216,9 @@ test("what comes back with a record does not come back into another that is paid
   pay("parcelPaid", parcel);
   await refused(() => orderData.restore(payer, [id]));
   await done(() => orderData.restore(admin, [id]));
+  // Gone for good it changes nothing there: the parcel adds up none of it.
+  await done(() => orderData.remove(admin, id, true));
+  await done(() => orderData.erase(payer, [id]));
 });
 
 test("a merge undone leaves a line the payer may not change with the paid record", async () => {

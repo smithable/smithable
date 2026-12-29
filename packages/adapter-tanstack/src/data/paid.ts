@@ -1,14 +1,7 @@
 // The app's paid.server.ts: who may change what a record was paid for, once it is paid
 // (docs/design/payments.md §4.8). Asked wherever a record, or a list its amount adds up, is written.
 
-import {
-  type AuthIR,
-  type FieldIR,
-  kebab,
-  type ModelIR,
-  modelAccess,
-  type SpecIR,
-} from "@smithable/core";
+import { type AuthIR, type FieldIR, type ModelIR, modelAccess, type SpecIR } from "@smithable/core";
 import { liveListWith, windowedLists } from "../data.js";
 import {
   fieldsRead,
@@ -218,9 +211,17 @@ export function keepPaidAmount(tx: Tx, viewer: Viewer | null, model: string, id:
 
 /** Refuses to take away a paid record, or one in a list that a paid record's amount adds up. */
 export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  // One that went to the trash by itself is in no list any more; one that went with another comes back with it.
-  const listed = listsOf(model).length ? rowsOf(tx, model, ids).filter((row) => !KINDS[model]?.trash || !row.deletedAt || row.deletedWith) : [];
-  if ((held(viewer, model) && anyPaid(tx, model, ids)) || inPaid(tx, viewer, listed, listsOf(model))) throw new BadInput(w.paidKept);
+  if (held(viewer, model) && anyPaid(tx, model, ids)) throw new BadInput(w.paidKept);
+  // One in the trash is in no list any more, but in that of a record that went with it, or it with that: they come back as they were.
+  const rows = listsOf(model).length ? rowsOf(tx, model, ids) : [];
+  for (const c of listsOf(model)) {
+    const its = rows.filter((row) => {
+      if (!KINDS[model]?.trash || !row.deletedAt) return true;
+      const tag = row.deletedWith;
+      return !!tag && (tag === \`\${c.parent}:\${row[c.key]}\` || rowsOf(tx, c.parent, [row[c.key] as number]).some((parent) => parent.deletedWith === tag));
+    });
+    if (inPaid(tx, viewer, its, [c])) throw new BadInput(w.paidKept);
+  }
 }
 
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */

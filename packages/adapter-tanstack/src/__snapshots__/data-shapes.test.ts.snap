@@ -591,8 +591,8 @@ export const bookingData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
-    keepPaidAmount(tx, viewer, "Booking", id, updated);
     checkReferences(viewer, updated, before);
+    keepPaidAmount(tx, viewer, "Booking", id, updated);
     const values = updated;
       {
         const counted = (r: Record<string, unknown>) => r.status === "confirmed";
