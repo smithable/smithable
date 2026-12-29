@@ -254,12 +254,8 @@ export function rootRoute(
   // A page that says its frame in the ux file (docs/design/page-sections.md §4) has it for
   // everyone: site, the public frame with its menu; none, no frame at all; app, the shell. The
   // kinds with a frame of their own (landing, onboarding, a public blog) keep it.
-  const ownFrame = (p: PageIR) =>
-    p.pattern.kind === "landing" || p.pattern.kind === "onboarding" || publicArticles(p, { auth });
-  const framed = (frame: "site" | "app" | "none") =>
-    ir.pages.filter((p) => !ownFrame(p) && ux.pages[p.id]?.frame === frame).map((p) => p.route);
-  const sitePages = framed("site");
-  const barePages = [...framed("none"), ...bare];
+  const sitePages = framedRoutes(ir, ux, auth, "site");
+  const barePages = [...framedRoutes(ir, ux, auth, "none"), ...bare];
   // The workspace: the pages in the shell, in the navigation's order; the site frame links to the
   // first the viewer may open.
   const workspace = sitePages.length ? workspaceEntries(ir, ux, auth) : [];
@@ -300,11 +296,15 @@ export function rootRoute(
   const siteProp = noMenu.length
     ? `site={menuNoneRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? { ...site, hidden: [...(site.hidden ?? []), "menu"] } : site}`
     : "site={site}";
-  // The site frame's way in: the workspace for one who may open a page of it, else signing in.
+  // The site frame's way in. With sign-in: a guest signs in, also where they may open a page of
+  // the workspace; one signed in goes to the first page of it they may open.
   const enter = signIn ? `viewer ? undefined : { to: "/sign-in", label: w.signIn }` : "undefined";
-  const siteLink = workspace.length
-    ? `((page) => (page ? { to: page.to, label: w.workspace } : ${enter}))(workspacePages.find((p) => allows(p.access, viewer)))`
-    : enter;
+  const toWorkspace = `((page) => (page ? { to: page.to, label: w.workspace } : undefined))(workspacePages.find((p) => allows(p.access, viewer)))`;
+  const siteLink = !workspace.length
+    ? enter
+    : signIn
+      ? `viewer ? ${toWorkspace} : { to: "/sign-in", label: w.signIn }`
+      : toWorkspace;
   // The review pages (docs/design/file-review.md): the menu shows how many files wait on each.
   const reviews = hasSignIn(auth)
     ? ir.pages.flatMap((p) =>
@@ -537,11 +537,26 @@ ${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy
 }
 
 /**
- * The workspace's pages, in the navigation's order, as code: the pages in the app's shell (not in
- * the site's frame or none, not a landing page or a public blog). The site frame and a landing
- * page link to the first one the viewer may open (page-sections.md §4).
+ * The routes of the pages the ux file gives this frame; the kinds with a frame of their own
+ * (landing, onboarding, a public blog) keep it.
  */
-export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
+function framedRoutes(ir: SpecIR, ux: UxIR, auth: AuthIR, frame: "site" | "app" | "none") {
+  return ir.pages
+    .filter(
+      (p) =>
+        p.pattern.kind !== "landing" &&
+        p.pattern.kind !== "onboarding" &&
+        !publicArticles(p, { auth }) &&
+        ux.pages[p.id]?.frame === frame,
+    )
+    .map((p) => p.route);
+}
+
+/**
+ * The workspace's pages, in the navigation's order: the pages in the app's shell (not in the
+ * site's frame or none, not a landing page or a public blog).
+ */
+function workspacePages(ir: SpecIR, ux: UxIR, auth: AuthIR): PageIR[] {
   return ir.navigation
     .flatMap((m) => m.pages)
     .map((id) => ir.pages.find((p) => p.id === id))
@@ -553,8 +568,29 @@ export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
         !publicArticles(p, { auth }) &&
         !["site", "none"].includes(ux.pages[p.id]?.frame ?? "") &&
         !p.route.includes("$"),
-    )
-    .map((p) => `{ to: ${JSON.stringify(p.route)}, access: pageAccess[${JSON.stringify(p.id)}] }`);
+    );
+}
+
+/**
+ * The workspace's pages as code. The site frame and a landing page link to the first one the
+ * viewer may open (page-sections.md §4).
+ */
+export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
+  return workspacePages(ir, ux, auth).map(
+    (p) => `{ to: ${JSON.stringify(p.route)}, access: pageAccess[${JSON.stringify(p.id)}] }`,
+  );
+}
+
+/**
+ * Whether the app has a page in the site's frame and a page of the workspace that a guest may
+ * open: there the header asks a guest to sign in, where it once offered Workspace (T3902).
+ */
+export function siteFrameMeetsGuest(ir: SpecIR, ux: UxIR, auth: AuthIR): boolean {
+  return (
+    hasSignIn(auth) &&
+    framedRoutes(ir, ux, auth, "site").length > 0 &&
+    workspacePages(ir, ux, auth).some((p) => pageAccess(p, auth).public)
+  );
 }
 
 /**
