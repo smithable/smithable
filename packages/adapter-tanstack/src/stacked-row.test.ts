@@ -168,3 +168,35 @@ test("a card with two dates says which is which, and one date stands alone", asy
   expect(words(["lentOn", "dueOn"])).toMatch(/^dueOn .*2026$/m);
   expect(words(["lentOn"])).not.toMatch(/^lentOn .*2026$/m);
 });
+
+/** The classes of every span drawn. */
+const spans = (node: unknown): string[] => {
+  if (Array.isArray(node)) return node.flatMap(spans);
+  if (!node || typeof node !== "object") return [];
+  const { type, props } = node as Element;
+  if (typeof type === "function") return spans(type(props));
+  return [...(type === "span" ? [String(props.className)] : []), ...spans(props.children)];
+};
+
+test("a card's tick box, and its place, are left off paper", async () => {
+  const path: string = "../templates/src/kit/ModelTable.tsx";
+  const { ModelTable } = (await import(path)) as { ModelTable: (props: Props) => unknown };
+  const all = spans(
+    ModelTable({
+      ui: {
+        model: "Pet",
+        label: "Pet",
+        pluralLabel: "Pets",
+        titleField: "name",
+        columns: ["name"],
+        fields: [field("name", "string")],
+      },
+      app: {},
+      rows: [{ id: 1, name: "Rex" }],
+      selection: { ids: new Set(), onChange: () => {} },
+    }),
+  );
+  const slots = all.filter((classes) => classes.includes("size-11"));
+  expect(slots.length).toBeGreaterThan(0);
+  expect(slots.every((classes) => classes.includes("print:hidden"))).toBe(true);
+});
