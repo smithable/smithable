@@ -17,7 +17,7 @@ import {
   reopenDatabase,
   snapshotDatabase,
 } from "./database.js";
-import { hash, hashFile, readRecord } from "./generate.js";
+import { hash, hashFile, migrationHashes } from "./generate.js";
 import type { Io } from "./io.js";
 import { otherData, startApp } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
@@ -55,27 +55,25 @@ export const START = [
   "src/kit/people-match.ts",
   "src/kit/visitor.ts",
 ];
-/**
- * Whether all of it, as copied for the trial, is as Smithable wrote it. The upgrade has just written every file of Smithable's
- * anew, and the record with them, from the generator (generate.ts): this finds what changed since.
- */
-function startIsOurs(dir: string, copy: string): boolean {
-  const { files } = readRecord(dir);
-  return START.every((path) => {
+/** Whether all of it, as copied for the trial, is as Smithable wrote it: the hashes of `ours`. */
+const startIsOurs = (copy: string, ours: Record<string, string>) =>
+  START.every((path) => {
     const file = join(copy, path);
-    return existsSync(file) && files[path] === hashFile(file);
+    return existsSync(file) && ours[path] === hashFile(file);
   });
-}
 
 /**
  * Before the commit: tries the upgrade's migration on a copy of the records. Whether it ran there,
  * and what the app's start asks a yes for, if anything; undefined when the upgrade cannot be kept,
- * as said. A start that someone edited may open any database: it is not run here.
+ * as said. A start that someone edited may open any database: it is not run here. `ours` and
+ * `written` (the migration's SQL) are as they were before the app's own tests ran.
  */
 export function tryOnCopy(
   dir: string,
   io: Io,
-  { id, snapshot, waited }: UpgradeRecords,
+  { id, snapshot, from, waited }: UpgradeRecords,
+  ours: Record<string, string>,
+  written: string[],
 ): { ran: boolean; asks?: string } | undefined {
   if (!snapshot) return { ran: false };
   if (!waited) {
@@ -86,7 +84,13 @@ export function tryOnCopy(
   }
   try {
     const copy = copyForTrial(dir, id, START);
-    if (!startIsOurs(dir, copy)) return { ran: false };
+    if (!startIsOurs(copy, ours)) return { ran: false };
+    if (migrationHashes(copy).slice(from).join() !== written.map(hash).join()) {
+      io.err(
+        "The upgrade's migration was changed while the upgrade was being made, so the upgrade was not kept. Run it again.\n",
+      );
+      return undefined;
+    }
     const data = join(copy, "data");
     const first = startApp(copy, undefined, undefined, data);
     // Its lock lies beside the database it opened: without one there it was not the copy, and no

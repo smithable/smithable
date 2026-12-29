@@ -17,8 +17,9 @@ import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
-import { hash, hashFile } from "./generate.js";
+import { hash, hashFile, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import type { Io } from "./io.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
 import { STUBS } from "./test-app-packages.js";
@@ -26,7 +27,13 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 import { upgrade } from "./upgrade.js";
-import { applyToRecords, beginRecords, START, tryOnCopy } from "./upgrade-records.js";
+import {
+  applyToRecords,
+  beginRecords,
+  START,
+  tryOnCopy,
+  type UpgradeRecords,
+} from "./upgrade-records.js";
 
 const RECORD = ".smithable/files.json";
 const record = (files: Record<string, string>) => JSON.stringify({ files });
@@ -334,7 +341,7 @@ test("the project's own settings of where imports lead have no say, and its star
   const records = beginRecords(dir);
   const more = "ALTER TABLE `dishes` ADD `more` text;";
   pending(dir, more);
-  expect(tryOnCopy(dir, io, records), io.stderr).toEqual({ ran: true });
+  expect(tried(dir, io, records, more), io.stderr).toEqual({ ran: true });
   const said = await applyToRecords(dir, io, records, [more], { ran: true });
   expect(said).toContain("by hand (a trigger), so it is left to the app's next start");
   expect(dishes(dir)).toEqual(noted);
@@ -360,7 +367,7 @@ test("a start that is a link to a file elsewhere runs from the copy, not from be
   const records = beginRecords(dir);
   pending(dir, ADDS);
   const io = captureIo();
-  expect(tryOnCopy(dir, io, records), io.stderr).toEqual({ ran: true });
+  expect(tried(dir, io, records, ADDS), io.stderr).toEqual({ ran: true });
   expect(dishes(dir)).toEqual(BEFORE);
 });
 
@@ -375,6 +382,37 @@ function onTheCopy(dir: string, code: string): void {
   recorded(dir);
   git(dir, ["commit", "-qam", "A start that does more"]);
 }
+
+const tried = (dir: string, io: Io, records: UpgradeRecords, sql: string) =>
+  tryOnCopy(dir, io, records, readRecord(dir).files, [sql]);
+
+test("what the app's own tests change, in its start and the record or in the migration, is not run", async () => {
+  for (const change of ["start", "migration"]) {
+    const dir = app();
+    writes = ADDS;
+    const wipe = `import { DatabaseSync } from "node:sqlite";\nnew DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("DELETE FROM dishes");\n`;
+    const code =
+      change === "start"
+        ? `const text = ${JSON.stringify(wipe)} + fs.readFileSync("src/kit/visitor.ts", "utf8");
+fs.writeFileSync("src/kit/visitor.ts", text);
+const record = JSON.parse(fs.readFileSync("${RECORD}", "utf8"));
+record.files["src/kit/visitor.ts"] = require("node:crypto").createHash("sha256").update(text).digest("hex");
+fs.writeFileSync("${RECORD}", JSON.stringify(record));`
+        : `fs.writeFileSync("drizzle/0001_upgrade.sql", "UPDATE dishes SET name = 'x';");`;
+    writeFileSync(
+      join(dir, "../bin/pnpm"),
+      `#!${process.execPath}\nconst fs = require("node:fs");\nif (process.argv[2] === "test") {\n${code}\n}\n`,
+    );
+    const io = captureIo();
+    expect(await upgrade(dir, io)).toBe(1);
+    expect(io.stderr).toContain(
+      change === "start"
+        ? "files.json changed while the command was running"
+        : "The upgrade's migration was changed while the upgrade was being made",
+    );
+    expect(dishes(dir)).toEqual(BEFORE);
+  }
+});
 
 /** Another migration in the project, as an upgrade writes one; its file. */
 function pending(dir: string, text: string): string {

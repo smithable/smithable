@@ -94,6 +94,11 @@ async function upgradeFiles(
     io.err("Regenerating the upgraded app failed.\n");
     return 1;
   }
+  // As the generator wrote them, before the app's own tests run.
+  const { files: ours } = readRecord(dir);
+  const written = sqlFiles()
+    .filter((f) => !before.has(f))
+    .map((f) => readFileSync(join(drizzle, f), "utf8"));
   for (const [what, args] of [
     ["type check", ["typecheck"]],
     ["tests", ["test"]],
@@ -120,11 +125,8 @@ async function upgradeFiles(
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
   }
-  const written = sqlFiles()
-    .filter((f) => !before.has(f))
-    .map((f) => readFileSync(join(drizzle, f), "utf8"));
   const migration = migrationKind(written, carried);
-  const tried = migration === "none" ? { ran: false } : tryOnCopy(dir, io, records);
+  const tried = migration === "none" ? { ran: false } : tryOnCopy(dir, io, records, ours, written);
   if (!tried) return 1;
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
