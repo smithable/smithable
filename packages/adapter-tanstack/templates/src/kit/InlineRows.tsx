@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { cn } from "#/lib/utils";
 import { FieldInput } from "./FieldInput";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
 import type { RowsBeside } from "./ModelForm";
@@ -95,7 +96,7 @@ export function InlineRows({
             )}
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="[&>tr]:border-divider">
           {filled.map((row) => (
             <InlineRow
               // A row that changed elsewhere (or was saved) starts again from what is stored.
@@ -297,7 +298,7 @@ function InlineRow({
         {fields.map((f) => (
           <TableCell
             key={f.name}
-            className={f.computed ? "text-right tabular-nums" : "min-w-24 py-1.5"}
+            className={f.computed ? "text-right tabular-nums" : cn("py-1.5", width(f.kind))}
             data-field={f.name}
             data-label={f.label}
           >
@@ -329,8 +330,8 @@ function InlineRow({
                     if (fields.some((x) => x.name === name && !x.computed))
                       setInputs((now) => ({ ...now, [name]: value }));
                   }}
-                  // Not of a value written since the save went, which nobody has refused.
-                  refused={refused?.sent[f.name] === inputs[f.name] ? refused?.error : undefined}
+                  refused={refused?.error}
+                  sent={refused?.sent[f.name]}
                   timeZone={app.timeZone}
                   onChange={(value) => {
                     unanswered.current = false;
@@ -402,4 +403,12 @@ function InlineRow({
       )}
     </>
   );
+}
+
+/** A field edited in place shows its whole value: money and words need more than a number does. */
+function width(kind: string): string {
+  if (kind === "money") return "min-w-40";
+  return ["string", "text", "markdown", "email", "url", "choice", "relation", "user"].includes(kind)
+    ? "min-w-44"
+    : "min-w-24";
 }

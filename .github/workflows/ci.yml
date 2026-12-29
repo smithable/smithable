@@ -115,7 +115,7 @@ jobs:
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
-          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|vad-assets)\.mjs)$"
+          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|theme-lab-kit-fingerprint|vad-assets)\.mjs)$"
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             # Only when main's head has no other full run (scheduled, or started by hand or by a merged
             # pull request labelled release-fix) whose full job passed or is still going. A run that
@@ -157,7 +157,8 @@ jobs:
                 --jq '[.jobs[] | select(.name == "full-result") | .conclusion] | first // ""') || result=
               if [ "$result" = failure ]; then
                 echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
-                exit 1
+                echo "repeat=true" >> "$GITHUB_OUTPUT"
+                exit 0
               fi
             fi
           fi
@@ -213,7 +214,10 @@ jobs:
           # The wide lane: main's own copies decide, never the pull request's, and only a plain "true" is one.
           lane=false
           if [ "$WIDE_LANE" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" != true ] && [ "$FORK" = false ] && [ -n "$changed" ]; then
-            rules=$(mktemp -d)
+            rules=
+            trap 'if [ -n "$rules" ]; then rm -rf -- "$rules"; fi' EXIT
+            trap 'exit 130' INT TERM HUP
+            rules=$(mktemp -d "${TMPDIR:-/tmp}/smithable-ci-lane.XXXXXXXXXX")
             if git show HEAD^1:scripts/lane-scope.mjs > "$rules/lane-scope.mjs" && git show HEAD^1:scripts/sensitive-read.mjs > "$rules/sensitive-read.mjs" \
               && git show HEAD^1:scripts/sensitive-paths.txt > "$rules/sensitive-paths.txt" \
               && says=$(node "$rules/lane-scope.mjs" <<< "$changed"); then :; else says="it could not be judged"; fi
@@ -222,6 +226,12 @@ jobs:
           basics=true
           { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "lane=$lane"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Keep the run red without making a failed plan indistinguishable from this report
+      # in the jobs API. scripts/main-state.mjs reads this step's name.
+      - name: Repeat scheduled full failure on ${{ github.sha }}
+        if: github.event_name == 'schedule' && steps.scope.outputs.repeat == 'true'
+        run: exit 1
 
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
       # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has ten
@@ -661,7 +671,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-apps-failure-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/smithable-*/failure.png
+          path: |
+            ${{ runner.temp }}/smithable-*/failure.png
+            ${{ runner.temp }}/smithable-failure-*.png
           if-no-files-found: ignore
 
   full-studio:

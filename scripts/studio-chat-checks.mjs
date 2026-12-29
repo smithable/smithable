@@ -86,11 +86,13 @@ export async function checkStudioSmithKeyboard(browser, base) {
     await face.focus();
     await page.keyboard.press("Enter");
     await layer.waitFor({ state: "visible" });
+    assert.equal(await face.isVisible(), false, "the badge is hidden while Smith is open");
     const inside = () =>
       page.evaluate(() => !!document.activeElement?.closest("[data-smith-layer]"));
     assert.ok(await inside(), "opened by keyboard, the focus did not go into Smith");
     await page.keyboard.press("Escape");
     await layer.waitFor({ state: "hidden" });
+    assert.equal(await face.isVisible(), true, "the badge returns when Smith closes");
     await page.waitForTimeout(100);
     assert.equal(
       await page.evaluate(() =>

@@ -10,13 +10,13 @@ This page makes a theme of its own for the booking starter, first as a file and 
 $ smithable new harbour --starter booking
 $ cd harbour
 $ smithable themes
-modern           built in  Inter, 10px corners
-minimal          built in  Inter, 6px corners
-playful          built in  Nunito Sans, 16px corners
+arcade           built in  Chivo, 4px corners
+darkmatter       built in  JetBrains Mono, 12px corners
+halftone         built in  Hanken Grotesk, 0px corners
 …
-restaurant       built in  Source Sans 3, 6px corners
-street-food      built in  DM Sans, 0px corners
-cafe             built in  Nunito Sans, 16px corners
+monochrome       built in  Inter, 6px corners
+softbox          built in  DM Sans, 20px corners
+helpdesk         built in  Inter, 12px corners
 Add your own as themes/<name>.yml: see docs/spec/v0.1.md, Themes.
 ```
 

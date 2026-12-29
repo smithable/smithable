@@ -34,7 +34,7 @@ import {
   titleField,
   USER_MODEL,
 } from "../ir.js";
-import { article, capitalize, humanize, listed, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, several } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -388,7 +388,7 @@ export function paymentText(
   let refund = "";
   if (p.refund) {
     const roles = [...new Set(["admin", ...p.refund.by])].map((r) =>
-      plural(humanize(r).toLowerCase()),
+      several(humanize(r).toLowerCase()),
     );
     const who = capitalize(listed(roles));
     const which = !p.refund.when

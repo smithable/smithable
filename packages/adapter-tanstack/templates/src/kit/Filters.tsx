@@ -205,7 +205,7 @@ export function Filters({
   });
   const counted = count !== undefined && noun ? w.nOf(count, tx(noun[0]), tx(noun[1])) : undefined;
   const group = (list: FilterUi[]) => (
-    <div className="divide-y">
+    <div className="divide-y divide-divider">
       {list.map((f) => (
         <div key={f.name} className="py-4 first:pt-0 last:pb-0">
           <Field {...field(f)} grouped />

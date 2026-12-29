@@ -17,6 +17,9 @@ export {
 export { implementationIndex } from "./implementation.js";
 export {
   fieldColumn,
+  importColumns,
+  importOwnerColumn,
+  importUniqueKeys,
   insertRecord,
   nextNumbers,
   recordTable,

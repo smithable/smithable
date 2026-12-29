@@ -1,0 +1,9 @@
+id: footer-line-level
+title: The copyright line at the foot of a landing page stood above the links beside it in an app nobody signs in to.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit:
+    - src/kit/Landing.tsx
+migration: none

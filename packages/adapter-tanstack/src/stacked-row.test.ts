@@ -136,3 +136,35 @@ pages:
     "/files/faq-entry/1/photo?v=example",
   ]);
 });
+
+/** The words on a phone's cards, one entry for each run of text. */
+const said = (node: unknown): string[] => {
+  if (Array.isArray(node)) return node.flatMap(said);
+  if (typeof node === "string") return [node];
+  if (!node || typeof node !== "object") return [];
+  const { type, props } = node as Element;
+  return typeof type === "function" ? said(type(props)) : said(props.children);
+};
+
+test("a card with two dates says which is which, and one date stands alone", async () => {
+  const path: string = "../templates/src/kit/ModelTable.tsx";
+  const { ModelTable } = (await import(path)) as { ModelTable: (props: Props) => unknown };
+  const words = (dates: string[]) =>
+    said(
+      ModelTable({
+        ui: {
+          model: "Loan",
+          label: "Loan",
+          pluralLabel: "Loans",
+          titleField: "book",
+          columns: ["book", ...dates],
+          fields: [field("book", "string"), ...dates.map((name) => field(name, "date"))],
+        },
+        app: {},
+        rows: [{ id: 1, book: "Emma", lentOn: "2026-12-02", dueOn: "2026-12-30" }],
+      }),
+    ).join("\n");
+  expect(words(["lentOn", "dueOn"])).toMatch(/^lentOn .*2026$/m);
+  expect(words(["lentOn", "dueOn"])).toMatch(/^dueOn .*2026$/m);
+  expect(words(["lentOn"])).not.toMatch(/^lentOn .*2026$/m);
+});

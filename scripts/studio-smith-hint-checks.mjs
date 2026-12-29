@@ -48,8 +48,14 @@ async function fold(page) {
       window.folding ??= { clicked: false, held: 0 };
       const state = window.folding;
       if (chip?.title === "Hide Smith") {
-        if (!state.clicked) chip.click();
-        Object.assign(state, { clicked: true, held: 0 });
+        const close = [...document.querySelectorAll('button[aria-label="Close Smith"]')].find(
+          (button) => button.getClientRects().length,
+        );
+        if (!state.clicked && close) {
+          close.click();
+          state.clicked = true;
+        }
+        state.held = 0;
         return false;
       }
       const folded = chip?.title === "Show Smith";

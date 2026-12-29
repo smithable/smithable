@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { chromium } from "playwright";
 import { reveal } from "./open-details.mjs";
@@ -215,6 +216,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await scope.getByRole("button", { name: label, exact: true }).click();
       const result = await (await response).json();
       assert.ok(result.ok, result.output);
+      return result.change;
     };
     await go("/customers");
     await followed("customers");
@@ -311,6 +313,21 @@ test("typed reference forms write complete operations and protect unfinished dra
     );
 
     const payment = await entry("payments", "referencePayment");
+    const paymentHolds = () => {
+      const db = new DatabaseSync(join(dir, "data", "db", "app.db"), { readOnly: true });
+      try {
+        const hasHold = db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = 'pay_held_at'");
+        const countHolds = (table, query) =>
+          hasHold.get(table) ? db.prepare(query).get().holds : null;
+        return {
+          customers: countHolds("customers", "SELECT count(pay_held_at) AS holds FROM customers"),
+          orders: countHolds("orders", "SELECT count(pay_held_at) AS holds FROM orders"),
+        };
+      } finally {
+        db.close();
+      }
+    };
+    assert.deepEqual(paymentHolds(), { customers: null, orders: 0 });
     const beforeParent = operations.length;
     await payment.getByRole("combobox", { name: "On", exact: true }).selectOption("Customer");
     assert.equal(operations.length, beforeParent, "parent model wrote before atomic Save");
@@ -333,7 +350,8 @@ test("typed reference forms write complete operations and protect unfinished dra
       .getByRole("combobox", { name: "Amount", exact: true })
       .selectOption("creditLimit");
     assert.equal(operations.length, beforeParent);
-    await save(payment, "Save Reference payment");
+    const paymentChange = await save(payment, "Save Reference payment");
+    assert.match(paymentChange, /^[a-f0-9]{40}$/);
     await waitStored(["payments", "referencePayment", "on"], "Customer");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
     assert.equal(
@@ -343,9 +361,47 @@ test("typed reference forms write complete operations and protect unfinished dra
     );
     assert.deepEqual(operations.at(-1).args.path, ["payments", "referencePayment"]);
     assert.equal(operations.at(-1).args.value.amount, "creditLimit");
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    const paymentUndo = async (button) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/api/undo" &&
+            response.request().method() === "POST",
+        ),
+        button.click(),
+      ]);
+      assert.ok(response.ok(), `Payment Undo returned HTTP ${response.status()}`);
+      assert.equal(response.request().postDataJSON().newest, paymentChange);
+      return response.json();
+    };
+    assert.deepEqual(paymentHolds(), { customers: 0, orders: null });
+    const asked = await paymentUndo(page.getByRole("button", { name: "Undo", exact: true }));
+    assert.equal(asked.ok, false);
+    assert.equal(asked.needsConfirm, true);
+    assert.equal(asked.undoPreview?.change, paymentChange);
+
+    // Saving moved the hold column to Customer. Undo removes it, which can lose values
+    // in a published app even though the fixture has no customer holds to lose.
+    const warning =
+      "Only if this change is published: the next publish deletes the marks on customers that wait for payment in the published app, and they do not come back.";
+    assert.ok(asked.undoPreview.warning === warning, "Unexpected payment Undo warning");
+    assert.equal(asked.undoPreview.added, 0);
+    assert.equal(asked.undoPreview.changed, 0);
+    assert.equal(asked.undoPreview.unknown.length, 0);
+    const alert = page.getByRole("alert").filter({ hasText: warning });
+    await alert.waitFor();
+    const pendingHolds = paymentHolds();
+    assert.deepEqual(pendingHolds, { customers: 0, orders: null });
+    assert.equal(await stored(["payments", "referencePayment", "on"]), "Customer");
+    assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
+    console.log("Payment Undo shows:", warning, "Fixture customer holds:", pendingHolds.customers);
+    const undone = await paymentUndo(
+      alert.getByRole("button", { name: "Undo anyway", exact: true }),
+    );
+    assert.ok(undone.ok, "Payment Undo did not succeed");
     await waitStored(["payments", "referencePayment", "on"], "Order");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "total");
+    assert.deepEqual(paymentHolds(), { customers: null, orders: 0 });
     console.log("PASS payment parent/dependent draft writes once and real Undo restores both");
 
     const query = await entry("queries", "referenceRecords");

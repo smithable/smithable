@@ -36,6 +36,8 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  /* The lines between the items of a list (surfaces.dividers); a box keeps the border. */
+  --color-divider: var(--divider, var(--border));
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
@@ -824,7 +826,24 @@
     margin: 15mm;
   }
   body:has([data-kit="document"]) :is(header, nav, aside, footer):not([data-kit="document"] *),
-  [data-kit="document"] [data-print="hide"] {
+  body:has([data-kit="document"]) [data-print="hide"] {
+    display: none !important;
+  }
+  /* Black on white, whatever the theme or the system's dark mode says. */
+  html:has([data-kit="document"]),
+  body:has([data-kit="document"]),
+  [data-kit="document"] {
+    background: #fff !important;
+  }
+  [data-kit="document"] {
+    color: #000 !important;
+  }
+  [data-kit="document"] * {
+    color: #000 !important;
+    background-color: transparent !important;
+  }
+  /* A printed list has no use for the buttons above it; another page's stay. */
+  [data-part="header"]:has(~ [data-kit="model-table"]) [data-part="actions"] {
     display: none !important;
   }
   [data-kit="document"] {

@@ -142,7 +142,7 @@ test("a change of type says how many values fit, and none to clear is said too (
   records(dir, `UPDATE "${table}" SET notes = '7' WHERE id = 1`);
   expect(await asks("int")).toContain("all 3 values in it fit and are kept.");
   records(dir, `UPDATE "${table}" SET notes = NULL`);
-  expect(await asks("int")).toContain("no customer has a value in it.");
+  expect(await asks("int")).toContain("no customer here has a value in it.");
 });
 
 test("a required field is refused while a value does not fit, unless its default is what they get (T5411)", async () => {

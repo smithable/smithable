@@ -177,10 +177,7 @@ export async function checkStudioSelection(browser, base, shot) {
     const select = page
       .locator("[data-studio-header]")
       .getByRole("button", { name: "Select", exact: true });
-    const smith = page.locator("[data-studio-header]").getByRole("button", {
-      name: "Smith",
-      exact: true,
-    });
+    const smith = page.locator('[data-studio-header] button[aria-label="Smith"]');
     const form = page.getByRole("form", { name: "See the schedule", exact: true });
     return { context, page, frame, hero, link, select, smith, form };
   };
@@ -202,7 +199,8 @@ export async function checkStudioSelection(browser, base, shot) {
     };
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
-    if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
+    if ((await smith.getAttribute("aria-pressed")) === "true")
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
     // Select stays on after a part's form closes (only Escape or Select again end it, T1684):
     // turned on only where it is off.
     const selectOn = async () => {
@@ -305,7 +303,7 @@ export async function checkStudioSelection(browser, base, shot) {
       }
     };
     // Cancel closes the form once its changes are undone. One that could not be undone leaves it
-    // open with the reason at its end, below what shows: the reason goes into the failure.
+    // open with the reason above its buttons: the reason goes into the failure.
     const cancelForm = async () => {
       await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
       await sectionForm.waitFor({ state: "hidden" }).catch(async (error) => {
@@ -895,6 +893,21 @@ export async function checkStudioSelection(browser, base, shot) {
     await page.waitForTimeout(500);
     const places = await stood.evaluate((seen) => [...seen]);
     assert.equal(places.length, 1, `the form moved across the screen: ${places.join(" ")}`);
+    // A Cancel that is refused says so where it shows, not below the form's scrolled part (T3988).
+    const undoRefused = { ok: false, output: "The undo was refused here." };
+    await page.route("**/api/undo", (route) => route.fulfill({ json: undoRefused }), { times: 1 });
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    const cancelSaid = sectionForm.getByRole("alert").filter({ hasText: undoRefused.output });
+    await cancelSaid.waitFor();
+    assert.ok(
+      await cancelSaid.evaluate((said) => {
+        const { left, top, bottom } = said.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) =>
+          said.contains(document.elementFromPoint(left + 20, y)),
+        );
+      }),
+      "the refused Cancel's message is out of view",
+    );
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is

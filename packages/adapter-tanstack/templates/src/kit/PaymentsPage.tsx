@@ -71,7 +71,7 @@ export function PaymentsPage({
       )}
       {rows.length ? (
         <Card>
-          <ul data-kit="payments" className="divide-y">
+          <ul data-kit="payments" className="divide-y divide-divider">
             {rows.map((p) => (
               <li key={p.id} data-part="payment" className="flex flex-wrap items-center gap-3 p-3">
                 <span className="tabular-nums font-medium">{moneyText(p.amount, p.currency)}</span>

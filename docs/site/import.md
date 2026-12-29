@@ -19,11 +19,11 @@ A-1002,Hansen & Co,Shipped,480.50,2026-11-04
 - **Dates** may be written plainly (`2026-11-04`, `4 Nov 2026`, `Nov 4, 2026`). One in numbers alone (`3.11.2026`) is read in the app's own order of day and month, the day first unless the app writes the month first. When a column has a date that fits only the other order, the panel shows it as a problem and reads none of the column's dates: write them as `2026-11-04`, or set the column to Ignore.
 - **Numbers** may be written with a decimal comma (`1 250,00`) or a point.
 
-Before anything goes in, the panel shows every problem, by line and column, and how many records will be added. A row with a value that is not one of the choices, not a date or not a number is left out, and the rest go in when you press **Import 12 records** (the rows that fit). A problem with the file itself stops it all: a required field no column fills, two columns for one field, a date column in another order than the app's, a column no file can fill (a picture, a person who signs in, a field only the app fills), or more than ten thousand rows. Fix the file and choose it again.
+The preview shows how many rows it can read and lists problems by line and column, including repeated unique values and values already used by records you can read. The app checks each row again when you press **Import 12 records**. Checks such as whether a booking still has room happen as the record is added. A problem with the file itself stops it all, such as a missing required column, two columns for one field, a date column in another order than the app's, a column a file cannot fill (a picture, a person who signs in, or a field only the app fills), or more than ten thousand rows. Fix the file and choose it again.
 
 ## Take it back
 
-For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once.
+For a day, **Undo the import** takes the records back. The importer can use it in the panel and can take back records they have permission to delete. On the activity page, an administrator with permission to delete every record of that kind can also undo another person's spreadsheet import. The person undoing the import must have read access to all its records still present. Where there is a trash, the records go there. Without a trash, the app keeps records that have changed since the import. The result names those and any records kept because they are in use. An import is undone once.
 
 Each record goes on the import's line together with the record itself. So when an import stops on the way (the app was restarted, say), what went in can be taken back as well: choose the same file again, and the panel says after how many of its rows the import stopped and offers **Undo the import**. Do that before you import the file again, or those records are added twice. An import that is still going on can be taken back once it has ended.
 
@@ -33,7 +33,7 @@ Undo takes back records, not what was sent about them: a mail or a call the impo
 
 ## Which one to use
 
-| | The app's **Import** | The [API](api.md#many-at-once), with a list | The project: `smithable import`, or in Studio **Change**, **Records from a CSV file** |
+| | The app's **Import** | The [API](api.md#many-at-once), with a list | The project: `smithable import`, or in Studio **All settings**, **Behavior**, **Data**, the kind of record, **Import records from a file…** |
 | --- | --- | --- | --- |
 | Takes | A CSV file | A JSON list | A CSV file |
 | At most, at a time | 10,000 rows | 1,000 records | 10,000 rows |

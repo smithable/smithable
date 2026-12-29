@@ -57,6 +57,19 @@ export interface Answer {
   timeZone?: string;
 }
 
+/** Short public names for both notices. Omit an unsuitable setting in full before serialization. */
+function noticeLabel(value: string | undefined): string | undefined {
+  if (!value || value.length > 80 || !/^[\p{L}][\p{L}\p{M}0-9 ,.'’()&-]*$/u.test(value)) return;
+  const label = value.trim();
+  if (/\d{5}|[\p{L}\d]{25}|[a-f\d]{16}/iu.test(label)) return;
+  if (/^(?:AKIA|ASIA|AIza|eyJ)[a-zA-Z0-9]{8}/.test(label)) return;
+  if (/\b(?:bearer|basic|password|token|key|secret|sk|ghp|github-pat|xox[baprs])\b/i.test(label))
+    return;
+  const key = process.env.ASSISTANT_KEY?.trim();
+  if (key && (label === key || (key.length >= 4 && label.includes(key)))) return;
+  return label;
+}
+
 /**
  * Where the assistant's model runs, for its notice (legal-1.0 U6): the provider and the region the
  * host names (ASSISTANT_PROVIDER, _REGION, and _EU=1 when all of it runs in the EU); none when no model is set up, so answers come from the
@@ -66,9 +79,11 @@ export function aiFacts(): { provider?: string; region?: string; eu?: true } | n
   const { ASSISTANT_URL, ASSISTANT_MODEL, ASSISTANT_PROVIDER, ASSISTANT_REGION, ASSISTANT_EU } =
     process.env;
   if (!ASSISTANT_URL || !ASSISTANT_MODEL) return null;
+  const provider = noticeLabel(ASSISTANT_PROVIDER);
+  const region = noticeLabel(ASSISTANT_REGION);
   return {
-    ...(ASSISTANT_PROVIDER ? { provider: ASSISTANT_PROVIDER } : {}),
-    ...(ASSISTANT_REGION ? { region: ASSISTANT_REGION } : {}),
+    ...(provider ? { provider } : {}),
+    ...(region ? { region } : {}),
     // Every model of the app's level runs in the EU: the service says so; the app never guesses.
     ...(ASSISTANT_EU?.trim() === "1" ? { eu: true as const } : {}),
   };
