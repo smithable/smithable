@@ -1,0 +1,8 @@
+id: short-window-bars
+title: On a very short window, such as a phone held sideways or a page at 400% zoom, the header, a notice and the bar for chosen rows together could leave no room for what had the keyboard's focus.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/SelectionBar.tsx]
+migration: none

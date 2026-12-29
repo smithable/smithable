@@ -69,6 +69,10 @@ export function devServer(
   ]);
 }
 
+/** Whether a process's arguments are those of a dev server started by devServer: vite, one port. */
+export const isDevServerCommand = (args: string[]) =>
+  args.includes("--strictPort") && args.some((arg) => /(^|\/)vite(\.js)?$/.test(arg));
+
 /**
  * Whether another program answers on the port at ::1. The dev server listens on 127.0.0.1 and does
  * not notice it, but a browser may take `localhost` there: the user would see that program.

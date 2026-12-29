@@ -15,6 +15,7 @@ import {
   migratedSince,
   migrationsWait,
   reopenDatabase,
+  settleSnapshot,
   snapshotDatabase,
 } from "./database.js";
 import { hash, hashFile, migrationHashes } from "./generate.js";
@@ -28,6 +29,8 @@ export interface UpgradeRecords {
   id: string;
   /** A development database from before the upgrade, copied under `id`. */
   snapshot: boolean;
+  /** A commit that names it was tried, whether or not Git made it. */
+  named?: boolean;
   /** How many migrations the project had, and those of them the database had yet to run (undefined: not known). */
   from: number;
   waited: string[] | undefined;
@@ -147,13 +150,30 @@ export async function applyToRecords(
 }
 
 /**
- * After an upgrade that was not kept: the running app may have started on its files and taken its
+ * After the upgrade: `kept`, or `undone` with every file it wrote as it was. Its snapshot goes when
+ * nothing can lead to it: no commit was to name it, no file was left behind, and the database is as
+ * it was. When one of these cannot be told, it stays.
+ *
+ * When the upgrade was not kept, the running app may have started on its files and taken its
  * migration in. The database then stays as it is, since what people enter meanwhile is in no copy,
- * and the one from before the upgrade is named.
+ * and the one from before the upgrade is named; also where a file left behind may yet bring that on.
  */
-export function sayAhead(dir: string, io: Io, { id, snapshot }: UpgradeRecords): void {
-  if (snapshot && migratedSince(dir, id))
-    io.err(
-      `The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files. Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
-    );
+export function endRecords(
+  dir: string,
+  io: Io,
+  { id, snapshot, named }: UpgradeRecords,
+  { kept, undone }: { kept: boolean; undone: boolean },
+): void {
+  if (!snapshot || (kept && named)) return;
+  const migrated = settleSnapshot(dir, id, !named && (kept || undone));
+  if (kept || (undone && migrated === false)) return;
+  io.err(
+    `${
+      migrated
+        ? "The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files."
+        : migrated === false
+          ? "Not every file of the upgrade could be put back, so the running app may still take its database change into your development database."
+          : "It could not be told whether the running app took the upgrade's database change into your development database before the upgrade stopped. If it did, the database is ahead of the files."
+    } Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
+  );
 }

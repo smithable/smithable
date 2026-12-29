@@ -51,6 +51,8 @@ function instant(value: Value): number | undefined {
  * zone, and a blank one comes first.
  */
 function moment(value: Value): number | string {
+  // Before every instant, those before 1970 too, which are numbers below 0.
+  if (value == null || value === "") return -Infinity;
   if (typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value)) {
     return instantOf(`${value}T00:00`, app.timeZone).getTime();
   }

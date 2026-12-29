@@ -313,6 +313,8 @@ export type Proposal = {
         description: string;
         destructive: boolean;
       }[];
+      /** The question this answers, once it was asked again. */
+      again?: string;
       /** What it leaves wrong for visitors: said again once it is applied. */
       warnings?: string[];
       /** What it will do, before Apply: its consequences, every check not run (change-verified.md). */
@@ -966,8 +968,17 @@ export const api = {
   partOfPlan: (id: string, scope?: "reference-help") =>
     call<Proposal>("/api/ask/part", { id, scope }),
   /** `rest`: what is left of the plan this was a part of, when it can be built now. */
-  applyProposal: (id: string, scope?: "reference-help") =>
-    changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+  applyProposal: (id: string, scope?: "reference-help", again?: string) =>
+    changing(
+      sendChange<
+        Result & {
+          rest?: Proposal;
+          again?: string;
+          /** Of a question asked again: the reason, in a sentence of its own. */
+          why?: string;
+        }
+      >("/api/ask/apply", { id, scope, again }),
+    ),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
     changing(sendChange<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),

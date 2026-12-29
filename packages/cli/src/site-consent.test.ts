@@ -1,5 +1,28 @@
-import { expect, test } from "vitest";
-import { askSiteConsent, siteConsent } from "./new.js";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { PageError } from "./from-page.js";
+import { askSiteConsent, create, siteConsent } from "./new.js";
+import { tempDir } from "./test-dir.js";
+
+const asked = vi.hoisted(() => ({ answer: "", steps: [] as string[] }));
+vi.mock("node:readline/promises", async (original) => ({
+  ...(await original<object>()),
+  createInterface: () => ({
+    question: async () => {
+      asked.steps.push("asked");
+      return asked.answer;
+    },
+    close: () => {},
+  }),
+}));
+vi.mock("./site-fetch.js", async (original) => ({
+  ...(await original<object>()),
+  // Stops create() at the fetch: what follows it is not this test's.
+  readSite: async () => {
+    asked.steps.push("read");
+    throw new PageError("Nothing to read here.");
+  },
+}));
 
 test("full content keeps the site's pictures under one question; --no-pictures leaves them (T2343)", () => {
   expect(siteConsent({ contentMode: "full" })).toEqual({
@@ -33,4 +56,25 @@ test("--yes still prints the consent statement; without it and no terminal, noth
   // Tests run without a terminal: no --yes means no consent, and create returns before readSite.
   expect(await askSiteConsent(io, { contentMode: "full" })).toBe(1);
   expect(await askSiteConsent(io, {})).toBe(true);
+});
+
+test("create() asks before it fetches any page, and a no fetches nothing (T2384)", async () => {
+  const io = { out: () => {}, err: () => {} } as never;
+  const from = "https://business.example/";
+  const run = async (answer: string) => {
+    asked.answer = answer;
+    asked.steps = [];
+    return create(join(tempDir(), "app"), io, undefined, { from, contentMode: "full" });
+  };
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    expect(await run("n")).toBe(0);
+    expect(asked.steps).toEqual(["asked"]);
+    expect(await run("y")).toBe(1);
+    expect(asked.steps).toEqual(["asked", "read"]);
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+  }
 });

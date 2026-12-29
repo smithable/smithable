@@ -1,4 +1,4 @@
-import type { Expr } from "@smithable/core";
+import type { Expr, FieldIR } from "@smithable/core";
 
 const OPERATORS: Record<string, string> = {
   "+": "plus",
@@ -30,15 +30,22 @@ const PRECEDENCE: Record<string, number> = {
 /**
  * A formula in plain words for the Builder's summary: "quantity * unitPrice" → "the quantity
  * times the unit price", IF(total > 100, 0, 5) → "0 if the total is more than 100, otherwise
- * 5". `label` names a field, or for "lines.amount" the list and the field.
+ * 5". `label` names a field, or for "lines.amount" the list and the field; `type` is a field's,
+ * since a yes/no field alone as a condition is said to be yes: "if rush is yes".
  */
 export function formulaInWords(
   expr: Expr,
   label: (name: string) => string,
+  type: (name: string) => FieldIR["type"] | undefined,
   /** The whole formula, not a part of a longer one. */
   whole = true,
 ): string {
-  const words = (e: Expr) => formulaInWords(e, label, false);
+  const words = (e: Expr) => formulaInWords(e, label, type, false);
+  const condition = (e: Expr) => {
+    if (e.kind !== "field") return words(e);
+    const own = type(e.name);
+    return own?.kind === "scalar" && own.name === "bool" ? `${label(e.name)} is yes` : words(e);
+  };
   const operand = (e: Expr, min: number) =>
     e.kind === "binary" && (PRECEDENCE[e.op] ?? 0) < min ? `(${words(e)})` : words(e);
   const own = (list: string, field?: string) =>
@@ -66,11 +73,11 @@ export function formulaInWords(
       const [a, b, c] = expr.args.map(words);
       switch (expr.name) {
         case "IF":
-          return `${b} if ${a}, otherwise ${c}`;
+          return `${b} if ${condition(expr.args[0] as Expr)}, otherwise ${c}`;
         case "AND":
-          return expr.args.map(words).join(" and ");
+          return expr.args.map(condition).join(" and ");
         case "OR":
-          return expr.args.map(words).join(" or ");
+          return expr.args.map(condition).join(" or ");
         case "NOT":
           return `not ${a}`;
         case "ROUND": {

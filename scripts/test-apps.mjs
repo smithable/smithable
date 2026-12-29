@@ -9118,6 +9118,80 @@ async function askPanelFlow(dir, base) {
   }
 }
 
+/** A linked tile's picture grows only for pointer and keyboard users who permit motion. */
+async function linkedCardMotionFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await open(page, `${base}/where`);
+    const card = page.locator("[data-hero] a[data-link-card]").first();
+    const image = card.locator("[data-link-card-image]");
+    await image.waitFor();
+    await image.scrollIntoViewIfNeeded();
+    const scale = () =>
+      image.evaluate((element) => Number.parseFloat(getComputedStyle(element).scale) || 1);
+    const grown = async (label) => {
+      await page.waitForFunction(
+        (element) => Number.parseFloat(getComputedStyle(element).scale) > 1.01,
+        await image.elementHandle(),
+        { timeout: 10000 * P },
+      );
+      const bounds = await card.evaluate((element) => {
+        const picture = element.querySelector("[data-link-card-image]").getBoundingClientRect();
+        const clip = element.getBoundingClientRect();
+        return {
+          overflow: getComputedStyle(element).overflow,
+          picture: picture.width,
+          clip: clip.width,
+        };
+      });
+      if (bounds.overflow !== "hidden" || bounds.picture <= bounds.clip)
+        throw new Error(
+          `${label}: the enlarged picture is not clipped to its card: ${JSON.stringify(bounds)}`,
+        );
+    };
+    await card.hover();
+    await grown("hover");
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(
+      (element) => (Number.parseFloat(getComputedStyle(element).scale) || 1) === 1,
+      await image.elementHandle(),
+      { timeout: 10000 * P },
+    );
+    await card.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    if (!(await card.evaluate((element) => element.matches(":focus-visible"))))
+      throw new Error("the card did not receive keyboard focus");
+    await grown("keyboard focus");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if ((await scale()) !== 1) throw new Error("the focused card grows with reduced motion");
+    await card.blur();
+    await card.hover();
+    if ((await scale()) !== 1) throw new Error("the hovered card grows with reduced motion");
+    if (
+      await image.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const properties = style.transitionProperty.split(", ");
+        const durations = style.transitionDuration.split(", ").map(Number.parseFloat);
+        return properties.some(
+          (property, i) =>
+            ["scale", "all"].includes(property) && durations[i % durations.length] > 0,
+        );
+      })
+    )
+      throw new Error("the hovered card transitions scale with reduced motion");
+    console.log(
+      "  ✓ linked card: hover and keyboard focus enlarge the clipped picture; reduced motion keeps it still",
+    );
+  } catch (error) {
+    console.log(`  ✗ linked card motion: ${error.message.split("\n")[0]}\n    at ${page.url()}`);
+    failures.push("linked card motion");
+  } finally {
+    await browser.close();
+  }
+}
+
 /**
  * Articles (docs/design/articles.md): visitors see the published ones, in the list, as the home
  * page's cards and on their own page with head tags; a draft is not found; an admin's new
@@ -10610,6 +10684,40 @@ async function addChildFlow(dir, base) {
 }
 
 /**
+ * What may still change colour under axe: a submit button that the page has not made ready yet, and
+ * a CSS transition under way (the button fading in from its disabled colours, T5840). A button its
+ * own form holds disabled (nothing typed yet) stays so, and is not waited for: React's parent of the
+ * <button> was then asked for `disabled`.
+ */
+function stillChanging() {
+  const named = (e) =>
+    `<${e?.localName} data-part=${e?.dataset.part ?? "none"}> "${e?.textContent.trim().slice(0, 40)}"`;
+  const held = (button) => {
+    const fiber = Object.keys(button).find((k) => k.startsWith("__reactFiber"));
+    return Boolean(button[fiber]?.return?.memoizedProps?.disabled);
+  };
+  return [
+    ...[...document.querySelectorAll('button[type="submit"]:disabled')]
+      .filter((button) => button.checkVisibility() && !held(button))
+      .map((button) => `not enabled: ${named(button)}`),
+    ...document
+      .getAnimations()
+      .filter((a) => a instanceof CSSTransition && a.playState === "running")
+      .map((a) => `transition of ${a.transitionProperty} runs: ${named(a.effect?.target)}`),
+  ];
+}
+
+/** Waits up to 5 seconds for the page's colours to be its own; what still changes after that. */
+async function settled(page) {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const left = await page.evaluate(stillChanging);
+    if (!left.length || Date.now() > deadline) return left;
+    await page.waitForTimeout(50);
+  }
+}
+
+/**
  * Every page, in light and dark, on desktop and on a phone: no accessibility violations
  * (axe-core, WCAG 2 A and AA, including contrast) and no sideways scrolling.
  */
@@ -10642,6 +10750,7 @@ async function visualChecks(dir, base) {
         await page.setViewportSize({ width, height });
         for (const path of paths) {
           await open(page, `${base}${path}`);
+          const unsettled = await settled(page);
           await page.addScriptTag({ path: axe });
           const violations = await page.evaluate(async () => {
             const result = await window.axe.run(document, {
@@ -10656,6 +10765,10 @@ async function visualChecks(dir, base) {
             () => document.documentElement.scrollWidth - window.innerWidth,
           );
           const where = `${path} (${colorScheme}, ${width} px)`;
+          if (unsettled.length)
+            problems.push(
+              `${where}: still changing after 5 s: ${unsettled.slice(0, 3).join("; ")}`,
+            );
           for (const v of violations) problems.push(`${where}: ${v}`);
           if (overflow > 1) problems.push(`${where}: scrolls sideways by ${overflow} px`);
         }
@@ -12684,7 +12797,11 @@ async function operationsFlow(dir, port) {
     write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
     before = sha();
     const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
-    if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
+    if (
+      unknown.code === 0 ||
+      !unknown.out.includes("is not what the database applied at its place in the journal") ||
+      /RepeatedMigrationsError|way out/.test(unknown.out)
+    )
       throw new Error(unknown.out);
     sameFile(before, "in the second refusal");
     write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
@@ -15270,6 +15387,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "marketplace") await reviewFlow(dir, base);
       if (example === "support") await supportFlow(dir, base);
       if (example === "kiosk") {
+        await linkedCardMotionFlow(base);
         await kioskFlow(dir, base);
         await kioskScheduleFlow(dir, base);
         await kioskLandingFlow(dir, base);

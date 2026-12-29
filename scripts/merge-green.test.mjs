@@ -100,6 +100,9 @@ main() {
 case "$a" in
   "api repos/o/r/actions/variables/MAIN_BROKEN") main 'm.mark&&{value:m.mark}' ;;
   "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&per_page="*) main '({workflow_runs:m.runs??[]})' '{"workflow_runs":[]}' ;;
+  # Main's last commit, which the runs of a test are of, and a workflow that a push to main does not start (T6697).
+  "api repos/o/r/commits?sha=main&per_page=100") echo '[{"sha":"${"e".repeat(40)}","parents":[]}]' ;;
+  "api -H Accept: application/vnd.github.raw repos/o/r/contents/.github/workflows/ci.yml?ref=main") printf 'on:\\n  pull_request:\\njobs:\\n' ;;
   "api --paginate --slurp repos/o/r/actions/runs/8005/jobs?per_page=100") main '[{jobs:[]},{jobs:m.jobs}]' ;;
   "api repos/o/r/actions/runs?head_sha="*"&per_page=100") echo '{"workflow_runs":[]}' ;;
   "api --paginate --slurp repos/o/r/pulls/587/files?per_page=100") main '[(m.own??["docs/a.md"]).map((filename)=>({filename}))]' '[[{"filename":"docs/a.md"}]]' ;;

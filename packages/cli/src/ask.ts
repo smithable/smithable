@@ -37,6 +37,7 @@ import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { PolicyError, projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
+import { heldOther, type ProposalShown, proposalShown } from "./proposal-shown.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
@@ -631,6 +632,22 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
   return code === 0 || code;
 }
 
+/** What a change does now; nothing, and why, when it cannot be worked out. */
+function shownNow(
+  dir: string,
+  io: Io,
+  { operations }: Extract<Proposal, { kind: "change" }>,
+): ProposalShown | undefined {
+  try {
+    return proposalShown(dir, operations);
+  } catch (error) {
+    io.err(
+      `What this takes away could not be worked out, so nothing was changed: ${(error as Error).message}\n`,
+    );
+    return undefined;
+  }
+}
+
 /** Shows a change with what to know of it, and applies it on its yes. */
 async function applyShown(
   dir: string,
@@ -647,12 +664,28 @@ async function applyShown(
     io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
   if (proposal.note) io.out(`${proposal.note}\n`);
   // What it would leave wrong for visitors, before the yes (T4654).
-  for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
+  const warnings = proposal.warnings ?? [];
+  for (const says of warnings) io.out(`${says}\n`);
+  // What it takes away, with its counts, as Studio shows it above Apply (change-verified.md §5.2).
+  const shown = shownNow(dir, io, proposal);
+  if (!shown) {
+    proposalOutcome(dir, id, "failed");
+    return 1;
+  }
+  for (const { says } of shown.verification?.consequences ?? [])
+    if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
   const confirmed = agreed === true ? await confirmGoingBack(dir, io, yes) : agreed;
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
     return confirmed;
+  }
+  // The yes was to the records there were then; more may have been entered while it was thought over.
+  const now = shownNow(dir, io, proposal);
+  if (!now || heldOther(shown.held, now)) {
+    if (now) io.err("Records in the app changed meanwhile. Nothing was changed: run it again.\n");
+    proposalOutcome(dir, id, "failed");
+    return 1;
   }
   let left: string | undefined;
   const leaves = (revision: string) => {

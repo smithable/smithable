@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7): a merge,
 // two records of a model made one (docs/design/intents.md §3).
+
 import {
   type AuthIR,
   actionAccess,
@@ -16,6 +17,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { paidFor } from "./data/paid.js";
 import { checksLoaded, closedBy, hasLocks } from "./data.js";
 import { asksGrant, movingKeys, occupying, placeKeys } from "./occupies.js";
 import {
@@ -302,6 +304,9 @@ export function mergeActionServer(
   const closing = new Set(
     [model, ...(combine ? [] : tables)].filter((m) => closedBy(ir, m).length).map((m) => m.name),
   );
+  const paying = [model, ...(combine ? [] : tables)].some((m) =>
+    Object.values(paidFor(ir, m)).some(Boolean),
+  );
   const plain = !combine && referrers.length > 0;
   const linked = [model, ...(combine ? [] : tables)].filter((m) => sending.includes(m.name));
   const viewKit = [
@@ -317,7 +322,7 @@ import { refusal } from "#/kit/log.server";${needed.length ? '\nimport { fits } 
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${viewKit.length ? `import { ${viewKit.join(", ")} } from "#/kit/view.server";\n` : ""}import { w } from "#/kit/words";
 ${[n, ...(combine ? [] : readers)].map((x) => `import { ${x.access}, ${x.data} } from "${x.module}.server";`).join("\n")}
 ${[...new Set([model, ...(combine ? [] : tables)])].map((m) => `import { ${names(m, t).ui} } from "${names(m, t).module}";`).join("\n")}
-${closing.size ? `import { ${combine ? "keepListed" : "keepMoves"} } from "#/generated/closed.server";\n` : ""}import { ${a.access} } from "./${kebab(action.name)}";
+${closing.size ? `import { ${combine ? "keepListed" : "keepMoves"} } from "#/generated/closed.server";\n` : ""}${paying ? `import { ${combine ? "keepPaid" : "keepPaidMoves"} } from "#/generated/paid.guard.server";\n` : ""}import { ${a.access} } from "./${kebab(action.name)}";
 
 ${combine ? "" : tables.length ? `${tableOf}\n` : "const TABLES = {} as const;\n"}/**
  * What becomes of each field (docs/design/intents.md §3): keep (the kept record's, the first
@@ -458,6 +463,7 @@ ${
         t,
         links,
         closing.size > 0,
+        Object.values(paidFor(ir, model)).some(Boolean),
       )
     : chosenCode(
         action,
@@ -534,7 +540,9 @@ function chosenCode(
       ? [`[kept, ...others].map((r) => ({ model: ${JSON.stringify(model.name)}, id: r.id }))`]
       : []),
   ];
-  const plans = plain || moving.length > 0;
+  // A paid record is not merged away, nor what its amount adds up moved, by whoever is held to it (data/paid.ts).
+  const paying = [model, ...tables].some((m) => Object.values(paidFor(ir, m)).some(Boolean));
+  const plans = plain || moving.length > 0 || paying;
   return `
 /** Which stay and which go: write on them all; each other goes to the trash where the viewer may delete it. */
 function rights(viewer: Viewer | null, rows: { id: number${signedIn ? `; ${ownerKey(model)}: string | null` : ""} }[]) {
@@ -546,7 +554,7 @@ function rights(viewer: Viewer | null, rows: { id: number${signedIn ? `; ${owner
 }
 
 /** What the merge does, worked out on the records as they are: refused here when it cannot be done. */
-function planOf(${plans ? "tx" : "_tx"}: Tx, ${plain ? "viewer" : "_viewer"}: Viewer | null, ${plans ? "kept" : "_kept"}: Raw, ${plain || closing.has(model.name) ? "others" : "_others"}: Raw[], ${plain && referrers.some((r) => r.model.name === model.name) ? "goes" : "_goes"}: Set<number>) {
+function planOf(${plans ? "tx" : "_tx"}: Tx, ${plain || paying ? "viewer" : "_viewer"}: Viewer | null, ${plans ? "kept" : "_kept"}: Raw, ${plain || paying || closing.has(model.name) ? "others" : "_others"}: Raw[], ${paying || (plain && referrers.some((r) => r.model.name === model.name)) ? "goes" : "_goes"}: Set<number>) {
   const plan = {
     moved: [] as { model: keyof typeof TABLES; key: string; id: number; from: number }[],
     trashed: [] as { model: keyof typeof TABLES; id: number; from: number }[],
@@ -557,6 +565,15 @@ ${referrers.map(step).join("\n")}${
     ? `
   // Nothing leaves a closed list, enters one or is changed in one (closed-lines.md).
   keepMoves(tx, { moved: plan.moved, changed: [${changing.map((x) => `...${x}`).join(", ")}] }, kept.id);`
+    : ""
+}${
+  paying
+    ? `
+  // Nor does a paid record go, or change what it adds up, for whoever may not change it then (payments.md §4.8).
+  keepPaidMoves(tx, viewer, {
+    gone: [...others.filter((o) => goes.has(o.id)).map((o) => ({ model: ${JSON.stringify(model.name)}, id: o.id })), ...plan.trashed],
+    moved: [...plan.moved.map((m) => ({ ...m, to: kept.id })), ...plan.cleared],
+  });`
     : ""
 }
   return plan;
@@ -715,6 +732,8 @@ function combineCode(
   links: (m: ModelIR, id: string) => string,
   /** Whether a list of another record closes the model's records. */
   inList: boolean,
+  /** Whether they are paid for, or in a list that a paid record's amount adds up. */
+  paying: boolean,
 ): string {
   const a = actionNames(action);
   const refers = referrers.map((r) => {
@@ -770,7 +789,7 @@ ${model.trash ? "  const when = new Date();\n" : ""}  let made: Raw;
       const chosen = choicesOf(raw, given);
       const missing = asked(raw, remove).find((key) => chosen[key] === undefined);
       if (missing !== undefined) throw new Conflict(w.mergeChoiceMissing(${n.ui}.fields.find((f) => f.name === missing || f.relation?.key === missing)?.label ?? missing));
-${inList ? `      if (remove) keepListed(tx, ${JSON.stringify(model.name)}, raw.map((r) => r.id));\n` : ""}      if (remove)
+${inList ? `      if (remove) keepListed(tx, ${JSON.stringify(model.name)}, raw.map((r) => r.id));\n` : ""}${paying ? `      if (remove) keepPaid(tx, viewer, ${JSON.stringify(model.name)}, raw.map((r) => r.id));\n` : ""}      if (remove)
         for (const record of raw) {
           ${
             model.trash
@@ -814,6 +833,7 @@ export function unmergeCode(
   ];
   const links = linked(tables, sending);
   const closed = [...new Set([model, ...tables])].filter((m) => closedBy(ir, m).length);
+  const paying = [model, ...tables].some((m) => Object.values(paidFor(ir, m)).some(Boolean));
   // The keys that say whether and where a record of the model takes a place or a time.
   const occ = occupying(model, ir);
   const placed = [
@@ -835,7 +855,7 @@ const MERGED_OWNERS: Record<keyof typeof MERGED_TABLES, string | null> = { ${tab
  * Puts back what merging this ${inert(n.label.toLowerCase())} away moved, as far as it is still as the merge left it;
  * returns how many things were changed since and stay as they are.
  */
-function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer | null, id: number, deletedAt: Date | null): number {
+function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer | null, id: number, deletedAt: Date | null${paying ? ", asked: PaidFor[], back: Back[]" : ""}): number {
   const line = tx.select({ details: schema.auditLog.details }).from(schema.auditLog).where(and(eq(schema.auditLog.model, ${JSON.stringify(model.name)}), eq(schema.auditLog.recordId, id), eq(schema.auditLog.action, "merged"))).orderBy(desc(schema.auditLog.id)).get();
   const merged = line?.details as { into: number; moved: { model: keyof typeof MERGED_TABLES; key: string; id: number }[]; trashed: { model: keyof typeof MERGED_TABLES; id: number }[]; cleared: { model: keyof typeof MERGED_TABLES; key: string; id: number; from?: number }[]; before: Record<string, unknown>; after: Record<string, unknown>; trashedAt: number | null } | undefined;
   // Only the merge that put it in the trash this time.
@@ -849,16 +869,37 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
     return allows(mergedWrite(model), viewer, owner ? ((row?.[owner] as string | null | undefined) ?? null) : undefined);
   };
 ${
-  closed.length
-    ? `  // Nor does it take a record out of a closed list, put one back into one or change one there (closed-lines.md).
+  closed.length || paying
+    ? `  // Whether the record is as the merge left it.
   const still = (model: keyof typeof MERGED_TABLES, rowId: number, key: string, value: number | null) => {
     const row = tx.select().from(MERGED_TABLES[model] as unknown as typeof ${n.table}).where(eq((MERGED_TABLES[model] as unknown as typeof ${n.table}).id, rowId)).get() as Record<string, unknown> | undefined;
     return !!row && (row[key] ?? null) === value;
   };
+`
+    : ""
+}${
+  closed.length
+    ? `  // Nor does it take a record out of a closed list, put one back into one or change one there (closed-lines.md).
   keepMoves(tx, {
     moved: merged.moved.filter((m) => still(m.model, m.id, m.key, merged.into)),
     changed: [...merged.cleared.filter((c) => still(c.model, c.id, c.key, null)), ...merged.trashed${closed.includes(model) ? `, ...(Object.keys(merged.after ?? {}).length ? [{ model: ${JSON.stringify(model.name)}, id: merged.into }] : [])` : ""}],
   }, id);
+`
+    : ""
+}${
+  paying
+    ? `  // What it would change of a paid record, for the restore to decide on when all is asked (payments.md §4.8).
+  // Only what the viewer may change goes back: the rest stays where it is.
+  const mine = merged.trashed.filter((d) => mayChange(d.model, d.id));
+  // The merge may have moved it before, or this moves it: asked here and again where it stays.
+  back.push(...mine);
+  asked.push(...paidMoves(tx, viewer, {
+    back: mine,
+    moved: [
+      ...merged.moved.filter((m) => mayChange(m.model, m.id) && still(m.model, m.id, m.key, merged.into)).map((m) => ({ ...m, to: id })),
+      ...merged.cleared.filter((c) => mayChange(c.model, c.id) && still(c.model, c.id, c.key, null)).map((c) => ({ ...c, to: c.from ?? id })),
+    ],
+  }));
 `
     : ""
 }  for (const m of merged.moved) {
@@ -915,7 +956,7 @@ ${placedBack(ir, model)
     const untouched = keys.filter((key) => JSON.stringify(now[key]) === JSON.stringify(merged.after[key]));
     // Put back already, by the Restore of another record of the same merge: nothing to count.
     const back = keys.filter((key) => !untouched.includes(key) && JSON.stringify(now[key]) === JSON.stringify(merged.before[key]));
-    stayed += keys.length - untouched.length - back.length;
+    stayed += keys.length - untouched.length - back.length;${Object.values(paidFor(ir, model)).some(Boolean) ? `\n    if (untouched.length) asked.push(...paidAmount(tx, viewer, ${JSON.stringify(model.name)}, merged.into, Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])]))));` : ""}
     ${
       model.review
         ? `if (untouched.length) {

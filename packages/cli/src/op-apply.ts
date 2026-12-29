@@ -61,6 +61,7 @@ import {
   discardChanges,
   ensureRepository,
   git,
+  gitUnusable,
   ownRepository,
   ROUTE_TREE,
   trailer,
@@ -96,7 +97,17 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
+import {
+  beginOp,
+  cutOffFollows,
+  cutOffLeftFiles,
+  endOp,
+  keepFailed,
+  keptForCutOff,
+  markWrite,
+  recoverOrAsk,
+  stillCutOff,
+} from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
@@ -250,6 +261,15 @@ export async function applyAndCheckpoint(
     io.err("The Apply request's id or source revision is malformed; reopen the look editor.\n");
     return 2;
   }
+  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
+  // started for it and no runtime update made (docs/design/import-file-in-project.md).
+  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
+  // Before anything reads the history or writes: a Git that cannot answer is not a new folder.
+  const unusable = onlyShows ? undefined : gitUnusable(dir);
+  if (unusable) {
+    io.err(unusable);
+    return 1;
+  }
   if (name === "applyTheme" && flags.requestId) {
     // The same request again (its first answer was lost): done already, when the last commit is
     // its Apply of the same draft. Before the revision check, since that Apply moved the revision.
@@ -316,13 +336,16 @@ export async function applyAndCheckpoint(
   if (cutOff && !pastCutOff()) return 1;
   // Not put back whole: this change would go on from files and a database that do not belong together.
   if (name !== "applyTheme" && stillCutOff(dir)) return 1;
+  if (name === "applyTheme" && cutOffLeftFiles(dir)) {
+    io.err(
+      "An earlier change was interrupted, and what it left in the project's files waits to be put back. The theme was not applied. Make any other change first, which puts them back, then apply the theme.\n",
+    );
+    return 1;
+  }
   if (replacesFile && cutOff && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
-  // started for it and no runtime update made (docs/design/import-file-in-project.md).
-  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
   const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
     ? { ok: true }
     : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
@@ -383,7 +406,11 @@ export async function applyAndCheckpoint(
       io.err(inTheWay);
       return 1;
     }
-    ensureRepository(dir);
+    const why = ensureRepository(dir);
+    if (why) {
+      io.err(why);
+      return 1;
+    }
   }
   lap("repository");
   const own = ownRepository(dir);
@@ -819,7 +846,11 @@ export async function applyAndCheckpoint(
     // Establish existing history only for a real change. Its initial checkpoint changes HEAD,
     // which is our own change; verify all working source bytes independently across it.
     const workingRevision = projectRevision(dir, false);
-    ensureRepository(dir);
+    const why = ensureRepository(dir);
+    if (why) {
+      io.err(why);
+      return 1;
+    }
     if (projectRevision(dir, false) !== workingRevision) {
       io.err(
         "The project source changed while history was initialized. The draft was not written.\n",
@@ -1192,6 +1223,10 @@ export async function applyAndCheckpoint(
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
       if (sourceMoved()) return fail("The project changed while its checkpoint was staged.");
+      if (!cutOffFollows(dir))
+        return fail(
+          "An earlier change was interrupted and still waits to go back, and that this theme comes before it could not be written down.",
+        );
     }
     // A whole edited spec is in the diff; the trailer stays short.
     const recorded = recordedArgs;
@@ -1223,15 +1258,14 @@ export async function applyAndCheckpoint(
       "-50",
       "--format=%(trailers:key=Smithable-Snapshot,valueonly)",
     ]);
-    pruneSnapshots(
-      dir,
-      new Set(
-        recent.out
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean),
-      ),
-    );
+    // A theme Apply may commit while a cut-off change still waits to go back.
+    const waiting = keptForCutOff(dir);
+    const named = recent.out
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    // Not known which ones are needed: the next change cleans.
+    if (recent.ok && waiting) pruneSnapshots(dir, new Set([...named, ...waiting]));
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
       if (depth !== "change") runDeeper(dir, v, false);
