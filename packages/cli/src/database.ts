@@ -115,30 +115,35 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
  * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
 function copyForTrialHere(dir: string, files: string[]): string {
-  // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
-  dropTrialsHere(dir);
   mkdirSync(trials(dir), { recursive: true });
+  // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
   const folder = mkdtempSync(join(trials(dir), "trial-"));
-  mkdirSync(join(folder, "data", "db"), { recursive: true });
-  vacuumInto(dir, databasePath(folder));
-  // What a link leads to, and not the link: a file's imports are found beside it.
-  cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
-  for (const path of files.filter((path) => existsSync(join(dir, path)))) {
-    mkdirSync(dirname(join(folder, path)), { recursive: true });
-    copyFileSync(join(dir, path), join(folder, path));
+  try {
+    mkdirSync(join(folder, "data", "db"), { recursive: true });
+    vacuumInto(dir, databasePath(folder));
+    // What a link leads to, and not the link: a file's imports are found beside it.
+    cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
+    for (const path of files.filter((path) => existsSync(join(dir, path)))) {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      copyFileSync(join(dir, path), join(folder, path));
+    }
+    symlinkSync(join(resolve(dir), "node_modules"), join(folder, "node_modules"), "junction");
+    const own = { type: "module", imports: { "#/*": "./src/*.ts" } };
+    writeFileSync(join(folder, "package.json"), JSON.stringify(own));
+    writeFileSync(
+      join(folder, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { paths: { "#/*": ["./src/*"] } } }),
+    );
+    return folder;
+  } catch (error) {
+    dropTrialHere(folder);
+    throw error;
   }
-  symlinkSync(join(resolve(dir), "node_modules"), join(folder, "node_modules"), "junction");
-  const own = { type: "module", imports: { "#/*": "./src/*.ts" } };
-  writeFileSync(join(folder, "package.json"), JSON.stringify(own));
-  writeFileSync(
-    join(folder, "tsconfig.json"),
-    JSON.stringify({ compilerOptions: { paths: { "#/*": ["./src/*"] } } }),
-  );
-  return folder;
 }
 
-function dropTrialsHere(dir: string): void {
-  rmSync(trials(dir), { recursive: true, force: true });
+/** Only the folder that was made: what else lies beside it is not this one's to remove. */
+function dropTrialHere(folder: string): void {
+  rmSync(folder, { recursive: true, force: true });
 }
 
 export interface SnapshotRows {
@@ -849,7 +854,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
-export const dropTrials = asProject("dropTrials", dropTrialsHere);
+export const dropTrial = asProject("dropTrial", dropTrialHere);
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);

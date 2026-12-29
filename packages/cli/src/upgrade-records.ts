@@ -10,7 +10,7 @@ import {
   addedByHand,
   copyForTrial,
   databasePath,
-  dropTrials,
+  dropTrial,
   keepForPerson,
   migratedSince,
   migrationsWait,
@@ -82,8 +82,8 @@ export function tryOnCopy(
     );
     return undefined;
   }
+  const copy = copyForTrial(dir, START);
   try {
-    const copy = copyForTrial(dir, START);
     if (!startIsOurs(copy, ours)) return { ran: false };
     if (migrationHashes(copy).slice(from).join() !== written.map(hash).join()) {
       io.err(
@@ -109,7 +109,7 @@ export function tryOnCopy(
     );
     return undefined;
   } finally {
-    dropTrials(dir);
+    dropTrial(copy);
   }
 }
 

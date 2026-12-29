@@ -7,7 +7,9 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -166,7 +168,9 @@ const BEFORE = [
 /** Nothing of a try stays. */
 function tidy(dir: string): void {
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
-  expect(existsSync(join(dir, "data/.smithable/trials"))).toBe(false);
+  const trials = join(dir, "data/.smithable/trials");
+  const left = existsSync(trials) ? readdirSync(trials) : [];
+  expect(left.filter((name) => name.startsWith("trial-"))).toEqual([]);
 }
 
 const ADDS = "ALTER TABLE `dishes` ADD `note` text;";
@@ -430,13 +434,27 @@ test("a folder laid out for the trial beforehand is not used, and nothing it lea
     `#!${process.execPath}
 const fs = require("node:fs");
 if (process.argv[2] === "test")
-  for (const name of [...fs.readdirSync("data/.smithable/snapshots"), "trial-"]) {
+  for (const name of fs.readdirSync("data/.smithable/snapshots")) {
     const folder = "data/.smithable/trials/" + name.replace(".db", "");
     fs.mkdirSync(folder, { recursive: true });
     fs.symlinkSync(${JSON.stringify(join(dir, "data"))}, folder + "/data");
   }
 `,
   );
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("your development database has it now");
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+});
+
+test("a database that is a link to a file beside the trial's folder stays where it is", async () => {
+  const dir = app();
+  writes = ADDS;
+  const own = join(dir, "data/.smithable/trials/own");
+  mkdirSync(own, { recursive: true });
+  renameSync(databasePath(dir), join(own, "app.db"));
+  symlinkSync(join(own, "app.db"), databasePath(dir));
   const io = captureIo();
   expect(await upgrade(dir, io), io.stderr).toBe(0);
   expect(io.stdout).toContain("your development database has it now");
