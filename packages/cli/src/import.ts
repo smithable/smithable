@@ -360,7 +360,13 @@ export function importFileRefusal(dir: string, from: string): string | undefined
   if (!name || isAbsolute(name) || name === ".." || name.startsWith(`..${sep}`)) return undefined;
   if (!lstatSync(join(dir, name), { throwIfNoEntry: false })) return undefined;
   const seen = ownRepository(dir)
-    ? git(dir, ["status", "--porcelain", "--", `:(literal)${name}`]).out.startsWith("??")
+    ? git(dir, [
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        `:(literal)${name}`,
+      ]).out.startsWith("??")
     : name.split(sep)[0] !== "data";
   return seen
     ? `${from} lies among the project's own files, where it could end up in the project's history. Keep it in data/ or outside the project's folder and import it from there. Nothing was imported.\n`
