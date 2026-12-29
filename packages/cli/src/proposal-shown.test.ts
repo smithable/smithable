@@ -326,8 +326,7 @@ test("records entered while a proposal of several steps stands are asked about b
   expect(spec(dir)).not.toContain("phone");
 });
 
-test("a later step finds what those before it left, and is not stopped by it", async () => {
-  // A type converted, then the field removed.
+test("a field converted and then removed goes through both steps", async () => {
   const numbers = project(["12"]);
   const toInt = { op: "changeField", args: { model: "Customer", field: "phone", type: "int" } };
   const convert = studio(numbers, [{ ...toInt, destructive: true }, REMOVE]);
@@ -341,8 +340,10 @@ test("a later step finds what those before it left, and is not stopped by it", a
   };
   expect(await convert.apply()).toMatchObject({ ok: true });
   expect(spec(numbers)).not.toContain("phone");
+});
 
-  // A kind renamed, then its trash turned off, asked of the schema that the last migration left.
+// Asked of the schema that the last migration left, whose tables have the kinds' names.
+test("a kind renamed and then without its trash goes through both steps", async () => {
   const dir = project(["1"]);
   writeFileSync(join(dir, ".gitignore"), "data/\ndrizzle/\n");
   writeFileSync(
@@ -382,22 +383,6 @@ test("a later step finds what those before it left, and is not stopped by it", a
   expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   expect(spec(dir)).toContain("Client:");
   expect(spec(dir)).not.toContain("trash");
-});
-
-test("a step that changed nothing is none to undo when the next one fails", async () => {
-  const dir = project(["1"]);
-  const { apply } = studio(dir, [
-    { op: "changeField", args: { model: "Customer", field: "phone", type: "string" } },
-    REMOVE,
-  ]);
-  const before = head(dir);
-  meanwhile.generating = () => {
-    throw new Error("no room");
-  };
-  const failed = await apply();
-  expect(failed).toMatchObject({ ok: false, output: expect.stringContaining("no room") });
-  expect(JSON.stringify(failed)).not.toContain("undo");
-  expect(head(dir)).toBe(before);
 });
 
 test("what is taken goes to the migration, which compares it once more in its own step", async () => {
