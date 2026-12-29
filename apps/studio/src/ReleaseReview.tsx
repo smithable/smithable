@@ -397,7 +397,7 @@ export function ReleaseReview({
       onClose={onClose}
       className={reviewDialog}
     >
-      <header className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
+      <header className="sticky -top-4 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
         <h2 id="studio-review-title" className="text-lg font-semibold">
           Review
         </h2>
