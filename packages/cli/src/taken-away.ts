@@ -100,51 +100,26 @@ export function takenAway(
     return [];
   });
 
-  // Each comparison by what it is of, in the names of the app before this step: those are the same
-  // before and after an earlier step is made, where the database's own names are not.
-  const named: { of: string; records: string }[] = [];
-  const saidOf = new Map(
-    was.models.flatMap((m, i) => {
-      const said = before.models[i];
-      const fields = m.fields.map((f, j) => [`${m.name}.${f.name}`, said?.fields[j]?.name]);
-      return [
-        [m.name, said?.name],
-        ...fields.map(([key, field]) => [key, `${said?.name}.${field}`]),
-      ] as [string, string][];
-    }),
-  );
-  const compare = (what: string, records: string, model: string, field?: string) => {
-    const key = field === undefined ? model : `${model}.${field}`;
-    named.push({ of: `${what} ${saidOf.get(key) ?? key}`, records });
-  };
-
+  const queries: string[] = [];
   let uncounted = false;
-  const joined = effects.flatMap((e) => {
-    const held: string[] = [];
-    const says = choicesJoined(records, was, [e], held, (...of) => {
-      const n = countValue(...of);
-      uncounted ||= n === undefined;
-      return n;
-    }).map((says) => says());
-    if (e.kind === "change-field")
-      held.forEach((q, i) => {
-        compare(`choice ${i}`, q, e.model, e.field);
-      });
-    return says;
-  });
+  const joined = choicesJoined(records, was, effects, queries, (...of) => {
+    const n = countValue(...of);
+    uncounted ||= n === undefined;
+    return n;
+  }).map((says) => says());
   const trash = trashImpact(dir, was, effects, records);
   const converts = lossRecords(was, after, names);
-  for (const c of converts) named.push({ of: `type ${c.model}.${c.field}`, records: c.records });
+  queries.push(...converts.map((c) => c.records));
   // Worked out from the two apps, whatever effect says so: a column that is no longer there, or
   // that points to another kind, loses its values, and a kind that is gone its records too.
   const drops: Consequence["says"][] = [];
-  for (const m of was.models) {
+  for (const [i, m] of was.models.entries()) {
     const next = after.models.find((x) => now.model(x.name) === m.name);
     if (!next) {
       const { table } = columnOf(m.name, "id");
-      compare("kind", `SELECT ${heldColumns("id")} FROM "${table}" ORDER BY "id"`, m.name);
+      queries.push(`SELECT ${heldColumns("id")} FROM "${table}" ORDER BY "id"`);
     }
-    for (const f of m.fields) {
+    for (const [j, f] of m.fields.entries()) {
       const storage = storageOf(f);
       const to = next?.fields.find((g) => now.field(next.name, g.name) === f.name);
       const other =
@@ -153,25 +128,21 @@ export function takenAway(
         now.model(to.type.model) !== f.type.model;
       if (storage === "none" || (to && storageOf(to) === storage && !other)) continue;
       const { table, column } = columnOf(m.name, f.name, storage === "reference");
-      compare(
-        "column",
+      queries.push(
         `SELECT ${heldColumns(column)} FROM "${table}" WHERE "${column}" IS NOT NULL AND "${column}" <> '' ORDER BY "id"`,
-        m.name,
-        f.name,
       );
       // Of a field that is gone, core says it (countConsequences).
       if (!to) continue;
       const n = countValues(records, table, column);
       if (!n) uncounted = true;
       else if (n.filled)
+        // Under the names they have before this step, which the database may not have yet.
         drops.push(
-          `this changes what ${saidOf.get(`${m.name}.${f.name}`)} holds, and what it holds now goes: ${n.filled} of ${n.total} ${plural(m.name).toLowerCase()} have a value.`,
+          `this changes what ${before.models[i]?.name}.${before.models[i]?.fields[j]?.name} holds, and what it holds now goes: ${n.filled} of ${n.total} ${plural(m.name).toLowerCase()} have a value.`,
         );
     }
   }
-  const [bin] = effects.flatMap((e) => (e.kind === "remove-trash" ? [e.model] : []));
-  if (bin) for (const q of trashRecords(dir, effects)) compare("trash", q, bin);
-  for (const v of trashValues(dir, was, effects)) compare("trash", v.records, v.model, v.field);
+  queries.push(...trashRecords(dir, effects), ...trashValues(dir, was, effects));
 
   const auth = (text: string | undefined, spec: SpecIR) =>
     text ? validateAuth({ path: AUTH, text }, spec).auth : undefined;
@@ -186,8 +157,7 @@ export function takenAway(
         `SELECT CAST("id" AS TEXT) AS "id", "role" FROM "user" WHERE "role" IN (${quoted.join(", ")}) ORDER BY "id"`,
       ]
     : [];
-  for (const q of roles) named.push({ of: "roles", records: q });
-  const queries = named.map((c) => c.records);
+  queries.push(...roles);
   const lose = rolesTaken(records, authWas, authNow, () => {
     const holders = roleHolders(records);
     if (!holders) throw new Error("who holds the roles could not be read");
@@ -197,10 +167,7 @@ export function takenAway(
 
   const held = heldRecords(records, queries);
   const holders = heldRecords(records, roles);
-  const of = named.map((c) => c.of);
-  const found = heldRecords(records, queries, false, of);
-  const loses =
-    found !== heldDigest([], () => []) && found !== heldDigest(queries, () => [], false, of);
+  const loses = held !== heldDigest([], () => []) && held !== heldDigest(queries, () => []);
   // A count that failed says nothing, and is not "none".
   if (
     loses &&
@@ -226,6 +193,6 @@ export function takenAway(
     roles,
     holders,
     gone,
-    ...(loses ? { takes: createHash("sha256").update(found).digest("hex") } : {}),
+    ...(loses ? { takes: createHash("sha256").update(held).digest("hex") } : {}),
   };
 }

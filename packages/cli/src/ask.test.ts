@@ -30,6 +30,7 @@ test.each([false, true])(
       .mockImplementation(async (_dir, _io, op, _args, flags) => {
         if (flags.expectedRevision !== current) return 1;
         current = op;
+        if (flags.outcome) flags.outcome.change = op;
         flags.onSuccessRevision?.(current);
         if (interleaved && op === "first") current = "external";
         return 0;

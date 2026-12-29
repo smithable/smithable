@@ -735,7 +735,8 @@ export async function applyAndCheckpoint(
     }
     const { queries, held, roles, holders, gone } = away;
     rolesGone = gone;
-    // What comes in from here on is not in the copy: the migration and the look below find it.
+    // What comes in from here on is not in the copy: a migration compares it all once more. Who holds
+    // a role is looked at again when the change is in, and only told of: no record goes back for it.
     if (roles.length) sameHolders = () => heldRecords(dir, roles) === holders;
     if (queries.length)
       agreed = { queries, held, ...(forwardRecords.length > 0 ? { strict: true } : {}) };
@@ -1177,11 +1178,6 @@ export async function applyAndCheckpoint(
     );
     if (name === "applyTheme" && sourceMoved())
       return fail("The project changed before its checkpoint.");
-    // Not every change of the roles has a migration to compare who holds them.
-    if (sameHolders && !sameHolders()) {
-      fail("Someone was given or lost a role this change takes away. Review it again.");
-      return 1;
-    }
     lap("generate and tools");
     // What a confirmed change may empty: a type converted, a choice value cleared, the trash.
     const typeOf = (ir: SpecIR, model: string, field: string) =>
@@ -1305,7 +1301,7 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
-    // No lock of the app's database lasts over a commit: who came in between is told of.
+    // No lock of the app's database lasts over a change: who came in between is told of.
     const given = sameHolders && givenMeanwhile(dir, sameHolders, rolesGone);
     if (given) {
       if (flags.outcome) flags.outcome.given = given;

@@ -21,12 +21,10 @@ export function heldDigest(
   queries: string[],
   rows: (query: string) => Iterable<object>,
   strict = false,
-  /** What to call each query, where the same records are asked for under other names later. */
-  names: string[] = queries,
 ): string {
   const hash = createHash("sha256");
-  for (const [i, query] of queries.entries()) {
-    hash.update(`${JSON.stringify(names[i])}\n`);
+  for (const query of queries) {
+    hash.update(`${JSON.stringify(query)}\n`);
     try {
       for (const row of rows(query)) hash.update(`${JSON.stringify(Object.values(row))}\n`);
     } catch (error) {

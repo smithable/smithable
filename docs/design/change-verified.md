@@ -178,18 +178,20 @@ records lose which values, who holds a role that goes, and what is in a trash th
 record or a person would lose something that was not shown, the confirmation is asked again, in
 the terminal too; other records do not matter. Every count, name and comparison of one look is read
 from one copy of the database, made for it and removed after it (about 0.6 s for 100 MB), and a
-count that fails shows nothing instead of too little. Each step looks once more when it holds the
-project, and what it finds there is what its migration compares in the transaction that migrates: a
-step that would take something else stops. With no step in yet, Studio asks again; otherwise the
-proposal ends, and its answer says that a part of it is in. A question asked again has a name of its
-own, and only an Apply that carries it answers it. When what is taken away cannot be worked out,
-nothing is applied.
+count that fails shows nothing instead of too little. The whole proposal is looked at just before
+its first step. That step looks once more when it holds the project, and what it finds there is what
+its migration compares in the transaction that migrates: when it would take something else, nothing
+is applied and Studio asks again. A question asked again has a name of its own, and only an Apply
+that carries it answers it. When what is taken away cannot be worked out, nothing is applied. A
+proposal that stops once a step is in ends, and its answer says that a part of it is in.
 
-One gap is accepted. A role that goes is compared until just before the commit, and the app's own
-database is not locked while Git commits: someone given the role in that moment keeps signing in
-without what it let them do. No record is lost, and a lock over a commit would cost more than it
-saves. So who has the role is looked at once more right after the commit, and when that changed, the
-change says how many now have a role that is gone, and that it can be undone.
+Two gaps are accepted. The later steps of a proposal are not compared again, because each finds what
+the steps before it left: what is entered between the first step and a later one, some seconds, goes
+with that step though nobody was asked, and undo brings it back. And the app's own database is not
+locked while a change is made: someone given a role that goes, after its migration or where none
+runs, keeps signing in without what it let them do. No record is put back or lost for that. Who has
+a role that the first step takes away is looked at once more right after its commit, and when that
+changed, the change says how many now have a role that is gone, and that it can be undone.
 This is A 232.
 
 ## 5. Where it shows

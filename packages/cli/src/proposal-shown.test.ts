@@ -311,26 +311,93 @@ test("records that lose nothing are no reason to ask again", async () => {
   expect(await apply()).toMatchObject({ ok: true });
 });
 
-test("a value entered while the first step is made stops the second, and a part is said to be in", async () => {
+test("records entered while a proposal of several steps stands are asked about before its first", async () => {
   const dir = project(["1"]);
   const { apply } = studio(dir, [
     { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
     REMOVE,
   ]);
+  for (let i = 0; i < 40; i++) customer(dir, "2");
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true });
+  expect(again.says).toContainEqual(expect.stringContaining("41 of 41 customers have a value."));
+  expect(spec(dir)).not.toContain("city");
+  expect(await apply()).toMatchObject({ ok: true });
+  expect(spec(dir)).not.toContain("phone");
+});
+
+test("a later step finds what those before it left, and is not stopped by it", async () => {
+  // A type converted, then the field removed.
+  const numbers = project(["12"]);
+  const toInt = { op: "changeField", args: { model: "Customer", field: "phone", type: "int" } };
+  const convert = studio(numbers, [{ ...toInt, destructive: true }, REMOVE]);
   meanwhile.generating = () => {
     meanwhile.generating = () => {};
-    customer(dir, "2");
+    sql(
+      numbers,
+      `ALTER TABLE "${table}" DROP COLUMN phone; ALTER TABLE "${table}" ADD COLUMN phone INTEGER;
+       UPDATE "${table}" SET phone = 12`,
+    );
   };
-  const stopped = await apply();
-  expect(stopped).toMatchObject({
-    ok: false,
-    output: expect.stringMatching(
-      /changed since it was shown[\s\S]*The first 1 operation\(s\) were/,
-    ),
-  });
-  expect(stopped).not.toHaveProperty("stale");
-  expect(spec(dir)).toContain("city");
-  expect(spec(dir)).toContain("phone");
+  expect(await convert.apply()).toMatchObject({ ok: true });
+  expect(spec(numbers)).not.toContain("phone");
+
+  // A kind renamed, then its trash turned off, asked of the schema that the last migration left.
+  const dir = project(["1"]);
+  writeFileSync(join(dir, ".gitignore"), "data/\ndrizzle/\n");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    spec(dir).replace("  Customer:\n", "  Customer:\n    trash: true\n"),
+  );
+  git(dir, ["commit", "-qam", "A trash"]);
+  sql(
+    dir,
+    `ALTER TABLE "${table}" ADD COLUMN deleted_at INTEGER; UPDATE "${table}" SET deleted_at = 1`,
+  );
+  const meta = join(dir, "drizzle", "meta");
+  mkdirSync(meta, { recursive: true });
+  const entries = [{ idx: 0, tag: "0000_first", when: 1 }];
+  writeFileSync(join(meta, "_journal.json"), JSON.stringify({ entries }));
+  writeFileSync(join(dir, "drizzle", "0000_first.sql"), "SELECT 1;\n");
+  const schema = (name: string) => {
+    const columns = Object.fromEntries(
+      ["id", "name", "phone", "deleted_at"].map((c) => [c, { name: c }]),
+    );
+    const indexes = { live: { where: '"deleted_at" is null' } };
+    const tables = { [name]: { name, columns, indexes, foreignKeys: {} } };
+    writeFileSync(join(meta, "0000_snapshot.json"), JSON.stringify({ tables }));
+  };
+  schema(table);
+  const renamed = studio(dir, [
+    { op: "renameModel", args: { from: "Customer", to: "Client" } },
+    { op: "setTrash", args: { model: "Client", trash: false }, destructive: true },
+  ]);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    const { table: clients } = columnOf("Client", "id");
+    sql(dir, `ALTER TABLE "${table}" RENAME TO "${clients}"`);
+    schema(clients);
+  };
+  const answer = await renamed.apply();
+  expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+  expect(spec(dir)).toContain("Client:");
+  expect(spec(dir)).not.toContain("trash");
+});
+
+test("a step that changed nothing is none to undo when the next one fails", async () => {
+  const dir = project(["1"]);
+  const { apply } = studio(dir, [
+    { op: "changeField", args: { model: "Customer", field: "phone", type: "string" } },
+    REMOVE,
+  ]);
+  const before = head(dir);
+  meanwhile.generating = () => {
+    throw new Error("no room");
+  };
+  const failed = await apply();
+  expect(failed).toMatchObject({ ok: false, output: expect.stringContaining("no room") });
+  expect(JSON.stringify(failed)).not.toContain("undo");
+  expect(head(dir)).toBe(before);
 });
 
 test("what is taken goes to the migration, which compares it once more in its own step", async () => {
@@ -366,18 +433,27 @@ test("a role that goes from another person is asked about, though as many hold i
   expect(await apply()).toMatchObject({ ok: false, stale: true });
 });
 
-test("a role given to someone while the change is made stops it", async () => {
+test("a role given to someone while the change is made is told of, and puts no record back", async () => {
   const dir = project([], ["support", "sales"]);
+  sql(
+    dir,
+    "CREATE TABLE __drizzle_migrations (hash TEXT, created_at INTEGER); INSERT INTO __drizzle_migrations VALUES ('a', 1)",
+  );
   const { apply } = studio(dir, ONLY_SALES);
   meanwhile.generating = () => {
     meanwhile.generating = () => {};
+    // It has migrated the database, and the app is used meanwhile.
+    sql(dir, "INSERT INTO __drizzle_migrations VALUES ('b', 2)");
+    customer(dir, "1");
     person(dir, "support");
   };
-  const again = await apply();
-  expect(again).toMatchObject({ ok: false, stale: true });
-  expect(again.says).toContainEqual(expect.stringContaining("2 people have the role support"));
-  expect(readFileSync(join(dir, "smithable.auth.yml"), "utf8")).toContain("support");
-  expect(await apply()).toMatchObject({ ok: true });
+  expect(await apply()).toMatchObject({
+    ok: true,
+    recovered: expect.stringMatching(/2 people have the role support, which is gone.*undo/),
+  });
+  const db = new DatabaseSync(databasePath(dir));
+  expect(db.prepare(`SELECT phone FROM "${table}"`).all()).toEqual([{ phone: "1" }]);
+  db.close();
 });
 
 test("a value edited in a record that is in the trash is asked about before the trash goes", async () => {

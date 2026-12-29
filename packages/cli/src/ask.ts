@@ -498,7 +498,7 @@ export async function applyProposal(
     onApplied?: (revision: string) => void;
     /** Told of each step that is in, one too that is committed and then says something failed. */
     onStep?: () => void;
-    /** What each step was shown to take away; one that takes something else is not applied. */
+    /** What each step was shown to take away: when the first takes something else, none is applied. */
     takes?: ProposalShown["takes"];
   } = {},
 ): Promise<number> {
@@ -525,7 +525,9 @@ export async function applyProposal(
       from: "model",
       trailer,
       expectedRevision: revision,
-      proposed: { takes: takes?.[i] },
+      // Only the first is looked at on the records the whole was shown on: a later one finds what the
+      // steps before it left (change-verified.md §4.1).
+      ...(i === 0 ? { proposed: { takes: takes?.[0] } } : {}),
       // What was interrupted went back before this, on a yes of its own.
       cutOff: "",
       ...status,
@@ -534,7 +536,7 @@ export async function applyProposal(
         revision = after;
       },
     });
-    if (code === 0 || outcome.change !== before) {
+    if (outcome.change !== before) {
       done++;
       onStep?.();
     }
