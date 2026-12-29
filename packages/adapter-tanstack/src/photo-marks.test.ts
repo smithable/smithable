@@ -36,9 +36,19 @@ test("no fixed corner class overrides the theme's corners on a full photograph",
   const fixed = pictures.filter(
     (p) =>
       p.tag.includes('data-photo="full"') &&
-      /\brounded-(?!\[(?:inherit|var\(--picture))/.test(p.tag),
+      /\brounded-(?!\[(?:inherit|(?:min\()?var\(--picture))/.test(p.tag),
   );
   expect(fixed).toEqual([]);
+});
+
+test("a picture alone in the lightbox takes the theme's corners and frame, never rounder than a card", () => {
+  const [lightbox, ...more] = pictures.filter((p) => p.file === "PictureDialog.tsx");
+  expect(more).toEqual([]);
+  expect(lightbox?.tag).toContain('data-photo="full"');
+  // Round corners (9999px) would cut away the ends of the picture where it is shown whole.
+  expect(lightbox?.tag).toContain(
+    "rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))]",
+  );
 });
 
 test("Ask's colours are worked out again on a page with its own theme", () => {
