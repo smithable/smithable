@@ -19,7 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
-import { hash, hashFile, readRecord } from "./generate.js";
+import { hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
 import { startApp } from "./pending-first.js";
@@ -49,7 +49,12 @@ vi.mock(import("./generate.js"), async (original) => ({
     const journal = join(dir, "drizzle/meta/_journal.json");
     const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
     const n = `000${entries.length}`;
-    const more = { ...entries[0], idx: entries.length, when: 200, tag: `${n}_upgrade` };
+    const more = {
+      ...entries[0],
+      idx: entries.length,
+      when: 200 + entries.length,
+      tag: `${n}_upgrade`,
+    };
     flags.writes?.change([
       { path: join(dir, `drizzle/${n}_upgrade.sql`), data: writes },
       { path: journal, data: JSON.stringify({ ...rest, entries: [...entries, more] }) },
@@ -446,6 +451,34 @@ if (process.argv[2] === "test")
   expect(io.stdout).toContain("your development database has it now");
   expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
   tidy(dir);
+});
+
+test("the list of applied migrations keeps its order through the copies, whatever its rows' numbers", async () => {
+  const dir = app();
+  pending(dir, "CREATE INDEX `by_name` ON `dishes` (`name`);");
+  expect(startApp(dir)).toBe(true);
+  // Numbers with gaps, as after a row was taken out: a copy may number the rows anew.
+  sql(dir, "UPDATE __drizzle_migrations SET rowid = rowid * 4 + 3 WHERE rowid = 2");
+  sql(dir, "UPDATE __drizzle_migrations SET rowid = 5 WHERE rowid = 1");
+  const LIST = "SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid";
+  const listed = sql(dir, LIST);
+  expect(listed).toHaveLength(2);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "An index"]);
+  writes = ADDS;
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("your development database has it now");
+  // The journal's own order, each by its text, after the upgrade and after its undo.
+  const inOrder = () =>
+    expect(sql(dir, LIST)).toMatchObject(migrationHashes(dir).map((hash) => ({ hash })));
+  expect(sql(dir, LIST).slice(0, 2)).toEqual(listed);
+  inOrder();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(sql(dir, LIST).slice(0, 2)).toEqual(listed);
+  inOrder();
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(startApp(dir)).toBe(true);
 });
 
 test("a database that is a link to a file beside the trial's folder stays where it is", async () => {
