@@ -295,10 +295,7 @@ export async function checkStudioSpeech(
       // While Smith speaks, Escape in his panel only stops him; the next one closes the settings.
       if ((await settings.getAttribute("aria-expanded")) === "true") {
         assert.ok(
-          await page.evaluate(
-            (before) => window.speechFixture.cancelledSpeech > before,
-            cancelled,
-          ),
+          await page.evaluate((before) => window.speechFixture.cancelledSpeech > before, cancelled),
           `Escape neither closed the voice settings nor stopped Smith (${support}).`,
         );
         await speed.press("Escape");
