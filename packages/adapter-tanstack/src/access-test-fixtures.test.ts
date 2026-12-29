@@ -470,8 +470,8 @@ incoming:
   expect(named.member).toContain("changeOwn: true");
 });
 
-/** The generated tests of one action, from a whole spec and its roles. */
-function testsOf(spec: string, roles: string, action: string): string {
+/** The generated tests under one heading, from a whole spec and its roles. */
+function testsOf(spec: string, roles: string, heading: string): string {
   const { ir, diagnostics } = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1\napp: { name: Small }\n${spec}`,
@@ -486,7 +486,7 @@ function testsOf(spec: string, roles: string, action: string): string {
   );
   expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const source = accessTestSource(ir as SpecIR, checked.auth as AuthIR, [], emptyUx());
-  return source.split(`describe("the ${action} action", () => {\n`)[1]?.split("\n});")[0] ?? "";
+  return source.split(`describe("${heading}", () => {\n`)[1]?.split("\n});")[0] ?? "";
 }
 const ofRole = (tests: string, role: string) =>
   tests.split(`  test("${role}", async () => {`)[1]?.split("\n  });")[0] ?? "";
@@ -503,7 +503,7 @@ actions:
 test("a copy is refused to a role that may not read a record it takes along (T6060)", () => {
   const roles =
     "  clerk: { read: [Invoice], create: all, actions: all }\n  seller: { read: [Invoice, Customer], create: all, actions: all }\n";
-  const tests = testsOf(invoices, roles, "duplicate");
+  const tests = testsOf(invoices, roles, "the duplicate action");
   // Another person's invoice names a customer the clerk may not read; their own names their own.
   expect(ofRole(tests, "clerk")).toContain("toEqual({ others: false, own: true })");
   expect(ofRole(tests, "clerk")).toContain("othersBefore");
@@ -511,9 +511,33 @@ test("a copy is refused to a role that may not read a record it takes along (T60
   expect(ofRole(tests, "staff")).toContain("toEqual({ others: true, own: true })");
   // A reference the test's record leaves empty refuses nobody.
   const optional = invoices.replace("customer: Customer!", "customer: Customer");
-  expect(ofRole(testsOf(optional, roles, "duplicate"), "clerk")).toContain(
+  expect(ofRole(testsOf(optional, roles, "the duplicate action"), "clerk")).toContain(
     "toEqual({ others: true, own: true })",
   );
+});
+
+const entries = `models:
+  Topic: { fields: { name: string!, status: { type: hidden | shown, default: hidden } } }
+  Entry: { fields: { title: string!, topic: Topic! } }
+pages:
+  entries: { crud: Entry, actions: [again] }
+actions:
+  again: { on: Entry, copy: { title: Again } }
+`;
+
+test("a reference read only while it is shown to all is one that is, or is left out", () => {
+  const roles =
+    "  porter: { read: [Entry], create: all, write: [Entry], actions: all }\npublic: { read: [{ Topic: { where: { status: shown } } }] }\n";
+  // The copy of another person's entry takes a topic along that is shown.
+  const again = ofRole(testsOf(entries, roles, "the again action"), "porter");
+  expect(again).toMatch(
+    /const others = insertEntry\(.*insertTopic\(stranger\.id, .*"?status"?: "shown"/,
+  );
+  expect(again).toContain("toEqual({ others: true, own: true })");
+  // A change of it sends none: that topic need not be one of them.
+  const entry = ofRole(testsOf(entries, roles, "Entry"), "porter");
+  expect(entry).toContain('without(entryValues(stranger.id), "topicId")');
+  expect(entry).toContain("changeOthers: true");
 });
 
 const contacts = `models:
@@ -531,10 +555,10 @@ actions:
 `;
 
 test("a required value worked out from an optional field has that field filled (T6139)", () => {
-  const swap = testsOf(contacts, "", "swap");
+  const swap = testsOf(contacts, "", "the swap action");
   expect(swap).toContain("const forFormulas = () => {");
-  expect(swap).toContain("return { second: `contact${n}@example.com` };");
+  expect(swap).toMatch(/return { second: `contact\$\{n\}@example\.com` };/);
   expect(ofRole(swap, "staff")).toContain('{ ...forFormulas(), "state": "open" }');
   // An optional value may stay empty: nothing is filled for it.
-  expect(testsOf(contacts, "", "remark")).not.toContain("forFormulas");
+  expect(testsOf(contacts, "", "the remark action")).not.toContain("forFormulas");
 });
