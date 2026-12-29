@@ -178,7 +178,9 @@ of every record of the app and of who has which role, at one moment and before i
 and reads it again at Apply, just before the first step. When the two differ, the consequences are
 worked out anew and the confirmation is asked again, in the terminal too. A question asked again has
 a name of its own, and only an Apply that carries it answers it. When the records cannot be read,
-nothing is applied. A proposal that takes nothing away reads no records for this.
+nothing is applied. A proposal that takes nothing away reads no records for this. When one of several
+steps no longer fits the app, Apply begins none of them and names that step: each step is applied on
+its own, so the ones before it would stay.
 
 A proposal of one step says what the same change says in a form. One of several steps says what the
 whole of it does to the app as it is now: how many have a value in what goes or changes, who holds a

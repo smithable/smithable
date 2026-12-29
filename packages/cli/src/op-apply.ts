@@ -95,6 +95,7 @@ import {
   rolesGone,
   rolesTaken,
   samplesWithout,
+  stepsBack,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
@@ -578,7 +579,7 @@ export async function applyAndCheckpoint(
   const taken = result.files.auth === files.auth ? [] : rolesTaken(dir, auth, authAfter);
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
-  const elsewhere = requiredElsewhere(before, after, result.effects);
+  const elsewhere = requiredElsewhere(before, after, stepsBack(result.effects));
   // A plan's own questions name its choices.
   const choiceRecords: string[] = [];
   const joined = plan ? [] : choicesJoined(dir, before, result.effects, choiceRecords);

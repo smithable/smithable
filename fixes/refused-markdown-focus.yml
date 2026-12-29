@@ -1,0 +1,8 @@
+id: refused-markdown-focus
+title: With a keyboard or a screen reader, a save refused for a Markdown field that stood in Preview put the focus nowhere, every Restore in the trash was called only "Restore", and no row under Users was read with its person's name.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Markdown.tsx, src/kit/Trash.tsx, src/kit/Users.tsx]
+migration: none

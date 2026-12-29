@@ -15,6 +15,7 @@ import {
 } from "#/components/ui/table";
 import { cn } from "#/lib/utils";
 import { FieldInput } from "./FieldInput";
+import { focusField } from "./focus";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
 import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
@@ -268,7 +269,7 @@ function InlineRow({
       unsaved: () => now.current.unsaved,
       save: async () => {
         const mend = await now.current.commit();
-        if (mend !== undefined) document.getElementById(`${id}-${mend}`)?.focus();
+        if (mend !== undefined) focusField(`${id}-${mend}`);
         return mend === undefined;
       },
     };
@@ -292,7 +293,13 @@ function InlineRow({
           if (e.key !== "Enter" || e.defaultPrevented) return;
           if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
           e.preventDefault();
-          void commit(true);
+          const at = e.target;
+          void commit(true).then((mend) => {
+            if (mend === undefined) return;
+            // Only while the person has not moved on during the save.
+            const active = document.activeElement;
+            if (active === at || active === document.body) focusField(`${id}-${mend}`);
+          });
         }}
       >
         {fields.map((f) => (

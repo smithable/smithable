@@ -37,6 +37,7 @@ vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label" }));
 vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
+vi.mock("../templates/src/kit/Overflow.tsx", () => ({ RowName: "row-name" }));
 vi.mock("../templates/src/kit/SelectionBar.tsx", () => ({ SelectionBar: "nav" }));
 
 afterEach(() => {

@@ -732,6 +732,8 @@ export const w = {
   required: "Required",
   resend: "Resend",
   restore: "Restore",
+  /** A row's Restore as a screen reader says it; the button shows `restore`. */
+  restoreNamed: (title: string) => `Restore ${title}`,
   restoreData: "Restore data…",
   results: "Results",
   revoke: "Revoke",

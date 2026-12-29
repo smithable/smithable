@@ -18,6 +18,7 @@ import {
   requiredElsewhere,
   rolesGone,
   rolesTaken,
+  stepsBack,
 } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
@@ -35,6 +36,11 @@ export interface ProposalShown {
    * Records change with no commit, so a yes holds only for these (§4.1).
    */
   held?: string;
+  /**
+   * One of several steps no longer fits the app, and why. Each is applied on its own, so none may
+   * begin: the ones before it would stay.
+   */
+  unfit?: string;
   /** It could not be worked out: no yes counts. */
   failed?: true;
 }
@@ -68,7 +74,9 @@ export function proposalShown(
     const mended = first.ok && specOf({ ...first.files, plugins });
     return { base, verification, ...(mended ? read(mended) : {}) };
   }
-  if (!result.ok || !before || !after) return { base, verification };
+  if (!result.ok)
+    return { base, verification, ...(steps.length > 1 ? { unfit: result.message } : {}) };
+  if (!before || !after) return { base, verification };
   const { effects } = result;
   const names = namesIn(effects);
   const auth = (text: string | undefined, ir: SpecIR) =>
@@ -110,9 +118,13 @@ export function proposalShown(
       ...(trash ? [trash] : []),
     ]);
   }
-  say("records", "full", requiredElsewhere(before, after, effects));
+  say("records", "full", requiredElsewhere(before, after, stepsBack(effects)));
   return { base, verification, ...held };
 }
+
+/** What is said of a proposal with a step that no longer fits. */
+export const saysUnfit = (why: string): string =>
+  `The app changed, and this no longer fits it. ${why} Nothing was changed: describe the change again.`;
 
 /** Whether a yes to what was shown is none to what is there now. */
 export const heldOther = (shown: string | undefined, now: ProposalShown): boolean =>

@@ -156,7 +156,7 @@ How the status is computed deterministically, without AI:
 - The index (§7) links rule IDs to implementing code and covering tests, and stores a hash of the rule text at implementation time. That hash is what detects **Changed**.
 - Passing or failing is taken from the last test run.
 
-`smithable inspect` shows each rule with its status. Builder and Studio do not show it yet.
+`smithable inspect` shows each rule with its status, and so do Studio's Behavior settings, under the rule's text.
 
 ### 2.4 Growing the DSL
 

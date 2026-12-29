@@ -716,6 +716,7 @@ export const w = {
   required: "Obligatoriskt",
   resend: "Skicka igen",
   restore: "Återställ",
+  restoreNamed: (title: string) => `Återställ ${title}`,
   restoreData: "Återställ data…",
   results: "Resultat",
   revoke: "Återkalla",

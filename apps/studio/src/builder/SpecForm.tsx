@@ -312,6 +312,7 @@ export function SpecForm({
   omitEntry,
   createReference,
   samples = {},
+  ruleStatus,
 }: {
   files: Project["files"];
   run: Run;
@@ -332,6 +333,8 @@ export function SpecForm({
   createReference?: CreateReference;
   /** Each model's sample records file (samples/<Model>.yml), as text. */
   samples?: Record<string, string>;
+  /** Each rule's status as the server found it, and the words for it. */
+  ruleStatus?: RuleStatuses | undefined;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
   // The entries rebuilt in this commit have taken over how the old ones were left.
@@ -390,7 +393,11 @@ export function SpecForm({
                                 >
                                   <OmitEntry.Provider value={omitEntry ?? (() => false)}>
                                     <Below.Provider value={belowOf(run, files, ir, hosted)}>
-                                      <Value schema={schema} value={read(files[key])} path={[]} />
+                                      <Statuses.Provider
+                                        value={file === "smithable.yml" ? ruleStatus : undefined}
+                                      >
+                                        <Value schema={schema} value={read(files[key])} path={[]} />
+                                      </Statuses.Provider>
                                     </Below.Provider>
                                   </OmitEntry.Provider>
                                 </References.Provider>
@@ -408,6 +415,30 @@ export function SpecForm({
         );
       })}
     </div>
+  );
+}
+
+type RuleStatuses = { concepts: Project["concepts"]; words: Project["ruleStatusText"] };
+const Statuses = createContext<RuleStatuses | undefined>(undefined);
+
+/** Under a rule's text, how far it is kept, as `smithable inspect` says. Nothing for unsaved words. */
+function RuleStatusLine({ path, rule }: { path: Path; rule: unknown }) {
+  const statuses = useContext(Statuses);
+  const { id, rule: text } = (typeof rule === "string" ? { rule } : (rule ?? {})) as {
+    id?: string;
+    rule?: string;
+  };
+  const concept = statuses?.concepts.find(
+    (c) => JSON.stringify([...c.specPath, "rules"]) === JSON.stringify(path),
+  );
+  const found = concept?.rules.find(
+    (r) => r.text === text && (id ? r.id?.endsWith(`.${id}`) : !r.id),
+  );
+  if (!statuses || !found) return null;
+  return (
+    <p className={cx("text-xs", found.status === "tested" ? "text-muted" : "text-amber-700")}>
+      {statuses.words[found.status]}
+    </p>
   );
 }
 
@@ -775,6 +806,7 @@ function Value({
                 path={[...path, i]}
                 labelOverride={rules ? `Rule ${i + 1}` : `${short} ${i + 1}`}
               />
+              {rules && <RuleStatusLine path={path} rule={item} />}
               {(unique || rules) && (
                 <button
                   type="button"
