@@ -187,6 +187,19 @@ export async function checkStudioSelection(browser, base, shot) {
   const wide = await open();
   try {
     const { page, frame, hero, link, select, smith, form } = wide;
+    // A change that loads the preview again is waited for by its new frame: the old page stays up,
+    // and can answer a locator, until the daemon has seen the app render, well over 20 s on a busy
+    // machine (T6382). The same wait as for the reload after a click.
+    const loadedAnew = async (change) => {
+      await page
+        .locator('iframe[title="App preview"]')
+        .evaluate((node) => node.setAttribute("data-walk-before", ""));
+      await change();
+      await page
+        .locator('iframe[title="App preview"]:not([data-walk-before])')
+        .waitFor({ timeout: 60000 });
+      await frame.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
+    };
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
     if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
@@ -292,7 +305,7 @@ export async function checkStudioSelection(browser, base, shot) {
       }
     };
     // Cancel closes the form once its changes are undone. One that could not be undone leaves it
-    // open with the reason at its end, below what shows: the reason goes into the failure.
+    // open with the reason above its buttons: the reason goes into the failure.
     const cancelForm = async () => {
       await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
       await sectionForm.waitFor({ state: "hidden" }).catch(async (error) => {
@@ -463,8 +476,10 @@ export async function checkStudioSelection(browser, base, shot) {
     const apply = form.getByRole("button", { name: "Apply", exact: true });
     const applyOperation = async (name) => {
       const { answer: operation } = await answerTo(page, `${base}/api/op`, name);
-      await apply.click();
-      assert.equal((await (await operation).json()).ok, true);
+      await loadedAnew(async () => {
+        await apply.click();
+        assert.equal((await (await operation).json()).ok, true);
+      });
       await form.waitFor({ state: "hidden" });
     };
     await text.click();
@@ -559,9 +574,11 @@ export async function checkStudioSelection(browser, base, shot) {
       (await sectionForm.locator("[data-sketch]").count()) >= 3,
       "a section's choices are drawn",
     );
-    await choose("Text over picture");
+    await loadedAnew(() => choose("Text over picture"));
     await frame.locator('[data-hero][data-layout="centered"]').waitFor();
-    await cancelForm();
+    await loadedAnew(cancelForm);
+    // Back as it was, not only rid of what was tried.
+    await frame.locator('[data-hero][data-layout="plain"]').waitFor();
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
@@ -878,6 +895,21 @@ export async function checkStudioSelection(browser, base, shot) {
     await page.waitForTimeout(500);
     const places = await stood.evaluate((seen) => [...seen]);
     assert.equal(places.length, 1, `the form moved across the screen: ${places.join(" ")}`);
+    // A Cancel that is refused says so where it shows, not below the form's scrolled part (T3988).
+    const undoRefused = { ok: false, output: "The undo was refused here." };
+    await page.route("**/api/undo", (route) => route.fulfill({ json: undoRefused }), { times: 1 });
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    const cancelSaid = sectionForm.getByRole("alert").filter({ hasText: undoRefused.output });
+    await cancelSaid.waitFor();
+    assert.ok(
+      await cancelSaid.evaluate((said) => {
+        const { left, top, bottom } = said.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) =>
+          said.contains(document.elementFromPoint(left + 20, y)),
+        );
+      }),
+      "the refused Cancel's message is out of view",
+    );
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is

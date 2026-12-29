@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
+
+const scratch = (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-not-found-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
 
 // A stand-in for Playwright's page: a main frame and one preview frame showing `text`.
 const pageShowing = (text, url) => {
@@ -34,7 +40,7 @@ test("a preview answering Not found leaves the log, the answer, the route tree a
   await new Promise((done) => server.listen(0, done));
   t.after(() => server.close());
   const studio = `http://localhost:${server.address().port}`;
-  const into = mkdtempSync(join(tmpdir(), "not-found-"));
+  const into = scratch(t);
   const appDir = join(into, "app");
   mkdirSync(join(appDir, "src"), { recursive: true });
   writeFileSync(join(appDir, "src/routeTree.gen.ts"), "// the tree\n");
@@ -57,8 +63,8 @@ test("a preview answering Not found leaves the log, the answer, the route tree a
   assert.match(readFileSync(join(into, "not-found-load.txt"), "utf8"), /^at .*\nload [\d.]+ /);
 });
 
-test("a preview showing its page leaves nothing", async () => {
-  const into = mkdtempSync(join(tmpdir(), "not-found-"));
+test("a preview showing its page leaves nothing", async (t) => {
+  const into = scratch(t);
   const saved = await saveNotFoundTrace({
     page: pageShowing("Customers", "/preview/customers"),
     studio: "http://localhost:9",
@@ -78,7 +84,7 @@ test("a server that never answers costs the deadline, and its parts say so", {
     server.closeAllConnections();
     server.close();
   });
-  const into = mkdtempSync(join(tmpdir(), "not-found-"));
+  const into = scratch(t);
   const saved = await saveNotFoundTrace({
     page: pageShowing("Not Found", "/preview/x"),
     studio: `http://localhost:${server.address().port}`,
@@ -107,7 +113,7 @@ test("an answer whose body stalls after its headers still ends at the deadline",
     server.closeAllConnections();
     server.close();
   });
-  const into = mkdtempSync(join(tmpdir(), "not-found-"));
+  const into = scratch(t);
   await saveNotFoundTrace({
     page: pageShowing("Not Found", "/preview/x"),
     studio: `http://localhost:${server.address().port}`,

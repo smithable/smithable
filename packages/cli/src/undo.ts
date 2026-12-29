@@ -15,13 +15,14 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
+  replayedMigrations,
   restoreDatabase,
   type SnapshotRows,
   signInsGone,
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
-import { applyPending, runTools } from "./generate.js";
+import { applyPending, type MigrationPlan, runTools } from "./generate.js";
 import {
   discardChanges,
   git,
@@ -43,7 +44,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
-import { agentAnswer, agentQuestion } from "./op-flags.js";
+import { agentAnswer, agentQuestion, type OpFlags } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -54,6 +55,7 @@ import {
   runtimeDependencyBackup,
   stillCutOff,
 } from "./op-recovery.js";
+import { pendingStops } from "./pending-first.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -61,10 +63,12 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
 import { scratchPrefix } from "./stale-work.js";
+import { projectMigrations } from "./taken-back.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
   carriesMigration,
+  deletesPublished,
   goesBetween,
   heldBeyond,
   type StudioUndoLoss,
@@ -339,10 +343,6 @@ async function undoChangeLocked(
     io.err("Undo the later app changes first, then undo the runtime update.\n");
     return 1;
   }
-  if (flags.confirmation !== undefined && !flags.mcp) {
-    io.err("The change to undo is no longer the newest. Review it again.\n");
-    return 1;
-  }
   // The files as they would be with the change taken out: each spec file three-way merged, what
   // the change left as the base, what it started from as the other side, the file now as ours.
   // Only the spec files: the change's generated files and migration stay, the pipeline makes new
@@ -381,10 +381,11 @@ async function undoChangeLocked(
     return 1;
   }
   for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
-  if (forward && target.lost)
-    io.out(
-      "The values deleted when this version was applied do not come back: the copy of the database from before it is gone.\n",
-    );
+  const dropped =
+    forward && target.lost
+      ? "The values deleted when this version was applied do not come back: the copy of the database from before it is gone."
+      : "";
+  if (dropped) io.out(`${dropped}\n`);
   if (files["smithable.yml"] === null) {
     io.err(`Cannot undo "${target.subject}": it made the app itself.\n`);
     return 1;
@@ -400,41 +401,109 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost, stay, asks } = recordsAfter(
+  const { effects, lost, stay, asks, keeps, records } = recordsAfter(
     dir,
     target.sha,
     spec,
     { ...now, ...files }[SPEC_FILES.auth],
   );
-  const stays = existsSync(databasePath(dir)) ? saysStay(stay) : undefined;
-  if (flags.check) {
+  const stays = [existsSync(databasePath(dir)) ? saysStay(stay) : "", ...keeps]
+    .filter(Boolean)
+    .join(" ");
+  const take = (io: Io, answer: Partial<OpFlags>) =>
+    runFilesChange(
+      dir,
+      io,
+      {
+        files,
+        effects,
+        lost,
+        asks,
+        records,
+        subject: `Revert "smithable: ${target.subject}"`,
+        body: `This reverts commit ${target.sha}.`,
+        description: `Undid: ${target.subject}`,
+        recorded: { op: "undo", args: { change: target.sha } },
+      },
+      {
+        yes: flags.yes === true,
+        files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
+        ...answer,
+      },
+      run,
+    );
+  // Studio's yes holds for exactly what was shown: the plan, and the records that lose something.
+  let offered = false;
+  let asked = { says: "", asks: false };
+  const shownFirst = (outcome: Outcome | undefined, only?: true): Partial<OpFlags> => ({
+    yes: flags.confirmation !== undefined,
+    ...(outcome ? { outcome } : {}),
+    confirmation: {
+      project: "studio",
+      mediaChoice: false,
+      ...(flags.confirmation === undefined ? {} : { digest: flags.confirmation }),
+      ...(only ? { only } : {}),
+      offer: (confirmation, _, { asks }) => {
+        offered = true;
+        const warning =
+          [dropped, stays, asks && `${asks.charAt(0).toUpperCase()}${asks.slice(1)}`]
+            .filter(Boolean)
+            .join(" ") || (only ? "" : "It takes nothing away now.");
+        flags.onPreview?.({
+          change: target.sha,
+          subject: target.subject,
+          tables: [],
+          unknown: [],
+          reshaped: [],
+          added: 0,
+          changed: 0,
+          confirmation,
+          warning,
+        });
+        asked = { says: warning, asks: asks !== "" };
+      },
+    },
+  });
+  if (flags.check && flags.requirePreview) {
+    // The question itself, by the change that would be made: what refuses it refuses here too.
+    const said: string[] = [];
+    const quiet: Io = { out: () => {}, err: (text) => void said.push(text) };
+    const status = await take(quiet, shownFirst(undefined, true));
+    if (!offered) {
+      io.err(said.join(""));
+      return status || 1;
+    }
     io.out(
-      `Safe to undo "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
+      `${asked.asks ? "Can undo" : "Safe to undo"} "${target.subject}".${asked.says ? ` ${asked.says}` : ""}\n`,
+    );
+    if (asked.says && flags.outcome) flags.outcome.summary = asked.says;
+    return 0;
+  }
+  if (flags.check) {
+    const says = [
+      stays,
+      lost.length
+        ? `It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.`
+        : "",
+      asks.length ? `It asks first: ${asks.map((a) => a.says).join(" Also ")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    io.out(
+      `${lost.length || asks.length ? "Can undo" : "Safe to undo"} "${target.subject}".${says ? ` ${says}` : ""}\n`,
     );
     return 0;
   }
   if (stays) io.out(`${stays}\n`);
-  return runFilesChange(
-    dir,
-    io,
-    {
-      files,
-      effects,
-      lost,
-      asks,
-      subject: `Revert "smithable: ${target.subject}"`,
-      body: `This reverts commit ${target.sha}.`,
-      description: `Undid: ${target.subject}`,
-      recorded: { op: "undo", args: { change: target.sha } },
-    },
-    {
-      yes: flags.yes === true,
-      ...(flags.mcp ? agentAnswer(flags.yes, flags.confirmation) : {}),
-      files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
-      ...(flags.outcome ? { outcome: flags.outcome } : {}),
-    },
-    run,
-  );
+  if (flags.requirePreview && !flags.mcp) {
+    const status = await take(io, shownFirst(flags.outcome));
+    if (offered && flags.outcome) flags.outcome.summary = asked.says;
+    return status;
+  }
+  return take(io, {
+    ...(flags.mcp ? agentAnswer(flags.yes, flags.confirmation) : {}),
+    ...(flags.outcome ? { outcome: flags.outcome } : {}),
+  });
 }
 
 /**
@@ -534,8 +603,8 @@ function recordsAfter(
   sha: string,
   text: string | null | undefined,
   auth: string | null | undefined,
-): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
-  const none = { effects: [], lost: [], stay: [], asks: [] };
+): ReturnType<typeof takenBack> & Omit<ReturnType<typeof heldBeyond>, "effects"> {
+  const none = { effects: [], lost: [], stay: [], asks: [], keeps: [], records: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const today = managedOnDisk(dir);
@@ -547,8 +616,9 @@ function recordsAfter(
   const then = specOf({ spec: text, auth, plugins });
   if (!now || !then) return none;
   const taken = takenBack(dir, sha, now, then);
-  const held = heldBeyond(dir, now, then, taken.effects);
-  return { ...taken, effects: [...taken.effects, ...held.effects], asks: held.asks };
+  // Another migration may stand between, so a published app may run this one whichever it has.
+  const held = heldBeyond(dir, now, then, taken.effects, carriesMigration(dir, sha));
+  return { ...taken, ...held, effects: [...taken.effects, ...held.effects] };
 }
 
 /**
@@ -671,6 +741,8 @@ async function undoLocked(
   let gap: StudioUndoLoss | undefined;
   // What does not come back, in words, where another migration stands after the change.
   let gone: string | undefined;
+  // What the next publish deletes in the published app, which this project's copy cannot show.
+  let deletes: string | undefined;
   try {
     const rows = target.snapshot
       ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
@@ -686,7 +758,10 @@ async function undoLocked(
             flags.studio ? (words) => (gap = words) : undefined,
           )
         : undefined;
-    if (rows && (rows.tables.length || rows.unknown.length || gone)) {
+    deletes = target.runtime ? undefined : deletesPublished(dir, target.sha);
+    const counted = rows && (rows.tables.length || rows.unknown.length || gone) ? rows : undefined;
+    if (counted || deletes) {
+      const rows: SnapshotRows = counted ?? { tables: [], unknown: [], reshaped: [] };
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
@@ -696,7 +771,15 @@ async function undoLocked(
           .map((t) => `${label(t.table)}: ${t[key]}`)
           .join(", ");
       const confirmation = createHash("sha256")
-        .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
+        .update(
+          JSON.stringify([
+            target.sha,
+            target.snapshot,
+            rows,
+            ...(gone ? [gone] : []),
+            ...(deletes ? [deletes] : []),
+          ]),
+        )
         .digest("hex")
         .slice(0, 12);
       const warningFor = (label: (name: string) => string, loss = "") =>
@@ -714,6 +797,7 @@ async function undoLocked(
             ? `Could not count added records in ${rows.unknown.map(label).join(", ")}.`
             : "",
           loss,
+          deletes,
         ]
           .filter(Boolean)
           .join(" ");
@@ -746,7 +830,7 @@ async function undoLocked(
   }
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
+      `${deletes ? "Can undo" : "Safe to undo"} "${target.subject}": it is the newest change.${preview ? ` ${preview.warning}` : ""}\n`,
     );
     return 0;
   }
@@ -780,6 +864,13 @@ async function undoLocked(
     );
     return 1;
   }
+  const stops = pendingStops(dir);
+  if (stops) {
+    if (flags.outcome) flags.outcome.summary = stops;
+    io.err(`${stops}\n`);
+    return 1;
+  }
+  const had = projectMigrations(dir).length;
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
@@ -793,6 +884,7 @@ async function undoLocked(
       target,
       touched.filter(Boolean),
       forward,
+      had,
       flags.studio,
     );
     if (!reverted) return 1;
@@ -859,6 +951,7 @@ async function revertNewest(
   target: Change,
   touched: string[],
   forward: boolean,
+  before: number,
   studio?: StudioUndoWords,
 ): Promise<{ signInsGone: number } | undefined> {
   const id = randomUUID();
@@ -902,6 +995,13 @@ async function revertNewest(
     return undefined;
   }
   try {
+    const replay =
+      forward && copy && database && snapshot ? replayedMigrations(dir, copy, id) : undefined;
+    if (forward && copy && database && !replay)
+      return fail(
+        "The undo could not verify the migrations it would replay from the saved copy.",
+        true,
+      );
     // The migrations stay as they are now. The revert clashes there with any written since (an
     // undo of a later change writes one), which is no clash of the changes themselves.
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
@@ -922,13 +1022,21 @@ async function revertNewest(
     if (copy) restoreDatabase(dir, copy, today, warn);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
-      const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
+      const plan: MigrationPlan = {
+        ...undoMigration(dir, target.sha, name, database),
+        before,
+        replay,
+        trial: true,
+      };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
       if (
         copy &&
         database &&
-        !(restoreDatabase(dir, copy, today, warn) && (await applyPending(dir, io)))
+        !(
+          restoreDatabase(dir, copy, today, warn) &&
+          (await applyPending(dir, io, undefined, { ...plan, trial: false }))
+        )
       )
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);

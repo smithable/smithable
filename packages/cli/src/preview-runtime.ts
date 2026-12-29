@@ -39,9 +39,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
     // Being edited: an outline only, so the text keeps its own colors (a hero's white title on a pale box could not be read).
     "[data-sm-text][contenteditable=true]{outline:2px solid #e8590c!important;outline-offset:2px}" +
     // What the last change touched, outlined briefly and fading (motion.md 9a); still, without motion.
-    "@keyframes sm-flash{from{outline-color:#e8590c}to{outline-color:transparent}}" +
-    "[data-sm-flash]{outline:3px solid #e8590c!important;outline-offset:3px;animation:sm-flash 1.6s ease-out forwards}" +
-    "@media (prefers-reduced-motion:reduce){[data-sm-flash]{animation:none}}";
+    "@keyframes sm-flash-a{from{outline-color:#e8590c}to{outline-color:transparent}}" +
+    "@keyframes sm-flash-b{from{outline-color:#e8590c}to{outline-color:transparent}}";
+  const baseStyle = style.textContent;
   document.head.append(style);
   // Studio's origin, learned from its first message; until then only "ready" and "errored"
   // (which carry nothing of the app) go out, to any origin.
@@ -273,11 +273,22 @@ if (typeof window !== "undefined" && window.parent !== window) {
 
   // What a change touched: its field, table or form, or text, flashed once. What the page does
   // not show yet (a renamed field, until the update reaches the page) flashes when it appears.
-  const flashing = new WeakMap();
-  const flash = (element) => {
-    clearTimeout(flashing.get(element));
-    element.setAttribute("data-sm-flash", "");
-    flashing.set(element, setTimeout(() => element.removeAttribute("data-sm-flash"), 1600));
+  // React may hydrate nested boundaries after the body's hydration marker. Style the matching
+  // elements without changing their server-rendered attributes, even in the ten-second fallback.
+  const flashing = new Map();
+  let flashVersion = 0;
+  const paintFlashes = () => {
+    style.textContent = baseStyle + [...flashing].map(([selector, entry]) =>
+      selector + "{outline:3px solid #e8590c!important;outline-offset:3px;animation:sm-flash-" + entry.name + " 1.6s ease-out forwards}" +
+      "@media (prefers-reduced-motion:reduce){" + selector + "{animation:none}}"
+    ).join("");
+  };
+  const flash = (selector) => {
+    clearTimeout(flashing.get(selector)?.timer);
+    const name = ++flashVersion % 2 ? "a" : "b";
+    const timer = setTimeout(() => { flashing.delete(selector); paintFlashes(); }, 1600);
+    flashing.set(selector, { name, timer });
+    paintFlashes();
   };
   let watching = null;
   let pending = null;
@@ -298,7 +309,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
       const now = document.querySelectorAll(selector);
       if ((document.body.dataset.hydrated !== "true" || !now.length) && Date.now() < late)
         return void (pending = setTimeout(done, 100));
-      now.forEach(flash);
+      if (now.length) flash(selector);
       // What the change touched is brought into view: a new field below the fold was flashed
       // where nobody saw it while the guide said "here it is" (T1668). Nothing moves when it shows,
       // and only the page scrolls: scrollIntoView would move Studio around the preview too.

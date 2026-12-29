@@ -26,6 +26,7 @@ import {
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { AppLink } from "./AppLink";
+import { announce } from "./announce";
 import { csvName, csvOf, download } from "./csv";
 import { pictureSet, versioned } from "./file-address";
 import { focusAfter } from "./focus";
@@ -128,8 +129,10 @@ export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row
   const requested = useRef<number | undefined>(undefined);
   useEffect(() => {
     // Without scrolling: a new page opens at its top, and the pager is at the list's foot.
-    if (requested.current === page)
+    if (requested.current === page) {
       focusAfter(() => pager.current?.querySelector("button:enabled"), { preventScroll: true });
+      announce(pager.current?.querySelector("span")?.textContent ?? "");
+    }
     requested.current = undefined;
   }, [page]);
   const go = (next: number) => {

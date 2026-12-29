@@ -1331,7 +1331,12 @@ test("a change is flashed once the page is hydrated, never on the server's HTML 
   shown.send({ type: "smithable:highlight", concepts: ["field:Order.notes"], key: 8 });
   shown.body.dataset.hydrated = "true";
   shown.later();
-  expect(field.flash).toBe(true);
+  expect(field.flash).toBe(false); // The server-rendered field's attributes are never changed.
+  expect(
+    shown.head.some((style) =>
+      style.textContent.includes('[data-sm-concept="field:Order.notes"]{outline:3px'),
+    ),
+  ).toBe(true);
   expect(shown.posted.filter((m) => m.type === "flashed").map((m) => m.key)).toEqual([8]);
   // The flashed field is brought into view, by the page's own scroll only (T1668): to its bottom.
   expect(shown.scrolledBy).toEqual([240]);

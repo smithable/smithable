@@ -57,6 +57,7 @@ import { preview } from "./preview.js";
 import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
+import { releaseDeletes } from "./release-review.js";
 import { report } from "./report.js";
 import { restore as applyVersion } from "./restore.js";
 import { capabilityFault, holdSecrets, holdSecretsFromJson, projectUser } from "./secrets.js";
@@ -321,6 +322,8 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
     });
   }
   if (command === "affected") return affectedCommand(dir, io, args[0], values.json === true);
+  if (command === "release-deletes")
+    return releaseDeletes(dir, io, values.from, values.json === true);
   if (command === "fixes") return fixesCommand(io, values.json === true);
   if (command === "undo") {
     if (args[0] && values.change) {

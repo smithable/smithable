@@ -96,9 +96,10 @@ pages:
   that calls the browser's own print. No new dependency in generated apps.
 - It is read as that person: the record by its read rule, and the client, the lines and the
   settings record by theirs. A block the person may not read is refused, not left out silently.
-- Whose `from`: where records are private, the settings record of the document record's owner
-  (a record with no owner, such as a seeded sample, takes the reading or sending person's own,
-  never another member's); where shared, the app's.
+- Where records are private, `from` uses the settings record of the document record's owner. If
+  that owner has none, it uses the record the current reader's settings page shows. A record with
+  no owner, such as a seeded sample, uses the reading or sending person's own settings. Where
+  settings are shared, the document uses the app's settings.
 - The record page gets a "Print" button, and a list "Sent" of the copies sent (section 5).
 
 ### 4.3 The five questions (ARCHITECTURE §2.4)

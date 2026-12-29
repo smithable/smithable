@@ -98,10 +98,14 @@ test("undoing an earlier change that brought a role asks when people have it by 
 
 test("people that cannot be read are never taken for nobody", async () => {
   const dir = project(TWO, []);
-  writeFileSync(databasePath(dir), "this is no database, whatever its name says");
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec('ALTER TABLE "user" RENAME COLUMN role TO unknown_role');
+  db.close();
+  const at = head(dir);
   const asked = await op(dir, "setRoles", only("sales"));
   expect(asked.code).toBe(1);
   expect(asked.said).toContain(
     "this takes away the role support, and who has it could not be read just now.",
   );
+  expect(head(dir)).toBe(at);
 });

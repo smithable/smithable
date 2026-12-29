@@ -285,6 +285,7 @@ pages:
   );
   // The form asks the other plain fields with the landing's form, the link hidden.
   expect(page).toContain("schema={keptSchema.omit({ projectId: true })}");
+  expect(page).toContain("\n            ownDetails\n");
   expect(page).toContain("options={{ projectId: null }}");
   // get leaves out what is in the trash, for every reader.
   const trashed = validateSpec({

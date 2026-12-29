@@ -32,6 +32,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
@@ -943,7 +944,8 @@ async function personTimeFlow(dir, base) {
     const when = page.locator('[data-kit="activity-log"], [data-part="last-change"]').first();
     await when.waitFor({ timeout: 10000 * P });
     const before = await when.innerText();
-    const name = page.locator('[data-kit="app-shell"] button[title]').first();
+    // The name under the menu is the button above the email.
+    const name = page.locator('[data-kit="app-shell"] button:has(+ p)').first();
     const choose = async (fill) => {
       await name.click();
       const dialog = page.getByRole("dialog", { name: "Your name" });
@@ -1068,10 +1070,19 @@ async function bookingFlow(dir, base) {
     await open(page, `${base}/schedule`);
     const { nth, schedule } = await openClass(page, panel);
     const session = (p) => p.locator("section ol button").nth(nth);
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
-    await panel.getByText(/^No mats left$/).waitFor();
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^No mats left$/)
+      .waitFor();
     await open(page, `${base}/my-bookings`);
     await page
       .locator("main tbody tr")
@@ -1134,19 +1145,31 @@ async function bookingFlow(dir, base) {
     await session(page).click();
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     // Bookings have a trash here: the cancelled one holds no place, and the same session can be
     // booked again (a unique value holds among live records only).
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Cancel booking" }).click();
     await panel.getByRole("button", { name: "Yes, cancel it" }).click();
-    await panel.getByText(/^1 of 1 place left$/).waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText(/^1 of 1 place left$/)
+      .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).waitFor();
     // Booking and cancelling close when the class starts (closes, cancelUntil: its start): the
     // block says until when; once it has started the member can no longer cancel here.
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     await panel.getByText(/^Cancel until /).waitFor({ timeout: 10000 * P });
     const [booked] = query(
       dir,
@@ -1206,7 +1229,10 @@ async function bookingFlow(dir, base) {
     );
     const again = visit.getByRole("dialog");
     await again.getByRole("button", { name: "Book a mat" }).click();
-    await again.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await again
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     // Close takes the class out of the address; one opened on the schedule is closed by Back.
     await again.getByRole("button", { name: "Close" }).click();
     await visit.waitForURL((url) => !url.searchParams.has("open"), { timeout: 10000 * P });
@@ -1456,7 +1482,10 @@ async function outgoingFlow(dir, base) {
     let count = mails().length;
     await openClass(page, panel);
     await panel.getByRole("button", { name: "Book a mat" }).click();
-    await panel.getByText("You're booked").waitFor({ timeout: 10000 * P });
+    await panel
+      .locator("[data-kit=reserve]")
+      .getByText("You're booked")
+      .waitFor({ timeout: 10000 * P });
     const made = await next(count, "the booking");
     for (const part of [
       /^To: dev-member@/m,
@@ -2569,11 +2598,11 @@ async function importFlow(dir, base) {
   ].join("\n");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const dialog = page.getByRole("dialog", { name: /Import orders/ });
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/orders`);
     await page.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: /Import orders/ });
     await dialog.getByLabel("A CSV file").setInputFiles({
       name: "orders.csv",
       mimeType: "text/csv",
@@ -2593,7 +2622,9 @@ async function importFlow(dir, base) {
       })
       .waitFor();
     await amount.selectOption({ label: "Total" });
-    await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
+    await dialog
+      .getByText("2 rows can be read. Each is checked again when it is added.", { exact: true })
+      .waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
     await dialog
       .getByText(
@@ -2625,8 +2656,12 @@ async function importFlow(dir, base) {
       "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker, a calculated column left out); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
+    const shown = await dialog
+      .innerText({ timeout: 1000 })
+      .then((text) => text.trim().replaceAll("\n", " ").slice(0, 1200))
+      .catch(() => "");
     console.log(
-      `  ✗ crm import: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+      `  ✗ crm import: ${error.message.replaceAll("\n", "\n    ")}${shown ? `\n    Dialog: ${shown}` : ""}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("crm import");
   } finally {
@@ -5223,22 +5258,40 @@ async function earlyInputFlow(dir, port) {
 /** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
 async function codeWithoutMailFlow(dir, port) {
   const codes = () => query(dir, "select count(*) as n from verification")[0].n;
+  const ask = async (email) => {
+    const sent = await fetch(`http://localhost:${port}/api/auth/email-otp/send-verification-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
+      body: JSON.stringify({ email, type: "sign-in" }),
+    });
+    return { status: sent.status, body: await sent.json() };
+  };
+  // What a request is answered where mail can leave: the mail server is a closed port on this
+  // machine, so nothing reaches anyone.
+  const first = codes();
+  const stopWithMail = await serve(dir, port, "production", {
+    MAIL_MODE: "all",
+    SMTP_URL: "smtp://127.0.0.1:1",
+  });
+  let normal;
+  try {
+    normal = await ask("person0@acme.example");
+  } finally {
+    stopWithMail();
+  }
+  if (normal.status !== 200 || codes() <= first)
+    throw new Error(`with mail settings no code was made (${normal.status})`);
   const before = codes();
   // Held mail: no SMTP setting from the surroundings can make it reach anyone.
   const stop = await serve(dir, port, "production", { MAIL_MODE: "outbox" });
   try {
     // A fresh production server counts requests even with mail disabled.
     for (let i = 1; i <= 21; i++) {
-      const sent = await fetch(
-        `http://localhost:${port}/api/auth/email-otp/send-verification-otp`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Origin: `http://localhost:${port}` },
-          body: JSON.stringify({ email: `person${i}@acme.example`, type: "sign-in" }),
-        },
-      );
-      if (i === 21 ? sent.status !== 429 : !sent.ok)
-        throw new Error(`code request ${i} gave ${sent.status}`);
+      const sent = await ask(`person${i}@acme.example`);
+      if (i === 21 ? sent.status !== 429 : !isDeepStrictEqual(sent, normal))
+        throw new Error(
+          `code request ${i} gave ${sent.status} ${JSON.stringify(sent.body)}; with mail settings ${normal.status} ${JSON.stringify(normal.body)}`,
+        );
     }
     if (codes() !== before) throw new Error("a code was stored that no mail could carry");
   } finally {
@@ -6355,10 +6408,20 @@ async function kioskScheduleFlow(dir, base) {
         ('Private draft', ${Date.parse("2026-11-23T09:00Z")}, ${Date.parse("2026-11-23T13:00Z")}, NULL, NULL, 'draft', unixepoch() * 1000, unixepoch() * 1000),
         ('Cancelled fixture', ${Date.parse("2026-11-24T09:00Z")}, ${Date.parse("2026-11-24T13:00Z")}, NULL, NULL, 'cancelled', unixepoch() * 1000, unixepoch() * 1000)`,
     );
-    const venues = page
-      .getByRole("region", { name: "Upcoming stops" })
-      .getByRole("heading", { level: 3 });
-    await showAt("2026-11-21T12:55:00.000Z");
+    const upcoming = page.getByRole("region", { name: "Upcoming stops", exact: true });
+    const venues = upcoming.getByRole("heading", { level: 3 });
+    const [stopResponse] = await Promise.all([
+      page.waitForResponse(
+        async (response) =>
+          new URL(response.url()).pathname.startsWith("/_serverFn/") &&
+          response.request().method() === "GET" &&
+          response.ok() &&
+          (await response.text().catch(() => "")).includes('"refreshAfter"'),
+        { timeout: 120000 * P },
+      ),
+      showAt("2026-11-21T12:55:00.000Z"),
+    ]);
+    const stopPath = new URL(stopResponse.url()).pathname;
     await heroPhoto();
     await checkHeroSizes(
       page.locator("[data-hero]").getByRole("heading", { name: "Find the truck", exact: true }),
@@ -6378,6 +6441,17 @@ async function kioskScheduleFlow(dir, base) {
       const image = document.querySelector('img[src^="/files/stop/"]');
       return image?.complete && image.naturalWidth > 0;
     });
+
+    // Fails until the message shows: in development React runs the first load twice.
+    const isStopList = (url) => url.pathname === stopPath;
+    await page.route(isStopList, (route) => route.abort());
+    await showAt("2026-11-21T12:55:00.000Z");
+    const retry = upcoming.getByRole("button", { name: "Try again", exact: true });
+    await upcoming.getByText("The stops could not be loaded.", { exact: true }).waitFor();
+    await page.unroute(isStopList);
+    await retry.click();
+    await upcoming.getByRole("heading", { name: "Saturday market", exact: true }).waitFor();
+    await retry.waitFor({ state: "detached" });
 
     await open(page, `${base}/stops`);
     await page.getByText("Sunday square", { exact: true }).first().waitFor();
@@ -6456,7 +6530,7 @@ async function kioskScheduleFlow(dir, base) {
     if (followUp?.status !== "contacted" || followUp.follow_up_on !== "2026-11-25")
       throw new Error("Mark contacted did not schedule the catering follow-up in three days");
     console.log(
-      "  ✓ kiosk schedule: the next stop replaces Saturday, and catering works after the last stop",
+      "  ✓ kiosk schedule: retry recovers a failed stop list, the next stop replaces Saturday, and catering works after the last stop",
     );
   } catch (error) {
     console.log(
@@ -11983,14 +12057,17 @@ const dirOption = (args, dir) => (["new", "clarify"].includes(args[0]) ? [] : ["
 
 /** Runs the CLI without blocking, so a stand-in model in this process can answer it. */
 function smithableAsync(dir, env, ...args) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const child = spawn("node", [cli, ...args, ...dirOption(args, dir)], {
       cwd: repo,
       env: { ...process.env, ...env },
     });
+    // A command that cannot start (EAGAIN, no node). Heard before the streams are read: with no
+    // file handles left there are none, and an unheard error would end the whole run.
+    child.on("error", reject);
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (out += d));
     child.on("close", (code) => resolve({ code, out }));
   });
 }
@@ -12344,7 +12421,13 @@ async function mcpFlow(dir) {
         if (!readFileSync(join(dir, "smithable.yml"), "utf8").includes("      linkedin: url\n"))
           throw new Error("not in the spec");
         run("pnpm", ["typecheck"], dir);
-        await call("smithable_undo", {});
+        // The field may be published: what goes there is said, and its plan is the yes to it.
+        const asked = await client.callTool({ name: "smithable_undo", arguments: {} });
+        const said = asked.content[0].text;
+        const plan = /plan: "([0-9a-f]{12})"/.exec(said)?.[1];
+        if (!asked.isError || !said.includes("deletes the linkedin values on customers") || !plan)
+          throw new Error(`the undo did not ask: ${said}`);
+        await call("smithable_undo", { confirm: true, plan });
         if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("linkedin"))
           throw new Error("undo kept the field");
       } finally {
@@ -12478,6 +12561,15 @@ async function operationsFlow(dir, port) {
       `insert into customers (${names.join(", ")}) values (${Object.values(row).map(value).join(", ")})`,
     );
     const [doubled, entered] = [list(), customers()];
+    // The database file as bytes; no write-ahead file is read, as in migration-clock.test.ts.
+    const sha = () =>
+      createHash("sha256")
+        .update(readFileSync(join(dir, "data/db/app.db")))
+        .digest("hex");
+    const sameFile = (before, when) => {
+      if (sha() !== before) throw new Error(`the database file's bytes changed ${when}`);
+    };
+    let before = sha();
     const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (
       refused.code === 0 ||
@@ -12485,14 +12577,17 @@ async function operationsFlow(dir, port) {
       !refused.out.includes("Undo of the newest change is a way out")
     )
       throw new Error(refused.out);
+    sameFile(before, "in the refusal");
     if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
       throw new Error("the refusal changed the database");
     // The same shape, of a migration this app does not have: refused, with no way out named.
     const last = doubled.at(-1).hash;
     write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
+    before = sha();
     const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
       throw new Error(unknown.out);
+    sameFile(before, "in the second refusal");
     write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);

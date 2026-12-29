@@ -8,6 +8,7 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
+import { announce } from "./announce";
 import { focusAfter } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
@@ -102,14 +103,20 @@ export function Reserve({
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setFailure(undefined);
+    let done = false;
     try {
       await action();
+      done = true;
     } catch (error) {
       setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken, changes: true }));
     } finally {
       setAsking(undefined);
-      setPlaces(await load({ data: id }).catch(() => null));
+      const after = await load({ data: id }).catch(() => null);
+      setPlaces(after);
       setBusy(false);
+      // A refusal is an alert of its own.
+      if (done && after)
+        announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max));
       if (!places.own.length) focusAfter(() => booked.current);
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
