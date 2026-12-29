@@ -16,7 +16,7 @@ import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
 import { childOptions } from "./secrets.js";
-import { endLeftovers, keepRecord } from "./server-record.js";
+import { endLeftovers, keepRecord, STARTED_BY } from "./server-record.js";
 
 /** A feed line as the terminal shows it. */
 export function feedText(line: FeedLine): string {
@@ -98,6 +98,7 @@ export async function preview(
       ...process.env,
       DEV_DOOR_SECRET: secret,
       BETTER_AUTH_URL: base,
+      ...STARTED_BY,
       // Its lines pass through here, in the colours they would have had on the terminal itself.
       ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
     }),

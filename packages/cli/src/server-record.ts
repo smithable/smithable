@@ -1,12 +1,21 @@
 // Who runs a project's dev server, kept in data/.smithable, so the next start ends the one a
 // closed terminal or a crash left behind, and a second Studio names the first. The file is the
 // project's, so nothing in it is believed: a process is the one written only while the system says
-// it started when the record says, and only such a one is stopped.
+// it started when the record says, and only such a one, carrying the record's mark, is stopped.
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { isDevServerCommand } from "./io.js";
+import { withStartClaim } from "./project-mutation.js";
 import { childOptions, projectUser, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
+
+/**
+ * In the environment of each dev server this process starts, and in its record: it shows that the
+ * record's owner started that very process. Not a secret.
+ */
+export const STARTED_BY = { SMITHABLE_STARTED_BY: randomUUID() };
 
 /**
  * Which record: Studio's, or a `smithable preview`'s. A project has one Studio, and may have a
@@ -25,6 +34,8 @@ export interface ServerRecord {
   folder: string;
   /** The Studio (or `smithable preview`) and its port. */
   owner: Identity & { port: number };
+  /** What the owner put in its server's environment (STARTED_BY). */
+  mark: string;
   /** Its dev server, the leader of a process group of its own. */
   server?: Identity;
 }
@@ -85,26 +96,20 @@ export function readRecord(dir: string, kind: Kind): ServerRecord | undefined {
   try {
     const record = JSON.parse(treeText(recordPath(dir, kind))) as ServerRecord;
     if (record.folder !== realpathSync(dir) || !isIdentity(record.owner)) return undefined;
-    if (!Number.isInteger(record.owner.port)) return undefined;
+    if (!Number.isInteger(record.owner.port) || typeof record.mark !== "string") return undefined;
     return { ...record, server: isIdentity(record.server) ? record.server : undefined };
   } catch {
     return undefined;
   }
 }
 
-/** Whether it was started as the app's dev server is (io.ts devServer): vite, held to one port. */
-function isDevServer(pid: number): boolean {
-  const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-  return args.includes("--strictPort") && args.some((arg) => /(^|\/)vite(\.js)?$/.test(arg));
-}
-
 /**
  * Whether the process is certainly the dev server started for this project: it still is the one
- * recorded, is a dev server, leads a group of its own, runs as the user the project's processes
+ * recorded, carries the record's mark, is a dev server, leads a group of its own, runs as the user the project's processes
  * run as and works in the project's folder. Where any of this cannot be read (no /proc, or
  * another user's working folder), it is not certain.
  */
-function ours(folder: string, server: Identity): boolean {
+function ours({ folder, mark }: ServerRecord, server: Identity): boolean {
   if (server.pid <= 1 || server.pid === process.pid) return false;
   try {
     const user = projectUser()?.uid ?? process.getuid?.();
@@ -113,7 +118,10 @@ function ours(folder: string, server: Identity): boolean {
       stat(server.pid).group === server.pid &&
       Number(uid) === user &&
       realpathSync(`/proc/${server.pid}/cwd`) === folder &&
-      isDevServer(server.pid) &&
+      isDevServerCommand(readFileSync(`/proc/${server.pid}/cmdline`, "utf8").split("\0")) &&
+      readFileSync(`/proc/${server.pid}/environ`, "utf8")
+        .split("\0")
+        .includes(`SMITHABLE_STARTED_BY=${mark}`) &&
       running(server)
     );
   } catch {
@@ -131,7 +139,7 @@ export async function endLeftovers(dir: string, say: (line: string) => void): Pr
     const record = readRecord(dir, kind);
     const server = record?.server;
     if (!record || !server || running(record.owner) || !running(server)) continue;
-    if (!ours(record.folder, server)) {
+    if (!ours(record, server)) {
       say(
         `The preview of an earlier ${kind === "studio" ? "Studio" : "`smithable preview`"} may still be running (process ${server.pid}).\n`,
       );
@@ -177,15 +185,15 @@ export function keepRecord(dir: string, kind: Kind, port: number, say: (line: st
   const me = identify(process.pid);
   const mine = (record: ServerRecord | undefined) =>
     record?.owner.pid === me?.pid && record?.owner.started === me?.started;
-  const found = readRecord(dir, kind);
-  const other = found && !mine(found) && running(found.owner) ? found.owner.port : undefined;
-  if (!me || other !== undefined) return { other, server: () => {}, end: () => {} };
+  const none = { server: () => {}, end: () => {} };
+  if (!me) return { other: undefined, ...none };
   // A record that cannot be written costs the next start its clean-up, never this run.
   const write = (server?: Identity) => {
     try {
       const record: ServerRecord = {
         folder: realpathSync(dir),
         owner: { ...me, port },
+        mark: STARTED_BY.SMITHABLE_STARTED_BY,
         ...(server ? { server } : {}),
       };
       writeTreeFile(recordPath(dir, kind), JSON.stringify(record));
@@ -193,7 +201,22 @@ export function keepRecord(dir: string, kind: Kind, port: number, say: (line: st
       say(`${(error as Error).message}\n`);
     }
   };
-  write();
+  /** The other's port, or undefined once this one is written. */
+  const claim = () => {
+    const found = readRecord(dir, kind);
+    if (found && !mine(found) && running(found.owner)) return found.owner.port;
+    write();
+    return undefined;
+  };
+  let other: number | undefined;
+  try {
+    other = withStartClaim(dir, claim);
+  } catch (error) {
+    // Without the lock only a start at the very same moment goes unnoticed.
+    say(`${(error as Error).message}\n`);
+    other = claim();
+  }
+  if (other !== undefined) return { other, ...none };
   return {
     other,
     /** The dev server just started: again at each start of it. */

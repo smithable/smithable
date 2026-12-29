@@ -19,6 +19,7 @@ import {
   keepRecord,
   readRecord,
   type ServerRecord,
+  STARTED_BY,
 } from "./server-record.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -73,11 +74,14 @@ afterEach(() => {
 /** The words a dev server is started with, as far as they tell one. */
 const AS_SERVER = ["vite", "--strictPort"];
 
+const MARKED: NodeJS.ProcessEnv = { ...process.env, ...STARTED_BY };
+
 /** A process of this test's own, started as a dev server and leading a group unless asked not to. */
-function sleeper({ cwd = dir, detached = true, words = AS_SERVER } = {}) {
+function sleeper({ cwd = dir, detached = true, words = AS_SERVER, env = MARKED } = {}) {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...words], {
     cwd,
     detached,
+    env,
     stdio: "ignore",
   });
   started.push(child);
@@ -90,7 +94,12 @@ function record(kind: string, fields: Partial<ServerRecord>) {
   mkdirSync(join(dir, "data/.smithable"), { recursive: true });
   writeFileSync(
     join(dir, `data/.smithable/${kind}.json`),
-    JSON.stringify({ folder: dir, owner: GONE, ...fields }),
+    JSON.stringify({
+      folder: dir,
+      owner: GONE,
+      mark: STARTED_BY.SMITHABLE_STARTED_BY,
+      ...fields,
+    }),
   );
 }
 
@@ -137,11 +146,13 @@ test("a process that is not certainly that server is left alone", async () => {
 });
 
 test("one that may be it, but is not certainly, is named and left", async () => {
-  // It works elsewhere, leads no group, or is no dev server.
+  // It works elsewhere, leads no group, is no dev server, or was not started by the record's owner.
   for (const server of [
     sleeper({ cwd: root }),
     sleeper({ detached: false }),
     sleeper({ words: [] }),
+    sleeper({ env: process.env }),
+    sleeper({ env: { ...process.env, SMITHABLE_STARTED_BY: "another run" } }),
   ]) {
     record("studio", { server });
     expect(await ended()).toBe(
@@ -194,7 +205,7 @@ test.skipIf(!existsSync("/proc/self/stat"))(
     const left = spawn(
       join(dir, "node_modules/.bin/vite"),
       ["dev", "--port", String(port), "--strictPort"],
-      { cwd: dir, detached: true, stdio: "ignore" },
+      { cwd: dir, detached: true, env: MARKED, stdio: "ignore" },
     );
     started.push(left);
     await vi.waitFor(() => expect(servers()).toHaveLength(1), { timeout: 10_000 });
@@ -318,6 +329,21 @@ test.runIf(existsSync("/proc/self/stat")).each([
     expect(alive(server)).toBe(false);
     next.child.kill("SIGTERM");
     expect(await next.exited, next.output()).toBe(0);
+  },
+  90_000,
+);
+
+test.runIf(posix)(
+  "of two Studios started at once, one has the project and the other names it",
+  async () => {
+    const both = [studio(port), studio(port + 2)];
+    const lost = await Promise.race(both.map((one, at) => one.exited.then(() => at)));
+    const [loser, winner] = [both[lost], both[1 - lost]];
+    expect(await loser?.exited, loser?.output()).toBe(1);
+    expect(loser?.output()).toContain("Studio is already open on this project");
+    await vi.waitFor(() => expect(servers().filter(alive)).toHaveLength(1), { timeout: 30_000 });
+    winner?.child.kill("SIGTERM");
+    expect(await winner?.exited, winner?.output()).toBe(0);
   },
   90_000,
 );

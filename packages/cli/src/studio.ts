@@ -88,7 +88,7 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
-import { endLeftovers, keepRecord, openStudio } from "./server-record.js";
+import { endLeftovers, keepRecord, openStudio, STARTED_BY } from "./server-record.js";
 import { specOf } from "./spec-of.js";
 import { sweepScratch } from "./stale-work.js";
 import type { StudioContext } from "./studio-context.js";
@@ -539,7 +539,12 @@ export async function studio(
   const previewServer = previewProcess(() => {
     const child = spawn(...devServer(dir, previewPort, { config, host: options.host }), {
       cwd: dir,
-      ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
+      ...childOptions({
+        ...devServerEnv(previewEnv),
+        BETTER_AUTH_URL: preview,
+        NO_COLOR: "1",
+        ...STARTED_BY,
+      }),
       detached: true,
     });
     record.server(child.pid);
