@@ -107,7 +107,7 @@ test("outgoing reads an event or an action, a condition, and every kind of recip
     "When a booking is deleted: mails all staff.",
     "When “Confirm” runs on a booking: mails the contact address.",
     "When a booking is added: mails the customer's manager.",
-    "When a booking is added: tells status feed.",
+    "When a booking is added: tells the service “Status feed”.",
   ]);
 });
 
@@ -374,7 +374,7 @@ test("a custom action's entry: after it returns, a call or a role's mail, and no
     },
   ]);
   expect(good.ir && outgoingText(good.ir.outgoing[0] as never)).toBe(
-    "When “Import bookings” runs: tells feed.",
+    "When “Import bookings” runs: tells the service “Feed”.",
   );
   // No record: no owner, no address field, no where.
   for (const [entry, says] of [
@@ -412,7 +412,7 @@ test("show and previous: the fields the mail lists, none, and what changed; refu
   if (!entry) throw new Error("entry");
   expect(entry).toMatchObject({ show: ["title", "status"], previous: true });
   expect(outgoingText(entry)).toBe(
-    "When a booking is changed: mails its owner showing its title, status, and what the changed fields were before.",
+    "When a booking is changed: mails its owner showing its title and status, and what the changed fields were before.",
   );
   const none = read(
     "  made:\n    when: Booking created\n    to: mail\n    recipient: owner\n    show: none\n",
@@ -521,11 +521,11 @@ test("a model's word takes the article English needs", () => {
       to: "statusFeed",
     });
   expect(["Appointment", "Order", "Invoice", "User", "Booking"].map(words)).toEqual([
-    "When an appointment is added: tells status feed.",
-    "When an order is added: tells status feed.",
-    "When an invoice is added: tells status feed.",
-    "When a user is added: tells status feed.",
-    "When a booking is added: tells status feed.",
+    "When an appointment is added: tells the service “Status feed”.",
+    "When an order is added: tells the service “Status feed”.",
+    "When an invoice is added: tells the service “Status feed”.",
+    "When a user is added: tells the service “Status feed”.",
+    "When a booking is added: tells the service “Status feed”.",
   ]);
 });
 
