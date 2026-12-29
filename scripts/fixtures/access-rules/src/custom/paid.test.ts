@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { bills, lines, orders, payments } from "#/db/schema";
+import { bills, lines, orders, parcels, payments } from "#/db/schema";
 import { runJoinOrders } from "#/generated/actions/join-orders.server";
 import { runReprice } from "#/generated/actions/reprice.server";
 import { runSplitOrder, undoSplitOrder } from "#/generated/actions/split-order.server";
@@ -154,6 +154,40 @@ test("a paid record is not merged away or split by its payer, nor what it adds u
   pay("orderPaid", made);
   await refused(() => undoSplitOrder(payer, made));
   await done(() => undoSplitOrder(admin, made));
+  // Nor where none of its lines is there to go back.
+  const three = order("Three");
+  const [gone] = [line(three), line(three)];
+  const bare = await runSplitOrder(payer, three, [gone as number]);
+  db.update(lines)
+    .set({ orderId: open })
+    .where(eq(lines.id, gone as number))
+    .run();
+  pay("orderPaid", bare);
+  await refused(() => undoSplitOrder(payer, bare));
+});
+
+test("a line that two records add up is held by the paid one alone, for what that one reads", async () => {
+  const parcel = db.insert(parcels).values({ name: "Parcel", ownerId }).returning().get().id;
+  const { its } = paidOrder();
+  const open = line(order("Open"));
+  for (const id of [its, open])
+    db.update(lines).set({ parcelId: parcel, freight: 100 }).where(eq(lines.id, id)).run();
+  await refused(() => lineData.update(payer, its, { price: 1 }));
+  await done(() => lineData.update(payer, its, { freight: 200 }));
+  pay("parcelPaid", parcel);
+  await refused(() => lineData.update(payer, open, { freight: 300 }));
+  await done(() => lineData.update(payer, open, { price: 1 }));
+});
+
+test("what a paid record in the trash adds up stays as it was paid", async () => {
+  const { id, its } = paidOrder();
+  await done(() => orderData.remove(admin, id, true));
+  await refused(() => lineData.erase(payer, [its]));
+  // A line still there while its order is not.
+  db.update(lines).set({ deletedAt: null, deletedWith: null }).where(eq(lines.id, its)).run();
+  await refused(() => lineData.update(payer, its, { price: 1 }));
+  await refused(() => lineData.remove(payer, its));
+  await done(() => lineData.update(admin, its, { price: 1 }));
 });
 
 test("a merge is not undone by the payer once the kept record is paid, but by staff", async () => {

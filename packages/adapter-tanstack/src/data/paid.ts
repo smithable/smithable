@@ -34,6 +34,8 @@ interface Counted {
   parent: ModelIR;
   child: ModelIR;
   back: FieldIR;
+  /** The list its parent is counted in; none where the parent is itself what is paid for. */
+  up?: Counted;
   fields: Set<string>;
 }
 
@@ -43,20 +45,21 @@ const amountsOf = (ir: SpecIR, model: ModelIR): FieldIR[] =>
 /** The lists the amounts of the app's payments add up, through one another too (an order's lines, their extras). */
 function countedLists(ir: SpecIR): Counted[] {
   const found: Counted[] = [];
-  const walk = (parent: ModelIR, fields: FieldIR[]) => {
+  const walk = (parent: ModelIR, fields: FieldIR[], up?: Counted) => {
     for (const { list, field } of listsRead(parent, fields)) {
       const child = listedModel(parent, list, ir);
       const back = child?.fields.find(
         (f) => f.type.kind === "relation" && !f.type.many && f.type.model === parent.name,
       );
       if (!child || !back) continue;
-      let counted = found.find((c) => c.parent === parent && c.child === child);
+      let counted = found.find((c) => c.parent === parent && c.child === child && c.up === up);
       if (!counted) {
         // Its show window tells whether it is in the list at all.
         counted = {
           parent,
           child,
           back,
+          ...(up ? { up } : {}),
           fields: new Set(child.window ? ["windowFrom", "windowUntil"] : []),
         };
         found.push(counted);
@@ -67,7 +70,7 @@ function countedLists(ir: SpecIR): Counted[] {
         if (f && !f.formula && !(f.type.kind === "relation" && f.type.many))
           counted.fields.add(dataKey(f));
       }
-      walk(child, read);
+      walk(child, read, counted);
     }
   };
   for (const model of ir.models) walk(model, amountsOf(ir, model));
@@ -130,11 +133,20 @@ ${paid
   .join("\n")}
 };
 
-/** The lists such an amount adds up: the reference to the record, and what may be read of each. */
-const COUNTED: { child: string; key: string; parent: string; fields: string[] }[] = [${counted
+interface Counted {
+  child: string;
+  key: string;
+  parent: string;
+  fields: string[];
+  /** Where in COUNTED its parent is added up; none where the parent is itself what is paid for. */
+  up?: number;
+}
+
+/** The lists such an amount adds up: the reference to the record, and what is read of each. */
+const COUNTED: Counted[] = [${counted
     .map(
       (c) =>
-        `  { child: ${JSON.stringify(c.child.name)}, key: ${JSON.stringify(dataKey(c.back))}, parent: ${JSON.stringify(c.parent.name)}, fields: ${literal([...c.fields])} },`,
+        `  { child: ${JSON.stringify(c.child.name)}, key: ${JSON.stringify(dataKey(c.back))}, parent: ${JSON.stringify(c.parent.name)}, fields: ${literal([...c.fields])}${c.up ? `, up: ${counted.indexOf(c.up)}` : ""} },`,
     )
     .map((line) => `\n${line}`)
     .join("")}${counted.length ? "\n" : ""}];
@@ -165,14 +177,16 @@ function anyPaid(tx: Tx, model: string, ids: number[]): boolean {
   ).length > 0;
 }
 
-/** Whether these rows of a model are, or would be, in a list that a paid record's amount adds up. */
-function inPaid(tx: Tx, viewer: Viewer | null, model: string, rows: Row[]): boolean {
-  return COUNTED.filter((c) => c.child === model).some((c) => {
+/** The lists that records of a model are in. */
+const listsOf = (model: string): Counted[] => COUNTED.filter((c) => c.child === model);
+
+/** Whether these rows are, or would be, in one of these lists of a paid record; one in the trash too, which comes back as it was paid. */
+function inPaid(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): boolean {
+  return lists.some((c) => {
     const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
-    // One in the trash is not held by its lists: it comes back with them.
-    const parents = rowsOf(tx, c.parent, ids).filter((row) => !KINDS[c.parent]?.trash || !row.deletedAt);
-    if (!parents.length) return false;
-    return (held(viewer, c.parent) && anyPaid(tx, c.parent, parents.map((row) => row.id as number))) || inPaid(tx, viewer, c.parent, parents);
+    if (!ids.length) return false;
+    const up = c.up === undefined ? undefined : COUNTED[c.up];
+    return up ? inPaid(tx, viewer, rowsOf(tx, c.parent, ids), [up]) : held(viewer, c.parent) && anyPaid(tx, c.parent, ids);
   });
 }
 
@@ -180,7 +194,7 @@ const differ = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.st
 
 /** Refuses a new record in a list that a paid record's amount adds up. */
 export function keepPaidNew(tx: Tx, viewer: Viewer | null, model: string, row: object): void {
-  if (inPaid(tx, viewer, model, [row as Row])) throw new BadInput(w.paidKept);
+  if (inPaid(tx, viewer, [row as Row], listsOf(model))) throw new BadInput(w.paidKept);
 }
 
 /** Refuses a change of a paid record's amount: its own, what it is worked out from, or in a list it adds up. */
@@ -192,21 +206,21 @@ export function keepPaidAmount(tx: Tx, viewer: Viewer | null, model: string, id:
   const [was, now] = [kind.worked(row), kind.worked(next)];
   if (held(viewer, model) && PAID[model]?.amounts.some((key) => differ(was[key], now[key])) && anyPaid(tx, model, [id])) throw new BadInput(w.paidKept);
   // The lists it stays in only when what is read of it changes; those it leaves or comes into, always.
-  for (const c of COUNTED.filter((c) => c.child === model))
-    if ((differ(was[c.key], now[c.key]) || c.fields.some((key) => differ(was[key], now[key]))) && inPaid(tx, viewer, model, [was, now]))
+  for (const c of listsOf(model))
+    if ((differ(was[c.key], now[c.key]) || c.fields.some((key) => differ(was[key], now[key]))) && inPaid(tx, viewer, [was, now], [c]))
       throw new BadInput(w.paidKept);
 }
 
 /** Refuses to take away a paid record, or one in a list that a paid record's amount adds up. */
 export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  // One in the trash is in no list any more.
-  const listed = COUNTED.some((c) => c.child === model) ? rowsOf(tx, model, ids).filter((row) => !KINDS[model]?.trash || !row.deletedAt) : [];
-  if ((held(viewer, model) && anyPaid(tx, model, ids)) || inPaid(tx, viewer, model, listed)) throw new BadInput(w.paidKept);
+  // One that went to the trash by itself is in no list any more; one that went with another comes back with it.
+  const listed = listsOf(model).length ? rowsOf(tx, model, ids).filter((row) => !KINDS[model]?.trash || !row.deletedAt || row.deletedWith) : [];
+  if ((held(viewer, model) && anyPaid(tx, model, ids)) || inPaid(tx, viewer, listed, listsOf(model))) throw new BadInput(w.paidKept);
 }
 
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */
 export function keepPaidBack(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  if (inPaid(tx, viewer, model, rowsOf(tx, model, ids))) throw new BadInput(w.paidKept);
+  if (inPaid(tx, viewer, rowsOf(tx, model, ids), listsOf(model))) throw new BadInput(w.paidKept);
 }
 
 /** Refuses a merge, a split or their undo that takes a paid record away, or changes which records its amount adds up. */
@@ -218,7 +232,7 @@ export function keepPaidMoves(
   for (const { model, id } of plan.gone ?? []) keepPaid(tx, viewer, model, [id]);
   for (const { model, id } of plan.back ?? []) keepPaidBack(tx, viewer, model, [id]);
   for (const { model, key, id, to } of plan.moved ?? [])
-    if (COUNTED.some((c) => c.child === model && c.key === key) && inPaid(tx, viewer, model, [...rowsOf(tx, model, [id]), { [key]: to }]))
+    if (inPaid(tx, viewer, [...rowsOf(tx, model, [id]), { [key]: to }], listsOf(model).filter((c) => c.key === key)))
       throw new BadInput(w.paidKept);
 }
 

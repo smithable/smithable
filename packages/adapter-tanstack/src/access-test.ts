@@ -755,11 +755,14 @@ ${expectedRows}
           : []),
         ...(may.deleteOwn ? [answers(`${data}.remove(VIEWER, row.id)`, by, is)] : []),
       ];
-      tests.push(`  test("a paid ${humanize(model.name).toLowerCase()} keeps its amount and is not deleted, but by who changes everyone's", async () => {
+      const kept = steps("viewer", true);
+      // Fewer than its rules where nothing of it is this payer's to change so: no test then.
+      if (kept.length)
+        tests.push(`  test("a paid ${humanize(model.name).toLowerCase()} keeps its amount and is not deleted, but by who changes everyone's", async () => {
     const viewer = signedIn(${JSON.stringify(payer)});
     const row = insert${model.name}(viewer.id${ownFits(payer)});
     db.insert(schema.payments).values({ entry: ${JSON.stringify(entry.name)}, record: row.id, amount: 100, currency: ${JSON.stringify(ir.app.currency ?? "EUR")}, status: "paid", provider: "fake", providerMode: "test" }).run();
-${[...steps("viewer", true), ...steps(`signedIn(${JSON.stringify(staff)})`, false)].join("\n")}
+${[...kept, ...steps(`signedIn(${JSON.stringify(staff)})`, false)].join("\n")}
   });`);
     }
     // A list is for the records themselves: related records it adds up stay out of it, since

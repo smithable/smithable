@@ -952,7 +952,7 @@ ${placedBack(ir, model)
     const untouched = keys.filter((key) => JSON.stringify(now[key]) === JSON.stringify(merged.after[key]));
     // Put back already, by the Restore of another record of the same merge: nothing to count.
     const back = keys.filter((key) => !untouched.includes(key) && JSON.stringify(now[key]) === JSON.stringify(merged.before[key]));
-    stayed += keys.length - untouched.length - back.length;${paying ? `\n    if (untouched.length) keepPaidAmount(tx, viewer, ${JSON.stringify(model.name)}, merged.into, Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])])));` : ""}
+    stayed += keys.length - untouched.length - back.length;${Object.values(paidFor(ir, model)).some(Boolean) ? `\n    if (untouched.length) keepPaidAmount(tx, viewer, ${JSON.stringify(model.name)}, merged.into, Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])])));` : ""}
     ${
       model.review
         ? `if (untouched.length) {
