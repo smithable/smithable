@@ -290,6 +290,7 @@ export async function checkStudioSpeech(
         );
         // A second preview stays unfinished, so Smith is speaking at the Escape below; the
         // voice is then put back, which starts nothing while he speaks.
+        await page.waitForFunction(() => !window.speechSynthesis.speaking);
         const spoken = await page.evaluate(() => {
           window.speechFixture.hold = true;
           return window.speechFixture.utterances.length;
