@@ -60,6 +60,13 @@ It is taken up if people find the second sign-in a nuisance.
 
 When both happened, the question counts only the first two. The sign-in is in the answer (§3), not in the question.
 
+**A yes holds for the records, not for their number.** The question carries one short text of what the
+counted rows hold, read at the same moment as the counts, and it is read again when the yes arrives.
+Two times the app writes again and again by itself are left out of that text, or no yes would last: the
+clock's last tick (`timer_runs.ran_at`) and when a key was last used (`api_key.last_used_at`). The
+rows still count as they did; a run's outcome and a key's role are in the text. The adapter names both
+beside the sign-in's rows (`OWN_TIMES`), and a test holds them to the tables it makes.
+
 ## 5. Where it shows
 
 The count is made in one place, so all who ask from it follow without a change of their own: `smithable undo`, an assistant's undo, Studio's Undo and Changes, and Look's own undo, which today stops with "undo them from Changes to confirm" for a sign-in alone.

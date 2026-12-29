@@ -204,3 +204,76 @@ test("a whole-file Studio save and a batch containing one require the draft's so
   ).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(args.text);
 });
+
+/** An app with a note and two people, whose roles are there to be taken away. */
+function withPeople() {
+  const dir = project();
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\nadmins: [ada@example.com]\ndefaultAccess: shared\nroles:\n  sales: { pages: all }\n  support: { pages: all }\ndefaultRole: sales\n",
+  );
+  expect(git(dir, ["commit", "-am", "Sign-in"]).ok).toBe(true);
+  mkdirSync(dirname(databasePath(dir)), { recursive: true });
+  const { table, column } = columnOf("Item", "note");
+  const sql = (text: string) => {
+    const db = new DatabaseSync(databasePath(dir));
+    db.exec(text);
+    db.close();
+  };
+  sql(`CREATE TABLE "${table}" (id INTEGER PRIMARY KEY, name TEXT, "${column}" TEXT);
+    INSERT INTO "${table}" (name, "${column}") VALUES ('First', 'A note');
+    CREATE TABLE "user" (id INTEGER PRIMARY KEY, role TEXT);
+    INSERT INTO "user" (role) VALUES ('sales'), ('support')`);
+  return { dir, sql, edit: `UPDATE "${table}" SET "${column}" = 'Another note'` };
+}
+const REMOVE = { op: "removeField", args: { model: "Item", field: "note" } };
+const ONLY_SALES = { op: "setRoles", args: { roles: { sales: "" }, defaultRole: "sales" } };
+const RENAME = { op: "editSpec", args: { path: ["app", "name"], value: "Ours" } };
+const SWAP = "UPDATE \"user\" SET role = CASE role WHEN 'sales' THEN 'support' ELSE 'sales' END";
+
+for (const [where, sent] of [
+  ["a form", (step: typeof REMOVE | typeof ONLY_SALES) => [step.op, step.args] as const],
+  [
+    "an edited wizard's batch",
+    (step: typeof REMOVE | typeof ONLY_SALES) => ["batch", { operations: [RENAME, step] }] as const,
+  ],
+] as const)
+  for (const [what, step, meanwhile] of [
+    ["a value replaced", REMOVE, "edit"],
+    ["two roles changed round", ONLY_SALES, "swap"],
+  ] as const)
+    test(`${what} is asked about again in ${where}, though the counts are the same`, async () => {
+      const { dir, sql, edit } = withPeople();
+      const [name, args] = sent(step);
+      const send = async (digest?: string) => {
+        const offer = vi.fn<(digest: string, impact: string, apart: AskedApart) => void>();
+        const io = captureIo();
+        const code = await runOperation(dir, io, name, args as OperationArgs, {
+          yes: digest !== undefined,
+          confirmation: { project: "studio", digest, mediaChoice: false, offer },
+        });
+        return { code, digest: offer.mock.calls[0]?.[0], says: offer.mock.calls[0]?.[1], io };
+      };
+      const first = await send();
+      expect(first.digest, first.io.stderr).toBeDefined();
+      // Asked twice of the same records, it is the same question.
+      expect((await send()).digest).toBe(first.digest);
+      sql(meanwhile === "edit" ? edit : SWAP);
+      const again = await send(first.digest);
+      expect(again.code).toBe(1);
+      expect(again.says).toBe(first.says);
+      expect(again.digest).not.toBe(first.digest);
+      const done = await send(again.digest);
+      expect(done.code, done.io.stderr).toBe(0);
+    });
+
+test("records that cannot be read: a form's loss is not asked about, and nothing is changed", async () => {
+  const { dir } = withPeople();
+  writeFileSync(databasePath(dir), "not a database, and long enough to be read as one".repeat(20));
+  const offer = vi.fn();
+  const io = captureIo();
+  const confirmation = { project: "studio", digest: undefined, mediaChoice: false, offer };
+  expect(await runOperation(dir, io, REMOVE.op, REMOVE.args, { yes: true, confirmation })).toBe(1);
+  expect(offer).not.toHaveBeenCalled();
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("note:");
+});

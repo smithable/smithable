@@ -63,7 +63,7 @@ export { landingCardFields, onlyChoiceValue } from "./pages/landing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { siteFrameMeetsGuest } from "./pages/root.js";
 export { dataKey, scalarField, tableNames, titleField } from "./shared.js";
-export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
+export { OWN_TIMES, type OwnTimes, SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,

@@ -1,7 +1,9 @@
 import { type AuthIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
-import { SIGN_IN_LINES, SIGN_IN_ROWS } from "./sign-in-rows.js";
+import { KEY_TABLE } from "./keys.js";
+import { OWN_TIMES, SIGN_IN_LINES, SIGN_IN_ROWS } from "./sign-in-rows.js";
+import { TIMER_RUNS_TABLE } from "./timers.js";
 
 const spec = import.meta.glob("../../../examples/crm/smithable.yml", {
   query: "?raw",
@@ -109,4 +111,17 @@ test("email sign-in sets only the two per-minute limits and retains five tries p
     }`);
   expect(lib).toContain("allowedAttempts: 5");
   expect(files("README.md")).toContain("20 times a minute");
+});
+
+// A yes to going back holds while only these move on (docs/design/undo-sign-in.md): a table or a
+// column that has another name now would make every tick of the clock ask again.
+test("the times an undo knows as the app's own are in the tables the app makes", () => {
+  const made: Record<string, string> = { timer_runs: TIMER_RUNS_TABLE, api_key: KEY_TABLE };
+  const camel = (column: string) => column.replace(/_(.)/g, (_, c: string) => c.toUpperCase());
+  expect(Object.keys(OWN_TIMES).sort()).toEqual(Object.keys(made).sort());
+  for (const [table, own] of Object.entries(OWN_TIMES)) {
+    expect(made[table]).toContain(`"${table}"`);
+    for (const column of [...own.columns, ...own.times])
+      expect(made[table], `${table}.${column}`).toMatch(new RegExp(`\\b${camel(column)}: `));
+  }
 });

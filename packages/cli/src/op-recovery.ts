@@ -4,7 +4,7 @@
 import { createHash, randomInt } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
+import { OWN_TIMES, SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
   cutOffName,
   databaseMark,
@@ -557,7 +557,7 @@ export function cutOffQuestion(dir: string, made = 0): CutOffQuestion | undefine
     if (!made && wentBack(dir, marker)) return undefined;
     if (!made && marker.wrote === false && !migratedSince(dir, marker.id)) return undefined;
     const of = made ? cutOffName(marker.id, made) : undefined;
-    const rows = snapshotRows(dir, marker.id, undefined, SIGN_IN_ROWS, of);
+    const rows = snapshotRows(dir, marker.id, undefined, SIGN_IN_ROWS, of, OWN_TIMES);
     counted = rows;
     const n = rows.tables.reduce((sum, t) => sum + t.added + t.changed, 0);
     const unsure = rows.unknown.length > 0 || rows.reshaped.length > 0;

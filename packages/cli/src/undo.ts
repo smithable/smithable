@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
+import { OWN_TIMES, SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
   humanize,
   keptAfterUndo,
@@ -746,7 +746,7 @@ async function undoLocked(
   let deletes: string | undefined;
   try {
     const rows = target.snapshot
-      ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
+      ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS, undefined, OWN_TIMES)
       : undefined;
     // A table whose columns changed asks nothing by itself (adding a field does that): it is
     // only named beside records that are counted.

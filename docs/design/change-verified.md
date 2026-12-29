@@ -187,7 +187,14 @@ whole of it does to the app as it is now: how many have a value in what goes or 
 role that goes, and where a published app may not start. What a later step does to the values an
 earlier one leaves is not said, because nothing can count it yet.
 
-Two things are accepted. It asks again also when the record that changed is one the proposal does
+A form's change, and a batch edited in the wizard before it is applied, are held to the records in
+the same way: the same short text, read before anything is counted, is part of the digest the yes
+answers. So a value replaced by another, or two people who changed roles, is asked about again though
+every count is as it was. The questions about going back, after a change that was cut off and before
+an undo, are held to the records that would go: what they hold is read at the same moment as the
+numbers in the question ([undo-sign-in.md](undo-sign-in.md) §4).
+
+Two things are accepted. It asks again also when the record that changed is one the change does
 not touch. And what is entered between the comparison at Apply and the migration, or between two
 steps, some seconds, goes with the change though nobody was asked; undo brings it back.
 This is A 232.
