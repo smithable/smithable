@@ -46,7 +46,10 @@ function needed(words: Element, picture: HTMLImageElement): number {
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
   const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
   const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
-  const position = getComputedStyle(picture).objectPosition.split(" ");
+  const { filter, objectPosition } = getComputedStyle(picture);
+  // The theme's tone can make a picture lighter (--picture-filter); not every browser draws it here.
+  if (filter !== "none" && !("filter" in context)) return FULL;
+  const position = objectPosition.split(" ");
   // Only shares of the room left are reckoned with; any other place gets what a white picture needs.
   if (position.length !== 2 || !position.every((part) => /^[\d.]+%$/.test(part))) return FULL;
   const [x = 0.5, y = 0.5] = position.map((part) => Number.parseFloat(part) / 100);
@@ -67,6 +70,7 @@ function needed(words: Element, picture: HTMLImageElement): number {
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
+      context.filter = filter;
       const above = top - (line.top - risen) + 2 + way;
       context.drawImage(picture, left - line.left + 2, above, drawnWidth, drawnHeight);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
@@ -90,12 +94,12 @@ export function WordShade({ film }: { film?: boolean }) {
     const picture = words
       ?.closest("[data-hero]")
       ?.querySelector<HTMLImageElement>("img.object-cover");
-    // A moving picture is read by its first frame alone, so it counts as a film.
-    if (film || !words || !picture || /\.gif($|[?#])/i.test(picture.src)) return setShade(FULL);
+    if (film || !words || !picture) return setShade(FULL);
     const measure = () => {
       if (!picture.complete) return;
-      // One that did not come leaves the page's own ground, which may be white.
-      if (!picture.naturalWidth) return setShade(FULL);
+      // One that did not come leaves the page's own ground, which may be white; a moving one is
+      // read by its first frame alone, so it counts as a film.
+      if (!picture.naturalWidth || /\.gif($|[?#])/i.test(picture.currentSrc)) return setShade(FULL);
       try {
         setShade(needed(words, picture));
       } catch {
@@ -109,8 +113,12 @@ export function WordShade({ film }: { film?: boolean }) {
     for (const end of ["load", "error"]) picture.addEventListener(end, measure);
     // A font that comes late moves the lines, in a block that may keep its size.
     document.fonts.addEventListener("loadingdone", measure);
+    // Light and dark mode can tone the picture differently.
+    const mode = new MutationObserver(measure);
+    mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
     return () => {
       document.fonts.removeEventListener("loadingdone", measure);
+      mode.disconnect();
       sizes.disconnect();
       for (const end of ["load", "error"]) picture.removeEventListener(end, measure);
     };

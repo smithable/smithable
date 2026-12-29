@@ -9,6 +9,10 @@ const PICTURE = (color) =>
  * the shade, and only a crop that is reckoned right finds it. */
 const BAND = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="16"><path d="M0 0h9v7H0zM0 9h9v7H0z"/></svg>')}`;
 
+/** A grey picture that a theme's duotone makes lighter than its file (themes.ts, pictureFilter). */
+const TONED = PICTURE("rgb(130,130,130)");
+const TONE = "grayscale(1) sepia(1) hue-rotate(102deg) saturate(1.6) contrast(1.05)";
+
 /** The least of its picture that a hero shows, all washes taken together. */
 const SHOWN = 0.1;
 
@@ -19,16 +23,19 @@ export async function heroUnreadable(page) {
   const hero = page.locator("[data-hero]");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo(0, 0));
-  for (const color of ["white", "black", "a clear band"]) {
+  for (const color of ["white", "black", "a clear band", "a toned grey"]) {
     await hero.evaluate(
-      async (el, src) => {
+      async (el, { src, tone }) => {
         // The picture across the hero, not the app's logo in place of the title.
         const img = el.querySelector("img.object-cover");
         img.removeAttribute("srcset");
+        img.style.filter = tone;
         img.src = src;
         await img.decode();
       },
-      color === "a clear band" ? BAND : PICTURE(color),
+      color === "a toned grey"
+        ? { src: TONED, tone: TONE }
+        : { src: color === "a clear band" ? BAND : PICTURE(color), tone: "" },
     );
     // The shade under white words is measured again on the new picture (the kit's WordShade).
     await page.waitForTimeout(300);
@@ -70,7 +77,7 @@ export async function heroUnreadable(page) {
       return found;
     });
     const shot = (await page.screenshot({ fullPage: true, scale: "css" })).toString("base64");
-    if (color !== "a clear band") shots.push(shot);
+    if (color === "white" || color === "black") shots.push(shot);
     const worst = await hero.evaluate(
       async (_, { shot, lines }) => {
         const img = new Image();
