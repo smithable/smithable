@@ -286,6 +286,21 @@ navigation:
   expect(root).toContain('{ to: "/sessions", access: pageAccess["sessions"] }');
   expect(root).not.toContain('{ to: "/board"');
   expect(root).toContain("onSignOut={viewer ? signOut : undefined}");
+  // A guest may open the schedule, a page of the workspace once it has no frame of its own: the
+  // header still asks them to sign in, and Workspace is for those signed in (T3902).
+  const unframed = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth,
+    ux: ux && { ...ux, pages: { ...ux.pages, schedule: {} } },
+  }).find((f) => f.path === "src/routes/__root.tsx")?.content;
+  const way = /sitePageRoutes\.some\(.*?\n\s*<LandingLayout .*? link=\{(.*?)\} site=/.exec(
+    unframed ?? "",
+  );
+  const link = new Function("viewer", "workspacePages", "allows", "w", `return ${way?.[1]};`);
+  const header = (viewer: object | null) =>
+    link(viewer, [{ to: "/schedule" }], () => true, { signIn: "Sign in", workspace: "Workspace" });
+  expect(header(null)).toEqual({ to: "/sign-in", label: "Sign in" });
+  expect(header({ id: "1" })).toEqual({ to: "/schedule", label: "Workspace" });
   // The members' page is in the site's menu for those who may open it.
   expect(file("src/generated/site.ts")).toContain('access: pageAccess["mine"]');
 });

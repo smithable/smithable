@@ -17,10 +17,12 @@ owner_action: Rotate the app's API keys.  # optional: what the owner must do the
 introduced: unknown            # the engine commit that brought it, or unknown
 affects:                       # any one holding makes an app affected
   kit: [src/kit/Upload.tsx]    # kit files, as the app's paths
-  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider> or auth:none, section:<name>, action:touches, list:locked, theme:<preset>
+  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider> or auth:none, section:<name>, action:touches, list:locked, frame:site, theme:<preset>
   stack: [better-auth]         # pinned packages
 migration: none                # none, additive (new tables, or columns nullable or with a default), destructive
 ```
+
+`frame:site` holds when the app has sign-in and a page with `frame: site` in the ux file.
 
 `theme:<preset>` holds when the app's theme is that preset, or when a page's own theme is (`pages.<name>.theme` in the ux file). A page theme that names no preset keeps the app's.
 

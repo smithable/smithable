@@ -184,6 +184,18 @@ test("a theme counts as the app's own or as one page's own, by the name the ux f
   expect(answer("pages: [\n")).toMatchObject({ answer: "unknown" });
 });
 
+test("frame:site is an app with sign-in and a page in the site's frame", () => {
+  const sited = fix({ features: ["frame:site"] });
+  const answer = (frame: string) => affects(themed(`pages:\n  home: { ${frame} }\n`), sited);
+  expect(answer("frame: site")).toEqual({
+    answer: "yes",
+    reason: "The app has sign-in and a page in the site's frame.",
+  });
+  expect(answer("frame: app")).toMatchObject({ answer: "no" });
+  // Without sign-in there is no one to tell apart.
+  expect(affects(project("product"), sited)).toMatchObject({ answer: "no" });
+});
+
 test("the fix ai-badge-one-mark reaches a project where one page only has arcade", async () => {
   const dir = themed("theme: { preset: brass }\npages:\n  home: { theme: { preset: arcade } }\n");
   const io = captureIo();

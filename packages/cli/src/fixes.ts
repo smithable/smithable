@@ -107,7 +107,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (["any", "action:touches", "list:locked"].includes(feature)) return true;
+  if (["any", "action:touches", "list:locked", "frame:site"].includes(feature)) return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -136,7 +136,7 @@ export function affects(dir: string, fix: Fix): Answer {
   if (features.length) {
     const quiet = { out: () => {}, err: () => {} };
     const spec = loadSpec(dir, quiet);
-    if (!spec.ir || !spec.auth || (!spec.ux && features.some((f) => f.startsWith("theme:"))))
+    if (!spec.ir || !spec.auth || (!spec.ux && features.some((f) => /^(theme|frame):/.test(f))))
       unread = "The app's spec files could not be read.";
     else {
       const holding = features.find((f) => holds(f, spec));
@@ -189,14 +189,17 @@ const FEATURE_WORDS = (feature: string) => {
               ? "a custom action with touches"
               : kind === "list"
                 ? "a list that is locked by a condition"
-                : `the ${value} theme`;
+                : kind === "frame"
+                  ? "sign-in and a page in the site's frame"
+                  : `the ${value} theme`;
 };
 
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
  * section:<name> (non-empty), action:touches (a custom action whose contract names what it
- * touches), list:locked (a list with a condition in `locked`), theme:<preset> (the app's theme, or a page's own; a page theme
+ * touches), list:locked (a list with a condition in `locked`), frame:site (sign-in, and a page the ux
+ * file gives `frame: site`), theme:<preset> (the app's theme, or a page's own; a page theme
  * that names no preset keeps the app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
  */
@@ -238,6 +241,8 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         : plugin !== undefined;
   }
   if (kind === "list") return closedLists(ir).length > 0;
+  if (kind === "frame")
+    return auth.signIn !== "none" && Object.values(ux?.pages ?? {}).some((p) => p.frame === value);
   if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
     return (

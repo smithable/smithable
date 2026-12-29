@@ -11230,6 +11230,13 @@ async function siteHeaderFlow(base) {
   try {
     await open(page, base);
     await check("signed out", [320, 390, ...wide], "Sign in");
+    // A page in the site's frame: a guest may open some of the workspace, and is still asked to
+    // sign in, with no Workspace (T3902).
+    await open(page, `${base}/about`);
+    await check("signed out at /about", [390, 1280], "Sign in");
+    if (await page.getByRole("banner").getByRole("link", { name: "Workspace" }).count())
+      throw new Error("a guest at /about is offered Workspace");
+    await open(page, base);
     await page.setViewportSize({ width: 1024, height: 800 });
     // The room is measured again on the next frames.
     await page.waitForTimeout(300);

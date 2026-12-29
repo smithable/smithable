@@ -300,11 +300,15 @@ export function rootRoute(
   const siteProp = noMenu.length
     ? `site={menuNoneRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? { ...site, hidden: [...(site.hidden ?? []), "menu"] } : site}`
     : "site={site}";
-  // The site frame's way in: the workspace for one who may open a page of it, else signing in.
+  // The site frame's way in. With sign-in: a guest signs in, also where they may open a page of
+  // the workspace; one signed in goes to the first page of it they may open.
   const enter = signIn ? `viewer ? undefined : { to: "/sign-in", label: w.signIn }` : "undefined";
-  const siteLink = workspace.length
-    ? `((page) => (page ? { to: page.to, label: w.workspace } : ${enter}))(workspacePages.find((p) => allows(p.access, viewer)))`
-    : enter;
+  const toWorkspace = `((page) => (page ? { to: page.to, label: w.workspace } : undefined))(workspacePages.find((p) => allows(p.access, viewer)))`;
+  const siteLink = !workspace.length
+    ? enter
+    : signIn
+      ? `viewer ? ${toWorkspace} : { to: "/sign-in", label: w.signIn }`
+      : toWorkspace;
   // The review pages (docs/design/file-review.md): the menu shows how many files wait on each.
   const reviews = hasSignIn(auth)
     ? ir.pages.flatMap((p) =>
