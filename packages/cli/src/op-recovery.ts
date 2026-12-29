@@ -21,10 +21,12 @@ import {
   discardChanges,
   git,
   indexLock,
+  OP_MARKER,
   ownRepository,
   trailer,
   uncommitted,
   uncommittedRefusal,
+  underWayRefusal,
 } from "./git.js";
 import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
@@ -66,7 +68,7 @@ export interface OpMarker {
 /** Inside the repository's own folder, where status, clean and commits never see it. */
 function markerPath(dir: string): string | undefined {
   const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
-  return gitDir.ok ? join(gitDir.out, "smithable-op-in-progress.json") : undefined;
+  return gitDir.ok ? join(gitDir.out, OP_MARKER) : undefined;
 }
 
 /** Marks a change as begun: only for the project's own repository and a clean tree. */
@@ -387,6 +389,9 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   if (!path) return undefined;
+  // In the middle of a person's merge the files are theirs; the change goes back once it has ended.
+  const busy = stillCutOff(dir) ? underWayRefusal(dir) : undefined;
+  if (busy) return busy;
   let at: ReturnType<typeof cutOffAt>;
   try {
     at = cutOffAt(dir, path);
@@ -592,7 +597,8 @@ export function cutOffQuestion(dir: string, made = 0): CutOffQuestion | undefine
 /**
  * Puts back a change that was cut off, before another starts. Where that takes records with it, a
  * person or an agent is asked first and the project stays as it is until then; a run that sets a
- * project up has nobody to ask, so it goes back and says so. `stop`: the caller stops here. `answered`: an agent's plan was the answer to
+ * project up has nobody to ask, so it goes back and says so. Nothing starts while Git itself is in
+ * the middle of a rebase or a merge. `stop`: the caller stops here. `answered`: an agent's plan was the answer to
  * this question, so it is none to what the change itself may ask.
  */
 export function recoverOrAsk(
@@ -602,6 +608,11 @@ export function recoverOrAsk(
     plan?: string;
   },
 ): "go" | "stop" | "answered" {
+  const busy = underWayRefusal(dir);
+  if (busy) {
+    io.err(busy);
+    return "stop";
+  }
   const asked = flags.setup ? undefined : cutOffQuestion(dir);
   if (asked) {
     const { digest, question } = asked;

@@ -8,7 +8,7 @@ import {
   withStyleRule,
 } from "@smithable/core";
 import { goBackFirst } from "./ask.js";
-import { ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { changeRefusal, ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
 import type { GoBack, Outcome } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
@@ -72,7 +72,7 @@ async function styleLocked(
     trailer = `Smithable-AI: ${options.ai.replace(/\s*\n\s*/g, " ")}\n`;
   }
   ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "so this can be undone on its own");
+  const refused = changeRefusal(dir, "so this can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;

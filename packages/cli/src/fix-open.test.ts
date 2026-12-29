@@ -98,3 +98,32 @@ test("opening another fix puts the first one's data back before keeping today's"
   expect(backFromFix(dir)).toBe(true);
   expect(tables(dir)).toEqual(["customers"]);
 });
+
+test("a rebase of the fix's branch, on no branch while it runs, keeps the fix's records", () => {
+  const dir = tempDir("fix-open-");
+  writeFileSync(join(dir, ".gitignore"), "data/\n");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
+  expect(git(dir, ["init", "-q", "-b", "main"]).ok).toBe(true);
+  commit(dir, "start");
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const today = new DatabaseSync(databasePath(dir));
+  today.exec("create table customers (id integer primary key);");
+  today.close();
+  rememberBeforeFix(dir, "fix/a");
+  expect(git(dir, ["checkout", "-q", "-b", "fix/a"]).ok).toBe(true);
+  const held = new DatabaseSync(databasePath(dir));
+  held.exec("create table held_only (id integer primary key);");
+  held.close();
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1 # fix\n");
+  commit(dir, "fix");
+  expect(git(dir, ["rebase", "--exec", "false", "main~0", "--force-rebase"]).ok).toBe(false);
+  expect(git(dir, ["symbolic-ref", "-q", "HEAD"]).ok).toBe(false);
+  expect(backFromFix(dir)).toBe(false);
+  expect(tables(dir)).toContain("held_only");
+  expect(git(dir, ["rebase", "--abort"]).ok).toBe(true);
+  expect(backFromFix(dir)).toBe(false);
+  expect(tables(dir)).toContain("held_only");
+  expect(git(dir, ["checkout", "-q", "main"]).ok).toBe(true);
+  expect(backFromFix(dir)).toBe(true);
+  expect(tables(dir)).toEqual(["customers"]);
+});
