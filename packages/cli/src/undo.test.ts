@@ -115,6 +115,25 @@ function snapshotHistory() {
   return { dir, path, sql, head: git(dir, ["rev-parse", "HEAD"]).out.trim() };
 }
 
+test("a yes to an undo is none once a record that would go holds another value", async () => {
+  const { dir, sql, head } = snapshotHistory();
+  sql("INSERT INTO customers VALUES (3, 'new')");
+  let preview: UndoPreview | undefined;
+  const onPreview = (value: UndoPreview) => {
+    preview = value;
+  };
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { check: true, onPreview })).toBe(0);
+  const { confirmation, warning } = preview as UndoPreview;
+  expect(await undoLatest(dir, io, { check: true, onPreview })).toBe(0);
+  expect(preview?.confirmation).toBe(confirmation);
+  sql("UPDATE customers SET name = 'other' WHERE id = 3");
+  expect(await undoLatest(dir, io, { confirmation, onPreview })).toBe(1);
+  expect(preview?.warning).toBe(warning);
+  expect(git(dir, ["rev-parse", "HEAD"]).out.trim()).toBe(head);
+  expect(await undoLatest(dir, io, { confirmation: preview?.confirmation })).toBe(0);
+});
+
 test("latest undo previews new records by key and refuses without current confirmation", async () => {
   const { dir, path, sql, head } = snapshotHistory();
   sql(`DELETE FROM customers WHERE id = 2;

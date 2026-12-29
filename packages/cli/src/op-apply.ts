@@ -86,11 +86,13 @@ import {
   choicesJoined,
   choicesKept,
   dataImpact,
+  everyRecord,
   lostFields,
   namesIn,
   outsideBounds,
   requiredButEmpty,
   requiredElsewhere,
+  rolesGone,
   rolesTaken,
   samplesWithout,
 } from "./op-data.js";
@@ -141,6 +143,8 @@ import {
 import { moveCode } from "./written-code.js";
 
 const OPLOG = ".smithable/oplog.jsonl";
+const RECORDS_UNREAD =
+  "The records this change takes values from could not be read. Nothing was changed.\n";
 
 /**
  * What applyAndCheckpoint returns when Smithable failed at a change it took on: the result was
@@ -541,24 +545,37 @@ export async function applyAndCheckpoint(
   const consequences = flags.confirmation
     ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
     : [];
+  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
+  const authAfter =
+    result.files.auth === files.auth
+      ? auth
+      : result.files.auth
+        ? validateAuth({ path: AUTH, text: result.files.auth }, after).auth
+        : undefined;
+  // A yes to a loss holds for the records and roles the question was worked out on, as one to a
+  // proposal does (proposal-shown.ts), not for their number. Read before anything is counted: what
+  // comes in between makes this ask once more, and never too little. A plan says which records itself.
+  const takes =
+    flags.confirmation !== undefined &&
+    !plan &&
+    ((result.destructive && !result.mediaOnly) ||
+      v.consequences.some((c) => c.undo !== "full") ||
+      rolesGone(auth, authAfter).length > 0);
+  let shownFor: string | undefined;
+  let unread = false;
+  try {
+    if (takes) shownFor = heldRecords(dir, everyRecord(before));
+  } catch {
+    unread = true;
+  }
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
   const asks = plan?.asks ?? [];
-  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
   // A role people hold is a loss for them, whichever change takes it away.
-  const taken =
-    result.files.auth === files.auth
-      ? []
-      : rolesTaken(
-          dir,
-          auth,
-          result.files.auth
-            ? validateAuth({ path: AUTH, text: result.files.auth }, after).auth
-            : undefined,
-        );
+  const taken = result.files.auth === files.auth ? [] : rolesTaken(dir, auth, authAfter);
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
@@ -714,7 +731,7 @@ export async function applyAndCheckpoint(
     try {
       return heldRecords(dir, queries, strict);
     } catch {
-      io.err("The records this change takes values from could not be read. Nothing was changed.\n");
+      io.err(RECORDS_UNREAD);
       return undefined;
     }
   };
@@ -766,6 +783,10 @@ export async function applyAndCheckpoint(
       pictureChoice &&
       !plan;
     if (confirmation && !alreadyShown) {
+      if (unread) {
+        io.err(RECORDS_UNREAD);
+        return 1;
+      }
       countConsequences(dir, before, result.effects, consequences);
       const shown = [impact, ...consequences.map((entry) => entry.says)].join("\n");
       if (plan?.records?.length) {
@@ -796,6 +817,7 @@ export async function applyAndCheckpoint(
               createHash("sha256").update(bytes).digest("hex"),
             ]),
             ...(agreed ? [agreed.held] : []),
+            ...(shownFor ? [shownFor] : []),
           ]),
         )
         .digest("hex")

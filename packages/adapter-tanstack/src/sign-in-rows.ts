@@ -29,3 +29,15 @@ export const SIGN_IN_ROWS = {
 };
 
 export type SignInRows = typeof SIGN_IN_ROWS;
+
+/**
+ * The times the app writes again and again by itself: its clock's last tick, and when a key was last
+ * used. A yes to what goes back still holds when only these have moved on. A table is known by its
+ * name and these columns together, as above (TIMER_RUNS_TABLE, KEY_TABLE).
+ */
+export const OWN_TIMES = {
+  timer_runs: { columns: ["timer", "record", "due", "outcome", "tries"], times: ["ran_at"] },
+  api_key: { columns: ["role", "hash", "prefix"], times: ["last_used_at"] },
+};
+
+export type OwnTimes = typeof OWN_TIMES;
