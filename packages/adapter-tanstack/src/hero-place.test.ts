@@ -136,9 +136,18 @@ test("a photo or cover hero is placed only where its look says no height", () =>
   for (const layout of ["cover", "photo"]) {
     const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0] ?? "";
     expect(hero, layout).toContain('data-placed={placed ? "" : undefined}');
+    // As sent, and so without scripts, its words stand above the picture; the script says else.
+    expect(hero, layout).toContain('data-above={placed ? "" : undefined}');
+    // A film's button follows the words' own for the keyboard; the other heroes keep their order.
+    const at = (part: string) => hero.indexOf(part);
+    expect(at("{!placed && across}"), layout).toBeGreaterThan(-1);
+    expect(at("{!placed && across}"), layout).toBeLessThan(at("{text}"));
+    expect(at("{placed && across}"), layout).toBeGreaterThan(at("{text}"));
     // Its own script is the last thing in it, so it is placed before the first paint.
     expect(hero.trimEnd(), layout).toMatch(/\{placed && <PlaceFirst \/>\}$/);
   }
+  // A logo for a title has its room before it loads.
+  expect(landing).toMatch(/placed\s*\? "h-40 object-scale-down /);
   // Its picture is at most this high, and the words over it wear their colors only there.
   const css = kit("src/styles.css");
   expect(css).toContain("--hero-most: min(56vw, 80svh - 3.6rem);");

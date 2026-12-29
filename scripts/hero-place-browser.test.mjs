@@ -1,11 +1,11 @@
 // Where a photo or cover hero's words stand, in a real app and a real browser (the kit's
 // HeroPlace.tsx): over the picture within the bounds, or above it on the page, from the first paint.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { newApp, serveDev } from "./dev-app.mjs";
+import { newApp, repo, serveDev } from "./dev-app.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 
 const port = Number(process.env.HERO_PLACE_PORT ?? 9320);
@@ -16,15 +16,20 @@ const BLACK = Buffer.from(
 );
 const base = `http://localhost:${port}`;
 
-// The start page draws the hero its address asks for: /?c=photo-over-long.
+// The start page draws the hero its address asks for, /?c=photo-over-long, and then what
+// window.show is given.
 const page = `
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { Film } from "#/kit/Film";
 import { Hero, LandingLayout } from "#/kit/Landing";
 export const Route = createFileRoute("/")({ component: Case });
 const long = "Buchhaltung, Lohnabrechnung und Jahresabschluss für inhabergeführte Unternehmen im gesamten Donaudampfschifffahrtsgebiet";
 const image = { src: "/images/hero/conference-room-p.webp?v=2815c2869815d216", alt: "A room", kind: "photograph", generated: true } as const;
 function Case() {
-  const parts = String((Route.useSearch() as { c?: string }).c ?? "photo").split("-");
+  const [shown, show] = useState(String((Route.useSearch() as { c?: string }).c ?? "photo"));
+  useEffect(() => void Object.assign(window, { show }), []);
+  const parts = shown.split("-");
   const has = (part: string) => parts.includes(part);
   const layout = (["photo", "cover", "centered"] as const).find(has) ?? "photo";
   const overlay = (["brand", "dark", "paper"] as const).find(has);
@@ -38,6 +43,8 @@ function Case() {
         focal={has("left") ? "left" : undefined}
         eyebrow={has("eyebrow") ? "For small companies" : undefined}
         title={has("long") ? long : has("short") ? "Rooms" : "Your numbers in order, every month"}
+        logoMark={has("logo") ? "/images/slow-logo.svg" : undefined}
+        film={has("film") ? (framed) => <Film src="/films/test.webm" framed={framed} /> : undefined}
         subtitle={has("short") ? undefined : has("long") ? long + ". " + long : "Bookkeeping, payroll and annual accounts for owner-run companies, with advice when a decision depends on the numbers."}
         link={{ to: "/", hash: "a", label: "Contact us" }}
         secondLink={{ to: "/", hash: "b", label: "Our people" }}
@@ -111,6 +118,11 @@ let browser;
 test.before(async () => {
   const dir = newApp("business", "hero-place");
   writeFileSync(join(dir, "src/routes/index.tsx"), page);
+  // Only an app with a film has this one.
+  copyFileSync(
+    join(repo, "packages/adapter-tanstack/templates/src/kit/Film.tsx"),
+    join(dir, "src/kit/Film.tsx"),
+  );
   stop = await serveDev(dir, port);
   browser = await chromium.launch();
   // The server's first answer builds the page.
@@ -205,23 +217,108 @@ test("the words have their place before the app's code runs, and nothing moves a
       [],
     );
   }
-  // Without any script the words are over the picture on a wide window and never cut.
-  for (const [name, width] of [
-    ["photo", 1440],
-    ["photo-long", 1440],
-    ["photo-long", 390],
+});
+
+test("without scripts the words stand above a picture within its bounds, at every width", async (t) => {
+  for (const name of ["photo-over", "cover-over", "photo-long-over", "cover-long"])
+    for (const width of [390, 1024, 1440]) {
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        javaScriptEnabled: false,
+      });
+      t.after(() => context.close());
+      const tab = await context.newPage();
+      await tab.goto(`${base}/?c=${name}`);
+      const at = await tab.evaluate(read);
+      check(`${name} at ${width}, no scripts`, at, { width, height: 900, above: true });
+      // The header is on a surface of its own, with nothing of the hero's under its words.
+      const header = await tab.evaluate(() => {
+        const bar = document.querySelector("[data-part='header']");
+        const card = document.body.appendChild(document.createElement("div"));
+        card.style.cssText = "background: var(--card); color: var(--card-foreground)";
+        const colors = (e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color];
+        const strip = bar.querySelector(":scope > [aria-hidden]");
+        return { bar: colors(bar), card: colors(card), strip: !!strip?.checkVisibility() };
+      });
+      assert.equal(header.strip, false, name);
+      assert.equal(header.bar[0], header.card[0], name);
+      if (name.includes("over")) assert.equal(header.bar[1], header.card[1], name);
+    }
+});
+
+test("a logo for a title has its room before it loads, so nothing moves when it does", async (t) => {
+  // Wide, tall and small; the second window has room for the words only without the logo.
+  for (const [w, h] of [
+    [600, 300],
+    [200, 400],
+    [48, 48],
+  ])
+    for (const [width, height] of [
+      [1440, 900],
+      [1440, 640],
+      [390, 844],
+    ]) {
+      const context = await browser.newContext({ viewport: { width, height } });
+      t.after(() => context.close());
+      const tab = await context.newPage();
+      const { promise: held, resolve: release } = Promise.withResolvers();
+      await tab.route("**/images/slow-logo.svg", async (route) => {
+        await held;
+        await route.fulfill({
+          contentType: "image/svg+xml",
+          body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}"/></svg>`,
+        });
+      });
+      await tab.goto(`${base}/?c=photo-logo-over`, { waitUntil: "commit" });
+      await tab.waitForFunction(() => window.show);
+      await tab.evaluate(() => document.fonts.ready);
+      const logo = tab.locator("h1 img");
+      assert.equal(await logo.evaluate((e) => e.naturalWidth), 0, "the logo is still held back");
+      const before = await tab.evaluate(read);
+      release();
+      await logo.evaluate((e) => e.decode());
+      await tab.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      const after = await tab.evaluate(read);
+      const name = `a logo of ${w} by ${h} at ${width}x${height}`;
+      for (const part of ["above", "hero", "words", "picture"])
+        assert.deepEqual(after[part], before[part], `${name}: ${part}`);
+      check(name, after, { width, height, above: height !== 900 });
+    }
+});
+
+test("a hero given a height keeps nothing of its place, and photo to cover is placed anew", async (t) => {
+  const left = () => {
+    const hero = document.querySelector("[data-hero]");
+    return [hero.dataset.layout, hero.hasAttribute("data-above"), hero.style.cssText];
+  };
+  for (const [width, height] of [
+    [1440, 900],
+    [1440, 560],
+    [390, 844],
   ]) {
-    const none = await browser.newContext({
-      viewport: { width, height: 700 },
-      javaScriptEnabled: false,
+    const tab = await open(t, "photo-over", width, height);
+    await tab.waitForLoadState("networkidle");
+    // In the same section all along: a new one would have nothing to leave behind.
+    await tab.evaluate(() => {
+      window.first = document.querySelector("[data-hero]");
     });
-    t.after(() => none.close());
-    const tab = await none.newPage();
-    await tab.goto(`${base}/?c=${name}`);
-    const [hero, words] = await Promise.all(
-      ["[data-hero]", "[data-part='hero-text']"].map((s) => tab.locator(s).boundingBox()),
-    );
-    assert.ok(words.y >= hero.y && words.y + words.height <= hero.y + hero.height, name);
+    const show = async (name) => {
+      await tab.evaluate((c) => window.show(c), name);
+      await tab.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      assert.ok(await tab.evaluate(() => window.first === document.querySelector("[data-hero]")));
+    };
+    for (const name of ["cover-over", "photo-over", "photo-full-over", "cover-over"]) {
+      await show(name);
+      if (name.includes("full"))
+        assert.deepEqual(await tab.evaluate(left), ["photo", false, ""], `${width}x${height}`);
+      const fresh = await open(t, name, width, height);
+      const [changed, made] = await Promise.all([tab.evaluate(read), fresh.evaluate(read)]);
+      assert.deepEqual(changed, made, `${name} at ${width}x${height}`);
+    }
   }
 });
 
@@ -333,4 +430,82 @@ test("the keyboard goes from the header through the buttons as they stand, each 
     for (const { name, seen } of found.slice(-3)) assert.ok(seen, `${name} at ${width}x${height}`);
     assert.ok(found.at(-2).top > found.at(-3).top);
   }
+});
+
+/** A second of film, made by the browser itself. */
+async function film() {
+  const tab = await browser.newPage();
+  const bytes = await tab.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 32 });
+    const draw = canvas.getContext("2d");
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: "video/webm" });
+    const chunks = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    const stopped = new Promise((done) => {
+      recorder.onstop = done;
+    });
+    recorder.start();
+    for (let i = 0; i < 25; i++) {
+      draw.fillStyle = `rgb(0 0 ${i * 10})`;
+      draw.fillRect(0, 0, 64, 32);
+      await new Promise((done) => setTimeout(done, 40));
+    }
+    recorder.stop();
+    await stopped;
+    return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
+  });
+  await tab.close();
+  return Buffer.from(bytes);
+}
+
+test("a film's pause button comes after the hero's own for the keyboard, down the page", async (t) => {
+  const body = await film();
+  for (const name of ["photo-over-film", "cover-over-film"])
+    for (const [width, height] of [
+      [1440, 900],
+      [1440, 560],
+      [390, 844],
+    ]) {
+      const context = await browser.newContext({ viewport: { width, height } });
+      t.after(() => context.close());
+      const tab = await context.newPage();
+      await tab.route("**/films/test.webm", (route) =>
+        route.fulfill({ contentType: "video/webm", body }),
+      );
+      await tab.goto(`${base}/?c=${name}`, { waitUntil: "networkidle" });
+      const pause = tab.locator("[data-part='film-pause']");
+      // It plays only in view: under the words on a small window.
+      await tab.locator("[data-part='film']").scrollIntoViewIfNeeded();
+      await pause.waitFor();
+      // The film is over the picture and under the wash and the words.
+      const layers = await tab.evaluate(() =>
+        ["img.object-cover", "video", "[data-wash]"].map((s) => {
+          const e = document.querySelector(`[data-hero] ${s}`);
+          return e && Number(getComputedStyle(e).zIndex);
+        }),
+      );
+      assert.ok(layers[0] < layers[1] && layers[1] < (layers[2] ?? 0), `${name}: ${layers}`);
+      await tab.locator("[data-part='hero-text'] a").first().focus();
+      const found = [];
+      for (let i = 0; i < 4; i++) {
+        found.push(
+          await tab.evaluate(() => {
+            const e = document.activeElement;
+            const { top } = e.getBoundingClientRect();
+            return { name: e.getAttribute("aria-label") ?? e.textContent.trim(), y: top + scrollY };
+          }),
+        );
+        await tab.keyboard.press("Tab");
+      }
+      const at = `${name} at ${width}x${height}`;
+      const label = await pause.getAttribute("aria-label");
+      const upTo = found.slice(0, found.findIndex((f) => f.name === label) + 1);
+      assert.deepEqual(
+        upTo.map((f) => f.name).filter((n) => n !== "More below"),
+        ["Contact us", "Our people", label],
+        at,
+      );
+      for (const [i, { y }] of upTo.entries())
+        assert.ok(i === 0 || y >= upTo[i - 1].y - 1, `${at}: ${upTo[i].name} jumps up`);
+    }
 });

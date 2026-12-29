@@ -1499,7 +1499,7 @@ function HeroView({
   const roomy = wash !== "dark";
   // A photo or cover hero whose height the look leaves to the kit (HeroPlace.tsx).
   const placed = !!image && !height && (layout === "photo" || layout === "cover");
-  const place = useHeroPlace(placed);
+  const place = useHeroPlace(placed, layout);
   const room = roomy && !placed;
   const crop = [focal && MEDIA_FOCAL[focal], phoneFocal && PHONE_FOCAL[phoneFocal]];
   const after = useId();
@@ -1625,7 +1625,13 @@ function HeroView({
               src={logoMark}
               alt=""
               data-photo="plain"
-              className="h-auto max-h-40 max-w-full object-contain"
+              className={cn(
+                "max-w-full",
+                // Its room is there before it loads, so that the words are placed once.
+                placed
+                  ? "h-40 object-scale-down object-left rtl:object-right"
+                  : "h-auto max-h-40 object-contain",
+              )}
             />
             <span className="sr-only">{title}</span>
           </>
@@ -1718,6 +1724,7 @@ function HeroView({
           data-layout="cover"
           ref={place}
           data-placed={placed ? "" : undefined}
+          data-above={placed ? "" : undefined}
           suppressHydrationWarning={placed}
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
@@ -1737,9 +1744,13 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+            className={cn(
+              "absolute inset-0 -z-10 size-full object-cover",
+              placed && "-z-20",
+              ...crop,
+            )}
           />
-          {across}
+          {!placed && across}
           {heroMark}
           <div data-part="hero-words" className={placed ? undefined : "max-lg:relative"}>
             {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
@@ -1762,6 +1773,8 @@ function HeroView({
               {text}
             </div>
           </div>
+          {/* Its button comes after the words' own, as it stands under them (HeroPlace.tsx). */}
+          {placed && across}
           {placed && <PlaceFirst />}
         </section>
         {shortcutList}
@@ -1893,6 +1906,7 @@ function HeroView({
         data-layout="photo"
         ref={place}
         data-placed={placed ? "" : undefined}
+        data-above={placed ? "" : undefined}
         suppressHydrationWarning={placed}
         data-clear={clear}
         data-shortcuts={shortcutList ? "" : undefined}
@@ -1914,9 +1928,13 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+          className={cn(
+            "absolute inset-0 -z-10 size-full object-cover",
+            placed && "-z-20",
+            ...crop,
+          )}
         />
-        {across}
+        {!placed && across}
         {heroMark}
         <div data-part="hero-words" className={cn("w-full", !placed && "max-lg:relative")}>
           {roomy && <div aria-hidden data-wash={wash} className={cn(WASH_ROOM.wash, HERO_WASH)} />}
@@ -1952,6 +1970,8 @@ function HeroView({
             {end}
           </div>
         )}
+        {/* Its button comes after the words' own, as it stands under them (HeroPlace.tsx). */}
+        {placed && across}
         {placed && <PlaceFirst />}
       </section>,
     );

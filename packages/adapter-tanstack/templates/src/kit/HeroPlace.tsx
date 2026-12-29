@@ -1,6 +1,7 @@
 // Smithable app kit: where the words of a hero stand when its look leaves its height to the kit.
 // On a wide screen they stand over the picture with the title high in it (styles.css, [data-placed]);
-// where they do not fit there whole, and on a narrow screen, they stand on the page above it.
+// where they do not fit there whole, and on a narrow screen, they stand on the page above it. So
+// they do in the HTML as it is sent, which is what a visitor without scripts keeps.
 import { ScriptOnce } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 
@@ -45,7 +46,7 @@ export function placeHero(hero: HTMLElement) {
 }
 
 /** Keeps the words of the hero it is given to in their place, before each paint. */
-export function useHeroPlace(placed: boolean) {
+export function useHeroPlace(placed: boolean, layout: string) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const hero = ref.current;
@@ -61,8 +62,11 @@ export function useHeroPlace(placed: boolean) {
     return () => {
       sizes.disconnect();
       window.removeEventListener("resize", place);
+      hero.removeAttribute("data-above");
+      hero.style.removeProperty("--hero-top");
+      hero.style.removeProperty("--hero-height");
     };
-  }, [placed]);
+  }, [placed, layout]);
   return ref;
 }
 
