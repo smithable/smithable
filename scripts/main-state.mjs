@@ -142,9 +142,11 @@ function runsOfMain(ask) {
     const own = [...ask.runsOf(sha), ...runs.filter((r) => r.head_sha === sha)];
     return [...new Map(own.map((r) => [r.id, r])).values()].sort((a, b) => b.id - a.id);
   });
-  // What stands before them in the list is newer still, when it is the commits that are behind.
+  // What stands before them in the list is newer still, when it is the commits that are behind. With none of them in
+  // the list, the number of a run tells: a later run has a higher one.
   const first = runs.findIndex((r) => recent.includes(r.head_sha));
-  const newer = first < 0 ? [] : runs.slice(0, first);
+  const last = Math.max(...of.flat().map((r) => r.id));
+  const newer = first < 0 ? runs.filter((r) => r.id - last > 0) : runs.slice(0, first);
   const older = first < 0 ? [] : runs.slice(first).filter((r) => !recent.includes(r.head_sha));
   return {
     runs: [...newer, ...of.flat(), ...older],

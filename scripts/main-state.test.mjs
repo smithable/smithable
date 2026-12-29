@@ -153,6 +153,15 @@ test("a list of main's runs that is older than main is no answer: neither red no
   known[3] = RED;
   assert.equal(byHand(8).ok, true);
   assert.equal(byHand(3).ok, false);
+  // The commits are so far behind that the list holds none of them: its newer runs still speak first, its older never.
+  const apart = (id) =>
+    of({
+      list: [run(id, BUILT)],
+      jobs: { ...known, 3: GREEN, 0: RED },
+      byCommit: { [first]: [run(3, first)], [second]: [run(2, second)], [third]: [run(1, third)] },
+    });
+  assert.match(apart(9).why, /^main is red: .* in run 9/);
+  assert.equal(apart(0).ok, true);
   // Only the newest is listed, and is going; no run of the others is found.
   assert.match(of({ list: [run("going", first)], jobs }).why, /lacks some/);
   // Or runs of each of the last five are found, none has finished, and the list has nothing before them.
