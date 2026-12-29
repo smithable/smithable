@@ -1,5 +1,5 @@
 // Smithable app kit: keep the place of someone working by keyboard.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A step replaces the previous one in place. Leave opening the page to the page itself: a step
  * not known yet (undefined) is followed by the one the page opens on. */
@@ -21,18 +21,31 @@ function focusTarget(target: HTMLElement | null | undefined, options?: FocusOpti
   target.focus(options);
 }
 
-/** Let React replace the button and close any dialog first. If the person has already
- * moved on while a request was in flight, leave the focus where they put it. */
+/** If the person has already moved on while a request was in flight, leave the focus where
+ * they put it. */
+export function focusIfLost(find: () => HTMLElement | null | undefined, options?: FocusOptions) {
+  const active = document.activeElement;
+  if (
+    active === document.body ||
+    active?.matches(":disabled") ||
+    active?.closest("dialog:not([open])")
+  )
+    focusTarget(find(), options);
+}
+
+/** Let React replace the button and close any dialog first. */
 export function focusAfter(find: () => HTMLElement | null | undefined, options?: FocusOptions) {
-  requestAnimationFrame(() => {
-    const active = document.activeElement;
-    if (
-      active === document.body ||
-      active?.matches(":disabled") ||
-      active?.closest("dialog:not([open])")
-    )
-      focusTarget(find(), options);
-  });
+  requestAnimationFrame(() => focusIfLost(find, options));
+}
+
+/** Runs a move of the focus once React has drawn the state set along with it: an animation
+ * frame can come before that. */
+export function useAfterDraw() {
+  const [move, setMove] = useState<{ run: () => void }>();
+  useEffect(() => {
+    move?.run();
+  }, [move]);
+  return (run: () => void) => setMove({ run });
 }
 
 /** Follow a moved item, or after removal take the next one's button, the last one's

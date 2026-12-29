@@ -997,6 +997,40 @@ test("an Undo that is refused says why and stays offered (T5168)", async () => {
   expect(onUndo).toHaveBeenCalledTimes(2);
 });
 
+test("after an Undo the focus moves to what stays said, once it is drawn", async () => {
+  const { TrashNotice } = await kitFile("Trash");
+  const kept = new Map([
+    ["movedToTrash", JSON.stringify({ model: "Customer", id: 7, title: "Ada" })],
+  ]);
+  vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    removeItem: (key: string) => kept.delete(key),
+  });
+  const frames: (() => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+  const body = {};
+  vi.stubGlobal("document", { activeElement: body, body, hasFocus: () => true });
+  const focused: string[] = [];
+  const target = (name: string) => ({ tabIndex: 0, focus: () => focused.push(name) });
+  const attach = (node: Element) => {
+    const ref = node?.props.ref as { current: unknown } | undefined;
+    if (!ref) return;
+    ref.current =
+      node.type === "p"
+        ? target("notice")
+        : { closest: () => ({ querySelector: () => target("h1") }) };
+  };
+  const onUndo = vi.fn().mockResolvedValue({ stayed: 2 });
+  const draw = () => render(TrashNotice as Component, { model: "Customer", onUndo }, attach);
+  draw();
+  await press(draw(), "Undo");
+  // A frame may come before React has drawn.
+  for (const frame of frames.splice(0)) frame();
+  draw();
+  expect(focused).toEqual(["notice"]);
+});
+
 test("an order page opened at its details leaves the focus; going there later moves it", async () => {
   const { OrderPage } = await kitFile("OrderPage");
   vi.stubGlobal("window", { location: { pathname: "/" } });

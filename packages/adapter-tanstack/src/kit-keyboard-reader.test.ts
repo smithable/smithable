@@ -88,9 +88,11 @@ const button = (node: unknown, name: string) => {
 };
 const press = (node: unknown, name: string) => (button(node, name).props.onClick as () => void)();
 
-function render(component: Component, props: Props) {
+/** As React has it, the refs of what was drawn are set before the effects run. */
+function render(component: Component, props: Props, attach?: (node: unknown) => void) {
   hooks.cursor = 0;
   const node = component(props);
+  attach?.(node);
   for (const effect of hooks.pending.splice(0)) effect();
   return node;
 }
@@ -209,17 +211,18 @@ test.each([
   async ({ file, component, state }) => {
     const page = (await kit(file))[component] as Component;
     const props = { id: 1, load: async () => state, book: vi.fn(), cancel: vi.fn() };
-    const draw = () => render(page, props);
     let focused: string | undefined;
+    const draw = () => render(page, props);
     // As the browser has it: each button drawn is there for its ref, and then the frame comes.
     const settle = () => {
-      const node = draw();
-      for (const b of buttons(node)) {
-        const ref = b.props.ref as { current: unknown } | ((at: unknown) => void) | undefined;
-        const at = { focus: () => (focused = text(b)) };
-        if (typeof ref === "function") ref(at);
-        else if (ref) ref.current = at;
-      }
+      const node = render(page, props, (drawn) => {
+        for (const b of buttons(drawn)) {
+          const ref = b.props.ref as { current: unknown } | ((at: unknown) => void) | undefined;
+          const at = { focus: () => (focused = text(b)) };
+          if (typeof ref === "function") ref(at);
+          else if (ref) ref.current = at;
+        }
+      });
       for (const frame of frames.splice(0)) frame();
       return node;
     };
@@ -261,6 +264,49 @@ test("with several bookings the question names the one asked about, that one is 
   await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalledOnce());
   expect(cancel.mock.calls).toEqual([[{ data: { id: 9 } }]]);
   expect(buttons(draw()).map(text)).toEqual(["Cancel booking"]);
+});
+
+/** A page whose focus is nowhere, and what takes it: each thing drawn with a ref, by what it says. */
+function page() {
+  const body = {};
+  vi.stubGlobal("document", { activeElement: body, body, cookie: "", hasFocus: () => true });
+  const seen: { focused?: string } = {};
+  const attach = (node: unknown) => {
+    for (const e of all(node)) {
+      const ref = e.props?.ref as { current: unknown } | ((at: unknown) => void) | undefined;
+      const at = { tabIndex: 0, focus: () => (seen.focused = text(e) || String(e.type)) };
+      if (typeof ref === "function") ref(at);
+      else if (ref) ref.current = at;
+    }
+  };
+  return { seen, attach };
+}
+
+/** The frames the browser runs before React has drawn what was just set. */
+const early = () => {
+  for (const frame of frames.splice(0)) frame();
+};
+
+test("a booking's question and its answer take the focus once drawn", async () => {
+  const { Reserve } = await kit("Reserve");
+  const none = { left: 3, max: 8, own: [] as object[], canBook: true, signedIn: true };
+  const own = { ...none, own: [{ id: 5, name: "Ada" }] };
+  const load = vi.fn().mockResolvedValue(none);
+  const { seen, attach } = page();
+  const draw = () =>
+    render(Reserve as Component, { id: 1, load, book: vi.fn(), cancel: vi.fn() }, attach);
+  draw();
+  await vi.waitFor(() => expect(buttons(draw())).toHaveLength(1));
+  load.mockResolvedValue(own);
+  press(draw(), "Book a place");
+  await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalled());
+  early();
+  draw();
+  expect(seen.focused).toBe("You're booked");
+  press(draw(), "Cancel booking");
+  early();
+  draw();
+  expect(seen.focused).toBe("Keep it");
 });
 
 test("the form tells a screen reader which fields are required, as things stand", async () => {

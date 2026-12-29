@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { announce } from "./announce";
-import { focusAfter } from "./focus";
+import { focusIfLost, useAfterDraw } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -85,11 +85,10 @@ export function Reserve({
   // changes nothing, so Enter pressed twice cancels nothing, and back.
   const cancelButtons = useRef(new Map<number, HTMLButtonElement | null>());
   const keepButton = useRef<HTMLButtonElement>(null);
+  const afterDraw = useAfterDraw();
   const ask = (booking: number, on: boolean) => {
     setAsking(on ? booking : undefined);
-    requestAnimationFrame(() =>
-      (on ? keepButton.current : cancelButtons.current.get(booking))?.focus(),
-    );
+    afterDraw(() => (on ? keepButton.current : cancelButtons.current.get(booking))?.focus());
   };
   const booked = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
@@ -117,7 +116,7 @@ export function Reserve({
       // A refusal is an alert of its own.
       if (done && after)
         announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max));
-      if (!places.own.length) focusAfter(() => booked.current);
+      if (!places.own.length) afterDraw(() => focusIfLost(() => booked.current));
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
     }
