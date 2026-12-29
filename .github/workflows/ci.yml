@@ -115,7 +115,7 @@ jobs:
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
-          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|vad-assets)\.mjs)$"
+          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|theme-lab-kit-fingerprint|vad-assets)\.mjs)$"
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             # Only when main's head has no other full run (scheduled, or started by hand or by a merged
             # pull request labelled release-fix) whose full job passed or is still going. A run that

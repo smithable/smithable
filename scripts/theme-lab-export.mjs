@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { chromium } from "playwright";
 import { newApp, op, repo, serveDev, signIn } from "./dev-app.mjs";
+import { kitFingerprint } from "./theme-lab-kit-fingerprint.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -30,6 +31,7 @@ const { exportThemeFonts } = await import(join(repo, "packages/cli/dist/theme-fo
 const { FONT_ASSETS, FONT_ASSET_VERSION, STACK_PROFILE } = await import(
   join(repo, "packages/adapter-tanstack/dist/index.js")
 );
+const { TEMPLATES } = await import(join(repo, "packages/adapter-tanstack/dist/templates.gen.js"));
 const identity = {
   format: 1,
   runtime: createHash("sha256").update(FRAME_RUNTIME).digest("hex"),
@@ -39,9 +41,7 @@ const identity = {
     .update(readFileSync(join(repo, "packages/cli/dist/frame-runtime.js")))
     .digest("hex"),
   engine: JSON.parse(readFileSync(join(repo, "packages/cli/package.json"), "utf8")).version,
-  kit: createHash("sha256")
-    .update(readFileSync(join(repo, "packages/adapter-tanstack/src/templates.gen.ts")))
-    .digest("hex"),
+  kit: kitFingerprint(TEMPLATES),
   fonts: createHash("sha256")
     .update(
       JSON.stringify({
