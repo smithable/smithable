@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -182,6 +183,7 @@ case "$a" in
   # The sensitive list (T2529): none on main unless the test gives one.
   "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
+    [ -z "$HOLD_SENSITIVE" ] || { echo waiting > "$d/watching"; exec /bin/sleep 600; }
     [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
     [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
@@ -281,6 +283,57 @@ function mergeGreen(env = {}) {
   });
   return { run, dir };
 }
+
+test("a released temporary directory is never removed twice", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "rm"),
+    `#!/usr/bin/env bash
+/bin/rm "$@" || exit
+for path in "$@"; do
+  case "$path" in "$TMPDIR"/smithable-merge-sensitive.*)
+    mkdir -p "$path"; printf replacement > "$path/replacement"
+    printf "%s\\n" "$path" >> "$FAKE_GH/releases";;
+  esac
+done
+`,
+  );
+  chmodSync(join(dir, "rm"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), TMPDIR: temp },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const releases = readFileSync(join(dir, "releases"), "utf8").trim().split("\n");
+  assert.equal(new Set(releases).size, releases.length, "a released directory was removed again");
+  for (const path of releases)
+    assert.equal(readFileSync(join(path, "replacement"), "utf8"), "replacement");
+  assert.ok(
+    readFileSync(join(dir, "calls"), "utf8").split("sensitive-paths.txt").length > 2,
+    "repeated sensitive reads",
+  );
+});
+
+test("an unexpected error during the sensitive check leaves no temporary files", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "cut"),
+    '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n',
+  );
+  chmodSync(join(dir, "cut"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), SENSITIVE: "LICENSE", TMPDIR: temp },
+  });
+  assert.notEqual(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("merge-green waits for the new head's checks after updating the branch (cloud #587)", () => {
   const { run, dir } = mergeGreen();
@@ -436,6 +489,24 @@ wait $pid; echo $?`;
     out: readFileSync(join(dir, "out"), "utf8"),
   };
 }
+
+test("success, refusal and a signal leave no temporary files", () => {
+  for (const [label, env] of [
+    ["success", {}],
+    ["refusal", { LIST_FAILS: "unavailable" }],
+  ]) {
+    const temp = scratchDir("smithable-merge-test-temp-");
+    const { run } = mergeGreen({ ...env, TMPDIR: temp });
+    assert.equal(run.status, label === "success" ? 0 : 1, run.stdout + run.stderr);
+    assert.deepEqual(readdirSync(temp), [], label);
+  }
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", { HOLD_SENSITIVE: "1", TMPDIR: temp });
+  assert.equal(stopped.status, "130", stopped.out + stopped.run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
@@ -837,6 +908,83 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+test("a split snapshot conflict refreshes the joined files and requires CI and a new read", () => {
+  const dir = scratchDir("merge-split-snapshots-");
+  const source = readFileSync("scripts/merge-green.sh", "utf8");
+  const wrapper = source.match(/^ {2}if \[ "\$merge_state" = DIRTY \]; then[\s\S]*?^ {2}fi$/m)[0];
+  const merge = source.match(/^merge_generated\(\) \{[\s\S]*?^\}$/m)[0];
+  const snapshots = "packages/adapter-tanstack/src/__snapshots__/generated";
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\necho c/x\n");
+  writeFileSync(
+    join(dir, "pnpm"),
+    `#!/usr/bin/env bash
+set -e
+if [ "$1" = build ]; then exit 0; fi
+echo "$*" >> ../ran
+[ "$*" = "exec vitest run packages/adapter-tanstack/src/generate.test.ts -u" ]
+cat left.ts right.ts > ${snapshots}/src/kit/ActionButton.tsx.snap
+cat right.ts left.ts > ${snapshots}/src/kit/ActivityLog.tsx.snap
+cat right.ts > ${snapshots}/src/kit/New.tsx.snap
+rm -- ${snapshots}/src/kit/Old.tsx.snap
+`,
+  );
+  for (const name of ["gh", "pnpm"]) chmodSync(join(dir, name), 0o755);
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+snap=${snapshots}/src/kit
+mkdir -p "$snap"
+printf 'left before\\n' > left.ts
+printf 'right before\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+cp left.ts "$snap/Old.tsx.snap"
+git add -A; git commit -qm base; git push -q origin main
+git checkout -qb c/x
+printf 'left changed\\n' > left.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm branch; git push -q origin c/x
+git checkout -q main
+printf 'right changed\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm main; git push -q origin main
+git checkout -q c/x
+merge_state=DIRTY; want=; pr=1; repo=()
+busy_holder() { return 1; }
+take_lock() { :; }
+landed_unsaid() { :; }
+head_sha() { git rev-parse HEAD; }
+drop_lock() { :; }
+carry_read() { echo "old read carried"; }
+refuse() { echo "$*"; exit 72; }
+${merge}
+set +e
+(
+  ${wrapper}
+)
+echo "status $?"
+echo "clean $([ -z "$(git status --porcelain)" ] && echo yes || echo no)"
+echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && echo yes || echo no)"
+git diff --name-status HEAD^1 HEAD
+cat "$snap/ActionButton.tsx.snap"
+cat ../ran`;
+  const run = spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, ["status 72", "clean yes", "pushed yes", "left changed", "right changed"]);
+  assert.match(run.stdout, /Get an independent read and green checks on that head/);
+  assert.doesNotMatch(run.stdout, /old read carried/);
+  assert.match(run.stdout, /^A\t.*\/New\.tsx\.snap$/m);
+  assert.match(run.stdout, /^D\t.*\/Old\.tsx\.snap$/m);
+  assert.equal(run.stdout.match(/^exec vitest run .*generate\.test\.ts -u$/gm)?.length, 1);
 });
 
 // The kit's size numbers beside a snapshot (T5778): both sides made Form.tsx longer and gave it a new number, each

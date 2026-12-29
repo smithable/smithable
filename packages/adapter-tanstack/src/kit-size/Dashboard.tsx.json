@@ -1,0 +1,4 @@
+{
+  "limit": 400,
+  "reason": "Signed bars, the values table and the time chart's overflow cue."
+}

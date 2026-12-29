@@ -131,6 +131,36 @@ pages:
   expect(route(plain)).not.toContain("runningFacts");
 });
 
+test("the text provider is read from the running app through its own function", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: X }
+models:
+  Order:
+    fields: { name: string!, phone: phone! }
+pages:
+  home: { route: /, landing: { hero: {}, footer: {} } }
+  orders: { crud: Order }
+  privacy: { route: /privacy, legal: privacy }
+outgoing:
+  texted: { when: Order created, to: sms, recipient: phone }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\npublic: { pages: [home, privacy] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const route = files.find((f) => f.path === "src/routes/privacy/index.tsx")?.content ?? "";
+  expect(route).toContain('import { smsProvider } from "#/kit/sms.server";');
+  expect(route).toContain("  sms: smsProvider(),");
+  expect(route).not.toContain("SMS_PROVIDER");
+});
+
 test("what only the maker knows: how long records are kept, their other services, their own functions (legal-page.md §6.2)", () => {
   const spec = `smithable: 0.1
 app: { name: X }

@@ -98,7 +98,8 @@ test("an import that is refused leaves the database as it is, with what was ente
     return 0;
   };
   const io = captureIo();
-  expect(await importing(io, "reference,payer\nnew,Bo\nfirst,Bo\n")).not.toBe(0);
+  // The value is available for preview and taken while the change is prepared.
+  expect(await importing(io, "reference,payer\nnew,Bo\nmeanwhile,Bo\n")).not.toBe(0);
   expect(io.stderr).toContain("Nothing was changed.");
   expect(io.stderr).not.toContain("snapshot");
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");

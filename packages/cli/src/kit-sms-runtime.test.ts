@@ -128,6 +128,7 @@ type Kit = {
   sendPhoneCode(viewer: object, given: string): void;
   confirmPhone(viewer: object, code: string): boolean;
   smsChoices(viewer: object, offered: string[]): { phone: string | null; confirmed: boolean };
+  smsProvider(): string | null;
 };
 const lanes = globalThis as {
   appSmsLane?: (now: number) => Promise<number>;
@@ -441,6 +442,30 @@ test("a text the provider refuses is given up at once", async () => {
   await send();
   expect(provider).toHaveBeenCalledTimes(1);
   expect(text(id)).toMatchObject({ unknown: false, error: "The text provider answered 403." });
+});
+
+test("an unsupported provider's value is in neither the text's reason nor Activity", async () => {
+  vi.stubEnv("SMS_PROVIDER", "pasted-key-secret");
+  const id = queue(phone(0));
+  await send();
+  expect(text(id)?.error).toContain("SMS_PROVIDER is not supported (46elks is)");
+  expect(text(id)?.error).not.toContain("pasted-key-secret");
+  const activity = JSON.stringify(m.lines);
+  expect(activity).toContain("SMS_PROVIDER is not supported");
+  expect(activity).not.toContain("pasted-key-secret");
+});
+
+test.each([
+  ["46elks", "46elks"],
+  ["pasted-key-secret", null],
+  ["46ELKS", null],
+  ["", null],
+  [undefined, null],
+])("the provider the app says it has is a supported one or none (%s)", (set, said) => {
+  vi.stubEnv("SMS_PROVIDER", set);
+  warn.mockReset();
+  expect(kit.smsProvider()).toBe(said);
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test.each([

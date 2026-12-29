@@ -13,7 +13,7 @@ npx smithable@latest new my-crm        # a CRM from the starter, with sample dat
 cd my-crm && npx smithable studio      # the editor, in the browser
 ```
 
-Or install it once with `npm install -g smithable`, then `smithable --help` lists every command. `npm create smithable` starts an app too.
+Or install it once with `npm install -g smithable`, then `smithable --help` lists every command. `npm create smithable` starts an app too. Agent tools need Smithable installed: `npm install -g smithable`, because an app's `.mcp.json` runs `smithable mcp`.
 
 ## Links
 
