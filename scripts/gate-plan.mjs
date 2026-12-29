@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const SNAPSHOT = "packages/adapter-tanstack/src/__snapshots__/generate.test.ts.snap";
+export const GENERATED_SNAPSHOTS = "packages/adapter-tanstack/src/__snapshots__/generated";
 /** Row 5: so many examples with changed output are not all run, but these. */
 const WIDE = 8;
 const SAMPLE = 3;
@@ -93,6 +94,34 @@ export function snapshotParts(text) {
   }
   if (!output.size) throw new Error("the snapshot holds no example");
   return { output, packages };
+}
+
+/** The split snapshots, grouped by example for comparison across Git trees. */
+function generatedSnapshotParts(rev, cwd) {
+  const paths = git(["ls-tree", "-r", "--name-only", "-z", rev, "--", GENERATED_SNAPSHOTS], { cwd })
+    .split("\0")
+    .filter((name) => name.endsWith(".snap"));
+  if (!paths.length) return snapshotParts(git(["show", `${rev}:${SNAPSHOT}`], { cwd }));
+  const files = new Map();
+  const packages = new Map();
+  for (let i = 0; i < paths.length; i += 32) {
+    const entries = git(["show", ...paths.slice(i, i + 32).map((name) => `${rev}:${name}`)], {
+      cwd,
+    });
+    for (const record of entries.trimEnd().split("\n")) {
+      const { path, examples } = JSON.parse(record);
+      for (const [example, value] of Object.entries(examples)) {
+        const output = files.get(example) ?? [];
+        output.push([path, value]);
+        files.set(example, output);
+        if (path === "package.json") packages.set(example, JSON.stringify(value));
+      }
+    }
+  }
+  return {
+    output: new Map([...files].map(([example, entries]) => [example, JSON.stringify(entries)])),
+    packages,
+  };
 }
 
 /** The examples that are drawn: lowest SHA-256 of the change's patch id and the name first. */
@@ -292,7 +321,7 @@ function repositoryFacts(env, cwd, checkSnapshot) {
             { stale: true },
           );
       }
-      const at = (rev) => snapshotParts(git(["show", `${rev}:${SNAPSHOT}`], { cwd }));
+      const at = (rev) => generatedSnapshotParts(rev, cwd);
       return { base: at(base), head: at(tree) };
     },
     patchId: () => patchId(change(), cwd),

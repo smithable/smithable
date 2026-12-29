@@ -85,7 +85,7 @@ test("the CRM with its saved query, timer and mail says each of them", () => {
     "- Overview (a dashboard: customers, open orders, follow ups due, quiet and recent; with briefing)",
   );
   expect(said("outgoing:followUpsThisWeek")).toEqual([
-    "Every Monday at 08:00: the follow ups whose due on comes within 1 week where done is false (customer, due on, note) to the administrators by mail; nothing to send is skipped.",
+    "Every Monday at 08:00: the follow ups whose due on comes within 1 week, or earlier, where done is false (customer, due on, note) to the administrators by mail; nothing to send is skipped.",
   ]);
   expect(said("timer:mondaySummary")).toEqual([
     "Every Monday at 08:00: raises its event, for outgoing to tell someone.",
