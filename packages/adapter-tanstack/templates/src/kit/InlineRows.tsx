@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { cn } from "#/lib/utils";
 import { FieldInput } from "./FieldInput";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
 import type { RowsBeside } from "./ModelForm";
@@ -297,7 +298,7 @@ function InlineRow({
         {fields.map((f) => (
           <TableCell
             key={f.name}
-            className={f.computed ? "text-right tabular-nums" : "min-w-24 py-1.5"}
+            className={f.computed ? "text-right tabular-nums" : cn("py-1.5", width(f.kind))}
             data-field={f.name}
             data-label={f.label}
           >
@@ -402,4 +403,12 @@ function InlineRow({
       )}
     </>
   );
+}
+
+/** A field edited in place shows its whole value: money and words need more than a number does. */
+function width(kind: string): string {
+  if (kind === "money") return "min-w-40";
+  return ["string", "text", "markdown", "email", "url", "choice", "relation", "user"].includes(kind)
+    ? "min-w-44"
+    : "min-w-24";
 }

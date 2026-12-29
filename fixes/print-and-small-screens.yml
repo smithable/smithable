@@ -1,0 +1,8 @@
+id: print-and-small-screens
+title: A printed document or list could lose words or columns, and some fields and card dates could not be read.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Document.tsx, src/kit/ModelTable.tsx, src/kit/InlineRows.tsx]
+migration: none

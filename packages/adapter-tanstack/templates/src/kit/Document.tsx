@@ -59,7 +59,9 @@ function Lines({ app, part }: { app: AppUi; part: DocumentPart }) {
   return (
     <address className="text-sm not-italic">
       {facts(app, part).map((fact) => (
-        <div key={fact.name}>{fact.value}</div>
+        <div key={fact.name} className="whitespace-pre-line">
+          {fact.value}
+        </div>
       ))}
     </address>
   );
