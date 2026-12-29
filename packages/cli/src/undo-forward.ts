@@ -498,7 +498,7 @@ export function deletesPublished(dir: string, sha: string): string | undefined {
       : "",
   ].filter(Boolean);
   if (!parts.length) return undefined;
-  return `${published === undefined ? "If you have published this change, the" : "The"} next publish ${parts.join(". It also ")}.`;
+  return `${published === undefined ? "Only if you published this change: the" : "The"} next publish ${parts.join(". It also ")}.`;
 }
 
 /**
