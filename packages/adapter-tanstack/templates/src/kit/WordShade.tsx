@@ -50,11 +50,22 @@ export function isStill(bytes: Uint8Array): boolean {
   return brands.includes("avif") && !brands.includes("avis");
 }
 
+/**
+ * Whether an address always gives the same file, so that the one read is the one shown: a picture of
+ * the app's own with its content's tag (?v=), or a stored one by its id and width (server.mjs).
+ */
+export const isKept = (src: string, origin: string) =>
+  src.startsWith(`${origin}/`) &&
+  /\/(images\/[^?]+\?v=[0-9a-f]{16}|media\/m_[0-9a-z]{26}\/w\d+\.webp)$/.test(src);
+
 /** The answer for each picture's address, from the file the browser has already loaded. */
 const STILL = new Map<string, Promise<boolean>>();
 async function readStill(src: string): Promise<boolean> {
+  if (!isKept(src, window.location.origin)) return false;
   try {
     const file = await fetch(src, { cache: "force-cache" });
+    // One that depends on what is asked for can be another file for the picture itself.
+    if (file.redirected || /\*|accept(?!-)/i.test(file.headers.get("vary") ?? "")) return false;
     return file.ok && isStill(new Uint8Array(await file.arrayBuffer()));
   } catch {
     return false;
@@ -134,11 +145,12 @@ export function WordShade({ film }: { film?: boolean }) {
       const src = picture.currentSrc;
       // One that did not come leaves the page's own ground, which may be white.
       if (!picture.naturalWidth) return setShade(FULL);
-      if (!STILL.has(src)) {
-        setShade(FULL);
-        STILL.set(src, readStill(src));
-      }
+      // Lively motion lets it settle once from a little larger (--hero-motion).
+      const settling = picture.getAnimations().map((motion) => motion.finished);
+      if (settling.length || !STILL.has(src)) setShade(FULL);
+      if (!STILL.has(src)) STILL.set(src, readStill(src));
       const still = await STILL.get(src);
+      await Promise.allSettled(settling);
       // Another picture has come meanwhile, or the hero is drawn anew: that one is measured itself.
       if (!here || !picture.complete || picture.currentSrc !== src) return;
       if (!still) return setShade(FULL);

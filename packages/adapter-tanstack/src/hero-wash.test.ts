@@ -125,6 +125,25 @@ test("only a picture whose file says it is one still frame is measured", async (
     expect(isStill(bytes(file)), name).toBe(still);
 });
 
+test("only a picture at an address that always gives the same file is measured", async () => {
+  const { isKept } = (await import(`${"../templates/src/kit"}/WordShade.tsx`)) as {
+    isKept(src: string, origin: string): boolean;
+  };
+  const tag = "?v=2815c2869815d216";
+  for (const [address, kept] of [
+    [`/images/hero.webp${tag}`, true],
+    [`/images/rooms/hero-1200.webp${tag}`, true],
+    ["/media/m_0123456789abcdefghjkmnpqrs/w1200.webp", true],
+    ["/images/hero.webp", false],
+    ["/images/hero.webp?v=2", false],
+    [`/images/hero.webp${tag}&w=2`, false],
+    ["/uploads/hero.webp", false],
+  ] as const) {
+    expect(isKept(`https://app.example${address}`, "https://app.example"), address).toBe(kept);
+    expect(isKept(`https://other.example${address}`, "https://app.example"), address).toBe(false);
+  }
+});
+
 test("a brand or paper hero fades both the picture and film below lg", () => {
   const landing = kit("src/kit/Landing.tsx");
   expect(landing.match(/const ROOM_FOOT =\s*"([^"]+)"/)?.[1]).toBe(
