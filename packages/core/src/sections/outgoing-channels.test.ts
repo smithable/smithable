@@ -119,7 +119,7 @@ test("to is a channel, a list of channels or a target; the IR keeps to and adds 
     "When a sale is added: mails, pushes to and texts its owner.",
     "When “Ready” runs on a sale: texts the number on the sale.",
     "When “Ready” runs on a sale: pushes to and texts the taker.",
-    "When a sale is added: tells kitchen.",
+    "When a sale is added: tells the service “Kitchen”.",
     "When “Import sales” runs: mails and pushes to every admin.",
   ]);
 });

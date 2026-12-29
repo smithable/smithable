@@ -16,6 +16,9 @@ test("formulas read as plain words", () => {
   expect(words("ROUND(quantity * price, 2)")).toBe(
     "the quantity times the price, rounded to 2 decimals",
   );
+  expect(words("ROUND(IF(rush, price, fee), 2)")).toBe(
+    "(the price if the rush, otherwise the fee), rounded to 2 decimals",
+  );
   expect(words("ROUND(price, 0) + fee")).toBe(
     "(the price, rounded to a whole number) plus the fee",
   );

@@ -75,7 +75,10 @@ export function formulaInWords(
           return `not ${a}`;
         case "ROUND": {
           const to = !b || b === "0" ? "a whole number" : `${b} decimal${b === "1" ? "" : "s"}`;
-          return whole ? `${a}, rounded to ${to}` : `(${a}, rounded to ${to})`;
+          const first = expr.args[0];
+          // "(the price if urgent, otherwise the fee), rounded": whichever it is.
+          const value = first?.kind === "call" && first.name === "IF" ? `(${a})` : a;
+          return whole ? `${value}, rounded to ${to}` : `(${value}, rounded to ${to})`;
         }
         case "ABS":
           return `the absolute value of ${a}`;
