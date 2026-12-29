@@ -18,8 +18,7 @@ import { childOptions } from "./secrets.js";
 import {
   applyToRecords,
   beginRecords,
-  dropUnused,
-  sayAhead,
+  endRecords,
   tryOnCopy,
   type UpgradeRecords,
 } from "./upgrade-records.js";
@@ -47,9 +46,7 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
   }
   const records = beginRecords(dir);
   const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  // In this order: a start that was still migrating is waited for, and then told of.
-  const gone = dropUnused(dir, records);
-  if (code !== 0 && !gone) sayAhead(dir, io, records);
+  endRecords(dir, io, records, code === 0);
   return code;
 }
 

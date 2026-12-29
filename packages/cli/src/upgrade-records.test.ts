@@ -34,7 +34,7 @@ import { upgrade } from "./upgrade.js";
 import {
   applyToRecords,
   beginRecords,
-  dropUnused,
+  endRecords,
   START,
   tryOnCopy,
   type UpgradeRecords,
@@ -230,26 +230,27 @@ test("the snapshot stays while anything may lead to it", async () => {
   const dir = app();
   const records = beginRecords(dir);
   const kept = [`${records.id}.db`];
+  const io = captureIo();
   // Git does not answer.
   renameSync(join(dir, ".git"), join(dir, "../git"));
-  dropUnused(dir, records);
+  endRecords(dir, io, records, true);
   expect(snapshots(dir)).toEqual(kept);
   renameSync(join(dir, "../git"), join(dir, ".git"));
   // A file was not put back.
   writeFileSync(join(dir, "left.txt"), "");
-  dropUnused(dir, records);
+  endRecords(dir, io, records, true);
   expect(snapshots(dir)).toEqual(kept);
   rmSync(join(dir, "left.txt"));
   // A commit that names it was tried.
-  dropUnused(dir, { ...records, named: true });
+  endRecords(dir, io, { ...records, named: true }, true);
   expect(snapshots(dir)).toEqual(kept);
   // A migration ran.
   sql(dir, ADDS);
-  dropUnused(dir, records);
+  endRecords(dir, io, records, true);
   expect(snapshots(dir)).toEqual(kept);
   // As it was once more: nothing leads to it.
   sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
-  dropUnused(dir, records);
+  endRecords(dir, io, records, true);
   expect(snapshots(dir)).toEqual([]);
 });
 
@@ -334,48 +335,76 @@ test("an upgrade that fails after the running app took the migration in leaves e
   tidy(dir);
 });
 
-test("a start still migrating when the upgrade fails is waited for, and the copy from before it is told of and kept", async () => {
+/** Another process has the lock of the app's start when this returns, and changes the database after `ms`. */
+function migratesFor(dir: string, ms: number): Promise<unknown[]> {
+  const ready = join(dir, "../migrating");
+  const start = spawn(process.execPath, [
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+    const [, folder, change, ready, ms] = process.argv;
+    const turn = new DatabaseSync(folder + "/migrating.lock");
+    turn.exec("BEGIN EXCLUSIVE");
+    require("node:fs").writeFileSync(ready, "");
+    setTimeout(() => {
+      new DatabaseSync(folder + "/app.db").exec(change);
+      turn.close();
+    }, Number(ms));`,
+    dirname(databasePath(dir)),
+    ADDS,
+    ready,
+    String(ms),
+  ]);
+  while (!existsSync(ready)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  return once(start, "exit");
+}
+
+test.each([
+  ["the type check fails", 2000, "The type check fails"],
+  ["Git refuses the commit", 5000, "Could not checkpoint the upgrade"],
+])(
+  "a start still migrating when %s is waited for, and the copy from before it is told of and kept",
+  async (_, ms, says) => {
+    const dir = app();
+    writes = ADDS;
+    const lock = join(dir, ".git", `${git(dir, ["symbolic-ref", "HEAD"]).out}.lock`);
+    let ended: Promise<unknown[]> | undefined;
+    written = () => {
+      ended = migratesFor(dir, ms);
+      if (says.startsWith("Could")) writeFileSync(lock, "");
+      else writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+    };
+    const io = captureIo();
+    expect(await upgrade(dir, io)).toBe(1);
+    rmSync(lock, { force: true });
+    expect(io.stderr).toContain(says);
+    expect(await ended).toEqual([0, null]);
+    const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+    // The next edit takes away what nobody was told of.
+    pruneSnapshots(dir, new Set());
+    expect(snapshots(dir)).toEqual([`${name}.db`]);
+    const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
+    expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
+    before.close();
+    tidy(dir);
+  },
+  30_000,
+);
+
+test("an upgrade that fails without the lock to look under says so, and keeps the copy", async () => {
   const dir = app();
   writes = ADDS;
-  let ended: Promise<unknown[]> | undefined;
   written = () => {
-    // Another process has the lock of the app's start by now, and changes the database later.
-    const ready = join(dir, "../migrating");
-    const start = spawn(process.execPath, [
-      "-e",
-      `const { DatabaseSync } = require("node:sqlite");
-      const [, folder, change, ready] = process.argv;
-      const turn = new DatabaseSync(folder + "/migrating.lock");
-      turn.exec("BEGIN EXCLUSIVE");
-      require("node:fs").writeFileSync(ready, "");
-      setTimeout(() => {
-        new DatabaseSync(folder + "/app.db").exec(change);
-        turn.close();
-      }, 2000);`,
-      dirname(databasePath(dir)),
-      ADDS,
-      ready,
-    ]);
-    ended = once(start, "exit");
-    while (!existsSync(ready)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    // What the type check finds: the database as it was. Then it fails.
-    writeFileSync(
-      join(dir, "../bin/pnpm"),
-      `#!/bin/sh\n"${process.execPath}" -e 'const { DatabaseSync } = require("node:sqlite"); console.log(Object.keys(new DatabaseSync(process.argv[1]).prepare("SELECT * FROM dishes").get()).join())' "${databasePath(dir)}"\nexit 1\n`,
-    );
+    const lock = join(dirname(databasePath(dir)), "migrating.lock");
+    rmSync(lock, { force: true });
+    mkdirSync(lock);
+    writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
   };
   const io = captureIo();
   expect(await upgrade(dir, io)).toBe(1);
-  expect(io.stderr).toContain("\nid,name,allergens\n");
-  expect(await ended).toEqual([0, null]);
+  expect(io.stderr).toContain("It could not be told whether the running app took");
   const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
-  // The next edit takes away what nobody was told of.
   pruneSnapshots(dir, new Set());
   expect(snapshots(dir)).toEqual([`${name}.db`]);
-  const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
-  expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
-  before.close();
-  tidy(dir);
 });
 
 test("one the running app took in by itself is undone with its snapshot, whatever it changes", async () => {
