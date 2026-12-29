@@ -42,6 +42,7 @@ import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
   codeModeOn as codeModeOnIn,
+  focusReturned,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -531,8 +532,7 @@ try {
       if (!(await hint.isVisible())) throw new Error("the hint faded while hovered");
       await hint.click();
       await hint.waitFor({ state: "detached" });
-      if (!(await face.evaluate((button) => document.activeElement === button)))
-        throw new Error("dismissing the hint lost focus");
+      await focusReturned(face, "dismissing the hint lost focus");
       await face.click();
       await docked.waitFor();
       if (!(await page.getByRole("group", { name: "Ready prompts" }).isVisible()))
@@ -630,20 +630,17 @@ try {
       if ((await pageName.getAttribute("data-preview-current")) !== "/customers/new")
         throw new Error("the invalid address replaced the draft's page");
       await address.press("Escape");
-      if (!(await pageName.evaluate((button) => document.activeElement === button)))
-        throw new Error("Escape did not return focus to the page name");
+      await focusReturned(pageName, "Escape did not return focus to the page name");
       const draft = preview.locator('[data-sm-concept="field:Customer.name"]').getByRole("textbox");
       await draft.fill("Unsubmitted customer");
       const help = page.getByRole("button", { name: "Help", exact: true });
       await help.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Help", exact: true });
       await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
-      if (!(await help.evaluate((button) => document.activeElement === button)))
-        throw new Error("Help did not return focus");
+      await focusReturned(help, "Help did not return focus");
       const smith = page.getByRole("button", { name: "Smith", exact: true });
       await page.getByRole("button", { name: "Close Smith", exact: true }).press("Enter");
-      if (!(await smith.evaluate((button) => document.activeElement === button)))
-        throw new Error("Smith did not return focus");
+      await focusReturned(smith, "Smith did not return focus");
       await smith.press("Enter");
       await page.getByRole("button", { name: "Close Smith", exact: true }).waitFor();
       if ((await draft.inputValue()) !== "Unsubmitted customer")
@@ -2959,8 +2956,7 @@ try {
       await extras.getByRole("button", { name: "Help", exact: true }).press("Enter");
       const help = page.getByRole("dialog", { name: "Help", exact: true });
       await help.getByRole("button", { name: "Close", exact: true }).press("Enter");
-      if (!(await more.evaluate((button) => document.activeElement === button)))
-        throw new Error("Help did not return focus to More");
+      await focusReturned(more, "Help did not return focus to More");
       await page.setViewportSize({ width: 1920, height: 1000 });
       await page.waitForFunction(() =>
         document.querySelector('iframe[title="App preview"]')?.closest(".contents"),
@@ -4239,8 +4235,7 @@ try {
         throw new Error("the explanation lacks its example");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      if (!(await info.evaluate((e) => document.activeElement === e)))
-        throw new Error("focus did not return to the explanation's button");
+      await focusReturned(info, "focus did not return to the explanation's button");
       // Placement Top draws the menu in a bar, and the tone is on the shell.
       const placement = panel.getByLabel("Menu placement for the whole app", { exact: true });
       await placement.selectOption("top");
@@ -4927,14 +4922,12 @@ try {
         if (sends !== 4) throw new Error("the updated report was sent more than once per click");
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
-        if (!(await opener.evaluate((button) => document.activeElement === button)))
-          throw new Error("closing the report did not restore focus to Troubleshoot");
+        await focusReturned(opener, "closing the report did not restore focus to Troubleshoot");
         await opener.click();
         await report.getByRole("button", { name: "Never ask", exact: true }).click();
         await report.waitFor({ state: "detached" });
         if (preferences !== 1 || sends !== 4) throw new Error("Never ask dispatched a report");
-        if (!(await opener.evaluate((button) => document.activeElement === button)))
-          throw new Error("Never ask did not restore focus to Troubleshoot");
+        await focusReturned(opener, "Never ask did not restore focus to Troubleshoot");
       } finally {
         response.resolve();
         await mockReport.remove(page, "**/api/report");
