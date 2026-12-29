@@ -774,12 +774,17 @@ function countValuesHere(
 }
 
 /** The records a change takes a value from (heldDigest), all read at one moment. */
-function heldRecordsHere(dir: string, queries: string[], strict = false): string {
+function heldRecordsHere(dir: string, queries: string[], strict = false, names?: string[]): string {
   if (!queries.length || !existsSync(databasePath(dir))) return heldDigest([], () => []);
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     db.exec("BEGIN");
-    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>, strict);
+    return heldDigest(
+      queries,
+      (query) => db.prepare(query).iterate() as Iterable<object>,
+      strict,
+      names,
+    );
   } finally {
     db.close();
   }

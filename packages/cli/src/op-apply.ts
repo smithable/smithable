@@ -698,6 +698,7 @@ export async function applyAndCheckpoint(
     if (held === undefined) return 1;
     agreed = { queries: forwardRecords, held, strict: true };
   }
+  let sameHolders: (() => boolean) | undefined;
   if (flags.proposed && !plan) {
     let away: TakenAway;
     try {
@@ -710,7 +711,8 @@ export async function applyAndCheckpoint(
       io.err("What this takes away changed since it was shown. Nothing was changed.\n");
       return 1;
     }
-    const { queries, held } = away;
+    const { queries, held, roles, holders } = away;
+    if (roles.length) sameHolders = () => heldRecords(dir, roles) === holders;
     if (queries.length)
       agreed = { queries, held, ...(forwardRecords.length > 0 ? { strict: true } : {}) };
   }
@@ -1147,6 +1149,11 @@ export async function applyAndCheckpoint(
     );
     if (name === "applyTheme" && sourceMoved())
       return fail("The project changed before its checkpoint.");
+    // Not every change of the roles has a migration to compare who holds them.
+    if (sameHolders && !sameHolders()) {
+      fail("Someone was given or lost a role this change takes away. Review it again.");
+      return 1;
+    }
     lap("generate and tools");
     // What a confirmed change may empty: a type converted, a choice value cleared, the trash.
     const typeOf = (ir: SpecIR, model: string, field: string) =>

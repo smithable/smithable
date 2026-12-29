@@ -313,9 +313,10 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // the records did and it takes away something else: worked out again on the app as it is now,
     // and asked again. Each question has a name of its own, so a second press on the one before it
     // answers nothing.
-    const askAgain = (now: ProposalShown, what: string, done = 0) => {
+    const askAgain = (now: ProposalShown, what: string, done = 0, outcome: Outcome = {}) => {
       const operations = proposal.operations.slice(done);
       const next = randomUUID();
+      const partly = done > 0 || confirmed.partly;
       const { takes: _shown, ...rest } = confirmed;
       pending[slot] = {
         ...rest,
@@ -337,14 +338,19 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ...(confirmed.base ? { base: now.base } : {}),
         ...(now.takes ? { takes: now.takes } : {}),
         again: next,
+        ...(partly ? { partly } : {}),
       };
       return json({
         ok: false,
         stale: true,
         again: next,
-        output: `${what} changed since this was proposed. ${done ? "A part of it is in. Here is what the rest" : "Here is what it"} does now; apply again if you still want it.`,
-        ...(done ? { operations } : {}),
+        output: `${what} changed since this was proposed. ${partly ? "A part of it is in. Here is what the rest" : "Here is what it"} does now; apply again if you still want it.`,
+        // A page that shows the whole of it must not send again what is in.
+        ...(partly ? { operations } : {}),
         ...(now.verification ? { verification: now.verification } : {}),
+        ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+        ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+        ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
       });
     };
     const couldNot = () => {
@@ -391,19 +397,25 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       (!result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir)));
     if (retry && !pending[slot]) pending[slot] = confirmed;
     // What was entered while it was applied is never taken unseen: the operation stopped, and what
-    // is left of the change is asked about.
+    // is left of the change is asked about. So it is when an interruption or the app's own update
+    // stopped a later step: those before it are in, and are not sent again.
     const left =
-      !result.ok && !retry && !pending[slot]
+      !result.ok && !asks && !outcome.runtimeFailed
         ? proposalVerification(proposal.operations.slice(done))
         : undefined;
-    const other =
-      left && !left.failed && takesOther(confirmed.takes?.slice(done), left.takes)
-        ? left
-        : undefined;
-    if (!asks && !other) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
+    const other = !!left && !left.failed && takesOther(confirmed.takes?.slice(done), left.takes);
+    const free = !pending[slot] || pending[slot] === confirmed;
+    const rests = !result.ok && free && (other || (done > 0 && (retry || !!left?.failed)));
+    if (!asks && !rests) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
-    else if (result.ok || (other && done)) changed({ description: result.output });
-    if (other) return askAgain(other, "What this takes away", done);
+    else if (result.ok || done) changed({ description: result.output });
+    if (rests)
+      return askAgain(
+        left ?? proposalVerification(proposal.operations.slice(done)),
+        other ? "What this takes away" : "The app",
+        done,
+        outcome,
+      );
     // The part is in: what is left of its plan can be built now, on the app the part left. One that
     // something else has changed since then ends the plan.
     let rest: Record<string, unknown> | undefined;

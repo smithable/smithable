@@ -590,6 +590,7 @@ export async function studio(
         base?: string;
         takes?: (string | undefined)[];
         again?: string;
+        partly?: boolean;
       }
     >
   > = {};

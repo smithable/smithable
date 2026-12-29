@@ -340,6 +340,95 @@ test("a step's loss is said and compared also where a later step hides it", asyn
   expect(again.says).toContainEqual(expect.stringContaining("2 of the 3 values in it do not fit"));
 });
 
+test("a role that goes from another person is asked about, though as many hold it", async () => {
+  const dir = project([], ["support", "sales"]);
+  const { apply } = studio(dir, ONLY_SALES);
+  sql(dir, `UPDATE "user" SET role = CASE id WHEN 1 THEN 'sales' ELSE 'support' END`);
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+});
+
+test("a role given to someone while the change is made stops it", async () => {
+  const dir = project([], ["support", "sales"]);
+  const { apply } = studio(dir, ONLY_SALES);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    person(dir, "support");
+  };
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true });
+  expect(again.says).toContainEqual(expect.stringContaining("2 people have the role support"));
+  expect(readFileSync(join(dir, "smithable.auth.yml"), "utf8")).toContain("support");
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("a value edited in a record that is in the trash is asked about before the trash goes", async () => {
+  const dir = project(["1"]);
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    spec(dir).replace("  Customer:\n", "  Customer:\n    trash: true\n"),
+  );
+  git(dir, ["commit", "-qam", "A trash"]);
+  sql(
+    dir,
+    `ALTER TABLE "${table}" ADD COLUMN deleted_at INTEGER; UPDATE "${table}" SET deleted_at = 1`,
+  );
+  const off = {
+    op: "setTrash",
+    args: { model: "Customer", trash: false },
+    destructive: true,
+  };
+  const { apply } = studio(dir, off);
+  sql(dir, `UPDATE "${table}" SET phone = '2'`);
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("a step after a rename says and compares what it takes under the name the database has", async () => {
+  const dir = project(["1"]);
+  const { apply, shown } = studio(dir, [
+    { op: "renameField", args: { model: "Customer", from: "phone", to: "mobile" } },
+    { op: "removeField", args: { model: "Customer", field: "mobile" }, destructive: true },
+  ]);
+  expect(shown.join(" ")).toContain("phone");
+  customer(dir, "2");
+  // Asked before the first step, and not between the two.
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+  expect(spec(dir)).toContain("phone");
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    sql(dir, `ALTER TABLE "${table}" RENAME COLUMN phone TO mobile`);
+  };
+  expect(await apply()).toMatchObject({ ok: true });
+  expect(spec(dir)).not.toContain("mobile");
+});
+
+test("a record that only gets the default is no reason to ask again", async () => {
+  const dir = project(["12", "x"]);
+  const { apply } = studio(dir, {
+    op: "changeField",
+    args: { model: "Customer", field: "phone", type: "int! = 0" },
+    destructive: true,
+  });
+  sql(dir, `INSERT INTO "${table}" (name) VALUES ('Bo')`);
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("a page that did not see that a part is in gets only the steps that are left", async () => {
+  const dir = project(["1"]);
+  const { apply } = studio(dir, [
+    { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
+    REMOVE,
+  ]);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    customer(dir, "2");
+  };
+  expect(await apply()).toMatchObject({ stale: true });
+  const late = await apply("");
+  expect(late).toMatchObject({ stale: true, operations: [{ op: "removeField" }] });
+  expect((late as { operations?: unknown }).operations).toHaveLength(1);
+});
+
 test("the terminal says what goes before its question, and stops when that is no longer true", async () => {
   const dir = project(["1"]);
   vi.stubEnv("SMITHABLE_AI_POLICY", "best-available");

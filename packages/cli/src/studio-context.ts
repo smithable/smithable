@@ -77,6 +77,8 @@ export interface StudioContext {
         takes?: (string | undefined)[];
         /** Names the question asked again: a yes to the one before it does not answer this one. */
         again?: string;
+        /** Some of its steps are in, and are no longer among its operations. */
+        partly?: boolean;
         /** The plan this change is a part of: what is left of it is offered once the part is in. */
         plan?: Extract<Proposal, { kind: "plan" }>;
         /** A style rule's: the page and section the preview showed, asked about (T3060). */

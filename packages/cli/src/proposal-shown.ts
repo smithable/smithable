@@ -1,6 +1,7 @@
 import {
   applyOperation,
   applyOperations,
+  type Effect,
   type OperationArgs,
   type ProjectFiles,
   type Verification,
@@ -33,6 +34,23 @@ export function proposalShown(
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
+  // Counted and named in reads of their own: what is shown is the one that a second look agrees
+  // with, so that a record entered between the two is not agreed to unseen.
+  let shown = workedOut(dir, steps, where);
+  for (let tries = 0; tries < 3; tries++) {
+    if (!shown.takes?.some(Boolean)) return shown;
+    const again = workedOut(dir, steps, where);
+    if (JSON.stringify(again.takes) === JSON.stringify(shown.takes)) return again;
+    shown = again;
+  }
+  throw new Error("the records it takes from keep changing");
+}
+
+function workedOut(
+  dir: string,
+  steps: { op: string; args: OperationArgs }[],
+  where?: Where,
+): ProposalShown {
   const plugins = loadPlugins(dir);
   const files = projectFiles(dir, plugins);
   const result = applyOperations(files, steps);
@@ -49,17 +67,19 @@ export function proposalShown(
   // Step by step, as they are applied: what one clears, a later one may hide.
   const takes: ProposalShown["takes"] = [];
   let current: ProjectFiles = files;
+  const earlier: Effect[] = [];
   for (const { op, args } of result.ok ? steps : []) {
     const step = applyOperation(current, op, args);
     const before = specOf(current);
     const after = step.ok && specOf({ ...step.files, plugins });
-    // The operation itself refuses it, or finds what it takes was never shown.
-    if (!step.ok || !before || !after) break;
-    const away = takenAway(dir, current, step, before, after);
+    // The whole of it was accepted, so this is no refusal.
+    if (!step.ok || !before || !after) throw new Error(`the step ${op} could not be followed`);
+    const away = takenAway(dir, current, step, before, after, earlier);
     for (const c of away.says)
       if (!verification.consequences.some(({ says }) => says === c.says))
         verification.consequences.push(c);
     takes.push(away.takes);
+    earlier.push(...step.effects);
     current = { ...step.files, plugins };
   }
   return { base, verification, takes };

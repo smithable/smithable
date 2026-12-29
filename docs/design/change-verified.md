@@ -173,7 +173,8 @@ refuses the Apply, as theme Apply does, the consequences are made again and the 
 app changed since this plan was made; this is what it will do now." The person confirms the
 refreshed plan with one click. A change from a form that loses something is agreed to by a digest
 of what was shown. What a proposal takes away is worked out again at Apply in any case (records
-change without a commit), step by step, so that a loss a later step hides counts too. When a
+change without a commit), step by step, so that a loss a later step hides counts too: by which
+records lose which values, who holds a role that goes, and what is in a trash that goes. When a
 record or a person would lose something that was not shown, the confirmation is asked again, in
 the terminal too; other records do not matter. Each step compares it once more when it holds the
 project, and its migration does in the transaction that migrates: a step that would take something

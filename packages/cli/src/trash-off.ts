@@ -3,8 +3,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural, trashQuery } from "@smithable/adapter-tanstack";
-import { type Effect, looseReferrers, type SpecIR, trashGroup } from "@smithable/core";
+import { type Effect, looseReferrers, type SpecIR, storageOf, trashGroup } from "@smithable/core";
 import { countTrash, countValues } from "./database.js";
+import { heldColumns } from "./held-records.js";
 
 /** The schema's snapshot as the newest migration left it. */
 function newestSnapshot(dir: string): string | undefined {
@@ -67,6 +68,34 @@ export function trashRecords(dir: string, effects: Effect[]): string[] {
         (t) =>
           `SELECT CAST("id" AS TEXT) AS "id" FROM "${t}" WHERE "deleted_at" IS NOT NULL ORDER BY 1`,
       );
+}
+
+/** The values that go for good with a trash, and the links to its records that are emptied. */
+export function trashValues(dir: string, before: SpecIR, effects: Effect[]): string[] {
+  const models = losing(effects);
+  if (!models.length) return [];
+  const snapshot = newestSnapshot(dir);
+  const tableOf = (model: string) => columnOf(model, "id").table;
+  const gone = snapshot ? `${trashQuery(snapshot, models.map(tableOf))} ` : "";
+  const ids = (model: string) =>
+    snapshot
+      ? `SELECT "id" FROM "gone" WHERE "t" = '${tableOf(model)}'`
+      : `SELECT "id" FROM "${tableOf(model)}" WHERE "deleted_at" IS NOT NULL`;
+  const kinds = [
+    ...new Set(models.flatMap((m) => [m, ...trashGroup(before, m).map((e) => e.model)])),
+  ];
+  return kinds.flatMap((kind) => [
+    ...(before.models.find((m) => m.name === kind)?.fields ?? [])
+      .filter((f) => storageOf(f) !== "none")
+      .map((f) => {
+        const { table, column } = columnOf(kind, f.name, storageOf(f) === "reference");
+        return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "id" IN (${ids(kind)}) ORDER BY "id"`;
+      }),
+    ...looseReferrers(before, kind).map(({ model, via }) => {
+      const { table, column } = columnOf(model, via, true);
+      return `${gone}SELECT ${heldColumns(column)} FROM "${table}" WHERE "${column}" IN (${ids(kind)}) ORDER BY "id"`;
+    }),
+  ]);
 }
 
 /** The question before a trash goes: how many records, and those of other kinds that go along. */

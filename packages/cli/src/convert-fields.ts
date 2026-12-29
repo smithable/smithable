@@ -216,6 +216,17 @@ export function conversionRecords(before: SpecIR, after: SpecIR, names: Names): 
     );
 }
 
+const lostQuery = (c: ReturnType<typeof conversionChecks>[number]) =>
+  `${judged(c.table, c.column, c.rule, c.lost, c.instead)} SELECT ${heldColumns("was")} FROM judged WHERE "lost" ORDER BY "id"`;
+
+/** The records that lose a value or a part of it in each field that changes type, uncounted. */
+export const lossRecords = (before: SpecIR, after: SpecIR, names: Names) =>
+  conversionChecks(before, after, names).map((c) => ({
+    model: c.model,
+    field: c.field.name,
+    records: lostQuery(c),
+  }));
+
 /** For each field that changes type, what becomes of the development records' values. */
 export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names): Misfits[] {
   return conversionChecks(before, after, names).flatMap((c) => {
@@ -229,7 +240,7 @@ export function misfits(dir: string, before: SpecIR, after: SpecIR, names: Names
             source: c.was.field,
             ...counts,
             always: keepsAll(c.was.field, c.field),
-            records: `${judged(table, column, rule, lost, instead)} SELECT ${heldColumns("was")} FROM judged WHERE "lost" ORDER BY "id"`,
+            records: lostQuery(c),
             ...(instead === undefined ? {} : { instead }),
           },
         ]

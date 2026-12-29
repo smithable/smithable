@@ -281,16 +281,25 @@ export function samplesWithout(
   return undefined;
 }
 
+/** The roles a change takes away. */
+export const rolesGone = (before?: AuthIR, after?: AuthIR): string[] =>
+  (before?.roles ?? [])
+    .map((role) => role.name)
+    .filter((name) => !after?.roles.some((role) => role.name === name));
+
 /**
  * The roles a change takes away while people hold them, each in a sentence with how many: they keep
  * signing in, without what the role let them do. When the people cannot be read, it says that.
  */
-export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string[] {
-  const gone = (before?.roles ?? [])
-    .map((role) => role.name)
-    .filter((name) => !after?.roles.some((role) => role.name === name));
+export function rolesTaken(
+  dir: string,
+  before?: AuthIR,
+  after?: AuthIR,
+  read = () => roleHolders(dir),
+): string[] {
+  const gone = rolesGone(before, after);
   if (!gone.length) return [];
-  const holders = roleHolders(dir);
+  const holders = read();
   if (!holders)
     return [
       `this takes away the ${gone.length === 1 ? "role" : "roles"} ${gone.join(", ")}, and who has ${gone.length === 1 ? "it" : "them"} could not be read just now.`,

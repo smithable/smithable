@@ -684,7 +684,10 @@ async function applyShown(
     for (const { says } of shown.verification?.consequences ?? [])
       if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
-  const confirmed = agreed === true ? await confirmGoingBack(dir, io, yes) : agreed;
+  // An interrupted change goes back first, for the records its own question counted.
+  const cutOff = agreed === true && cutOffQuestion(dir) && projectRevision(dir) === base;
+  const confirmed = agreed === true ? await goBackFirst(dir, io, { yes }) : agreed;
+  const start = cutOff && confirmed === true ? projectRevision(dir) : base;
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
     return confirmed;
@@ -701,7 +704,7 @@ async function applyShown(
     left = revision;
     onApplied?.(revision);
   };
-  const applied = await applyProposal(dir, io, request, proposal, base, {
+  const applied = await applyProposal(dir, io, request, proposal, start, {
     onApplied: leaves,
     takes: shown.takes,
   });
