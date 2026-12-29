@@ -153,6 +153,12 @@ test("a paid record is not merged away or split by its payer, nor what it adds u
         fee: ids[0] as number,
       }),
     );
+  // One with nothing to move is kept for itself.
+  const alone = order("Alone");
+  pay("orderPaid", alone);
+  await refused(() =>
+    runJoinOrders(payer, [open, alone], { name: open, note: open, state: open, fee: open }),
+  );
   await refused(() => runSplitOrder(payer, id, [its]));
   expect(db.select().from(lines).where(eq(lines.orderId, id)).all()).toHaveLength(2);
   // A split whose new record has been paid since is not undone by them.
@@ -233,6 +239,17 @@ test("whether another person's record is paid is not told by a refusal", async (
   ])
     expect(await said(run)).toBe(w.notAllowed);
   await done(() => lineData.update(payer, its, { note: "Mine" }));
+  // Beside one of a paid order they may read, the other's is not told either.
+  for (const theirs of [open, paid]) {
+    const { id, its: known } = paidOrder();
+    const other = line(theirs);
+    await refused(() => lineData.removeMany(payer, [other, known]));
+    await refused(() => lineData.removeMany(payer, [known, other]));
+    const trashed = [line(id), line(theirs)];
+    await done(() => lineData.removeMany(admin, trashed));
+    await refused(() => lineData.restore(payer, trashed));
+    await refused(() => lineData.restore(payer, [...trashed].reverse()));
+  }
 });
 
 test("what a paid record in the trash adds up stays as it was paid", async () => {

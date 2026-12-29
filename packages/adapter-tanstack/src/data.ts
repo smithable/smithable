@@ -4335,7 +4335,7 @@ function importsFunction(c: ImportsBlock): string {
   const paid = paidFor(ir, model);
   const keeping = [
     ...(paid.self || paid.listed ? ["keepPaid", "keepPaidAmount"] : []),
-    ...(paid.listed && trashing ? ["keepPaidBack"] : []),
+    ...(paid.listed && trashing && !c.groupPaid ? ["keepPaidBack"] : []),
     ...(c.groupPaid ? ["keepPaidGroup"] : []),
     ...(unmerge.includes("keepPaidMoves(") ? ["keepPaidMoves"] : []),
     ...(paid.listed ? ["keepPaidNew"] : []),
@@ -4616,7 +4616,7 @@ ${members
       }
     // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
     try {
-      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${paid.listed ? `\n        // Nor into one that a paid record's amount adds up.\n        keepPaidBack(tx, viewer, "${model.name}", rows.map((row) => row.id));` : ""}${c.groupPaid ? `\n        // Nor does what went with one, into another's.\n        for (const row of rows) keepPaidGroup(tx, viewer, "${model.name}", row.id);` : ""}
+      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${c.groupPaid || paid.listed ? `\n        // Nor into one that a paid record's amount adds up${c.groupPaid ? ", with what went with it" : ""}.\n        ${c.groupPaid ? "keepPaidGroup" : "keepPaidBack"}(tx, viewer, "${model.name}", rows.map((row) => row.id));` : ""}
         for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
           sends
             ? `

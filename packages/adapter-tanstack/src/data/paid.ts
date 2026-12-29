@@ -173,29 +173,44 @@ function counts(tx: Tx, c: Counted, row: Row): boolean {
   return !!tag && typeof parent === "number" && (tag === \`\${c.parent}:\${parent}\` || rowsOf(tx, c.parent, [parent]).some((r) => r.deletedWith === tag));
 }
 
-/**
- * Refuses what is, or would be, in one of these lists of a paid record; one in the trash too, which
- * comes back as it was paid. A record the viewer may not read is refused as any they may not change.
- */
-function keepLists(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): void {
-  for (const c of lists) {
+/** A record that may be paid for, which the viewer is held to. */
+interface Root {
+  model: string;
+  id: number;
+}
+
+/** These records themselves, where they are paid for. */
+const themselves = (viewer: Viewer | null, model: string, ids: number[]): Root[] => (held(viewer, model) ? ids.map((id) => ({ model, id })) : []);
+
+/** The records whose lists these rows are, or would be, in; one in the trash too, which comes back as it was paid. */
+function rootsOf(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): Root[] {
+  return lists.flatMap((c) => {
     const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
-    if (!ids.length) continue;
     const up = c.up === undefined ? undefined : COUNTED[c.up];
-    if (up) keepLists(tx, viewer, rowsOf(tx, c.parent, ids).filter((row) => counts(tx, up, row)), [up]);
-    else if (held(viewer, c.parent)) {
-      const paid = paidOf(tx, c.parent, ids);
-      if (inParts(paid, (part) => PAID[c.parent]?.seen(tx, viewer, part) ?? []).length < paid.length) throw new AccessDenied(viewer !== null);
-      if (paid.length) throw new BadInput(w.paidKept);
-    }
+    return up && ids.length ? rootsOf(tx, viewer, rowsOf(tx, c.parent, ids).filter((row) => counts(tx, up, row)), [up]) : themselves(viewer, c.parent, ids);
+  });
+}
+
+/**
+ * Refuses the change when one of these is paid. All that a change touches is asked about at once: it
+ * is told of a payment only by a record the viewer may read, whatever else is in it, and a paid one
+ * they may not read is refused as anything they may not change.
+ */
+function keep(tx: Tx, viewer: Viewer | null, roots: Root[]): void {
+  let hidden = false;
+  for (const model of new Set(roots.map((r) => r.model))) {
+    const paid = paidOf(tx, model, roots.filter((r) => r.model === model).map((r) => r.id));
+    if (inParts(paid, (part) => PAID[model]?.seen(tx, viewer, part) ?? []).length) throw new BadInput(w.paidKept);
+    hidden ||= paid.length > 0;
   }
+  if (hidden) throw new AccessDenied(viewer !== null);
 }
 
 const differ = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 
 /** Refuses a new record in a list that a paid record's amount adds up. */
 export function keepPaidNew(tx: Tx, viewer: Viewer | null, model: string, row: object): void {
-  keepLists(tx, viewer, [row as Row], listsOf(model));
+  keep(tx, viewer, rootsOf(tx, viewer, [row as Row], listsOf(model)));
 }
 
 /** Refuses a change of a paid record's amount: its own, what it is worked out from, or in a list it adds up. */
@@ -204,50 +219,60 @@ export function keepPaidAmount(tx: Tx, viewer: Viewer | null, model: string, id:
   if (!was) return;
   const now: Row = { ...was, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
   const changed = (keys: string[] = []) => keys.some((key) => differ(was[key], now[key]));
-  if (held(viewer, model) && changed(PAID[model]?.fields) && paidOf(tx, model, [id]).length) throw new BadInput(w.paidKept);
   // The lists it stays in only when what is read of it changes; those it leaves or comes into, always.
-  for (const c of listsOf(model))
-    if (changed([c.key, ...c.fields])) keepLists(tx, viewer, [was, now], [c]);
+  const lists = listsOf(model).filter((c) => changed([c.key, ...c.fields]));
+  keep(tx, viewer, [...(changed(PAID[model]?.fields) ? themselves(viewer, model, [id]) : []), ...rootsOf(tx, viewer, [was, now], lists)]);
+}
+
+/** What taking these records away takes from. */
+function losing(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): Root[] {
+  const lists = listsOf(model);
+  const rows = lists.length ? rowsOf(tx, model, ids) : [];
+  return [...themselves(viewer, model, ids), ...lists.flatMap((c) => rootsOf(tx, viewer, rows.filter((row) => counts(tx, c, row)), [c]))];
 }
 
 /** Refuses to take away a paid record, or one in a list that a paid record's amount adds up. */
 export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  if (held(viewer, model) && paidOf(tx, model, ids).length) throw new BadInput(w.paidKept);
-  const rows = listsOf(model).length ? rowsOf(tx, model, ids) : [];
-  for (const c of listsOf(model)) keepLists(tx, viewer, rows.filter((row) => counts(tx, c, row)), [c]);
+  keep(tx, viewer, losing(tx, viewer, model, ids));
 }
 
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */
 export function keepPaidBack(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  keepLists(tx, viewer, rowsOf(tx, model, ids), listsOf(model));
+  keep(tx, viewer, rootsOf(tx, viewer, rowsOf(tx, model, ids), listsOf(model)));
 }
 
 /**
- * The same for what comes back with a record, asked before any of it does: a list whose own record
- * comes back too is as it was, and a record that comes back into another's is refused.
+ * The same with what comes back with the records, asked before any of it does: a list whose own
+ * record comes back too is as it was, and a record that comes back into another's is refused.
  */
-export function keepPaidGroup(tx: Tx, viewer: Viewer | null, model: string, id: number): void {
-  const tag = \`\${model}:\${id}\`;
-  const along = Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, new Set(k.along?.(tx, tag))]));
-  for (const c of COUNTED) {
-    const rows = rowsOf(tx, c.child, [...(along[c.child] ?? [])]).filter((row) => {
-      const parent = row[c.key] as number;
-      return !(c.parent === model && parent === id) && !along[c.parent]?.has(parent);
+export function keepPaidGroup(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
+  const roots = ids.flatMap((id) => {
+    const tag = \`\${model}:\${id}\`;
+    const along = Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, new Set(k.along?.(tx, tag))]));
+    return COUNTED.flatMap((c) => {
+      const rows = rowsOf(tx, c.child, [...(along[c.child] ?? [])]).filter((row) => {
+        const parent = row[c.key] as number;
+        return !(c.parent === model && parent === id) && !along[c.parent]?.has(parent);
+      });
+      return rootsOf(tx, viewer, rows, [c]);
     });
-    keepLists(tx, viewer, rows, [c]);
-  }
+  });
+  keep(tx, viewer, [...rootsOf(tx, viewer, rowsOf(tx, model, ids), listsOf(model)), ...roots]);
 }
 
 /** Refuses a merge, a split or their undo that takes a paid record away, or changes which records its amount adds up. */
 export function keepPaidMoves(
   tx: Tx,
   viewer: Viewer | null,
-  plan: { gone?: { model: string; id: number }[]; back?: { model: string; id: number }[]; moved?: { model: string; key: string; id: number; to?: number }[] },
+  plan: { gone?: Root[]; back?: Root[]; moved?: { model: string; key: string; id: number; to?: number }[] },
 ): void {
-  for (const { model, id } of plan.gone ?? []) keepPaid(tx, viewer, model, [id]);
-  for (const { model, id } of plan.back ?? []) keepPaidBack(tx, viewer, model, [id]);
-  for (const { model, key, id, to } of plan.moved ?? [])
-    keepLists(tx, viewer, [...rowsOf(tx, model, [id]), { [key]: to }], listsOf(model).filter((c) => c.key === key));
+  keep(tx, viewer, [
+    ...(plan.gone ?? []).flatMap(({ model, id }) => losing(tx, viewer, model, [id])),
+    ...(plan.back ?? []).flatMap(({ model, id }) => rootsOf(tx, viewer, rowsOf(tx, model, [id]), listsOf(model))),
+    ...(plan.moved ?? []).flatMap(({ model, key, id, to }) =>
+      rootsOf(tx, viewer, [...rowsOf(tx, model, [id]), { [key]: to }], listsOf(model).filter((c) => c.key === key)),
+    ),
+  ]);
 }
 
 /** Whether the viewer may not change this record's amount or delete it, for its page to offer neither. */
