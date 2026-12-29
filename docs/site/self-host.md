@@ -120,7 +120,7 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 | Setting | Default | What it is for |
 |---|---|---|
 | `ASSISTANT_URL`, `ASSISTANT_KEY`, `ASSISTANT_MODEL` | none | The model Ask uses (an OpenAI-compatible address, its key, the model's name). Without them Ask answers from the records alone and sends nothing anywhere. |
-| `ASSISTANT_PROVIDER`, `ASSISTANT_REGION` | none | Who runs that model and where, as Ask's notice tells its users. |
+| `ASSISTANT_PROVIDER`, `ASSISTANT_REGION` | none | Public names for Ask and the privacy page, for example `Acme AI` and `eu-west-1`. Use short plain names beginning with a letter (up to 80 characters), never private text. The app omits labels that look like credentials, URLs or long codes. It cannot tell a private name from a public one. |
 | `ASSISTANT_EU` | none | `1` when every model of that service runs in the EU: Ask's notice then says the questions are processed in the EU. |
 | `OUTGOING_<TARGET>_URL`, `OUTGOING_<TARGET>_SECRET` | none | Where an outgoing entry's calls go, and the secret they are signed with. Until both are set, the calls wait. |
 | `OUTGOING_<TARGET>_ONLY`, `OUTGOING_<TARGET>_SINCE` | none | What that target may be sent: only entries with these marks, and nothing from before this time ([Limit what a target may be sent](outgoing.md#limit-what-a-target-may-be-sent)). Set and empty, they let nothing through. |
