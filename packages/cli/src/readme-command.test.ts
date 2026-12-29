@@ -18,7 +18,7 @@ test("the README's container command, copied as it is, stops before Docker witho
       env,
       encoding: "utf8",
     });
-  for (const env of [{}, { BETTER_AUTH_SECRET: "" }]) {
+  for (const env of [{}, { BETTER_AUTH_SECRET: "" }] as Record<string, string>[]) {
     const refused = run(env);
     expect(refused.status).not.toBe(0);
     expect(refused.stdout).toBe("");
