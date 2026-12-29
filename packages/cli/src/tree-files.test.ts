@@ -11,6 +11,7 @@ const WRITES_ITSELF: Record<string, string> = {
   "advisories.ts": "its cache in the home folder",
   "anthropic.ts": "the usage log named by the environment",
   "ask.ts": "the loose-answer log and the model cache named by the environment",
+  "as-project.ts": "a space to its own standard error, to learn whether its starter is there",
   "backup.ts":
     "its own scratch folders and the --to folder; restore without --container is the command line's, on a project of the person's own",
   "bedrock.ts": "its own scratch folder (wx) and the usage log",
