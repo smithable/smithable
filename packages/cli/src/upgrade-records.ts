@@ -10,6 +10,7 @@ import {
   addedByHand,
   copyForTrial,
   databasePath,
+  dropSnapshot,
   dropTrial,
   keepForPerson,
   migratedSince,
@@ -18,6 +19,7 @@ import {
   snapshotDatabase,
 } from "./database.js";
 import { hash, hashFile, migrationHashes } from "./generate.js";
+import { git } from "./git.js";
 import type { Io } from "./io.js";
 import { otherData, startApp } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
@@ -156,4 +158,14 @@ export function sayAhead(dir: string, io: Io, { id, snapshot }: UpgradeRecords):
     io.err(
       `The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files. Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
     );
+}
+
+/**
+ * After the upgrade: its snapshot goes when no commit names it (nothing to upgrade, or not kept) and
+ * no migration ran on the database since. When either cannot be told, it stays.
+ */
+export function dropUnused(dir: string, { id, snapshot }: UpgradeRecords): void {
+  if (!snapshot || migratedSince(dir, id)) return;
+  const named = git(dir, ["log", "-50", "--format=%(trailers:key=Smithable-Snapshot,valueonly)"]);
+  if (named.ok && !named.out.split("\n").some((line) => line.trim() === id)) dropSnapshot(dir, id);
 }

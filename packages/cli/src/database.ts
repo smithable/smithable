@@ -732,6 +732,13 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   return old.length;
 }
 
+/** Deletes the snapshot of a change that was not made. One that will not go is left to pruneSnapshots. */
+function dropSnapshotHere(dir: string, id: string): void {
+  try {
+    rmSync(snapshotPath(dir, id), { force: true });
+  } catch {}
+}
+
 /** How many rows of a table have a value (or no value) in a column; undefined without a database. */
 /** How many records hold one value in a column; undefined without a database. */
 function countValueHere(
@@ -876,6 +883,7 @@ export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const keepForPerson = asProject("keepForPerson", keepForPersonHere);
+export const dropSnapshot = asProject("dropSnapshot", dropSnapshotHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

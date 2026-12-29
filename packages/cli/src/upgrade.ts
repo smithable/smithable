@@ -18,6 +18,7 @@ import { childOptions } from "./secrets.js";
 import {
   applyToRecords,
   beginRecords,
+  dropUnused,
   sayAhead,
   tryOnCopy,
   type UpgradeRecords,
@@ -47,6 +48,7 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
   const records = beginRecords(dir);
   const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
   if (code !== 0) sayAhead(dir, io, records);
+  dropUnused(dir, records);
   return code;
 }
 

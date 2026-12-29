@@ -32,6 +32,7 @@ import { upgrade } from "./upgrade.js";
 import {
   applyToRecords,
   beginRecords,
+  dropUnused,
   START,
   tryOnCopy,
   type UpgradeRecords,
@@ -39,13 +40,14 @@ import {
 
 const RECORD = ".smithable/files.json";
 const record = (files: Record<string, string>) => JSON.stringify({ files });
-/** The migration the upgrade writes. */
+/** The migration the upgrade writes; none: there is nothing to upgrade. */
 let writes = "";
 /** What a test does once it is written, before the type check. */
 let written: ((dir: string) => void) | undefined;
 vi.mock(import("./generate.js"), async (original) => ({
   ...(await original()),
   generate: async (dir, _io, flags) => {
+    if (!writes) return 0;
     const journal = join(dir, "drizzle/meta/_journal.json");
     const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
     const n = `000${entries.length}`;
@@ -170,6 +172,10 @@ const BEFORE = [
   { id: 1, name: "Soup", allergens: "fish" },
   { id: 2, name: "Soup", allergens: null },
 ];
+const snapshots = (dir: string) => {
+  const folder = join(dir, "data/.smithable/snapshots");
+  return existsSync(folder) ? readdirSync(folder) : [];
+};
 /** Nothing of a try stays. */
 function tidy(dir: string): void {
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
@@ -202,6 +208,37 @@ test("a migration that only adds is on the records after the upgrade, and undo t
   tidy(dir);
 });
 
+test("an upgrade with nothing to do leaves no snapshot, and the one a commit names stays", async () => {
+  const dir = app();
+  writes = ADDS;
+  expect(await upgrade(dir, captureIo())).toBe(0);
+  const named = [`${/^Smithable-Snapshot: ([\w-]+)$/m.exec(message(dir))?.[1]}.db`];
+  expect(snapshots(dir)).toEqual(named);
+  writes = "";
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("Already up to date");
+  expect(snapshots(dir)).toEqual(named);
+  // Undone by it, as if there had been no second upgrade.
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("a snapshot stays when Git cannot say which are named, or the database went on", async () => {
+  const dir = app();
+  const records = beginRecords(dir);
+  renameSync(join(dir, ".git"), join(dir, "../git"));
+  dropUnused(dir, records);
+  expect(snapshots(dir)).toEqual([`${records.id}.db`]);
+  renameSync(join(dir, "../git"), join(dir, ".git"));
+  sql(dir, ADDS);
+  dropUnused(dir, records);
+  expect(snapshots(dir)).toEqual([`${records.id}.db`]);
+  sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
+  dropUnused(dir, records);
+  expect(snapshots(dir)).toEqual([]);
+});
+
 test("a migration the records refuse stops the upgrade: files and records are as they were", async () => {
   const dir = app();
   writes = "CREATE UNIQUE INDEX `dishes_name` ON `dishes` (`name`);";
@@ -212,6 +249,7 @@ test("a migration the records refuse stops the upgrade: files and records are as
   expect(io.stderr).toContain("not on the records themselves");
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "drizzle/0001_upgrade.sql"))).toBe(false);
+  expect(snapshots(dir)).toEqual([]);
   expect(dishes(dir)).toEqual(BEFORE);
   expect(startApp(dir)).toBe(true);
   tidy(dir);
@@ -595,6 +633,7 @@ test("a commit that Git refuses leaves the records alone: they are changed after
   expect(io.stderr).toContain("Could not checkpoint the upgrade");
   rmSync(lock);
   expect(head(dir)).toBe(before);
+  expect(snapshots(dir)).toEqual([]);
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
 });
