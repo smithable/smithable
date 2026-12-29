@@ -401,7 +401,8 @@ test("the strip scrolls sideways to a chosen day that is out of sight", async ()
   expect(at(100)).toBe(0); // In sight: left where it is.
 });
 
-test("a strip that narrows later scrolls to the chosen day again", () => {
+/** A strip 1400 long with its chosen day 80 wide, `at` from its start, and what moves it later. */
+function drawnStrip(width: number, at: number) {
   let resized = () => {};
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -414,22 +415,161 @@ test("a strip that narrows later scrolls to the chosen day again", () => {
       disconnect = disconnect;
     },
   );
+  const fonts = new EventTarget();
+  vi.stubGlobal("document", { cookie: "", fonts });
   const { form, page } = picker("2026-10-17T09:00");
   form.values = { serviceId: "1" };
   const ref = page().find((d) => d.props.ref)?.props.ref as (day: unknown) => () => void;
-  let width = 900;
-  const strip = {
+  const day = { at };
+  const strip = Object.assign(new EventTarget(), {
     scrollLeft: 0,
-    getBoundingClientRect: () => ({ left: 0, right: width, width }),
-  };
-  const stop = ref({
-    parentElement: strip,
-    getBoundingClientRect: () => ({ left: 500, right: 580, width: 80 }),
+    scrollWidth: 1400,
+    clientWidth: width,
+    getBoundingClientRect: () => ({ left: 0, right: strip.clientWidth, width: strip.clientWidth }),
   });
+  /** What moves the strip, and the browser's word of it after, whoever moved it. */
+  const moving = (move: () => void) => {
+    const before = strip.scrollLeft;
+    move();
+    if (strip.scrollLeft !== before) strip.dispatchEvent(new Event("scroll"));
+  };
+  /** The day button at `day.at` is drawn as the chosen one. */
+  const choose = (day: { at: number }) => {
+    let stop = () => {};
+    moving(() => {
+      stop = ref({
+        parentElement: strip,
+        getBoundingClientRect: () => {
+          const left = day.at - strip.scrollLeft;
+          return { left, right: left + 80, width: 80 };
+        },
+      });
+    });
+    return stop;
+  };
+  const stop = choose(day);
+  return {
+    strip,
+    day,
+    stop,
+    disconnect,
+    choose,
+    /** The person scrolls the strip. */
+    scroll: (to: number) =>
+      moving(() => {
+        strip.scrollLeft = to;
+      }),
+    /** The browser keeps a strip that widens within its end; it tells of that before or after. */
+    resize: (to: number, told: "before" | "after" = "after") => {
+      const keep = () => {
+        strip.clientWidth = to;
+        strip.scrollLeft = Math.min(strip.scrollLeft, strip.scrollWidth - to);
+      };
+      if (told === "before") {
+        moving(keep);
+        moving(resized);
+      } else
+        moving(() => {
+          keep();
+          resized();
+        });
+    },
+    /** Its labels make it longer or shorter, with no resize: the browser keeps it within its end. */
+    length: (to: number) =>
+      moving(() => {
+        strip.scrollWidth = to;
+        strip.scrollLeft = Math.min(strip.scrollLeft, to - strip.clientWidth);
+      }),
+    fontsLoaded: () => moving(() => fonts.dispatchEvent(new Event("loadingdone"))),
+  };
+}
+
+test("a strip that narrows later scrolls to the chosen day again", () => {
+  const { strip, resize, stop, disconnect } = drawnStrip(900, 500);
   expect(strip.scrollLeft).toBe(0);
-  width = 300;
-  resized();
+  resize(300);
   expect(strip.scrollLeft).toBe(390);
+  // Wide again, where the browser moves it back to its end, and narrow once more.
+  for (const told of ["after", "before"] as const) {
+    resize(1300, told);
+    expect(strip.scrollLeft).toBe(100);
+    resize(300, told);
+    expect(strip.scrollLeft).toBe(390);
+  }
   stop();
   expect(disconnect).toHaveBeenCalledOnce();
+});
+
+test("labels that grow when a web font has loaded leave the chosen day in sight (T6141)", () => {
+  const { strip, day, fontsLoaded, stop } = drawnStrip(300, 200);
+  expect(strip.scrollLeft).toBe(0);
+  day.at = 260;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(150);
+  // A second face that comes later too, until the strip is gone.
+  day.at = 420;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(310);
+  stop();
+  day.at = 700;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(310);
+});
+
+test("a strip the person has scrolled is never moved again (T6141)", () => {
+  const { strip, day, scroll, fontsLoaded, resize } = drawnStrip(300, 200);
+  scroll(600);
+  day.at = 260;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(600);
+  resize(280);
+  expect(strip.scrollLeft).toBe(600);
+});
+
+test("a scroll of the person's counts though the strip then widens past it (T6141)", () => {
+  const { strip, scroll, resize } = drawnStrip(300, 500);
+  expect(strip.scrollLeft).toBe(390);
+  scroll(600);
+  // To its end, where the strip would be had they not scrolled it.
+  resize(1300);
+  expect(strip.scrollLeft).toBe(100);
+  resize(300);
+  expect(strip.scrollLeft).toBe(100);
+});
+
+test("a strip the browser moved to its end shows the chosen day again once it is longer (T5624)", () => {
+  const { strip, scroll, length, fontsLoaded } = drawnStrip(300, 500);
+  expect(strip.scrollLeft).toBe(390);
+  length(400);
+  expect(strip.scrollLeft).toBe(100);
+  length(1400);
+  expect(strip.scrollLeft).toBe(100);
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(390);
+  // From that end too, a scroll of the person's own counts.
+  length(400);
+  scroll(50);
+  length(1400);
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(50);
+});
+
+test("another day chosen after the person has scrolled the strip is shown, and kept so (T6141)", () => {
+  const { strip, scroll, resize, stop, choose } = drawnStrip(300, 500);
+  const added = vi.spyOn(strip, "addEventListener");
+  scroll(600);
+  stop();
+  const other = { at: 860 };
+  const gone = choose(other);
+  expect(strip.scrollLeft).toBe(750);
+  // The scroll before it was for the day before: this one is shown again when the strip narrows.
+  resize(1300);
+  expect(strip.scrollLeft).toBe(100);
+  resize(300);
+  expect(strip.scrollLeft).toBe(750);
+  // Neither day leaves a listener behind.
+  gone();
+  expect(added).toHaveBeenCalledOnce();
+  const signal = (added.mock.calls[0]?.[2] as AddEventListenerOptions | undefined)?.signal;
+  expect(signal?.aborted).toBe(true);
 });

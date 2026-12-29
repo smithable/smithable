@@ -73,18 +73,36 @@ const DAYS = 14;
 function reveal(day: HTMLElement | null) {
   const strip = day?.parentElement;
   if (!day || !strip) return;
+  let left = 0;
   const show = () => {
     const at = day.getBoundingClientRect();
     const seen = strip.getBoundingClientRect();
     if (at.left < seen.left || at.right > seen.right)
       strip.scrollLeft += at.left - seen.left - (seen.width - at.width) / 2;
+    left = strip.scrollLeft;
   };
   show();
-  // Again when the strip narrows: a phone turned upright.
   if (typeof ResizeObserver === "undefined") return;
-  const watch = new ResizeObserver(show);
+  // Again when the strip narrows (a phone turned upright) or a web font that has come makes its
+  // labels wider, but never once the person has scrolled it: away from where it was put, or from
+  // its end if the browser has since moved it there, which is then where it was put.
+  let scrolled = false;
+  const moved = () => {
+    const end = strip.scrollWidth - strip.clientWidth;
+    left = Math.sign(left) * Math.min(Math.abs(left), end);
+    scrolled ||= Math.abs(strip.scrollLeft - left) > 1;
+    return scrolled;
+  };
+  const again = () => void (moved() || show());
+  const watch = new ResizeObserver(again);
   watch.observe(strip);
-  return () => watch.disconnect();
+  const gone = new AbortController();
+  strip.addEventListener("scroll", moved, { signal: gone.signal });
+  document.fonts.addEventListener("loadingdone", again, { signal: gone.signal });
+  return () => {
+    watch.disconnect();
+    gone.abort();
+  };
 }
 
 function Slots({
