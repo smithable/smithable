@@ -379,6 +379,8 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
           if (restored) back = now;
         }
       }
+      // Nor does the change show any more once such a try has finished since the look above.
+      back ??= wentBack(dir, marker);
       if (back) {
         restored = true;
         copy = back.kept;

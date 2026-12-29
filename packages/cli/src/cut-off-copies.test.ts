@@ -44,6 +44,7 @@ const inTheWay = vi.hoisted(() => ({
   beforeName: undefined as (() => void) | undefined,
   beforeMaking: undefined as (() => void) | undefined,
   beforeRestore: undefined as (() => void) | undefined,
+  beforeTables: undefined as (() => void) | undefined,
 }));
 vi.mock("node:fs", async (actual) => {
   const real = await actual<typeof import("node:fs")>();
@@ -67,6 +68,10 @@ vi.mock("./database.js", async (actual) => {
       if (inTheWay.restore) throw new Error("database is locked");
       inTheWay.beforeRestore?.();
       return real.restoreDatabase(...args);
+    },
+    migratedSince: (...args: Parameters<typeof real.migratedSince>) => {
+      inTheWay.beforeTables?.();
+      return real.migratedSince(...args);
     },
     keepCutOff: (...args: Parameters<typeof real.keepCutOff>) => {
       if (!args[2]) inTheWay.beforeCopy?.();
@@ -120,6 +125,7 @@ beforeEach(() => {
   inTheWay.beforeName = undefined;
   inTheWay.beforeMaking = undefined;
   inTheWay.beforeRestore = undefined;
+  inTheWay.beforeTables = undefined;
   dir = tempDir("smithable-cut-off-copies-");
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
@@ -264,6 +270,23 @@ test("a killed try that puts the database back just before the next one's copy: 
   expect(names()).toEqual(["Ada"]);
   expect(copies()).toEqual(["cut-off-op-2.db", "cut-off-op.db"]);
   expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Cy"]);
+});
+
+test("a killed try that puts the database back while the next one looks at its tables: its copy is told", () => {
+  enter("Bo");
+  failedTry();
+  enter("Cy");
+  failedTry();
+  const mark = markNow();
+  utimesSync(copy("cut-off-op-2"), 1000, 1000);
+  inTheWay.beforeTables = () => {
+    restoreDatabase(dir, "op", undefined, undefined, { mark, kept: "cut-off-op-2" });
+  };
+  expect(recoverCutOff(dir)).toContain(
+    "snapshot cut-off-op-2, and as it was first found as cut-off-op.",
+  );
+  expect(names()).toEqual(["Ada"]);
+  expect(statSync(copy("cut-off-op-2")).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
 });
 
 test("a copy of a killed try that is named just before the restore: the one made of what went is told", () => {

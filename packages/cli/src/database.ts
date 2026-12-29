@@ -685,9 +685,11 @@ const hash = async (path) => {
 const file = live && read(live, "journal_mode") !== "wal" ? openSync(to, "r") : undefined;
 const changes = () => {
   if (file === undefined) return read(live, "data_version");
-  const count = Buffer.alloc(4);
-  readSync(file, count, 0, 4, 24);
-  return count.readUInt32BE();
+  const header = Buffer.alloc(28);
+  readSync(file, header, 0, 28, 0);
+  // With a WAL since: what is written then does not show here, so the next try begins anew.
+  if (header[18] === 2) process.exit(3);
+  return header.readUInt32BE(24);
 };
 let first;
 const look = () => {
