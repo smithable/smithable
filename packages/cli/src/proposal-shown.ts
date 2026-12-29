@@ -7,6 +7,7 @@ import {
   type Verification,
   verificationBefore,
 } from "@smithable/core";
+import { atOneMoment } from "./database.js";
 import { projectFiles } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
@@ -34,20 +35,12 @@ export function proposalShown(
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
-  // Counted and named in reads of their own: what is shown is the one that a second look agrees
-  // with, so that a record entered between the two is not agreed to unseen.
-  let shown = workedOut(dir, steps, where);
-  for (let tries = 0; tries < 3; tries++) {
-    if (!shown.takes?.some(Boolean)) return shown;
-    const again = workedOut(dir, steps, where);
-    if (JSON.stringify(again.takes) === JSON.stringify(shown.takes)) return again;
-    shown = again;
-  }
-  throw new Error("the records it takes from keep changing");
+  return atOneMoment(dir, (records) => workedOut(dir, records, steps, where));
 }
 
 function workedOut(
   dir: string,
+  records: string,
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
@@ -63,7 +56,8 @@ function workedOut(
     ...(custom ? { custom } : {}),
   });
   const first = specOf(files);
-  if (result.ok && first) countConsequences(dir, first, result.effects, verification.consequences);
+  if (result.ok && first)
+    countConsequences(records, first, result.effects, verification.consequences, true);
   // Step by step, as they are applied: what one clears, a later one may hide.
   const takes: ProposalShown["takes"] = [];
   let current: ProjectFiles = files;
@@ -74,7 +68,7 @@ function workedOut(
     const after = step.ok && specOf({ ...step.files, plugins });
     // The whole of it was accepted, so this is no refusal.
     if (!step.ok || !before || !after) throw new Error(`the step ${op} could not be followed`);
-    const away = takenAway(dir, current, step, before, after, earlier);
+    const away = takenAway(dir, records, current, step, before, after, earlier);
     for (const c of away.says)
       if (!verification.consequences.some(({ says }) => says === c.says))
         verification.consequences.push(c);

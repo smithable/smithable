@@ -1,20 +1,23 @@
 // A yes to Smith's proposal holds for what was shown: records change with no commit, so what the
 // proposal takes away is worked out again at Apply, and asked again when it is something else.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import type { Proposal } from "@smithable/ai";
-import type { OperationArgs } from "@smithable/core";
+import { applyOperation, type OperationArgs } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { ask } from "./ask.js";
-import { databasePath } from "./database.js";
+import { atOneMoment, databasePath, heldRecords } from "./database.js";
 import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { projectFiles } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { type ProposalShown, proposalShown } from "./proposal-shown.js";
+import { specOf } from "./spec-of.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
+import { takenAway } from "./taken-away.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -429,16 +432,88 @@ test("a page that did not see that a part is in gets only the steps that are lef
   expect((late as { operations?: unknown }).operations).toHaveLength(1);
 });
 
-test("the terminal says what goes before its question, and stops when that is no longer true", async () => {
+test("the steps left are kept when a later one fails, and say why it did", async () => {
   const dir = project(["1"]);
+  const { apply } = studio(dir, [
+    { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
+    REMOVE,
+  ]);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {
+      meanwhile.generating = () => {};
+      throw new Error("no room");
+    };
+  };
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true, operations: [{ op: "removeField" }] });
+  expect(spec(dir)).toContain("city");
+  expect(spec(dir)).toContain("phone");
+  expect(await apply()).toMatchObject({ ok: true });
+  expect(spec(dir)).not.toContain("phone");
+});
+
+test("a proposal says how many records go for good with a trash", async () => {
+  const dir = project(["1"]);
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    spec(dir).replace("  Customer:\n", "  Customer:\n    trash: true\n"),
+  );
+  git(dir, ["commit", "-qam", "A trash"]);
+  sql(
+    dir,
+    `ALTER TABLE "${table}" ADD COLUMN deleted_at INTEGER; UPDATE "${table}" SET deleted_at = 1`,
+  );
+  const { shown } = studio(dir, {
+    op: "setTrash",
+    args: { model: "Customer", trash: false },
+    destructive: true,
+  });
+  expect(shown).toContainEqual(
+    expect.stringContaining("This removes the 1 customer in the trash for good"),
+  );
+});
+
+test("what is shown is read from a copy that is gone afterwards, and nothing is shown without one", () => {
+  const dir = project(["1"]);
+  proposalShown(dir, [REMOVE]);
+  const copies = join(dir, "data", ".smithable", "trials");
+  expect(readdirSync(copies)).toEqual([]);
+  rmSync(copies, { recursive: true });
+  writeFileSync(copies, "");
+  expect(() => proposalShown(dir, [REMOVE])).toThrow();
+});
+
+test("a value that comes during a look is not in it, and is found by what the look hands on", () => {
+  const dir = project([]);
+  sql(dir, `INSERT INTO "${table}" (name) VALUES ('Bo')`);
+  const files = projectFiles(dir, []);
+  const step = applyOperation(files, REMOVE.op, REMOVE.args);
+  const before = specOf(files);
+  const after = step.ok && specOf(step.files);
+  if (!step.ok || !before || !after) throw new Error("the step was refused");
+  const away = atOneMoment(dir, (records) => {
+    // There while it looks, gone at the end of it, and back before the migration.
+    sql(dir, `UPDATE "${table}" SET phone = '1'`);
+    const found = takenAway(dir, records, files, step, before, after);
+    sql(dir, `UPDATE "${table}" SET phone = NULL`);
+    return found;
+  });
+  expect(away.takes).toBeUndefined();
+  expect(heldRecords(dir, away.queries)).toBe(away.held);
+  sql(dir, `UPDATE "${table}" SET phone = '1'`);
+  expect(heldRecords(dir, away.queries)).not.toBe(away.held);
+});
+
+/** `smithable ask` in a terminal, with a model that proposes these steps. */
+async function inTerminal(steps: Step[], work: (request: string) => Promise<void>) {
   vi.stubEnv("SMITHABLE_AI_POLICY", "best-available");
   for (const name of ["LOCAL_MODEL", "FRONTIER", "MODEL_STRONGER", "LLM_CACHE"])
     vi.stubEnv(`SMITHABLE_${name}`, "");
   vi.stubEnv("SMITHABLE_MODEL", "stand-in");
   vi.stubEnv("SMITHABLE_MODEL_URL", "http://model.invalid/v1");
   vi.stubEnv("SMITHABLE_MODEL_KEY", "none");
-  const { op, args } = REMOVE;
-  const content = JSON.stringify({ kind: "operations", operations: [{ op, args }] });
+  const operations = steps.map(({ op, args }) => ({ op, args }));
+  const content = JSON.stringify({ kind: "operations", operations });
   vi.stubGlobal("fetch", async () =>
     Response.json({
       choices: [{ message: { content } }],
@@ -448,7 +523,15 @@ test("the terminal says what goes before its question, and stops when that is no
   const tty = process.stdin.isTTY;
   process.stdin.isTTY = true;
   try {
-    const request = "We never call the customers";
+    await work("We never call the customers");
+  } finally {
+    process.stdin.isTTY = tty;
+  }
+}
+
+test("the terminal says what goes before its question, and stops when that is no longer true", async () => {
+  const dir = project(["1"]);
+  await inTerminal([REMOVE], async (request) => {
     const at = head(dir);
     meanwhile.run = () => customer(dir, "2");
     const stopped = captureIo();
@@ -461,7 +544,19 @@ test("the terminal says what goes before its question, and stops when that is no
     expect(await ask(dir, io, request, { yes: false }), io.stderr).toBe(0);
     expect(io.stdout).toContain("2 of 2 customers have a value.");
     expect(spec(dir)).not.toContain("phone");
-  } finally {
-    process.stdin.isTTY = tty;
-  }
+  });
+});
+
+test("the terminal says that a published app may not start on a new required field", async () => {
+  const dir = project([]);
+  const args = { model: "Customer", field: "city", type: "string!" };
+  await inTerminal([{ op: "addField", args }], async (request) => {
+    const io = captureIo();
+    let asked = "";
+    meanwhile.run = () => {
+      asked = io.stdout;
+    };
+    expect(await ask(dir, io, request, { yes: false }), io.stderr).toBe(0);
+    expect(asked).toContain("Customer.city is required");
+  });
 });

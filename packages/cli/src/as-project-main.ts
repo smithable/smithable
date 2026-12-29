@@ -9,6 +9,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   snapshotDatabase: () => import("./database.js"),
   copyForTrial: () => import("./database.js"),
   dropTrial: () => import("./database.js"),
+  copyForLook: () => import("./database.js"),
   replayedMigrations: () => import("./database.js"),
   migratedSince: () => import("./database.js"),
   migrationsWait: () => import("./database.js"),

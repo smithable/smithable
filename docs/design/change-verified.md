@@ -176,11 +176,13 @@ of what was shown. What a proposal takes away is worked out again at Apply in an
 change without a commit), step by step, so that a loss a later step hides counts too: by which
 records lose which values, who holds a role that goes, and what is in a trash that goes. When a
 record or a person would lose something that was not shown, the confirmation is asked again, in
-the terminal too; other records do not matter. Each step compares it once more when it holds the
-project, and its migration does in the transaction that migrates: a step that would take something
-else stops, and Studio asks about the steps that are left. A question asked again has a name of its
-own, and only an Apply that carries it answers it. When what is taken away cannot be worked out,
-nothing is applied.
+the terminal too; other records do not matter. Every count, name and comparison of one look is read
+from one copy of the database, made for it and removed after it (about 0.6 s for 100 MB), and a
+count that fails shows nothing instead of too little. Each step looks once more when it holds the
+project, and what it finds there is what its migration compares in the transaction that migrates: a
+step that would take something else stops, and Studio asks about the steps that are left. A question
+asked again has a name of its own, and only an Apply that carries it answers it. When what is taken
+away cannot be worked out, nothing is applied.
 This is A 232.
 
 ## 5. Where it shows

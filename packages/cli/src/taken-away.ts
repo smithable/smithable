@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { columnOf } from "@smithable/adapter-tanstack";
 import {
   type Consequence,
@@ -10,10 +9,10 @@ import {
   validateAuth,
 } from "@smithable/core";
 import { lossRecords, misfits, saysMisfits } from "./convert-fields.js";
-import { databasePath, heldRecords, roleHolders } from "./database.js";
+import { countValue, heldRecords, roleHolders } from "./database.js";
 import { heldColumns, heldDigest } from "./held-records.js";
 import { choicesJoined, requiredElsewhere, rolesGone, rolesTaken } from "./op-data.js";
-import { trashRecords, trashValues } from "./trash-off.js";
+import { trashImpact, trashRecords, trashValues } from "./trash-off.js";
 
 /** What one operation takes from the records and the people there are now. */
 export interface TakenAway {
@@ -65,11 +64,13 @@ const asStored = (ir: SpecIR, { model, field }: ReturnType<typeof storedNames>):
 });
 
 /**
- * Throws when the records or the people cannot be read: nothing may be taken away then. `earlier`:
+ * Throws when the records or the people cannot be read: nothing may be taken away then. `records`:
+ * the copy it is all read from (atOneMoment), so that what is said is what is compared. `earlier`:
  * what the steps before this one do, when they are not made yet and the database has the old names.
  */
 export function takenAway(
   dir: string,
+  records: string,
   files: ProjectFiles,
   result: Extract<OperationResult, { ok: true }>,
   before: SpecIR,
@@ -97,7 +98,13 @@ export function takenAway(
   });
 
   const queries: string[] = [];
-  const joined = choicesJoined(dir, was, effects, queries).map((says) => says());
+  let uncounted = false;
+  const joined = choicesJoined(records, was, effects, queries, (...of) => {
+    const n = countValue(...of);
+    uncounted ||= n === undefined;
+    return n;
+  }).map((says) => says());
+  const trash = trashImpact(dir, was, effects, records);
   const converts = lossRecords(was, after, names);
   queries.push(...converts.map((c) => c.records));
   for (const e of effects)
@@ -125,29 +132,27 @@ export function takenAway(
       ]
     : [];
   queries.push(...roles);
-  const lose = rolesTaken(dir, authWas, authNow, () => {
-    const holders = roleHolders(dir);
+  const lose = rolesTaken(records, authWas, authNow, () => {
+    const holders = roleHolders(records);
     if (!holders) throw new Error("who holds the roles could not be read");
     return holders;
   });
-  const counted = misfits(dir, was, after, names);
+  const counted = misfits(records, was, after, names);
 
-  // What is compared later is read first: what comes in between makes `takes` another one.
-  const held = heldRecords(dir, queries);
-  const holders = heldRecords(dir, roles);
+  const held = heldRecords(records, queries);
+  const holders = heldRecords(records, roles);
   // By their place and not by their names: a kind has another one once an earlier step is made.
   const places = queries.map((_, i) => String(i));
-  const found = heldRecords(dir, queries, false, places);
+  const found = heldRecords(records, queries, false, places);
   const loses =
-    queries.length > 0 &&
-    existsSync(databasePath(dir)) &&
-    found !== heldDigest(queries, () => [], false, places);
+    found !== heldDigest([], () => []) && found !== heldDigest(queries, () => [], false, places);
   // A count that failed says nothing, and is not "none".
   if (
     loses &&
-    converts.some((c) => !counted.some((m) => m.model === c.model && m.field.name === c.field))
+    (uncounted ||
+      converts.some((c) => !counted.some((m) => m.model === c.model && m.field.name === c.field)))
   )
-    throw new Error("the values that do not fit could not be counted");
+    throw new Error("what loses a value could not be counted");
   const say = (about: Consequence["about"], undo: Consequence["undo"], all: string[]) =>
     all.map((s) => ({ about, says: `${s.charAt(0).toUpperCase()}${s.slice(1)}`, undo }));
   return {
@@ -156,6 +161,7 @@ export function takenAway(
       ...say("records", "data-snapshot", [
         ...counted.filter((m) => m.lost > 0).map(saysMisfits),
         ...joined,
+        ...(trash ? [trash] : []),
       ]),
       ...say("records", "full", requiredElsewhere(before, after, result.effects)),
     ],

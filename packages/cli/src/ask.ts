@@ -522,6 +522,8 @@ export async function applyProposal(
       trailer,
       expectedRevision: revision,
       proposed: { takes: takes?.[i] },
+      // What was interrupted went back before this, on a yes of its own.
+      cutOff: "",
       ...status,
       onSuccessRevision: (after) => {
         revision = after;
@@ -634,7 +636,11 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
       io.err("More was entered in the app meanwhile. Nothing was changed: run it again.\n");
       return 1;
     }
-    const went = recoverOrAsk(root, io, terminal ? { ...flags, yes: true } : flags);
+    const went = recoverOrAsk(
+      root,
+      io,
+      terminal ? { ...flags, yes: true, ...(flags.yes ? {} : { cutOff: shown ?? "" }) } : flags,
+    );
     return went === "stop" || stillCutOff(root) ? 1 : 0;
   });
   return code === 0 || code;
@@ -680,9 +686,8 @@ async function applyShown(
     proposalOutcome(dir, id, "failed");
     return 1;
   }
-  if (shown.takes?.some(Boolean) || proposal.operations.some((o) => o.destructive))
-    for (const { says } of shown.verification?.consequences ?? [])
-      if (!warnings.includes(says)) io.out(`${says}\n`);
+  for (const { says } of shown.verification?.consequences ?? [])
+    if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
   // An interrupted change goes back first, for the records its own question counted.
   const cutOff = agreed === true && cutOffQuestion(dir) && projectRevision(dir) === base;

@@ -324,6 +324,7 @@ export function choicesJoined(
   before: SpecIR,
   effects: Effect[],
   records: string[],
+  count: typeof countValue = countValue,
 ): (() => string)[] {
   return effects.flatMap((e) => {
     if (e.kind !== "change-field" || !e.renamed) return [];
@@ -336,7 +337,7 @@ export function choicesJoined(
       (Object.hasOwn(renamed, value) ? renamed[value] : undefined) ?? value;
     const { table, column } = columnOf(e.model, e.field);
     const held = (value: string) => {
-      const n = countValue(dir, table, column, value) ?? 0;
+      const n = count(dir, table, column, value) ?? 0;
       return `${n || "no"} ${n === 1 ? "record holds" : "records hold"} "${value}"`;
     };
     const after =

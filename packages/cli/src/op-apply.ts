@@ -44,6 +44,7 @@ import {
 } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
+  atOneMoment,
   databasePath,
   endSessions,
   heldRecords,
@@ -702,7 +703,7 @@ export async function applyAndCheckpoint(
   if (flags.proposed && !plan) {
     let away: TakenAway;
     try {
-      away = takenAway(dir, files, result, before, after);
+      away = atOneMoment(dir, (records) => takenAway(dir, records, files, result, before, after));
     } catch {
       io.err("What this takes away could not be worked out. Nothing was changed.\n");
       return 1;
@@ -712,6 +713,7 @@ export async function applyAndCheckpoint(
       return 1;
     }
     const { queries, held, roles, holders } = away;
+    // What comes in from here on is not in the copy: the migration and the look below find it.
     if (roles.length) sameHolders = () => heldRecords(dir, roles) === holders;
     if (queries.length)
       agreed = { queries, held, ...(forwardRecords.length > 0 ? { strict: true } : {}) };

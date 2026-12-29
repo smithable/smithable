@@ -93,6 +93,8 @@ export interface OpFlags {
    * Compared once the project is held and as its migration runs: something else is not taken.
    */
   proposed?: { takes: string | undefined };
+  /** The go-back question a person said yes to, by its digest: `yes` answers no other. */
+  cutOff?: string;
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
   /** The host puts the question about a cut-off change itself (Studio): `yes` never answers it. */
