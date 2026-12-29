@@ -10,6 +10,7 @@ import {
   deadlineText,
   emptyUx,
   type FieldIR,
+  fieldsUsed,
   humanize,
   isUpload,
   kebab,
@@ -17,6 +18,7 @@ import {
   type ModelIR,
   mergeAsked,
   modelAccess,
+  notCopied,
   ownedThrough,
   plural,
   readingRoles,
@@ -315,6 +317,39 @@ function fixtureAlternatives(field: FieldIR): string | undefined {
     return `Array.from({ length: Math.min(existing.length + 1, ${last} - ${first} + 1) }, (_, i) => ${first} + i)`;
   }
   return `Array.from({ length: existing.length + 1 }, (_, i) => ${first} + i * ${direction})`;
+}
+
+/**
+ * The fields an action's formulas read to give a required value, and that a test's record leaves
+ * empty: without them the app rightly refuses what the formula gives (a required address from an
+ * optional one). Those its condition names stay as the condition wants them.
+ */
+function readForRequired(action: StandardActionIR, model: ModelIR, ir: SpecIR): FieldIR[] {
+  const reads = [
+    { on: model, values: [...action.set, ...(action.copy ?? [])] },
+    ...(action.add ?? []).map((a) => ({ on: modelNamed(ir, a.model), values: a.values })),
+  ].flatMap(({ on, values }) =>
+    values.flatMap((v) => {
+      const target = on.fields.find((f) => f.name === v.field);
+      return "formula" in v && (target?.required || target?.requiredWhen)
+        ? fieldsUsed(v.formula)
+        : [];
+    }),
+  );
+  // A computed field is worked out from others: those are given.
+  const read = new Set(reads);
+  for (const name of read) {
+    const formula = model.fields.find((f) => f.name === name)?.formula;
+    for (const under of formula ? fieldsUsed(formula) : []) read.add(under);
+  }
+  return model.fields.filter(
+    (f) =>
+      read.has(f.name) &&
+      f.type.kind !== "relation" &&
+      !f.formula &&
+      !(f.required || f.unique || requiredOnTest(model, f)) &&
+      !(f.name in (action.when ?? {})),
+  );
 }
 
 /** Whether two test records may differ in this field: a user is the same one both times. */
@@ -1452,6 +1487,37 @@ ${cases.join("\n")}
     /** Whether a record of the runner's own, or of someone else, can fit it. */
     const fitsOwn = ofOwner === undefined || ofOwner === "any" || ofOwner === "ME()";
     const fitsOthers = ofOwner !== "ME()";
+    // The references a copy, or a merge into a new record, takes along: the new record is refused
+    // to who may not read one of them (checkReferences), though they may run the action.
+    const carried =
+      action.copy || action.merge?.into === "new"
+        ? references(model).filter(
+            (f) =>
+              !notCopied(f) &&
+              !action.copy?.some((v) => v.field === f.name) &&
+              (f.required ||
+                requiredOnTest(model, f) ||
+                wants.some((w) => w.f === f && w.wanted !== "none")),
+          )
+        : [];
+    const mayCarry = (role: string | null, whose: "readOthers" | "readOwn") =>
+      carried.every((f) => expected(readWith(modelNamed(ir, f.type.model)), role)[whose]);
+    // Someone else's that is read only while it is shown to all is made as one that is.
+    const shown = carried.flatMap((f) => {
+      const target = modelNamed(ir, f.type.model);
+      const { where } = modelAccess(target, auth).read;
+      if (wants.some((w) => w.f === f) || (!where && !heldUnder(target))) return [];
+      const values = literal(
+        Object.fromEntries(
+          Object.entries(where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+        ),
+      );
+      return [
+        (owner: string) =>
+          `${JSON.stringify(dataKey(f))}: insert${target.name}(${owner}, ${heldValues(target, values)}).id`,
+      ];
+    });
+    const filled = readForRequired(action, model, ir);
     /** The values of a record of `owner` that it fits, for a run by `runner` (code for their ids). */
     const held = (owner: string, runner: string, more: Record<string, unknown> = {}) => {
       const plain = { ...readable, ...fits, ...more };
@@ -1474,10 +1540,13 @@ ${cases.join("\n")}
                   : `insert${target}(${owner}).id`;
           return `${JSON.stringify(dataKey(f))}: ${value}`;
         });
-      if (!given.length) return JSON.stringify(plain);
-      const entries = Object.entries(plain).map(
-        ([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`,
-      );
+      if (owner !== "viewer.id") given.push(...shown.map((code) => code(owner)));
+      if (!given.length && !filled.length) return JSON.stringify(plain);
+      // What its formulas read comes first: what the condition wants holds over it.
+      const entries = [
+        ...(filled.length ? ["...forFormulas()"] : []),
+        ...Object.entries(plain).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`),
+      ];
       return `{ ${[...entries, ...given].join(", ")} }`;
     };
     // A merge (intents.md §3): two of the viewer's own records, merged by whoever its rule lets.
@@ -1526,7 +1595,7 @@ ${roles
       : "";
     return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${role === null ? "null" : `signedIn(${JSON.stringify(role)})`};
-${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge && mayMake(role)});
+${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge && mayMake(role) && mayCarry(role, "readOwn")});
   });`;
   })
   .join("\n\n")}
@@ -1630,8 +1699,10 @@ ${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("vi
           can.readOwn &&
           (listed || (role !== null && allowed.owner && (allowed.among?.includes(role) ?? true))),
       };
-      const othersOk = fitsOthers && readsOthers(role) && listed && mayMake(role);
-      const ownOk = fitsOwn && can.readOwn && (listed || asOwner) && mayMake(role);
+      const othersOk =
+        fitsOthers && readsOthers(role) && listed && mayMake(role) && mayCarry(role, "readOthers");
+      const ownOk =
+        fitsOwn && can.readOwn && (listed || asOwner) && mayMake(role) && mayCarry(role, "readOwn");
       const runs = (record: "others" | "own") =>
         told[record]
           ? `await ${run}(viewer, ${record}.id${asked}).catch((error: Error) => error.message)`
@@ -1731,8 +1802,17 @@ ${unchanged("notFitting")}    const again = insert${model.name}(${whose}, ${held
 ${before("again")}    await ${actionNames(action).ownRunMany}(null, [again.id]${visitor.asked}).catch(() => undefined);
 ${unchanged("again")}  });`);
     }
+    const values = filled.map((f) => `${dataKey(f)}: ${testValue(f, model, ir)}`).join(", ");
+    const helper = filled.length
+      ? `  /** What the action's formulas read and a record may leave empty. */
+  const forFormulas = () => {
+${/\bn\b/.test(values) ? "    const n = next();\n" : ""}    return { ${values} };
+  };
+
+`
+      : "";
     describes.push(`describe(${JSON.stringify(`the ${action.name} action`)}, () => {
-${tests.join("\n\n")}
+${helper}${tests.join("\n\n")}
 });`);
   }
   // The audit log (docs/design/logging.md §3.3): for the first model some role may create,

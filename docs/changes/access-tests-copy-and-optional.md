@@ -1,0 +1,1 @@
+- The access tests an app is generated with no longer fail on two valid apps: one where a role may copy or combine records but not read a record they refer to, and one whose action gives a required field from an optional one. The apps were right; an app gets the mended tests when it is next upgraded.

@@ -469,3 +469,72 @@ incoming:
   expect(named.member).toContain("own = insertMessage(viewer.id)");
   expect(named.member).toContain("changeOwn: true");
 });
+
+/** The generated tests of one action, from a whole spec and its roles. */
+function testsOf(spec: string, roles: string, action: string): string {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1\napp: { name: Small }\n${spec}`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const checked = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: staff\nroles:\n  staff: { read: all, create: all, write: all, actions: all }\n${roles}`,
+    },
+    ir as SpecIR,
+  );
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const source = accessTestSource(ir as SpecIR, checked.auth as AuthIR, [], emptyUx());
+  return source.split(`describe("the ${action} action", () => {\n`)[1]?.split("\n});")[0] ?? "";
+}
+const ofRole = (tests: string, role: string) =>
+  tests.split(`  test("${role}", async () => {`)[1]?.split("\n  });")[0] ?? "";
+
+const invoices = `models:
+  Customer: { fields: { name: string! } }
+  Invoice: { fields: { number: string!, customer: Customer!, seller: Customer } }
+pages:
+  invoices: { crud: Invoice, actions: [duplicate] }
+actions:
+  duplicate: { on: Invoice, copy: { number: Copy } }
+`;
+
+test("a copy is refused to a role that may not read a record it takes along (T6060)", () => {
+  const roles =
+    "  clerk: { read: [Invoice], create: all, actions: all }\n  seller: { read: [Invoice, Customer], create: all, actions: all }\n";
+  const tests = testsOf(invoices, roles, "duplicate");
+  // Another person's invoice names a customer the clerk may not read; their own names their own.
+  expect(ofRole(tests, "clerk")).toContain("toEqual({ others: false, own: true })");
+  expect(ofRole(tests, "clerk")).toContain("othersBefore");
+  expect(ofRole(tests, "seller")).toContain("toEqual({ others: true, own: true })");
+  expect(ofRole(tests, "staff")).toContain("toEqual({ others: true, own: true })");
+  // A reference the test's record leaves empty refuses nobody.
+  const optional = invoices.replace("customer: Customer!", "customer: Customer");
+  expect(ofRole(testsOf(optional, roles, "duplicate"), "clerk")).toContain(
+    "toEqual({ others: true, own: true })",
+  );
+});
+
+const contacts = `models:
+  Contact:
+    fields:
+      main: email!
+      second: email
+      note: text
+      state: { type: open | done, default: open }
+pages:
+  contacts: { crud: Contact, actions: [swap, remark] }
+actions:
+  swap: { on: Contact, when: { state: open }, set: { main: (second) } }
+  remark: { on: Contact, set: { note: (second) } }
+`;
+
+test("a required value worked out from an optional field has that field filled (T6139)", () => {
+  const swap = testsOf(contacts, "", "swap");
+  expect(swap).toContain("const forFormulas = () => {");
+  expect(swap).toContain("return { second: `contact${n}@example.com` };");
+  expect(ofRole(swap, "staff")).toContain('{ ...forFormulas(), "state": "open" }');
+  // An optional value may stay empty: nothing is filled for it.
+  expect(testsOf(contacts, "", "remark")).not.toContain("forFormulas");
+});
