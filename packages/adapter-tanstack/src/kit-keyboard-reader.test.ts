@@ -341,6 +341,18 @@ async function waiting(onDecide: () => Promise<unknown>) {
   return { seen, draw: () => render(one.type as Component, one.props, attach) };
 }
 
+test("the first Reject puts the focus in the reason's field, and Cancel puts it back", async () => {
+  const { seen, draw } = await waiting(vi.fn());
+  draw();
+  expect(seen.focused).toBeUndefined();
+  press(draw(), "Reject");
+  draw();
+  expect(seen.focused).toBe("textarea");
+  press(draw(), "Cancel");
+  draw();
+  expect(seen.focused).toBe("Reject");
+});
+
 test("a refused decision says why and puts the focus there", async () => {
   const onDecide = vi.fn().mockRejectedValueOnce(new Error("Not now")).mockResolvedValue(undefined);
   const { seen, draw } = await waiting(onDecide);
