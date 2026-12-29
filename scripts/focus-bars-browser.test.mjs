@@ -230,7 +230,7 @@ test("A bar that stays on the screen never covers what has the focus", {
         const page = await open(mode, width, height);
         const forwards = await walk(page, "Tab", 36);
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-        const backwards = await walk(page, "Shift+Tab", 40, 6);
+        const backwards = await walk(page, "Shift+Tab", 40, 4);
         assert.deepEqual(
           { mode, width, height, forwards, backwards },
           { mode, width, height, forwards: [], backwards: [] },
