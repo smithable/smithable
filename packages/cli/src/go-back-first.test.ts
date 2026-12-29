@@ -381,6 +381,17 @@ test("an agent's plan to go back is none once a record's value is another", asyn
   expect(names()).toEqual(["Ada", "Cy"]);
 });
 
+test("a new person's sign-in changes no question, also when the change brought sign-in", () => {
+  cutOff();
+  sql(
+    "CREATE TABLE user (id TEXT PRIMARY KEY, name, email, email_verified, image, role, updated_at)",
+  );
+  const asked = cutOffQuestion(dir);
+  expect(asked?.question).toContain(QUESTION);
+  sql("INSERT INTO user VALUES ('1', 'Di', 'di@example.com', 1, NULL, 'sales', 1)");
+  expect(cutOffQuestion(dir)).toEqual(asked);
+});
+
 test("the clock's tick and a key's last use change no question; a run and a new key do", () => {
   sql(
     "CREATE TABLE timer_runs (id INTEGER PRIMARY KEY, timer, record, due, ran_at, outcome, tries)",

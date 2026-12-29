@@ -3,15 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { OWN_TIMES, SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import { validateAuth, validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
-import { databasePath, snapshotDatabase } from "./database.js";
+import { databasePath, snapshotDatabase, snapshotRows } from "./database.js";
 import { git } from "./git.js";
 import { insertImport, prepareImport } from "./import.js";
 import { syncMedia } from "./media-cache.js";
 import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
 import { canRedo, redo } from "./redo.js";
+import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import {
   numberedChanges,
@@ -132,6 +134,28 @@ test("a yes to an undo is none once a record that would go holds another value",
   expect(preview?.warning).toBe(warning);
   expect(git(dir, ["rev-parse", "HEAD"]).out.trim()).toBe(head);
   expect(await undoLatest(dir, io, { confirmation: preview?.confirmation })).toBe(0);
+});
+
+test("what is held of an import's rows changes with an edit that leaves their times as they were", () => {
+  const dir = tempDir("smithable-held-import-");
+  const path = databasePath(dir);
+  mkdirSync(dirname(path), { recursive: true });
+  const sql = (text: string) => {
+    const db = new DatabaseSync(path);
+    db.exec(text);
+    db.close();
+  };
+  sql("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, created_at, updated_at)");
+  snapshotDatabase(dir, "before");
+  sql("INSERT INTO customers VALUES (1, 'imported', 5, 5), (2, 'entered', 6, 6)");
+  const read = () =>
+    snapshotRows(dir, "before", { table: "customers", at: 5 }, SIGN_IN_ROWS, undefined, OWN_TIMES);
+  const first = read();
+  expect(first.tables).toEqual([{ table: "customers", added: 1, changed: 0 }]);
+  expect(read()).toEqual(first);
+  sql("UPDATE customers SET name = 'edited' WHERE id = 1");
+  expect(read().tables).toEqual(first.tables);
+  expect(read().held).not.toBe(first.held);
 });
 
 test("latest undo previews new records by key and refuses without current confirmation", async () => {

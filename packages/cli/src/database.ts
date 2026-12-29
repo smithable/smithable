@@ -558,9 +558,10 @@ function snapshotRowsHere(
       let changed = 0;
       if (!before) {
         added = count(`SELECT count(*) AS n FROM ${current} AS live WHERE ${work}`);
-        goes.push(
-          `SELECT ${holds} FROM ${current} AS live WHERE ${work}${inOrder(keys("main", table))}`,
-        );
+        if (own !== "user")
+          goes.push(
+            `SELECT ${holds} FROM ${current} AS live WHERE ${work}${inOrder(keys("main", table))}`,
+          );
       } else {
         const primary = keys("main", table);
         const oldPrimary = keys("past", table);
@@ -574,18 +575,12 @@ function snapshotRowsHere(
            WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
         const allAdded = count(isNew);
         added = lines.length ? count(`${isNew} AND ${work}`) : allAdded;
-        // An import's own rows are not someone's work: none of them is new here.
-        const brought =
-          imported?.table === table && ["created_at", "updated_at"].every((c) => names.includes(c));
         const isThere = `EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
-        // A new user is a sign-in's own.
+        // A new user is a sign-in's own. An import's rows are here though they are not counted: they
+        // go as well, and only an edit changes them.
         if (own !== "user")
           goes.push(
-            `SELECT ${holds} FROM ${current} AS live WHERE NOT ${isThere} AND ${work}${
-              brought
-                ? ` AND (live.created_at = ${Number(imported.at)} AND live.updated_at = ${Number(imported.at)}) IS NOT TRUE`
-                : ""
-            }${inOrder(primary)}`,
+            `SELECT ${holds} FROM ${current} AS live WHERE NOT ${isThere} AND ${work}${inOrder(primary)}`,
           );
         // The same columns in the same order: a row there before whose values differ now is an
         // edit the undo takes back. Otherwise those edits cannot be told apart, only said.
@@ -606,7 +601,10 @@ function snapshotRowsHere(
                EXCEPT SELECT ${list} FROM past.${quote(table)})`,
             ) - allAdded;
         } else if (count(`SELECT count(*) AS n FROM ${current}`)) result.reshaped.push(table);
-        if (brought)
+        if (
+          imported?.table === table &&
+          ["created_at", "updated_at"].every((c) => names.includes(c))
+        )
           added -= count(
             `${isNew} AND live.created_at = ? AND live.updated_at = ?`,
             imported.at,
