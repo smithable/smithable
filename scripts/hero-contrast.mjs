@@ -89,10 +89,7 @@ export async function heroUnreadable(page) {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data];
       };
-      // On a wide window a header over the brand's wash is not measured yet (T6558).
-      const over =
-        window.innerWidth < 1024 ? "[data-over]" : "[data-over]:not([data-over='brand'])";
-      const name = `[data-part='header']${over} a, `;
+      const name = "[data-part='header'][data-over] a, ";
       const found = [];
       for (const node of document.querySelectorAll(
         `${name}${["h1", "p", "dt", "dd", "[data-part='second-button'] span"].map((e) => `[data-hero] [data-part='hero-text'] ${e}`).join(", ")}`,

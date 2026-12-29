@@ -1,0 +1,8 @@
+id: hero-header-reads
+title: The header over a landing page's brand-coloured picture can be read on every picture.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none
