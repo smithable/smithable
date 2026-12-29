@@ -344,19 +344,24 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
       if (wentBack(dir, marker)) restored = true;
       // Until something of the change is in, the database is as people left it and stays.
       else if (marker.wrote !== false || migratedSince(dir, marker.id)) {
-        // The database as it is now is kept too, beside the snapshot it goes back to.
-        const kept = cutOffName(marker.id, keepCutOff(dir, marker.id));
-        step = "put back";
-        const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
-        if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
-          if (outcome) outcome.cutOff = asks;
-          return left(`${step} (something in it changed after the question)`);
-        }
-        // The same for every try: one that was killed may still finish.
+        // The same for every try, and there before the first: one that was killed may still finish.
         const mark = marker.mark ?? randomInt(1, 2 ** 31);
         if (!marker.mark) writeMarker(path, { ...marker, mark });
-        const warn = (warning: string) => said.push(warning);
-        restored = restoreDatabase(dir, marker.id, undefined, warn, { mark, kept });
+        // The database as it is now is kept too, beside the snapshot it goes back to.
+        const number = keepCutOff(dir, marker.id, false, mark);
+        step = "put back";
+        // Such a one finished just now.
+        if (number === undefined) restored = true;
+        else {
+          const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
+          if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
+            if (outcome) outcome.cutOff = asks;
+            return left(`${step} (something in it changed after the question)`);
+          }
+          const warn = (warning: string) => said.push(warning);
+          const over = { mark, kept: cutOffName(marker.id, number) };
+          restored = restoreDatabase(dir, marker.id, undefined, warn, over);
+        }
       }
     } catch (error) {
       return left(`${step} (${error instanceof Error ? error.message : String(error)})`);
@@ -412,7 +417,9 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
   // The copy that will have the records as they are now; not named when it cannot be told.
   let copy = 0;
   try {
-    copy = keepCutOff(dir, marker.id, true);
+    const would = keepCutOff(dir, marker.id, true, marker.mark);
+    if (would === undefined) return undefined;
+    copy = would;
   } catch {}
   const [first, now] = [cutOffName(marker.id, 1), cutOffName(marker.id, copy)];
   const kept =

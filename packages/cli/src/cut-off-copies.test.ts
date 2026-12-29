@@ -32,7 +32,18 @@ const inTheWay = vi.hoisted(() => ({
   restore: false,
   after: false,
   beforeCopy: undefined as (() => void) | undefined,
+  beforeName: undefined as (() => void) | undefined,
 }));
+vi.mock("node:fs", async (actual) => {
+  const real = await actual<typeof import("node:fs")>();
+  const linkSync = (from: string, to: string) => {
+    const first = inTheWay.beforeName;
+    inTheWay.beforeName = undefined;
+    first?.();
+    real.linkSync(from, to);
+  };
+  return { ...real, linkSync, default: { ...real, linkSync } };
+});
 vi.mock("./database.js", async (actual) => {
   const real = await actual<typeof import("./database.js")>();
   return {
@@ -87,6 +98,7 @@ beforeEach(() => {
   inTheWay.restore = false;
   inTheWay.after = false;
   inTheWay.beforeCopy = undefined;
+  inTheWay.beforeName = undefined;
   dir = tempDir("smithable-cut-off-copies-");
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
@@ -186,6 +198,52 @@ test("a restore that comes late, after another try put the database back, leaves
   // As the child of a killed try would, once it gets its turn.
   expect(restoreDatabase(dir, "op", undefined, undefined, { mark, kept: "cut-off-op" })).toBe(true);
   expect(names()).toEqual(["Ada", "Entered after"]);
+});
+
+test("a copy that gets its name late, after another try took one, writes over nothing", () => {
+  enter("Bo");
+  // The child of a killed try has its copy, and before that has a name the next try makes its own.
+  inTheWay.beforeName = () => {
+    enter("Cy");
+    failedTry();
+  };
+  expect(keepCutOff(dir, "op")).toBe(1);
+  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo", "Cy"]);
+  expect(readdirSync(snapshots()).sort()).toEqual(["cut-off-op.db", "op.db"]);
+});
+
+test("a copy that gets its name late, after the database went back, is not kept", () => {
+  enter("Bo");
+  failedTry();
+  enter("Cy");
+  const { mark } = JSON.parse(readFileSync(marker(), "utf8"));
+  inTheWay.beforeName = () => {
+    enter("Di");
+    expect(recoverCutOff(dir)).toContain("cut-off-op-2");
+    enter("Entered after");
+  };
+  expect(keepCutOff(dir, "op", false, mark)).toBeUndefined();
+  expect(copies()).toEqual(["cut-off-op-2.db", "cut-off-op.db"]);
+  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Cy", "Di"]);
+  expect(names()).toEqual(["Ada", "Entered after"]);
+});
+
+test("a killed try that puts the database back just before the next one's copy: no copy of that", () => {
+  enter("Bo");
+  failedTry();
+  enter("Cy");
+  failedTry();
+  const { mark } = JSON.parse(readFileSync(marker(), "utf8"));
+  inTheWay.beforeCopy = () => {
+    restoreDatabase(dir, "op", undefined, undefined, { mark, kept: "cut-off-op-2" });
+  };
+  expect(recoverCutOff(dir)).toContain(
+    "snapshot cut-off-op-2, and as it was first found as cut-off-op.",
+  );
+  expect(stillCutOff(dir)).toBe(false);
+  expect(names()).toEqual(["Ada"]);
+  expect(copies()).toEqual(["cut-off-op-2.db", "cut-off-op.db"]);
+  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Cy"]);
 });
 
 test("a snapshot of an empty database goes back in more than one step, and is empty", () => {

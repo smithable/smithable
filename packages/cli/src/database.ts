@@ -134,21 +134,24 @@ function newestCutOffHere(dir: string, id: string): number {
 
 /**
  * Before a cut-off change's database goes back: a copy of it as it is now, beside the earlier ones,
- * which are never written over. None is made when it is as the newest of them has it. It gets its
- * name once it is whole. Returns the number of the copy that has the database as it is now (0 where
- * there is neither); with `look`, of the one that would.
+ * which are never written over. None is made when it is as the newest of them has it. Returns the
+ * number of the copy that has the database as it is now (0 where there is neither); with `look`, of
+ * the one that would. Undefined when the database went back already, with the snapshot marked `mark`:
+ * the newest copy is then the one with the records as they were.
  */
-function keepCutOffHere(dir: string, id: string, look = false): number {
-  const newest = newestCutOffHere(dir, id);
-  if (!existsSync(databasePath(dir))) return newest;
-  if (look && !newest) return 1;
-  // One left behind by a kill goes with the snapshots that undo no longer reaches.
-  const path = snapshotPath(dir, `compare-${randomUUID()}`);
-  mkdirSync(dirname(path), { recursive: true });
-  try {
-    vacuumInto(dir, path);
-    if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest)))) return newest;
-    if (!look) {
+function keepCutOffHere(dir: string, id: string, look = false, mark?: number): number | undefined {
+  for (;;) {
+    const newest = newestCutOffHere(dir, id);
+    if (!existsSync(databasePath(dir))) return newest;
+    if (look && !newest) return 1;
+    // One left behind by a kill goes with the snapshots that undo no longer reaches.
+    const path = snapshotPath(dir, `compare-${randomUUID()}`);
+    mkdirSync(dirname(path), { recursive: true });
+    try {
+      vacuumInto(dir, path);
+      if (mark && markOf(path) === mark) return undefined;
+      if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest)))) return newest;
+      if (look) return newest + 1;
       // On the disk before it has the name: a copy half written never counts as one.
       const file = openSync(path, "r+");
       try {
@@ -156,18 +159,26 @@ function keepCutOffHere(dir: string, id: string, look = false): number {
       } finally {
         closeSync(file);
       }
-      renameSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
+      // A link, since a rename would replace: a try that was killed may still have a child here. The
+      // number is free only while no copy was named since this one was begun, so the newest number
+      // always has the latest records.
+      linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
+      return newest + 1;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    } finally {
+      rmSync(path, { force: true });
     }
-    return newest + 1;
-  } finally {
-    rmSync(path, { force: true });
   }
 }
 
 /** The mark the dev database got with the snapshot last put back with one; 0 for none. */
 function databaseMarkHere(dir: string): number {
-  if (!existsSync(databasePath(dir))) return 0;
-  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  return existsSync(databasePath(dir)) ? markOf(databasePath(dir)) : 0;
+}
+
+function markOf(path: string): number {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   try {
     return Number(db.prepare("PRAGMA application_id").get()?.application_id ?? 0);
   } finally {
