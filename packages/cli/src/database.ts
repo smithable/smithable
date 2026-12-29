@@ -651,16 +651,33 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 
 /**
  * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
- * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child.
+ * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child, which may
+ * outlive a parent that was killed. With a `mark` that is in `from`, it looks before each try: a
+ * `to` that has the mark got it from another run and is left alone (0), and so is one that something
+ * else wrote in since the first look (3).
  */
 const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
-const [from, to, ms] = process.argv.slice(1);
+const [from, to, ms, mark] = process.argv.slice(1);
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
-const copy = () => backup(source, to, { rate: 0x7fffffff }).then(
-  () => process.exit(0),
-  () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
-);
+const live = Number(mark) ? new DatabaseSync(to, { readOnly: true }) : undefined;
+const read = (name) => live.prepare("PRAGMA " + name).get()[name];
+let first;
+const again = () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1));
+const copy = () => {
+  if (live) {
+    let now;
+    try {
+      if (read("application_id") === Number(mark)) process.exit(0);
+      now = read("data_version");
+    } catch {
+      return again();
+    }
+    first ??= now;
+    if (now !== first) process.exit(3);
+  }
+  backup(source, to, { rate: 0x7fffffff }).then(() => process.exit(0), again);
+};
 copy();`;
 
 /** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
@@ -710,10 +727,11 @@ function restoreDatabaseHere(
       // its next query, and what it writes from then on is in the file its next start opens.
       const run = spawnSync(
         process.execPath,
-        ["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
+        ["-e", COPY_INTO, incoming, target, String(BUSY_MS), String(mark ?? 0)],
         { ...childOptions(), stdio: "ignore" },
       );
       if (run.error) throw run.error;
+      if (run.status === 3) throw new Error("something in it changed meanwhile");
       if (run.status !== 0) throw new Error("database is locked");
     } else {
       for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });

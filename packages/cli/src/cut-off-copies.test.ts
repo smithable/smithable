@@ -1,10 +1,18 @@
 // The copies of the development database that putting a cut-off change back takes, where that
 // fails and is tried again: what people entered between two tries is in one of them.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, test, vi } from "vitest";
-import { databasePath, keepCutOff, pruneSnapshots, snapshotDatabase } from "./database.js";
+import {
+  databasePath,
+  keepCutOff,
+  pruneSnapshots,
+  restoreDatabase,
+  snapshotDatabase,
+} from "./database.js";
 import { ensureRepository } from "./git.js";
 import type { Outcome } from "./op-flags.js";
 import {
@@ -138,9 +146,14 @@ test("a record entered between the question and the yes asks again", async () =>
   expect(names()).toEqual(["Ada", "Bo", "Cy"]);
 });
 
-test("a record entered after the yes, before the copy: not in the copy agreed to, so it asks again", async () => {
+test.each([
+  ["the first copy", "cut-off-op", false],
+  ["a later copy", "cut-off-op-2", true],
+])("a record entered after the yes, before %s is made: it asks again", async (_, name, tried) => {
   enter("Bo");
-  failedTry();
+  if (tried) failedTry();
+  if (tried) enter("Di");
+  const before = names();
   const asked = cutOffQuestion(dir);
   inTheWay.beforeCopy = () => enter("Cy");
   const outcome: Outcome = {};
@@ -148,12 +161,63 @@ test("a record entered after the yes, before the copy: not in the copy agreed to
   expect(await goBack(dir, io, asked?.digest ?? "", outcome)).toBe(1);
   inTheWay.beforeCopy = undefined;
   expect(io.stderr).toContain("something in it changed after the question");
-  expect(names()).toEqual(["Ada", "Bo", "Cy"]);
+  expect(names()).toEqual([...before, "Cy"]);
   expect(outcome.cutOff).toEqual(cutOffQuestion(dir));
-  expect(outcome.cutOff?.question).toContain("cut-off-op-2, as it is now");
+  expect(outcome.cutOff?.digest).not.toBe(asked?.digest);
   expect(await goBack(dir, io, outcome.cutOff?.digest ?? "", {})).toBe(0);
-  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Cy"]);
+  expect(names(copy(name))).toEqual([...before, "Cy"]);
 });
+
+test("nothing to ask, and a record entered before the copy is made: then it asks", async () => {
+  expect(cutOffQuestion(dir)).toBeUndefined();
+  inTheWay.beforeCopy = () => enter("Bo");
+  const outcome: Outcome = {};
+  expect(await goBack(dir, captureIo(), "", outcome)).toBe(1);
+  expect(names()).toEqual(["Ada", "Bo"]);
+  expect(outcome.cutOff?.question).toMatch(/A copy is kept: cut-off-op\.$/);
+});
+
+test("a restore that comes late, after another try put the database back, leaves it alone", () => {
+  enter("Bo");
+  failedTry();
+  const { mark } = JSON.parse(readFileSync(marker(), "utf8"));
+  recoverCutOff(dir);
+  enter("Entered after");
+  // As the child of a killed try would, once it gets its turn.
+  expect(restoreDatabase(dir, "op", undefined, undefined, mark)).toBe(true);
+  expect(names()).toEqual(["Ada", "Entered after"]);
+});
+
+test("a record written while the restore waits for the lock: nothing goes back", async () => {
+  enter("Bo");
+  // Another process has the lock, and writes its record two seconds after the copy is there.
+  const holder = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
+db.exec("BEGIN IMMEDIATE; INSERT INTO customers (name) VALUES ('Written meanwhile')");
+console.log("has it");
+const look = setInterval(() => {
+  if (!require("node:fs").existsSync(process.argv[2])) return;
+  clearInterval(look);
+  setTimeout(() => db.exec("COMMIT"), 2000);
+}, 20);`,
+      databasePath(dir),
+      copy("cut-off-op"),
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const gone = once(holder, "exit");
+  await once(holder.stdout, "data");
+  const said = recoverCutOff(dir);
+  expect(await gone).toEqual([0, null]);
+  expect(said).toContain("could not be put back (something in it changed meanwhile)");
+  expect(names()).toEqual(["Ada", "Bo", "Written meanwhile"]);
+  expect(recoverCutOff(dir)).toContain("cut-off-op-2");
+  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Written meanwhile"]);
+}, 20_000);
 
 test("more than five tries: the cleaning leaves the first and the newest, whatever their age", () => {
   for (const name of ["Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"]) {

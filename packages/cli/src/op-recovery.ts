@@ -260,9 +260,10 @@ export function keepFailed(dir: string, id: string): string | undefined {
  * Puts back a change that was cut off, when one was: called by the next change under the
  * project's lock, so no change is still running. Returns what it did, to be said, or undefined;
  * `outcome` gets the plain sentence for a host that does not show that text (Studio). `agreed` is
- * the copy the question named: when the records are in another by then, it is asked again.
+ * the digest of the question that was agreed to, "" when there was none to ask: with the copy made,
+ * the question must still be that one, or it is asked again. Left out where nobody is asked.
  */
-export function recoverCutOff(dir: string, outcome?: Outcome, agreed = 0): string | undefined {
+export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): string | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   if (!path || !existsSync(path)) return undefined;
@@ -344,10 +345,11 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed = 0): strin
       // Until something of the change is in, the database is as people left it and stays.
       else if (marker.wrote !== false || migratedSince(dir, marker.id)) {
         // The database as it is now is kept too, beside the snapshot it goes back to.
-        const kept = keepCutOff(dir, marker.id);
+        keepCutOff(dir, marker.id);
         step = "put back";
-        if (agreed && kept !== agreed) {
-          if (outcome) outcome.cutOff = cutOffQuestion(dir);
+        const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
+        if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
+          if (outcome) outcome.cutOff = asks;
           return left(`${step} (something in it changed after the question)`);
         }
         // The same for every try: one that was killed may still finish.
@@ -423,7 +425,6 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
       .digest("hex")
       .slice(0, 12),
     question: `An earlier change was interrupted. To go on, the app first goes back to before it, and ${since} with it. ${kept}`,
-    copy,
   };
 }
 
@@ -454,7 +455,11 @@ export function recoverOrAsk(
       return "stop";
     }
   }
-  const recovered = recoverCutOff(dir, flags.outcome, asked?.copy);
+  const recovered = recoverCutOff(
+    dir,
+    flags.outcome,
+    flags.setup ? undefined : (asked?.digest ?? ""),
+  );
   if (recovered) io.err(recovered);
   return asked && flags.mcp ? "answered" : "go";
 }
@@ -467,7 +472,7 @@ export async function goBack(dir: string, io: Io, digest: string, outcome: Outco
       outcome.cutOff = asked;
       return 1;
     }
-    const recovered = recoverCutOff(root, outcome, asked?.copy);
+    const recovered = recoverCutOff(root, outcome, asked?.digest ?? "");
     if (recovered) io.err(recovered);
     return stillCutOff(root) ? 1 : 0;
   });
