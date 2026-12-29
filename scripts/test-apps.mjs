@@ -11794,7 +11794,7 @@ async function crmFormsFlow(dir, base) {
       specFailed(
         "form-groups",
         !JSON.stringify(groups).startsWith(
-          '[["Customer","name","segment","email","phone"],["Terms","creditLimit","accountManager"],',
+          '[["Customer","name","segment","email","phone"],["Terms","creditLimit","accountManagerId"],',
         ),
       )
     )
@@ -11807,7 +11807,10 @@ async function crmFormsFlow(dir, base) {
     if (specFailed("form-columns", name.y !== segment.y || segment.x <= name.x))
       throw new Error("name and segment are not beside each other");
     if (
-      specFailed("control-combobox", !(await field("accountManager").getByRole("combobox").count()))
+      specFailed(
+        "control-combobox",
+        !(await field("accountManagerId").getByRole("combobox").count()),
+      )
     )
       throw new Error("the account manager is not a searchable picker");
     if (specFailed("control-textarea", !(await field("notes").locator("textarea").count())))
