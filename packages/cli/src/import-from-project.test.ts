@@ -101,26 +101,30 @@ test("the import page's commands work as they stand there, and undo takes the re
   expect(everCommitted(dir)).not.toContain(".csv");
 });
 
-test("a file among the project's own is refused with where to keep it, and is left as it is", async () => {
-  const dir = await project();
-  mkdirSync(join(dir, "lists"));
-  for (const file of ["orders.csv", "lists/orders [1] #2.csv"]) {
-    writeFileSync(join(dir, file), CSV);
-    const refused = await smithable(dir, "import", "Order", file);
-    expect(refused).toEqual({
-      code: 1,
-      said: `${file} lies among the project's own files, where it could end up in the project's history. Keep it in data/ or outside the project's folder and import it from there. Nothing was imported.\n`,
-    });
-    expect(readFileSync(join(dir, file), "utf8")).toBe(CSV);
-    // A dry run writes nothing, so it asks nothing: of this file or of any other change.
-    writeFileSync(join(dir, "notes.txt"), "mine\n");
-    expect(await smithable(dir, "import", "Order", file, "--dry-run")).toMatchObject({ code: 0 });
-    rmSync(join(dir, "notes.txt"));
-    rmSync(join(dir, file));
-  }
-  expect(orders(dir)).toEqual([]);
-  expect(everCommitted(dir)).not.toContain(".csv");
-});
+test.each(["normal", "no"])(
+  "a file among the project's own is refused with where to keep it, and is left as it is, with status.showUntrackedFiles=%s",
+  async (shown) => {
+    const dir = await project();
+    git(dir, ["config", "status.showUntrackedFiles", shown]);
+    mkdirSync(join(dir, "lists"));
+    for (const file of ["orders.csv", "lists/orders [1] #2.csv"]) {
+      writeFileSync(join(dir, file), CSV);
+      const refused = await smithable(dir, "import", "Order", file);
+      expect(refused).toEqual({
+        code: 1,
+        said: `${file} lies among the project's own files, where it could end up in the project's history. Keep it in data/ or outside the project's folder and import it from there. Nothing was imported.\n`,
+      });
+      expect(readFileSync(join(dir, file), "utf8")).toBe(CSV);
+      // A dry run writes nothing, so it asks nothing: of this file or of any other change.
+      writeFileSync(join(dir, "notes.txt"), "mine\n");
+      expect(await smithable(dir, "import", "Order", file, "--dry-run")).toMatchObject({ code: 0 });
+      rmSync(join(dir, "notes.txt"));
+      rmSync(join(dir, file));
+    }
+    expect(orders(dir)).toEqual([]);
+    expect(everCommitted(dir)).not.toContain(".csv");
+  },
+);
 
 test("another change that is not committed refuses an import as before", async () => {
   const dir = await project();

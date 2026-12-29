@@ -302,6 +302,27 @@ test("a second bad draft applies nothing, and the person is told why", async () 
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
 });
 
+test("a file made while the coder works is kept, whatever Git's settings hide", async () => {
+  const dir = await app();
+  plainScripts(dir);
+  git(dir, ["config", "status.showUntrackedFiles", "no"]);
+  const before = git(dir, ["rev-parse", "HEAD"]).out;
+  const made = "src/custom/help.ts";
+  const coder = scripted(GOOD);
+  const run = coder.run;
+  coder.run = async (draft, prompt, area) => {
+    put(draft, made, "export const coders = 1;\n");
+    put(dir, made, "export const mine = 1;\n");
+    return run(draft, prompt, area);
+  };
+  const io = captureIo();
+  const status = await writeCode(dir, io, "action:plan", "Plan it", coder);
+  expect(readFileSync(join(dir, made), "utf8")).toBe("export const mine = 1;\n");
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
+  expect(status).toBe(1);
+  expect(io.stderr).toContain("The files the coder prepared changed in the project.");
+});
+
 test("a file that is a link cannot be read, so it is outside", async () => {
   const dir = await app();
   symlinkSync(join(dir, "src/custom/actions/plan.ts"), join(dir, "src/custom/linked.ts"));

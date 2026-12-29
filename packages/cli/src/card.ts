@@ -143,7 +143,13 @@ export function projectFacts(root: string, specFiles: string[]): CardProject {
   const head = git(root, ["log", "-1", "--format=%H %cs"]);
   if (!head.ok || !head.out) return facts;
   const [id = "", date = ""] = head.out.split(" ");
-  const status = git(root, ["status", "--porcelain", "--", ...specFiles]);
+  const status = git(root, [
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+    "--",
+    ...specFiles,
+  ]);
   const dirty = status.ok && status.out !== "";
   const ai = git(root, ["log", "--format=%H", "--grep=^Smithable-AI: "]);
   return {
