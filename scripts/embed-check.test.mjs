@@ -197,6 +197,13 @@ test("in a Git checkout an ignored file is not embedded, and a new one is named 
   rmSync(join(repo, stray, "new.txt"));
   assert.equal(embed().status, 0);
   assert.ok(!keys(repo).includes("new.txt"));
+
+  // Now a folder where a listed file was: the folder's own files are listed beside it.
+  mkdirSync(join(repo, stray, "new.txt"));
+  writeFileSync(join(repo, stray, "new.txt/inner.txt"), "inner\n");
+  const replaced = embed();
+  assert.equal(replaced.status, 0, replaced.stderr);
+  assert.ok(keys(repo).includes("new.txt/inner.txt"));
 });
 
 test("in a checkout an error from Git ends the run", (t) => {

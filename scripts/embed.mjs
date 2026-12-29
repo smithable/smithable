@@ -6,13 +6,14 @@
 // All three are committed. --check writes nothing: it names the ones that no longer match their
 // sources and exits 1.
 // The sources are what Git lists, so an ignored file is in no app. A new file that is not ignored is
-// embedded while writing; --check leaves it out, and so names it until it is added.
+// embedded while writing; --check leaves it out, so after a build it names it until it is added.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -46,11 +47,11 @@ function listSources(folders) {
           maxBuffer: 64 * 1024 * 1024,
         },
       );
-      // A path in a merge conflict is listed once per side; a deleted one is still listed.
+      // A path in a merge conflict is listed once per side; one deleted, or now a folder, still is.
       return [...new Set(listed.split("\0"))]
         .filter(Boolean)
         .map((path) => join(repo, path))
-        .filter((path) => existsSync(path));
+        .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
