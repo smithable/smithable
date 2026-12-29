@@ -1005,10 +1005,13 @@ function recordQuery(
   // A record is read only where it may fall due in the window: due = its time plus the offset.
   // A date is text and its midnight is the app's zone's, so its bounds are days, wider than the
   // window: one above for the zone, four below as 31 February is read as 3 March. The loop decides.
-  const day = (at: string, days: number) =>
-    `new Date(${at} - (${shiftMs}) ${days < 0 ? "-" : "+"} ${Math.abs(days) * UNIT_MS.day}).toISOString().slice(0, 10)`;
+  // The upper one stops at 9999: a later year is written "+010000", which sorts before every date.
+  const day = (at: string) => `new Date(${at}).toISOString().slice(0, 10)`;
   const bounds = date
-    ? [`gte(${column}, ${day("from", -4)})`, `lte(${column}, ${day("now.getTime()", 1)})`]
+    ? [
+        `gte(${column}, ${day(`from - (${shiftMs}) - ${4 * UNIT_MS.day}`)})`,
+        `lte(${column}, ${day(`Math.min(now.getTime() - (${shiftMs}) + ${UNIT_MS.day}, Date.parse("9999-12-31"))`)})`,
+      ]
     : [
         `gt(${column}, new Date(from - (${shiftMs})))`,
         `lte(${column}, new Date(now.getTime() - (${shiftMs})))`,

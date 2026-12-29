@@ -961,6 +961,11 @@ timers:
         }
     }
 
+  // The last date there is: the day above it has a year of six digits, which sorts first.
+  const last = [{ "invoices.id": 1, "invoices.dueOn": "9999-12-31" }];
+  const at = Date.parse("9999-12-31T00:00:00Z");
+  expect((await run("onTheDay", "UTC", last, { from: at - 1, now: at })).runs).toHaveLength(1);
+
   // 10,000 records that fit, none due: the query returns none of them.
   const far = Array.from({ length: 10_000 }, (_, i) => ({
     "invoices.id": i + 1,
