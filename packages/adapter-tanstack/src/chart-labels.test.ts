@@ -421,6 +421,25 @@ test.each(["pie", "donut"])(
   },
 );
 
+test.each([
+  ["pie", "M 50 50 L 100 50 A", "100 50 Z"],
+  ["donut", "M 74 50 L 98 50 A", "98 50 L 74 50 A 24 24 0 0 0"],
+])("a %s closes its ring at 0 when the first slices are too small to draw", (view, from, to) => {
+  // Three shares of 0.0003 % each, then two halves.
+  const chart = kit.Chart({
+    view,
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: [3, 3, 3, 500_000, 500_000].map((value, i) => ({ key: `m${i}`, value })),
+  });
+  const [first = "", last = "", ...more] = all(chart, "path").map((p) => String(p.props.d));
+  expect(more).toEqual([]);
+  expect(first.startsWith(from), first).toBe(true);
+  expect(last).toContain(to);
+  expect(all(chart, "line")[0]?.props.transform).toBe("rotate(0 50 50)");
+});
+
 test.each(["pie", "donut"])(
   "a %s uses the full table when more than five slices would show",
   (view) => {

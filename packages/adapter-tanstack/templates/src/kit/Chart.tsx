@@ -409,7 +409,10 @@ function Shares({
     start += share;
     return arc;
   });
-  const drawn = arcs.filter((a) => a.share >= DRAWN);
+  // The first drawn slice starts at 0, taking in any left out before it, so the ring closes.
+  const drawn = arcs
+    .filter((a) => a.share >= DRAWN)
+    .map((a, n) => (n === 0 ? { ...a, start: 0 } : a));
   return (
     <div className="mt-6 flex flex-wrap items-center gap-6">
       <svg
