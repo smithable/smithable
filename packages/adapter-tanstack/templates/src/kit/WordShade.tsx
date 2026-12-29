@@ -131,7 +131,8 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
       const [across, down] = [Math.ceil(w * fine), Math.ceil(h * fine)];
       Object.assign(context.canvas, { width: across, height: down });
       context.scale(fine, fine);
-      context.imageSmoothingEnabled = false;
+      // One shown larger than it is gets its edges smoothed on the screen too.
+      context.imageSmoothingEnabled = scale > 1;
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
