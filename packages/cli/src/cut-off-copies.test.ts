@@ -8,8 +8,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -24,15 +26,18 @@ import {
   restoreDatabase,
   snapshotDatabase,
 } from "./database.js";
-import { ensureRepository } from "./git.js";
+import { ensureRepository, git } from "./git.js";
 import type { Outcome } from "./op-flags.js";
 import {
   beginOp,
+  cutOffFollows,
+  cutOffLeftFiles,
   cutOffQuestion,
   goBack,
   keptForCutOff,
   markWrite,
   recoverCutOff,
+  recoverRuntime,
   stillCutOff,
 } from "./op-recovery.js";
 import { tempDir } from "./test-dir.js";
@@ -382,6 +387,116 @@ INSERT INTO big SELECT randomblob(4000) FROM n`);
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 });
 
+/** A commit as a theme Apply makes it while the change waits: staged, then made. */
+function themed(name: string, told = true) {
+  writeFileSync(join(dir, "smithable.ux.yml"), `theme: { preset: ${name} }\n`);
+  expect(git(dir, ["add", "smithable.ux.yml"]).ok).toBe(true);
+  if (told) expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", name]).ok).toBe(true);
+}
+
+test("themes applied while a change waits to go back: it goes back all the same, and they stay", () => {
+  enter("Bo");
+  failedTry();
+  themed("paper");
+  themed("ink");
+  const last = git(dir, ["rev-parse", "HEAD"]).out;
+  expect(cutOffQuestion(dir)?.question).toContain("A copy is kept: cut-off-op.");
+  expect(keptForCutOff(dir)).toEqual(["op", "cut-off-op"]);
+  // One more try that fails, on top of them.
+  failedTry();
+  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(names()).toEqual(["Ada"]);
+  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(last);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("ink");
+});
+
+test("only the theme's own commit is followed: another one leaves nothing to put back", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  // The Apply was killed here, and someone commits something else.
+  themed("mine", false);
+  expect(cutOffQuestion(dir)).toBeUndefined();
+  expect(recoverCutOff(dir)).toBeUndefined();
+  expect(stillCutOff(dir)).toBe(false);
+});
+
+test("the theme's own files committed by hand after a kill: the change goes back from there too", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", "By hand"]).ok).toBe(true);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("paper");
+});
+
+test("a theme is not let through while Git cannot tell where the project is", () => {
+  failedTry();
+  const head = join(dir, ".git", "HEAD");
+  const was = readFileSync(head, "utf8");
+  // On a branch without a commit: HEAD itself cannot be read.
+  writeFileSync(head, "ref: refs/heads/none\n");
+  expect(cutOffFollows(dir)).toBe(false);
+  expect(cutOffLeftFiles(dir)).toBe(true);
+  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+  writeFileSync(head, was);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
+test("a marker that cannot be read is kept, and nothing is let through or cleaned beside it", () => {
+  failedTry();
+  const text = readFileSync(marker(), "utf8");
+  // In its place what no user can read as a file: a folder, and a link to itself or to nothing, for
+  // which even existsSync says there is nothing.
+  const link = (to: string) => () => symlinkSync(to, marker());
+  for (const put of [() => mkdirSync(marker()), link(marker()), link(`${marker()}.gone`)]) {
+    rmSync(marker(), { recursive: true, force: true });
+    put();
+    expect(cutOffFollows(dir)).toBe(false);
+    expect(cutOffLeftFiles(dir)).toBe(true);
+    expect(keptForCutOff(dir)).toBeUndefined();
+    expect(() => markWrite(dir)).toThrow("could not be read");
+    expect(recoverRuntime(dir, captureIo())).toBe(false);
+    expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+    expect(stillCutOff(dir)).toBe(true);
+  }
+  rmSync(marker(), { recursive: true });
+  writeFileSync(marker(), text);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
+test("on no branch the change goes back as well", () => {
+  rmSync(marker());
+  expect(git(dir, ["checkout", "-q", "--detach"]).ok).toBe(true);
+  expect(beginOp(dir, { id: "op", snapshot: true, importing: false })).toBe(true);
+  markWrite(dir);
+  failedTry();
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
+test("a last commit that cannot be read forgets nothing: the next change tries again", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", "The theme"]).ok).toBe(true);
+  const id = git(dir, ["rev-parse", "HEAD"]).out;
+  const commit = join(dir, ".git", "objects", id.slice(0, 2), id.slice(2));
+  renameSync(commit, `${commit}.away`);
+  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+  expect(cutOffFollows(dir)).toBe(false);
+  expect(cutOffLeftFiles(dir)).toBe(true);
+  expect(stillCutOff(dir)).toBe(true);
+  renameSync(`${commit}.away`, commit);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
   failedTry();
@@ -624,8 +739,8 @@ test("more than five tries: the cleaning leaves the first and the newest, whatev
   }
   expect(copies()).toHaveLength(7);
   for (const file of copies()) utimesSync(join(snapshots(), file), 1000, 1000);
-  expect(keptForCutOff(dir)).toEqual(["cut-off-op", "cut-off-op-7"]);
-  pruneSnapshots(dir, new Set(["op", ...keptForCutOff(dir)]));
+  expect(keptForCutOff(dir)).toEqual(["op", "cut-off-op", "cut-off-op-7"]);
+  pruneSnapshots(dir, new Set(keptForCutOff(dir) ?? []));
   expect(copies()).toEqual(["cut-off-op-7.db", "cut-off-op.db"]);
 
   // The next goes on from the newest number, and what is then named outlives the next cleaning.

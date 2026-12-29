@@ -206,7 +206,7 @@ test("a cleaning whose starter is gone deletes nothing: a later change may need 
     const run = spawnSync(process.execPath, [main], { input, stdio: ["pipe", "pipe", error] });
     return decode(run.stdout.toString());
   };
-  expect(clean("ignore")).toEqual({ value: 0 });
+  expect(clean("ignore")).toMatchObject({ error: { message: expect.stringContaining("is gone") } });
   expect(existsSync(file)).toBe(true);
   expect(clean("pipe")).toEqual({ value: 1 });
   expect(existsSync(file)).toBe(false);

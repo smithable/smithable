@@ -3,6 +3,7 @@
 // preview starts again. Every app of a stack profile has the same packages, so what is installed
 // stays. Studio allows it once, and only when it was started as replaceable.
 
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import { BETA } from "./beta.js";
 import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
@@ -42,7 +43,7 @@ import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { scratchPrefix } from "./stale-work.js";
-import { removeTree, writeTreeFile } from "./tree-files.js";
+import { removeTree, removeWhole, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -205,6 +206,7 @@ function syncHere(from: string, dir: string): string[] {
     const target = join(dir, path);
     if (existsSync(target) && statSync(target).isFile() && readFileSync(target).equals(source))
       continue;
+    stopIfAlone(target);
     // A file of the old app where the new one has a folder: it is not wanted, so it goes now.
     for (let up = dirname(target); up.startsWith(dir) && up !== dir; up = dirname(up))
       if (existsSync(up) && statSync(up).isFile()) rmSync(up, { force: true });
@@ -214,15 +216,21 @@ function syncHere(from: string, dir: string): string[] {
     // path can leave it dropped (the two events are handled out of order), so a picture the
     // replacement rewrote answered 404 until a restart (a demo's mark, 2026-10-11). A rename
     // over a file is one change to the watcher, and atomic. Only a folder in the way goes first.
-    if (existsSync(target) && !statSync(target).isFile())
-      rmSync(target, { recursive: true, force: true });
-    writeFileSync(`${target}.incoming`, source, { mode: statSync(join(from, path)).mode });
-    renameSync(`${target}.incoming`, target);
+    if (existsSync(target) && !statSync(target).isFile()) removeWhole(target);
+    const incoming = `${target}.${randomUUID()}.incoming`;
+    try {
+      writeFileSync(incoming, source, { mode: statSync(join(from, path)).mode });
+      stopIfAlone(target);
+      renameSync(incoming, target);
+    } finally {
+      rmSync(incoming, { force: true });
+    }
     changed.push(path);
   }
   for (const path of before) {
     if (wanted.has(path)) continue;
     const target = join(dir, path);
+    stopIfAlone(target);
     // Still a file: one the writes turned into a folder is the new app's now.
     if (existsSync(target) && statSync(target).isFile()) rmSync(target, { force: true });
     changed.push(path);
@@ -235,7 +243,10 @@ function syncHere(from: string, dir: string): string[] {
       const path = join(under, entry.name);
       if (stays(path) || !entry.isDirectory() || !prune(path)) empty = false;
     }
-    if (empty && under) rmSync(join(dir, under), { recursive: true, force: true });
+    if (empty && under) {
+      stopIfAlone(join(dir, under));
+      removeWhole(join(dir, under));
+    }
     return empty;
   };
   prune("");
