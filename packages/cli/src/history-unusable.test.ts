@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runCoder } from "./code.js";
 import { customize } from "./customize.js";
+import { detach } from "./detach.js";
 import { startGeneration } from "./generation-job.js";
 import { ensureRepository, git } from "./git.js";
 import { own } from "./own.js";
@@ -74,6 +75,7 @@ const task = { parts: [], area: "src/custom", request: "x", subject: "x" };
 const writers: [string, (io: Captured) => Promise<number> | number][] = [
   ["code", (io) => runCoder(app, io, coder, task)],
   ["customize", (io) => customize(app, io, "page:customers")],
+  ["detach", (io) => detach(app, io)],
   ["own", (io) => own(app, io, "src/custom/actions/merge.ts", { yes: true })],
   ["update --security", (io) => updateSecurity(app, io)],
   ["style", (io) => styleRules(app, io, ["add", '[data-part="title"] { font-weight: bold }'])],
