@@ -42,9 +42,10 @@ export interface OpMarker {
   /** It was about to write in the database beside its migration, which its tables would not show.
    * Absent in a marker of an earlier version, which did not say. */
   wrote?: boolean;
-  /** Written before the database goes back, and in the database once it is: what is in it then came
-   * after that, and stays. */
-  mark?: number;
+  /** The tries at putting the database back, the latest last, each written before it does so: the
+   * number that is in the database once this one has, and that of the copy made of it before. What
+   * is in the database then came after that, and stays. */
+  tries?: { mark: number; kept: number }[];
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
   runtime?: RuntimeDependencies;
@@ -61,7 +62,7 @@ function markerPath(dir: string): string | undefined {
 /** Marks a change as begun: only for the project's own repository and a clean tree. */
 export function beginOp(
   dir: string,
-  marker: Omit<OpMarker, "base" | "branch" | "clean" | "wrote" | "mark">,
+  marker: Omit<OpMarker, "base" | "branch" | "clean" | "wrote" | "tries">,
 ): boolean {
   if (!ownRepository(dir) || uncommitted(dir).length > 0) return false;
   const path = markerPath(dir);
@@ -89,9 +90,12 @@ export function markWrite(dir: string): void {
   if (path && marker && !marker.wrote) writeMarker(path, { ...marker, wrote: true });
 }
 
-/** Whether the database went back already, in a try that was killed after it: it has the mark. */
-const wentBack = (dir: string, marker: OpMarker): boolean =>
-  marker.mark !== undefined && databaseMark(dir) === marker.mark;
+/** The try that put the database back already, and was killed after it: the one whose mark it has. */
+function wentBack(dir: string, marker: OpMarker) {
+  const mark = marker.tries?.length ? databaseMark(dir) : 0;
+  return marker.tries?.find((t) => t.mark === mark);
+}
+const marksOf = (marker: OpMarker) => marker.tries?.map((t) => t.mark);
 
 /** Whether a change that was cut off is still not put back, which recoverCutOff said why. */
 export function stillCutOff(dir: string): boolean {
@@ -101,14 +105,16 @@ export function stillCutOff(dir: string): boolean {
 
 /**
  * The copies of the database that the cleaning leaves while a cut-off change is not put back: the
- * first, as it was found, and the newest, whatever their number and age.
+ * first, as it was found, the newest, and that of the latest try, whatever their number and age.
  */
 export function keptForCutOff(dir: string): string[] {
   const path = markerPath(dir);
   const marker = path && existsSync(path) ? readMarker(path) : undefined;
   const newest = marker?.snapshot ? newestCutOff(dir, marker.id) : 0;
   return marker && newest
-    ? [...new Set([1, newest])].map((copy) => cutOffName(marker.id, copy))
+    ? [...new Set([1, marker.tries?.at(-1)?.kept || newest, newest])].map((copy) =>
+        cutOffName(marker.id, copy),
+      )
     : [];
 }
 
@@ -184,7 +190,12 @@ function readMarker(path: string): OpMarker | undefined {
       typeof m.snapshot === "boolean" &&
       typeof m.importing === "boolean" &&
       (m.wrote === undefined || typeof m.wrote === "boolean") &&
-      (m.mark === undefined || (Number.isInteger(m.mark) && Number(m.mark) > 0)) &&
+      (m.tries === undefined ||
+        (Array.isArray(m.tries) &&
+          m.tries.every(
+            (t) =>
+              Number.isInteger(t?.mark) && t.mark > 0 && Number.isInteger(t.kept) && t.kept >= 0,
+          ))) &&
       (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime)) &&
       (m.runtimeUndo === undefined ||
         (m.runtime !== undefined &&
@@ -341,17 +352,14 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
     let restored: boolean | undefined;
     let step = "kept aside";
     try {
-      if (wentBack(dir, marker)) restored = true;
+      let back = wentBack(dir, marker);
       // Until something of the change is in, the database is as people left it and stays.
-      else if (marker.wrote !== false || migratedSince(dir, marker.id)) {
-        // The same for every try, and there before the first: one that was killed may still finish.
-        const mark = marker.mark ?? randomInt(1, 2 ** 31);
-        if (!marker.mark) writeMarker(path, { ...marker, mark });
+      if (!back && (marker.wrote !== false || migratedSince(dir, marker.id))) {
         // The database as it is now is kept too, beside the snapshot it goes back to.
-        const number = keepCutOff(dir, marker.id, false, mark);
+        const number = keepCutOff(dir, marker.id, false, marksOf(marker));
         step = "put back";
-        // Such a one finished just now.
-        if (number === undefined) restored = true;
+        // A try that was killed may still finish, and one did just now.
+        if (number === undefined) back = wentBack(dir, marker);
         else {
           const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
           if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
@@ -359,15 +367,27 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
             return left(`${step} (something in it changed after the question)`);
           }
           const warn = (warning: string) => said.push(warning);
-          const over = { mark, kept: cutOffName(marker.id, number) };
+          // Of its own for each copy, so that the database tells which one was made of it.
+          const now = marker.tries?.find((t) => t.kept === number) ?? {
+            mark: randomInt(1, 2 ** 31),
+            kept: number,
+          };
+          const before = marker.tries?.filter((t) => t !== now) ?? [];
+          writeMarker(path, { ...marker, tries: [...before, now] });
+          const over = { mark: now.mark, kept: cutOffName(marker.id, number) };
           restored = restoreDatabase(dir, marker.id, undefined, warn, over);
+          if (restored) back = now;
         }
+      }
+      if (back) {
+        restored = true;
+        copy = back.kept;
+        tellCutOff(dir, marker.id, [1, copy]);
       }
     } catch (error) {
       return left(`${step} (${error instanceof Error ? error.message : String(error)})`);
     }
     if (restored) {
-      copy = tellCutOff(dir, marker.id);
       said.push(
         `The development database went back to the snapshot ${marker.id}${copy ? `; as it was, it is kept as the snapshot ${cutOffName(marker.id, copy)}${copy > 1 ? `, and as it was first found as ${cutOffName(marker.id, 1)}` : ""}` : ""}.`,
       );
@@ -417,7 +437,7 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
   // The copy that will have the records as they are now; not named when it cannot be told.
   let copy = 0;
   try {
-    const would = keepCutOff(dir, marker.id, true, marker.mark);
+    const would = keepCutOff(dir, marker.id, true, marksOf(marker));
     if (would === undefined) return undefined;
     copy = would;
   } catch {}

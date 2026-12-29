@@ -136,39 +136,39 @@ function newestCutOffHere(dir: string, id: string): number {
  * Before a cut-off change's database goes back: a copy of it as it is now, beside the earlier ones,
  * which are never written over. None is made when it is as the newest of them has it. Returns the
  * number of the copy that has the database as it is now (0 where there is neither); with `look`, of
- * the one that would. Undefined when the database went back already, with the snapshot marked `mark`:
- * the newest copy is then the one with the records as they were.
+ * the one that would. Undefined when the database went back already, with a snapshot that has one of
+ * these marks.
  */
-function keepCutOffHere(dir: string, id: string, look = false, mark?: number): number | undefined {
-  for (;;) {
-    const newest = newestCutOffHere(dir, id);
-    if (!existsSync(databasePath(dir))) return newest;
-    if (look && !newest) return 1;
-    // One left behind by a kill goes with the snapshots that undo no longer reaches.
-    const path = snapshotPath(dir, `compare-${randomUUID()}`);
-    mkdirSync(dirname(path), { recursive: true });
+function keepCutOffHere(
+  dir: string,
+  id: string,
+  look = false,
+  marks: number[] = [],
+): number | undefined {
+  const newest = newestCutOffHere(dir, id);
+  if (!existsSync(databasePath(dir))) return newest;
+  if (look && !newest) return 1;
+  // One left behind by a kill goes with the snapshots that undo no longer reaches.
+  const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    vacuumInto(dir, path);
+    if (marks.includes(markOf(path))) return undefined;
+    if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest)))) return newest;
+    if (look) return newest + 1;
+    // On the disk before it has the name: a copy half written never counts as one.
+    const file = openSync(path, "r+");
     try {
-      vacuumInto(dir, path);
-      if (mark && markOf(path) === mark) return undefined;
-      if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest)))) return newest;
-      if (look) return newest + 1;
-      // On the disk before it has the name: a copy half written never counts as one.
-      const file = openSync(path, "r+");
-      try {
-        fsyncSync(file);
-      } finally {
-        closeSync(file);
-      }
-      // A link, since a rename would replace: a try that was killed may still have a child here. The
-      // number is free only while no copy was named since this one was begun, so the newest number
-      // always has the latest records.
-      linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
-      return newest + 1;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      fsyncSync(file);
     } finally {
-      rmSync(path, { force: true });
+      closeSync(file);
     }
+    // A link, since a rename would replace: a try that was killed may still have a child here, and
+    // the one that comes second is refused.
+    linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
+    return newest + 1;
+  } finally {
+    rmSync(path, { force: true });
   }
 }
 
@@ -207,19 +207,17 @@ function sameCopy(one: string, other: string): boolean {
 }
 
 /**
- * The copies of a cut-off change's database are named to a person now: the first and the newest
- * count from today among those `pruneSnapshots` spares. Returns the newest's number, 0 for none.
+ * These copies of a cut-off change's database are named to a person now: they count from today
+ * among those `pruneSnapshots` spares.
  */
-function tellCutOffHere(dir: string, id: string): number {
-  const newest = newestCutOffHere(dir, id);
+function tellCutOffHere(dir: string, id: string, copies: number[]): void {
   const now = new Date();
-  for (const copy of new Set([1, newest]))
+  for (const copy of copies)
     try {
       utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
     } catch {
       // It keeps the time it has.
     }
-  return newest;
 }
 
 /** Beside the snapshots: folders to try a migration in. */
@@ -675,7 +673,7 @@ const { createHash } = require("node:crypto");
 const [from, to, ms, mark, kept, check] = process.argv.slice(1);
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
-const live = kept ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
+const live = mark ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
 const read = (db, name) => db.prepare("PRAGMA " + name).get()[name];
 const hash = async (path) => {
   const sum = createHash("sha256");
@@ -712,8 +710,10 @@ const copy = () => {
   if (live) {
     first = changes();
     if (read(live, "application_id") === Number(mark)) process.exit(0);
-    live.exec("VACUUM INTO '" + check.replaceAll("'", "''") + "'");
-    if ((await hash(check)) !== (await hash(kept))) process.exit(3);
+    if (kept) {
+      live.exec("VACUUM INTO '" + check.replaceAll("'", "''") + "'");
+      if ((await hash(check)) !== (await hash(kept))) process.exit(3);
+    } else if (read(live, "page_count") !== 0) process.exit(3);
   }
   copy();
 })().catch(() => process.exit(1));`;
@@ -738,7 +738,8 @@ function isDatabase(path: string): boolean {
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
  * `over` is for a cut-off change: `mark` comes into the database with the snapshot, in the same
  * transaction, and stays through what is written after, so `databaseMark` tells that this snapshot
- * was put back; and it goes over nothing that is not in the snapshot `kept`.
+ * was put back; and it goes over nothing that is not in the snapshot `kept`, nor over a database that
+ * was not there.
  */
 function restoreDatabaseHere(
   dir: string,
@@ -755,6 +756,14 @@ function restoreDatabaseHere(
   const check = snapshotPath(dir, `compare-${randomUUID()}`);
   copyFileSync(source, incoming);
   try {
+    // Where there is none, over an empty one: made only if there still is none, and the child then
+    // looks that it is still empty. SQLite itself drops what an earlier one left beside it.
+    const none = !existsSync(target);
+    if (over && none) {
+      mkdirSync(dirname(target), { recursive: true });
+      closeSync(openSync(target, "a"));
+    }
+    if (over && !isDatabase(target)) throw new Error("it cannot be read");
     if (today) dropEndedSessions(dir, incoming, today);
     if (over) {
       const db = new DatabaseSync(incoming);
@@ -768,14 +777,14 @@ function restoreDatabaseHere(
         db.close();
       }
     }
-    if (existsSync(target) && isDatabase(target)) {
+    if (over || (existsSync(target) && isDatabase(target))) {
       // Into the file that is there, in one transaction: an app that has it open reads the copy at
       // its next query, and what it writes from then on is in the file its next start opens.
       const run = spawnSync(
         process.execPath,
         [
           ...["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
-          ...(over ? [String(over.mark), snapshotPath(dir, over.kept), check] : []),
+          ...(over ? [String(over.mark), none ? "" : snapshotPath(dir, over.kept), check] : []),
         ],
         { ...childOptions(), stdio: "ignore" },
       );
