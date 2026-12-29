@@ -462,8 +462,8 @@ function Shares({
         {arcs.map((a) => (
           <li key={a.row.key} className="flex items-center gap-2">
             <span className="size-3 shrink-0 rounded-sm" style={{ background: color(a.i) }} />
-            {a.row.name}
-            <span className="ml-auto pl-2 tabular-nums">{shown(a.row.value)}</span>
+            <span className="min-w-0 wrap-anywhere">{a.row.name}</span>
+            <span className="ml-auto shrink-0 pl-2 tabular-nums">{shown(a.row.value)}</span>
           </li>
         ))}
       </ul>
