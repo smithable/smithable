@@ -205,6 +205,7 @@ test("a line of the log names what changed by its label, and says the app's own 
     detailTexts: (
       details: Record<string, unknown> | null,
       did: (action: string) => string,
+      action: string,
     ) => Record<string, string> | null;
     fieldTexts: (
       names: string[] | null,
@@ -223,8 +224,8 @@ test("a line of the log names what changed by its label, and says the app's own 
   expect(fieldTexts(null, fields)).toBeNull();
 
   const did = (action: string) => (action === "markSent" ? "skicka" : action);
-  expect(detailTexts(null, did)).toBeNull();
-  expect(detailTexts({ by: "markSent", from: [4, 5], removed: true }, did)).toEqual({
+  expect(detailTexts(null, did, "created")).toBeNull();
+  expect(detailTexts({ by: "markSent", from: [4, 5], removed: true }, did, "created")).toEqual({
     by: "skicka",
     from: "4,5",
     removed: "yes",
@@ -234,6 +235,7 @@ test("a line of the log names what changed by its label, and says the app's own 
     detailTexts(
       { into: 3, moved: [{ id: 1 }], before: { a: 1 }, trashedAt: 1, cleared: [], reason: "none" },
       did,
+      "merged",
     ),
   ).toEqual({ into: "3", reason: "none" });
 });
