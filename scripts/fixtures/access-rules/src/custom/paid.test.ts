@@ -397,6 +397,13 @@ test.each(Object.keys(WAYS))(
           const [before, answer] = [now(), await said(run)];
           // Refused as a whole: nothing has come back or moved.
           if (answer !== undefined) expect(now()).toEqual(before);
+          // Done, but not with what the payer may not restore or move.
+          else if (whose !== ownerId && leaves) {
+            const theirs = (all: { ownerId: string | null }[][]) =>
+              all.flat().filter((row) => row.ownerId === whose);
+            expect(theirs(before)).not.toEqual([]);
+            expect(theirs(now())).toEqual(theirs(before));
+          }
           answers.push(answer);
         }
         const expected =
