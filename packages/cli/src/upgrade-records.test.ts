@@ -2,13 +2,22 @@
 // runs there, applied with a snapshot when it only adds, and left to the app's next start when it
 // may delete. The app's own src/db/index.ts runs each time; the database packages are stubs
 // (node:sqlite, the migrator's own reading of the files), and so are pnpm and the app's generator.
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
+import { recoverCutOff } from "./op-recovery.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
 import { STUBS } from "./test-app-packages.js";
@@ -16,6 +25,7 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 import { upgrade } from "./upgrade.js";
+import { beginRecords } from "./upgrade-records.js";
 
 /** The migration the upgrade writes. */
 let writes = "";
@@ -146,9 +156,15 @@ test("a migration that only adds is on the records after the upgrade, and undo t
   expect(message(dir)).toMatch(/"migration":"additive"[^\n]*\}\nSmithable-Snapshot: [\w-]+$/m);
   expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
   tidy(dir);
+  // A record entered since is asked about first.
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', NULL, 'new')");
   const undone = captureIo();
+  expect(await undoLatest(dir, undone)).toBe(1);
+  expect(undone.stderr).toContain("1 record added since");
+  expect(dishes(dir)).toHaveLength(3);
   expect(await undoLatest(dir, undone, { yes: true }), undone.stderr).toBe(0);
   expect(dishes(dir)).toEqual(BEFORE);
+  expect(readFileSync(join(dir, "src/db/schema.ts"), "utf8")).toBe(schema("allergens"));
   tidy(dir);
 });
 
@@ -203,6 +219,73 @@ test("an upgrade that fails after the running app took the migration in puts the
   const kept = new DatabaseSync(join(dir, `data/.smithable/snapshots/${copy}.db`));
   expect(kept.prepare("SELECT count(*) AS n FROM dishes").get()).toEqual({ n: 3 });
   kept.close();
+  tidy(dir);
+});
+
+test("one the running app took in by itself is undone with its snapshot, whatever it changes", async () => {
+  const dir = app();
+  writes = `${ADDS}--> statement-breakpoint\nUPDATE \`dishes\` SET \`note\` = 'x';`;
+  written = () => expect(startApp(dir)).toBe(true);
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("The running app has taken it into your development database.");
+  expect(message(dir)).toMatch(/^Smithable-Snapshot: [\w-]+$/m);
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("a start that does not open the copy is given no yes: nothing is kept or deleted", async () => {
+  const dir = app();
+  writes = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
+  const visitor = join(dir, "src/kit/visitor.ts");
+  writeFileSync(
+    visitor,
+    readFileSync(visitor, "utf8").replace('process.env.DATA_DIR ?? "data"', '"data"'),
+  );
+  git(dir, ["commit", "-qam", "Always the app's own folder"]);
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("did not open the copy");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("a commit that Git refuses puts the records back with the files", async () => {
+  const dir = app();
+  writes = ADDS;
+  const before = head(dir);
+  // Git holds the branch locked, as when another command of its own was cut off.
+  const lock = join(dir, ".git", `${git(dir, ["symbolic-ref", "HEAD"]).out}.lock`);
+  written = () => writeFileSync(lock, "");
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Could not checkpoint the upgrade");
+  rmSync(lock);
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("an upgrade that is killed after its migration ran is put back by the next change", () => {
+  const dir = app();
+  const { id } = beginRecords(dir);
+  expect(id).toMatch(/^[\w-]+$/);
+  sql(dir, ADDS);
+  writeFileSync(join(dir, "drizzle/0001_upgrade.sql"), ADDS);
+  expect(recoverCutOff(dir)).toContain("cut off");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("an app told of another data folder is upgraded, and its own database is left alone", async () => {
+  const dir = app();
+  writes = ADDS;
+  vi.stubEnv("DATA_DIR", join(dir, "../elsewhere"));
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(message(dir)).not.toContain("Smithable-Snapshot");
+  expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
 });
 

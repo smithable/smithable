@@ -4,6 +4,7 @@
 // what goes and waits for a yes. Without a development database (a fresh clone, as the hosted service
 // upgrades one) there is nothing to try, and the first start runs it.
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   copyForTrial,
   databasePath,
@@ -69,6 +70,14 @@ export async function migrateRecords(
   try {
     const copy = copyForTrial(dir, id);
     let ran = startApp(dir, undefined, undefined, copy);
+    // Its lock lies beside the database it opened: without one there it was not the copy, and no
+    // yes meant for the copy may reach another.
+    if (!existsSync(join(copy, "db", "migrating.lock")) && typeof ran !== "string") {
+      io.err(
+        "The app's start (src/db/index.ts) did not open the copy of your development database it was given, so the upgrade's database change could not be tried and the upgrade was not kept.\n",
+      );
+      return undefined;
+    }
     if (typeof ran === "object") {
       asks = ran.says;
       ran = startApp(dir, ran.word, undefined, copy);
@@ -83,11 +92,18 @@ export async function migrateRecords(
     dropTrials(dir);
   }
   // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
-  if (!additive || asks || waited.length)
+  if (!additive || asks || waited.length) {
+    // The preview's server may have started again on the new files and run it: undo needs the snapshot.
+    if (migratedSince(dir, id))
+      return {
+        applied: true,
+        says: "The running app has taken it into your development database.\n",
+      };
     return {
       applied: false,
       says: `It ran on a copy of your records. Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`,
     };
+  }
   const listed = { from, hashes: migrationHashes(dir).slice(from) };
   const plan = { name: "upgrade", renames: [], apply: true, listed };
   if (!(await applyPending(dir, io, undefined, plan))) {
