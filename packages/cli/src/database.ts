@@ -9,8 +9,9 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
@@ -96,13 +97,21 @@ function copyTo(dir: string, target: string): void {
   }
 }
 
-/** Beside the snapshots: data folders with a copy of the dev database, to try a migration on. */
+/** Beside the snapshots: folders to try a migration in. */
 const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
 
-/** A data folder of its own with a copy of the dev database as it is now. */
+/**
+ * A folder to start the app in on a copy of the dev database as it is now: the project's own code
+ * and packages by links, and a data folder that is the copy, so that neither DATA_DIR nor the app's
+ * own `data` leads to the database itself.
+ */
 function copyForTrialHere(dir: string, id: string): string {
   const folder = join(trials(dir), id);
-  copyTo(dir, join(folder, "db", "app.db"));
+  copyTo(dir, databasePath(folder));
+  for (const name of ["src", "drizzle", "node_modules"])
+    symlinkSync(join(resolve(dir), name), join(folder, name), "junction");
+  for (const name of ["package.json", "tsconfig.json"])
+    if (existsSync(join(dir, name))) copyFileSync(join(dir, name), join(folder, name));
   return folder;
 }
 

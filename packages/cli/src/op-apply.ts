@@ -50,6 +50,7 @@ import {
   type ImportedRows,
   keepForPerson,
   migratedSince,
+  pruneSnapshots,
   restoreDatabase,
   snapshotBeforeRepeat,
   snapshotDatabase,
@@ -95,15 +96,7 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import {
-  beginOp,
-  endOp,
-  keepFailed,
-  markWrite,
-  pruneToRecent,
-  recoverOrAsk,
-  stillCutOff,
-} from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
@@ -1223,8 +1216,22 @@ export async function applyAndCheckpoint(
     if (flags.outcome) flags.outcome.change = v.revision;
     countsSaidAfter(v.consequences);
     lap("commit");
-    // Those a message named to a person stay too, the newest of them (database.ts).
-    pruneToRecent(dir);
+    // Undo goes back through recent changes: their snapshots stay, older ones go. Those a message
+    // named to a person stay too, the newest of them (database.ts).
+    const recent = git(dir, [
+      "log",
+      "-50",
+      "--format=%(trailers:key=Smithable-Snapshot,valueonly)",
+    ]);
+    pruneSnapshots(
+      dir,
+      new Set(
+        recent.out
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean),
+      ),
+    );
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
       if (depth !== "change") runDeeper(dir, v, false);

@@ -17,7 +17,7 @@ import {
 } from "./database.js";
 import { applyPending, migrationHashes } from "./generate.js";
 import type { Io } from "./io.js";
-import { beginOp, endOp, pruneToRecent } from "./op-recovery.js";
+import { beginOp, endOp } from "./op-recovery.js";
 import { otherData, startApp } from "./pending-first.js";
 import { projectMigrations } from "./taken-back.js";
 
@@ -68,10 +68,11 @@ export async function migrateRecords(
   let asks: string | undefined;
   try {
     const copy = copyForTrial(dir, id);
-    let ran = startApp(dir, undefined, undefined, copy);
+    const data = join(copy, "data");
+    let ran = startApp(copy, undefined, undefined, data);
     // Its lock lies beside the database it opened: without one there it was not the copy, and no
     // yes meant for the copy may reach another.
-    if (!existsSync(join(copy, "db", "migrating.lock")) && typeof ran !== "string") {
+    if (!existsSync(join(data, "db", "migrating.lock")) && typeof ran !== "string") {
       io.err(
         "The app's start (src/db/index.ts) did not open the copy of your development database it was given, so the upgrade's database change could not be tried and the upgrade was not kept.\n",
       );
@@ -79,7 +80,7 @@ export async function migrateRecords(
     }
     if (typeof ran === "object") {
       asks = ran.says;
-      ran = startApp(dir, ran.word, undefined, copy);
+      ran = startApp(copy, ran.word, undefined, data);
     }
     if (ran !== true) {
       io.err(
@@ -128,5 +129,4 @@ export function endRecords(dir: string, io: Io, records: UpgradeRecords): void {
     return;
   }
   endOp(dir);
-  if (snapshot && committed) pruneToRecent(dir);
 }

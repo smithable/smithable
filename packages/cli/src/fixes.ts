@@ -304,7 +304,9 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
       !s.replace(/\([^()]*\)/g, "").includes(",") &&
       // After the column's name, which may itself be "default".
       (!/\bnot null\b/.test(s) ||
-        /\bdefault\b/.test(s.replace(/^alter table \S+ add (?:column )?\S+/, ""))) &&
+        /\bdefault (?!(?:\( )*null\b)/.test(
+          s.replace(/^alter table \S+ add (?:column )?\S+/, ""),
+        )) &&
       !/\b(?:unique|primary key|references|check|constraint)\b/.test(s));
   return all.every(adds) ? "additive" : "destructive";
 }

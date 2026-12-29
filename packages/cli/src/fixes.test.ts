@@ -226,6 +226,9 @@ test("a migration only adds, or the build before it may not run on it", () => {
   expect(migrationKind(["ALTER TABLE `t` ADD `default` text DEFAULT '' NOT NULL;"])).toBe(
     "additive",
   );
+  expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT (NULL) NOT NULL;"])).toBe(
+    "destructive",
+  );
   // A text is no comment, and what follows it is a statement of its own.
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--';"])).toBe("additive");
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--'; DELETE FROM `t`;"])).toBe(

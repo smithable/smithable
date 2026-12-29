@@ -150,6 +150,11 @@ const ADDS = "ALTER TABLE `dishes` ADD `note` text;";
 test("a migration that only adds is on the records after the upgrade, and undo takes both back", async () => {
   const dir = app();
   writes = ADDS;
+  // From its first write a cut-off upgrade can be put back.
+  written = () =>
+    expect(readFileSync(join(dir, ".git/smithable-op-in-progress.json"), "utf8")).toContain(
+      '"snapshot":true',
+    );
   const io = captureIo();
   expect(await upgrade(dir, io), io.stderr).toBe(0);
   expect(io.stdout).toContain("your development database has it now");
@@ -249,27 +254,41 @@ test("one the running app took in by itself is undone with its snapshot, whateve
   tidy(dir);
 });
 
-test.each([
-  ["would delete", "ALTER TABLE `dishes` DROP COLUMN `allergens`;"],
-  ["has changed rows", "UPDATE `dishes` SET `name` = 'x';"],
-])(
-  "a start that does not open the copy and %s stops the upgrade, with the records as they were",
-  async (_, text) => {
-    const dir = app();
-    writes = text;
-    const visitor = join(dir, "src/kit/visitor.ts");
-    writeFileSync(
-      visitor,
-      readFileSync(visitor, "utf8").replace('process.env.DATA_DIR ?? "data"', '"data"'),
-    );
-    git(dir, ["commit", "-qam", "Always the app's own folder"]);
-    const io = captureIo();
-    expect(await upgrade(dir, io)).toBe(1);
-    expect(io.stderr).toContain("did not open the copy");
-    expect(dishes(dir)).toEqual(BEFORE);
-    tidy(dir);
-  },
-);
+/** The app's start with a data folder of its own choosing. */
+function always(dir: string, folder: string): void {
+  const visitor = join(dir, "src/kit/visitor.ts");
+  const text = readFileSync(visitor, "utf8").replace(
+    'process.env.DATA_DIR ?? "data"',
+    JSON.stringify(folder),
+  );
+  writeFileSync(visitor, text);
+  git(dir, ["commit", "-qam", "A data folder of its own choosing"]);
+}
+const CHANGES = "UPDATE `dishes` SET `name` = 'x';";
+
+test("a start that ignores DATA_DIR is tried on the copy all the same", async () => {
+  const dir = app();
+  writes = CHANGES;
+  always(dir, "data");
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  // Not put back: never changed.
+  expect(io.stderr).not.toContain("as it was before");
+  expect(io.stdout).toContain("gets it when the app next starts");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("one that names the database by its full path stops the upgrade, which puts it back", async () => {
+  const dir = app();
+  writes = CHANGES;
+  always(dir, join(dir, "data"));
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("did not open the copy");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
 
 test("a migration that opens another database is refused before it runs", async () => {
   const dir = app();

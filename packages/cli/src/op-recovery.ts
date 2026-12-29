@@ -9,7 +9,6 @@ import {
   databasePath,
   hasSnapshot,
   migratedSince,
-  pruneSnapshots,
   restoreDatabase,
   snapshotDatabase,
   snapshotRows,
@@ -428,20 +427,4 @@ export async function goBack(dir: string, io: Io, digest: string, outcome: Outco
     if (recovered) io.err(recovered);
     return stillCutOff(root) ? 1 : 0;
   });
-}
-
-/** Undo goes back through recent changes: their snapshots stay, older ones go. */
-export function pruneToRecent(dir: string): void {
-  const recent = git(dir, ["log", "-50", "--format=%(trailers:key=Smithable-Snapshot,valueonly)"]);
-  // Not known which are named: none goes.
-  if (!recent.ok) return;
-  pruneSnapshots(
-    dir,
-    new Set(
-      recent.out
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean),
-    ),
-  );
 }
