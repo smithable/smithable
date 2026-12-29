@@ -15,7 +15,7 @@ import {
   plural,
   type SpecIR,
 } from "@smithable/core";
-import { grantWords, wordsFor } from "./summary.js";
+import { grantWords, pagesNamed, pageTitle, wordsFor } from "./summary.js";
 
 /** One part of the presentation, in Smith's words. */
 export interface Part {
@@ -80,6 +80,7 @@ function pageNames(ir: SpecIR, content: ContentIR, pages: SpecIR["pages"]): Map<
 export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyContent()): Part[] {
   const parts: Part[] = [];
   const name = ir.app.name;
+  const { many, modelNamed } = wordsFor(ir, content);
   const kinds = (names: string[]) => names.map((m) => humanize(plural(m)).toLowerCase());
 
   // 1. The app.
@@ -212,7 +213,13 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
         ? "Everyone who signs in sees all records and changes the ones they own"
         : "Everyone who signs in sees only their own records";
     const roles = others.map((r) => {
-      const granted = grantWords(r);
+      const granted = grantWords(r, {
+        pages: (ids) => pagesNamed(ids.map((id) => pageTitle(ir, content, id))),
+        kinds: (n) => {
+          const model = modelNamed(n);
+          return model ? many(model) : n;
+        },
+      });
       const said = granted === "only their own records" ? [] : granted.split("; ");
       return `the ${r.name} role ${listed(perRole ? [...said, ...own(r)] : said.length ? said : [granted])}`;
     });

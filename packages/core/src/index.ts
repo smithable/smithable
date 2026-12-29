@@ -285,6 +285,7 @@ export {
   lowerLabel,
   pascal,
   plural,
+  several,
   snake,
   words,
 } from "./naming.js";

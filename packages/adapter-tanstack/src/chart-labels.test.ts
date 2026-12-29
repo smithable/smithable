@@ -524,3 +524,17 @@ test("a week or a month of another year says its year, on a line of its own unde
   expect(under(months.slice(2), "month")).toEqual(["Jan"]);
   expect(under([{ key: "2025-Q4", value: 1 }], "quarter")).toEqual(["Q4 2025"]);
 });
+
+test("a long name in a pie's key breaks, and its number keeps its width", () => {
+  const drawn = kit.Chart({
+    view: "pie",
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: [{ key: "m0", value: 3 }],
+    labels: { m0: "a".repeat(60) },
+  });
+  const [, name, number] = all(all(drawn, "li")[0] as El, "span");
+  expect(name?.props.className).toBe("min-w-0 wrap-anywhere");
+  expect(number?.props.className).toContain("shrink-0");
+});

@@ -100,8 +100,8 @@ test("which ideas the example apps get, in the order they are listed", () => {
         "hearts on the projects",
       ],
       "business": [
-        "hearts on the persons",
-        "a time for the persons to appear and to go",
+        "hearts on the people",
+        "a time for the people to appear and to go",
       ],
       "crm": [
         "a chart of the total by month",
