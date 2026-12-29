@@ -212,6 +212,9 @@ export function WordShade({ film }: { film?: boolean }) {
     const mode = new MutationObserver(measure);
     mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
     mode.observe(picture, { attributeFilter: ["src", "srcset"] });
+    // The words have been given another place over it (HeroPlace.tsx).
+    const hero = words.closest("[data-hero]");
+    if (hero) mode.observe(hero, { attributeFilter: ["style", "data-above"] });
     return () => {
       here = false;
       document.fonts.removeEventListener("loadingdone", measure);

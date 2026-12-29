@@ -13,6 +13,23 @@
 /* Dark as the visitor's appearance says (System, Light, Dark; src/kit/appearance.ts), resolved on
    <html data-appearance> before the first paint. */
 @custom-variant dark (&:where([data-appearance="dark"], [data-appearance="dark"] *));
+/* What a hero's words wear over its picture: not where they stand on the page above it. */
+@custom-variant over-picture {
+  &:where(:not([data-placed], [data-placed] *)) {
+    @slot;
+  }
+  @media (width >= 64rem) {
+    &:where([data-placed]:not([data-above]), [data-placed]:not([data-above]) *) {
+      @slot;
+    }
+  }
+}
+/* A length, so that the kit reads it in pixels (HeroPlace.tsx). */
+@property --hero-most {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
 @theme inline {
   --font-sans: var(--font-body);
@@ -302,6 +319,50 @@
   }
   [data-hero][data-height="auto"] {
     min-height: 0 !important;
+  }
+
+  /* A photo or cover hero of no height of its own (HeroPlace.tsx): its words on the page, the
+     picture under them, at most 56% of the window's width and 80% of its height under the header.
+     A picture, film or mark is out of the flow, so the row it is placed in is its box. */
+  [data-placed] {
+    --hero-most: min(56vw, 80svh - 3.6rem);
+    display: grid;
+    grid-template-rows: auto var(--hero-most);
+    & > * {
+      grid-area: 2 / 1 / 3 / 2;
+    }
+    & > [data-part="hero-words"] {
+      grid-row: 1 / 2;
+      min-width: 0;
+      padding-block: 3rem 2.5rem;
+    }
+    & h1 {
+      overflow-wrap: anywhere;
+    }
+    & :is([data-wash], [data-part="word-shade"]) {
+      display: none;
+    }
+  }
+  [data-header="over"] [data-placed][data-above] {
+    padding-top: 4.5rem;
+  }
+  /* On a wide window over the picture, unless they do not fit there. */
+  @media (width >= 64rem) {
+    [data-placed]:not([data-above]) {
+      grid-template-rows: minmax(var(--hero-height, var(--hero-most)), auto);
+      & > * {
+        grid-row: 1 / 2;
+      }
+      & > [data-part="hero-words"] {
+        padding-block: var(--hero-top, 8rem) 4rem;
+      }
+      &[data-shortcuts] > [data-part="hero-words"] {
+        padding-bottom: 7rem;
+      }
+      & :is([data-wash], [data-part="word-shade"]) {
+        display: block;
+      }
+    }
   }
 
   /* Up to a desktop's width, words over a picture start below a header standing over it. */
