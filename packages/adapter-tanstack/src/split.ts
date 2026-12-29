@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7): a split, one
 // record of a model made two (docs/design/intents.md §4).
+
 import {
   type AuthIR,
   actionAccess,
@@ -11,6 +12,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
+import { paidFor } from "./data/paid.js";
 import { checksLoaded, closedBy, closesOnDelete, hasLocks } from "./data.js";
 import { asksGrant } from "./occupies.js";
 import {
@@ -125,6 +127,8 @@ export function splitActionServer(
   // Records are neither taken out of a closed list nor put into one (closed-lines.md).
   const inList = closedBy(ir, child).length > 0;
   const guarded = closesOnDelete(ir, model);
+  // A new record paid since stays, for whoever may not delete it then (data/paid.ts).
+  const kept = model.trash && Object.values(paidFor(ir, model)).some(Boolean);
   const move = (to: string, from: string, ids: string) =>
     `${inList ? `keepMoves(tx, { moved: ${ids}.map((c) => ({ model: ${JSON.stringify(child.name)}, key: ${JSON.stringify(backKey)}, id: c })) }, ${to});\n      ` : ""}for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
         tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child, ir) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
@@ -172,7 +176,7 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
     .map((c) => c.id);
 ${load("back")}  try {
     db.transaction((tx) => {
-      ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}
+      ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}${kept ? `\n      keepPaid(tx, viewer, ${JSON.stringify(model.name)}, [id]);` : ""}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -200,7 +204,7 @@ import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from
 import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
-${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}import { ${n.schema} } from "${n.module}.schema";
+${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}${kept ? 'import { keepPaid } from "#/generated/paid.server";\n' : ""}import { ${n.schema} } from "${n.module}.schema";
 import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 

@@ -394,7 +394,7 @@ held).
   with the note "amount differs", `paid.set` is not applied, and admins are shown it, with
   Refund. A held record cannot be changed, so this concerns `when` as a condition: an order
   edited while its payer was on the provider's page.
-- A record whose amount changes after it is paid (a line added to an order) keeps its Payment;
+- A record whose amount staff change after it is paid (a line added to an order, §4.8) keeps its Payment;
   the record page shows "Paid 24,50 € of 28,00 €". Paying the difference is later; the owner
   settles it by hand today.
 - Amounts are compared in the currency's smallest unit, as integers, never as decimals.
@@ -405,6 +405,21 @@ With `when: created`, the pay step is the way in: a visitor's create through the
 model is under `public.create`) is refused for that model, since it would skip paying. Records a
 key's role, an import or an incoming call makes are the app's trusted ways in: they are created
 unheld and unpaid, as today, and validation's warning (§3.6) says so.
+
+### 4.8 What a payer may change once it is paid
+
+- While a record has a payment that is `paid` or `refunding`, only a role that may write the model,
+  an administrator or the app itself changes its amount or deletes it. Its owner gets "This is
+  paid. Ask us to change it." After a full refund nothing holds it.
+- It is asked in the change's own transaction, where every way to a record passes: a form, the
+  API, Ask, an action (one granted to the payer too), an import, a merge, a split, their undo, and
+  a record that goes to the trash with another. The generated `paid.server.ts` holds it.
+- The amount is compared as the payment reads it, before and after, so a worked-out amount holds
+  what it is worked out from. In a list it adds up, a record that comes, goes, moves or changes a
+  field the amount reads is refused; a note on an order's line is not.
+- A paid record in the trash may come back, and is not removed for good by its payer. The daily
+  emptying of the trash and the removal of a person go on as before.
+- What a payment sets, and the release of a held record, are the app's own and are not asked.
 
 ## 5. Providers, and whether the builder picks
 

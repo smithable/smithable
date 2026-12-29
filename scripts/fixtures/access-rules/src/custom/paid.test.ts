@@ -1,0 +1,179 @@
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { bills, lines, orders, payments } from "#/db/schema";
+import { runJoinOrders } from "#/generated/actions/join-orders.server";
+import { runReprice } from "#/generated/actions/reprice.server";
+import { runSplitOrder, undoSplitOrder } from "#/generated/actions/split-order.server";
+import { billData } from "#/generated/bill.server";
+import { lineData } from "#/generated/line.server";
+import { orderData } from "#/generated/order.server";
+import type { Viewer } from "#/kit/access";
+import { caller } from "#/kit/testing";
+import { w } from "#/kit/words";
+
+// What a payer may not change once a record is paid, by any way to it, and who may.
+const payer = caller("worker");
+const admin = caller("admin");
+const ownerId = payer.id;
+
+const order = (name = "Order") =>
+  db.insert(orders).values({ name, fee: 500, ownerId }).returning().get().id;
+const line = (orderId: number, price = 1000) =>
+  db.insert(lines).values({ name: "Line", price, orderId, ownerId }).returning().get().id;
+const bill = () =>
+  db
+    .insert(bills)
+    .values({ name: "Bill", total: 1000, start: new Date(), ownerId })
+    .returning()
+    .get().id;
+const pay = (entry: string, record: number, status: "paid" | "refunding" | "refunded" = "paid") =>
+  db
+    .insert(payments)
+    .values({
+      entry,
+      record,
+      amount: 1000,
+      currency: "EUR",
+      status,
+      provider: "fake",
+      providerMode: "test",
+    })
+    .returning()
+    .get().id;
+const paidOrder = () => {
+  const id = order("Paid");
+  const its = line(id);
+  pay("orderPaid", id);
+  return { id, its };
+};
+/** What a change was refused with, or nothing. */
+const said = async (run: () => unknown) => {
+  try {
+    await run();
+    return undefined;
+  } catch (error) {
+    return (error as Error).message;
+  }
+};
+const refused = async (run: () => unknown) => expect(await said(run)).toBe(w.paidKept);
+const done = async (run: () => unknown) => expect(await said(run)).toBeUndefined();
+const total = async (id: number) => (await orderData.get(admin, id))?.total;
+
+test("a paid record's own amount: refused to its payer, by a form and by an action, and done by staff", async () => {
+  const id = bill();
+  pay("billPaid", id);
+  await refused(() => billData.update(payer, id, { total: 1 }));
+  await refused(() => runReprice(payer, id));
+  await refused(() => billData.remove(payer, id));
+  await refused(() => billData.removeMany(payer, [bill(), id]));
+  // The rest of it stays theirs, the amount sent back as it is too.
+  await done(() => billData.update(payer, id, { name: "Mine", total: 1000 }));
+  const app: Viewer = { id: "app", name: "", email: "", role: "", system: true };
+  await done(() => billData.update(app, id, { total: 1100 }));
+  await done(() => billData.update(admin, id, { total: 1200 }));
+  await done(() => billData.remove(admin, id));
+});
+
+test("one whose money is on its way back is held, one paid back in full or never paid is not", async () => {
+  const [back, gone, never] = [bill(), bill(), bill()];
+  pay("billPaid", back, "refunding");
+  pay("billPaid", gone, "refunded");
+  await refused(() => billData.update(payer, back, { total: 1 }));
+  for (const id of [gone, never]) {
+    await done(() => billData.update(payer, id, { total: 1 }));
+    await done(() => billData.remove(payer, id));
+  }
+  // Paid back once and paid again.
+  const again = bill();
+  pay("billPaid", again, "refunded");
+  pay("billPaid", again);
+  await refused(() => billData.remove(payer, again));
+  // Another entry's payment of a record with the same number is not its.
+  const other = bill();
+  const elsewhere = pay("orderPaid", other);
+  await done(() => billData.remove(payer, other));
+  // Not left for an order made later with that number.
+  db.delete(payments).where(eq(payments.id, elsewhere)).run();
+});
+
+test("the lines a paid amount adds up: added, changed, moved, deleted and put back only by staff", async () => {
+  const { id, its } = paidOrder();
+  const open = order("Open");
+  const loose = line(open);
+  const trashed = line(id);
+  await done(() => lineData.remove(admin, trashed));
+  const before = await total(id);
+  await refused(() => orderData.update(payer, id, { fee: 1 }));
+  await refused(() =>
+    lineData.create(payer, { name: "More", note: null, price: 1, count: 1, orderId: id }),
+  );
+  await refused(() => lineData.update(payer, its, { price: 1 }));
+  await refused(() => lineData.update(payer, its, { count: 2 }));
+  // Both ways of a move: out of the paid one, and into it.
+  await refused(() => lineData.update(payer, its, { orderId: open }));
+  await refused(() => lineData.update(payer, loose, { orderId: id }));
+  await refused(() => lineData.remove(payer, its));
+  await refused(() => lineData.removeMany(payer, [loose, its]));
+  await refused(() => lineData.restore(payer, [trashed]));
+  await refused(() => orderData.remove(payer, id, true));
+  expect(await total(id)).toBe(before);
+  // What the amount does not read stays theirs.
+  await done(() => lineData.update(payer, its, { note: "By the door", price: 1000 }));
+  await done(() => orderData.update(payer, id, { note: "Ring twice" }));
+  await done(() => lineData.update(payer, loose, { price: 1 }));
+  await done(() =>
+    lineData.create(admin, { name: "More", note: null, price: 1, count: 1, orderId: id }),
+  );
+  await done(() => lineData.update(admin, its, { price: 900 }));
+});
+
+test("a paid record is not merged away or split by its payer, nor what it adds up moved", async () => {
+  const { id, its } = paidOrder();
+  line(id);
+  const open = order("Open");
+  line(open);
+  for (const ids of [
+    [open, id],
+    [id, open],
+  ])
+    await refused(() =>
+      runJoinOrders(payer, ids, {
+        name: ids[0] as number,
+        note: ids[0] as number,
+        state: ids[0] as number,
+        fee: ids[0] as number,
+      }),
+    );
+  await refused(() => runSplitOrder(payer, id, [its]));
+  expect(db.select().from(lines).where(eq(lines.orderId, id)).all()).toHaveLength(2);
+  // A split whose new record has been paid since is not undone by them.
+  const two = order("Two");
+  const [first] = [line(two), line(two)];
+  const made = await runSplitOrder(payer, two, [first as number]);
+  pay("orderPaid", made);
+  await refused(() => undoSplitOrder(payer, made));
+  await done(() => undoSplitOrder(admin, made));
+});
+
+test("a merge is not undone by the payer once the kept record is paid, but by staff", async () => {
+  const [kept, other] = [order("Same"), order("Same")];
+  line(kept);
+  const moved = line(other);
+  await runJoinOrders(payer, [kept, other]);
+  pay("orderPaid", kept);
+  await refused(() => orderData.restore(payer, [other]));
+  expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(kept);
+  await done(() => orderData.restore(admin, [other]));
+  expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(other);
+});
+
+test("a paid record in the trash is not removed for good by its payer, and may come back", async () => {
+  const { id } = paidOrder();
+  await done(() => orderData.remove(admin, id, true));
+  expect(await said(() => orderData.erase(payer, [id]))).toBe(w.paidKept);
+  await done(() => orderData.restore(payer, [id]));
+  await done(() => orderData.remove(admin, id, true));
+  // The daily emptying is the app's own.
+  await done(() => orderData.erase(null, [id], true));
+});

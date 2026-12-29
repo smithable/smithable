@@ -20,6 +20,7 @@ import {
 } from "@smithable/core";
 import { actionNames, askedFields, askOptions } from "../actions.js";
 import { hasSignIn } from "../auth.js";
+import { costFields } from "../data/paid.js";
 import {
   cancelNames,
   closedBy,
@@ -684,6 +685,15 @@ export function detailRoute(
   // A copy opens the new record instead of reloading this one: it needs no router.
   // A record paid for (payments.md §3.3): its payments box, and Pay and Refund.
   const paid = ir.payments.some((p) => p.on === model.name);
+  // The fields shown and not changed: those closed to its owner, and what it costs once it is paid.
+  const cost = paid ? costFields(ir, model) : [];
+  const fixedNow = !cost.length
+    ? fixed.length
+      ? `closed ? ${literal(fixed)} : undefined`
+      : ""
+    : fixed.length
+      ? `[...(closed ? ${literal(fixed)} : []), ...(paid ? ${literal(cost)} : [])]`
+      : `paid ? ${literal(cost)} : undefined`;
   const router = favorite || trash || threads || inlines || paid || offered.some((a) => !a.copy);
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
@@ -838,7 +848,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${paid ? ", paid" : ""}${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -967,6 +977,11 @@ ${
     ? `      {closedIn && <p role="status" data-part="record-closed" className="mb-6 text-sm text-muted-foreground">{closedIn}</p>}
 `
     : ""
+}${
+  paid
+    ? `      {paid && canWrite && <p role="status" data-part="record-paid" className="mb-6 text-sm text-muted-foreground">{w.paidKept}</p>}
+`
+    : ""
 }${sections
   .filter((_, i) => leading.has(i))
   .map((s) => `${s}\n`)
@@ -981,7 +996,7 @@ ${
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
+        readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixedNow ? `\n        fixed={${fixedNow}}` : ""}
         hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {

@@ -1077,6 +1077,8 @@ export const w = {
     "Someone changed this record since it was shown to you. Look at it again, then try again.",
   rowNotSaved:
     "A line on this page is not saved yet. See what is said under it, mend it and save again.",
+  /** What was paid for keeps its amount, and is not deleted (payments.md §4.8). */
+  paidKept: "This is paid. Ask us to change it.",
   requiredNow: (label: string) => `${label} is required now.`,
   notYoursToFill: (label: string) =>
     `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
