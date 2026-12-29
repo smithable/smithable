@@ -7,6 +7,9 @@ import { answerCall } from "./as-project.js";
 const HOME: Record<string, () => Promise<unknown>> = {
   snapshotRows: () => import("./database.js"),
   snapshotDatabase: () => import("./database.js"),
+  newestCutOff: () => import("./database.js"),
+  keepCutOff: () => import("./database.js"),
+  tellCutOff: () => import("./database.js"),
   copyForTrial: () => import("./database.js"),
   dropTrial: () => import("./database.js"),
   replayedMigrations: () => import("./database.js"),

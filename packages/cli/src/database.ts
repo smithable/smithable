@@ -1,17 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
+  fsyncSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -103,6 +108,103 @@ function vacuumInto(dir: string, target: string): void {
   } finally {
     db.close();
   }
+}
+
+/**
+ * The name of a copy of the database as a cut-off change left it: the first as it was found, and
+ * the next ones, each from a later try at putting it back, by their number.
+ */
+export const cutOffName = (id: string, copy: number) =>
+  `cut-off-${id}${copy > 1 ? `-${copy}` : ""}`;
+
+/** The number of the newest copy of a cut-off change's database; 0 when there is none. */
+function newestCutOffHere(dir: string, id: string): number {
+  const folder = dirname(snapshotPath(dir, id));
+  if (!existsSync(folder)) return 0;
+  const first = cutOffName(id, 1);
+  const numbers = readdirSync(folder).map((f) => {
+    if (f === `${first}.db`) return 1;
+    const later = f.startsWith(`${first}-`)
+      ? /^([1-9]\d{0,8})\.db$/.exec(f.slice(first.length + 1))
+      : null;
+    return Number(later?.[1] ?? 0);
+  });
+  return Math.max(0, ...numbers);
+}
+
+/**
+ * Before a cut-off change's database goes back: a copy of it as it is now, beside the earlier ones,
+ * which are never written over. None is made when it is as the newest of them has it, or when it is
+ * the snapshot already (`back`): an earlier try put it back and was killed there. It gets its name
+ * once it is whole. `copy` is the number of the one that has the database as it is now, or as it was
+ * before it went `back`; with `look`, the one that would.
+ */
+function keepCutOffHere(dir: string, id: string, look = false): { copy: number; back: boolean } {
+  const newest = newestCutOffHere(dir, id);
+  if (!existsSync(databasePath(dir))) return { copy: newest, back: false };
+  if (look && !newest) return { copy: 1, back: false };
+  // One left behind by a kill goes with the snapshots that undo no longer reaches.
+  const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    vacuumInto(dir, path);
+    if (newest && sameCopy(path, snapshotPath(dir, id))) return { copy: newest, back: true };
+    if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest))))
+      return { copy: newest, back: false };
+    if (!look) {
+      // On the disk before it has the name: a copy half written never counts as one.
+      const file = openSync(path, "r+");
+      try {
+        fsyncSync(file);
+      } finally {
+        closeSync(file);
+      }
+      renameSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
+    }
+    return { copy: newest + 1, back: false };
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+/**
+ * Whether two copies made by `VACUUM INTO` hold the same: byte for byte, but for the schema's count
+ * in the header (bytes 40 to 43), which each copying adds one to.
+ */
+function sameCopy(one: string, other: string): boolean {
+  const size = statSync(one).size;
+  if (statSync(other, { throwIfNoEntry: false })?.size !== size) return false;
+  const files = [openSync(one, "r")];
+  try {
+    files.push(openSync(other, "r"));
+    const parts = files.map(() => Buffer.alloc(1 << 20));
+    for (let at = 0; at < size; ) {
+      const read = files.map((file, i) => readSync(file, parts[i] as Buffer, 0, 1 << 20, at));
+      const [a, b] = parts.map((part, i) => part.subarray(0, read[i])) as [Buffer, Buffer];
+      if (at === 0) for (const part of [a, b]) part.fill(0, 40, 44);
+      if (!a.length || !a.equals(b)) return false;
+      at += a.length;
+    }
+    return true;
+  } finally {
+    for (const file of files) closeSync(file);
+  }
+}
+
+/**
+ * The copies of a cut-off change's database are named to a person now: the first and the newest
+ * count from today among those `pruneSnapshots` spares. Returns the newest's number, 0 for none.
+ */
+function tellCutOffHere(dir: string, id: string): number {
+  const newest = newestCutOffHere(dir, id);
+  const now = new Date();
+  for (const copy of new Set([1, newest]))
+    try {
+      utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
+    } catch {
+      // It keeps the time it has.
+    }
+  return newest;
 }
 
 /** Beside the snapshots: folders to try a migration in. */
@@ -853,6 +955,9 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const newestCutOff = asProject("newestCutOff", newestCutOffHere);
+export const keepCutOff = asProject("keepCutOff", keepCutOffHere);
+export const tellCutOff = asProject("tellCutOff", tellCutOffHere);
 export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
 export const dropTrial = asProject("dropTrial", dropTrialHere);
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);

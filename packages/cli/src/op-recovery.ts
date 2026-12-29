@@ -6,12 +6,15 @@ import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
+  cutOffName,
   databasePath,
   hasSnapshot,
+  keepCutOff,
   migratedSince,
+  newestCutOff,
   restoreDatabase,
-  snapshotDatabase,
   snapshotRows,
+  tellCutOff,
 } from "./database.js";
 import { discardChanges, git, indexLock, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
@@ -38,6 +41,8 @@ export interface OpMarker {
   /** It was about to write in the database beside its migration, which its tables would not show.
    * Absent in a marker of an earlier version, which did not say. */
   wrote?: boolean;
+  /** Putting it back has put the database back: what is in it now came after that, and stays. */
+  back?: boolean;
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
   runtime?: RuntimeDependencies;
@@ -54,7 +59,7 @@ function markerPath(dir: string): string | undefined {
 /** Marks a change as begun: only for the project's own repository and a clean tree. */
 export function beginOp(
   dir: string,
-  marker: Omit<OpMarker, "base" | "branch" | "clean" | "wrote">,
+  marker: Omit<OpMarker, "base" | "branch" | "clean" | "wrote" | "back">,
 ): boolean {
   if (!ownRepository(dir) || uncommitted(dir).length > 0) return false;
   const path = markerPath(dir);
@@ -82,10 +87,32 @@ export function markWrite(dir: string): void {
   if (path && marker && !marker.wrote) writeMarker(path, { ...marker, wrote: true });
 }
 
+/** The database is back: said before the next step, so that a try killed after it leaves the database alone. */
+function markBack(path: string, marker: OpMarker): void {
+  try {
+    writeMarker(path, { ...marker, back: true });
+  } catch {
+    // The next try sees it by the database itself (keepCutOff).
+  }
+}
+
 /** Whether a change that was cut off is still not put back, which recoverCutOff said why. */
 export function stillCutOff(dir: string): boolean {
   const path = markerPath(dir);
   return path !== undefined && existsSync(path);
+}
+
+/**
+ * The copies of the database that the cleaning leaves while a cut-off change is not put back: the
+ * first, as it was found, and the newest, whatever their number and age.
+ */
+export function keptForCutOff(dir: string): string[] {
+  const path = markerPath(dir);
+  const marker = path && existsSync(path) ? readMarker(path) : undefined;
+  const newest = marker?.snapshot ? newestCutOff(dir, marker.id) : 0;
+  return marker && newest
+    ? [...new Set([1, newest])].map((copy) => cutOffName(marker.id, copy))
+    : [];
 }
 
 /** The change ended (committed, rolled back or refused): its marker goes. */
@@ -160,6 +187,7 @@ function readMarker(path: string): OpMarker | undefined {
       typeof m.snapshot === "boolean" &&
       typeof m.importing === "boolean" &&
       (m.wrote === undefined || typeof m.wrote === "boolean") &&
+      (m.back === undefined || typeof m.back === "boolean") &&
       (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime)) &&
       (m.runtimeUndo === undefined ||
         (m.runtime !== undefined &&
@@ -282,7 +310,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
   }
   const files = uncommitted(dir);
   const said: string[] = [];
-  let copy = "";
+  let copy = 0;
   const refExists = (ref: string) => git(dir, ["rev-parse", "-q", "--verify", ref]).ok;
   if (files.length > 0) {
     // The tree as found (someone may have edited since the kill), kept on a ref of its own.
@@ -308,31 +336,32 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
     );
   }
   if (marker.snapshot) {
-    // The database as found is kept too, beside the snapshot it goes back to.
-    // One kept by an earlier recovery cut off in turn is the one as found: never written over.
-    const name = `cut-off-${marker.id}`;
-    const present = existsSync(databasePath(dir));
     // The marker stays: the next change tries again rather than going on half put back.
     const left = (why: string) =>
       `${said.join("\n")}${said.length ? "\n" : ""}A change was cut off before it finished (${marker.id}), and the development database could not be ${why}, so it was left as it is, ahead of the files. The next change tries again.\n`;
-    let restored: boolean | undefined;
+    let restored: boolean | undefined = marker.back;
+    let step = "kept aside";
     try {
       // Until something of the change is in, the database is as people left it and stays.
-      const goesBack = marker.wrote !== false || migratedSince(dir, marker.id);
-      if (goesBack && present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
-        return left("kept aside");
-      restored = goesBack
-        ? restoreDatabase(dir, marker.id, undefined, (warning) => said.push(warning))
-        : undefined;
+      if (!restored && (marker.wrote !== false || migratedSince(dir, marker.id))) {
+        // The database as it is now is kept too, beside the snapshot it goes back to.
+        restored = keepCutOff(dir, marker.id).back;
+        step = "put back";
+        restored ||= restoreDatabase(dir, marker.id, undefined, (warning) => said.push(warning));
+        if (restored) markBack(path, marker);
+      } else if (!restored && newestCutOff(dir, marker.id)) {
+        // It was kept aside and its tables are the snapshot's again: an earlier try put it back.
+        restored = true;
+      }
     } catch (error) {
-      return left(`put back (${error instanceof Error ? error.message : String(error)})`);
+      return left(`${step} (${error instanceof Error ? error.message : String(error)})`);
     }
-    if (restored && (present || hasSnapshot(dir, name))) copy = name;
-    if (restored)
+    if (restored) {
+      copy = tellCutOff(dir, marker.id);
       said.push(
-        `The development database went back to the snapshot ${marker.id}${copy ? `; as it was, it is kept as the snapshot ${copy}` : ""}.`,
+        `The development database went back to the snapshot ${marker.id}${copy ? `; as it was, it is kept as the snapshot ${cutOffName(marker.id, copy)}${copy > 1 ? `, and as it was first found as ${cutOffName(marker.id, 1)}` : ""}` : ""}.`,
       );
-    else if (restored === false)
+    } else if (restored === false)
       said.push(
         `The development database snapshot ${marker.id} is gone, so the database was left as it is.`,
       );
@@ -343,7 +372,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
   if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);
   rmSync(path, { force: true });
   if (outcome && said.length)
-    outcome.recovered = `An earlier change was interrupted, so the app first went back to before it.${copy ? ` Its records as they were are kept in the copy ${copy}.` : ""}`;
+    outcome.recovered = `An earlier change was interrupted, so the app first went back to before it.${copy ? ` Its records as they were are kept in the copy ${cutOffName(marker.id, copy)}${copy > 1 ? `, and as they were first found in ${cutOffName(marker.id, 1)}` : ""}.` : ""}`;
   return said.length ? `${said.join("\n")}\n` : undefined;
 }
 
@@ -355,7 +384,8 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   const marker = path && existsSync(path) ? readMarker(path) : undefined;
-  if (!marker?.snapshot || marker.runtime || !existsSync(databasePath(dir))) return undefined;
+  if (!marker?.snapshot || marker.back || marker.runtime || !existsSync(databasePath(dir)))
+    return undefined;
   if (git(dir, ["rev-parse", "HEAD"]).out !== marker.base || branchOf(dir) !== marker.branch)
     return undefined;
   if (!hasSnapshot(dir, marker.id)) return undefined;
@@ -374,12 +404,22 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
   } catch {
     // Not to be told: said as something that may be.
   }
+  // The copy that will have the records as they are now; not named when it cannot be told.
+  let copy = 0;
+  try {
+    copy = keepCutOff(dir, marker.id, true).copy;
+  } catch {}
+  const [first, now] = [cutOffName(marker.id, 1), cutOffName(marker.id, copy)];
+  const kept =
+    copy > 1
+      ? `Two copies are kept: ${now}, as it is now, and ${first}, as it was first found.`
+      : `A copy is kept${copy ? `: ${first}` : ""}.`;
   return {
     digest: createHash("sha256")
-      .update(JSON.stringify([marker.id, counted ?? null]))
+      .update(JSON.stringify([marker.id, counted ?? null, copy]))
       .digest("hex")
       .slice(0, 12),
-    question: `An earlier change was interrupted. To go on, the app first goes back to before it, and ${since} with it. A copy is kept: cut-off-${marker.id}.`,
+    question: `An earlier change was interrupted. To go on, the app first goes back to before it, and ${since} with it. ${kept}`,
   };
 }
 

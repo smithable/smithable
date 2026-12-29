@@ -96,7 +96,15 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
+import {
+  beginOp,
+  endOp,
+  keepFailed,
+  keptForCutOff,
+  markWrite,
+  recoverOrAsk,
+  stillCutOff,
+} from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
@@ -1225,12 +1233,14 @@ export async function applyAndCheckpoint(
     ]);
     pruneSnapshots(
       dir,
-      new Set(
-        recent.out
+      new Set([
+        ...recent.out
           .split("\n")
           .map((l) => l.trim())
           .filter(Boolean),
-      ),
+        // A theme Apply may commit while a cut-off change still waits to go back.
+        ...keptForCutOff(dir),
+      ]),
     );
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
