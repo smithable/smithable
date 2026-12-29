@@ -29,6 +29,13 @@ const links = Array.from({ length: 30 }, (_, i) => (
 // A notice with more than one line of it on a phone.
 const notice = "A new booking from the Windmere Community Workshop for Maplewood and Willowbrook, and 3 more since you last looked at this page";
 
+// Enough of them that the bar for chosen rows wraps on a phone.
+const actions = ["Confirm", "Move to another day", "Mark as paid", "Cancel"].map((label) => ({
+  label,
+  applies: 2,
+  run: async () => ({ changed: 2, skipped: 0 }),
+}));
+
 function App({ navigation }) {
   return (
     <div>
@@ -37,7 +44,7 @@ function App({ navigation }) {
         <button type="button">Menu</button>
       </header>
       <main className="p-4">
-        <SelectionBar count={2} noun={["booking", "bookings"]} actions={[]} deletable={2} onDelete={async () => ({ deleted: 2, skipped: 0 })} titleOf={String} app={{}} onDone={async () => {}} onExport={() => {}} />
+        <SelectionBar count={2} noun={["booking", "bookings"]} actions={actions} deletable={2} onDelete={async () => ({ deleted: 2, skipped: 0 })} titleOf={String} app={{}} onDone={async () => {}} onExport={() => {}} />
         {links}
       </main>
     </div>
@@ -169,9 +176,9 @@ test("A bar that stays on the screen never covers what has the focus", {
     const base = `http://127.0.0.1:${server.httpServer.address().port}`;
     const { renderPage } = await server.ssrLoadModule("/fixture.tsx");
     browser = await chromium.launch();
-    const open = async (mode, width) => {
+    const open = async (mode, width, height = 640) => {
       const page = await browser.newPage({
-        viewport: { width, height: 640 },
+        viewport: { width, height },
         reducedMotion: "reduce",
       });
       await page.route(/\/fixture-page\?/, (route) =>
@@ -201,14 +208,43 @@ test("A bar that stays on the screen never covers what has the focus", {
         await page.close();
       }
     }
+    // On a very short window (a page at 400%, a phone held sideways) the bar for chosen rows goes
+    // with the page, and what has the focus has room; from 480 px on it stays.
+    for (const mode of ["app", "top"]) {
+      for (const [width, height] of [
+        [1280, 256],
+        [320, 256],
+        [568, 320],
+        [667, 375],
+      ]) {
+        const page = await open(mode, width, height);
+        const forwards = await walk(page, "Tab", 36);
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        const backwards = await walk(page, "Shift+Tab", 36);
+        assert.deepEqual(
+          { mode, width, height, forwards, backwards },
+          { mode, width, height, forwards: [], backwards: [] },
+        );
+        const stays = async () => {
+          await page.evaluate(() => scrollTo(0, 500));
+          return page
+            .locator('[data-kit="selection-bar"]')
+            .evaluate((bar) => bar.getBoundingClientRect().bottom > 0);
+        };
+        assert.equal(await stays(), false, `the bar stays at ${width} x ${height}`);
+        await page.setViewportSize({ width, height: 480 });
+        assert.equal(await stays(), true, `the bar goes at ${width} x 480`);
+        await page.close();
+      }
+    }
     // A control in a bar takes the focus where it stands, clear of the other bars, and the page
     // does not move.
     for (const width of [375, 1280]) {
       for (const [mode, name] of [
         ["app", "Menu"],
-        ["app", "Export CSV"],
+        ["app", "Confirm (2)"],
         ["top", "Menu"],
-        ["top", "Export CSV"],
+        ["top", "Confirm (2)"],
         ["order", "Send order"],
         ["form", "Save"],
       ]) {

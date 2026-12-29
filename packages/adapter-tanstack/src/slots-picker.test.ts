@@ -401,7 +401,8 @@ test("the strip scrolls sideways to a chosen day that is out of sight", async ()
   expect(at(100)).toBe(0); // In sight: left where it is.
 });
 
-test("a strip that narrows later scrolls to the chosen day again", () => {
+/** A strip 1400 long with its chosen day 80 wide, `at` from its start, and what moves it later. */
+function drawnStrip(width: number, at: number) {
   let resized = () => {};
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -414,22 +415,76 @@ test("a strip that narrows later scrolls to the chosen day again", () => {
       disconnect = disconnect;
     },
   );
+  const fonts = new EventTarget();
+  vi.stubGlobal("document", { cookie: "", fonts });
   const { form, page } = picker("2026-10-17T09:00");
   form.values = { serviceId: "1" };
   const ref = page().find((d) => d.props.ref)?.props.ref as (day: unknown) => () => void;
-  let width = 900;
+  const day = { at };
   const strip = {
     scrollLeft: 0,
-    getBoundingClientRect: () => ({ left: 0, right: width, width }),
+    scrollWidth: 1400,
+    clientWidth: width,
+    getBoundingClientRect: () => ({ left: 0, right: strip.clientWidth, width: strip.clientWidth }),
   };
   const stop = ref({
     parentElement: strip,
-    getBoundingClientRect: () => ({ left: 500, right: 580, width: 80 }),
+    getBoundingClientRect: () => {
+      const left = day.at - strip.scrollLeft;
+      return { left, right: left + 80, width: 80 };
+    },
   });
+  return {
+    strip,
+    day,
+    stop,
+    disconnect,
+    /** The browser keeps a strip that widens within its end. */
+    resize: (to: number) => {
+      strip.clientWidth = to;
+      strip.scrollLeft = Math.min(strip.scrollLeft, strip.scrollWidth - to);
+      resized();
+    },
+    fontsLoaded: () => fonts.dispatchEvent(new Event("loadingdone")),
+  };
+}
+
+test("a strip that narrows later scrolls to the chosen day again", () => {
+  const { strip, resize, stop, disconnect } = drawnStrip(900, 500);
   expect(strip.scrollLeft).toBe(0);
-  width = 300;
-  resized();
+  resize(300);
+  expect(strip.scrollLeft).toBe(390);
+  // Wide again, where the browser moves it back to its end, and narrow once more.
+  resize(1300);
+  expect(strip.scrollLeft).toBe(100);
+  resize(300);
   expect(strip.scrollLeft).toBe(390);
   stop();
   expect(disconnect).toHaveBeenCalledOnce();
+});
+
+test("labels that grow when a web font has loaded leave the chosen day in sight (T6141)", () => {
+  const { strip, day, fontsLoaded, stop } = drawnStrip(300, 200);
+  expect(strip.scrollLeft).toBe(0);
+  day.at = 260;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(150);
+  // A second face that comes later too, until the strip is gone.
+  day.at = 420;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(310);
+  stop();
+  day.at = 700;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(310);
+});
+
+test("a strip the person has scrolled is never moved again (T6141)", () => {
+  const { strip, day, fontsLoaded, resize } = drawnStrip(300, 200);
+  strip.scrollLeft = 600;
+  day.at = 260;
+  fontsLoaded();
+  expect(strip.scrollLeft).toBe(600);
+  resize(280);
+  expect(strip.scrollLeft).toBe(600);
 });

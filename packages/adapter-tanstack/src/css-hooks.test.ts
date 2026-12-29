@@ -71,6 +71,10 @@ test("bars that stay on the screen leave what has the focus clear", () => {
   expect(css).toMatch(
     /\[data-part="consent"\]\) body \{\s*padding-bottom: var\(--clear-consent\);/,
   );
+  // On a very short window the bar for chosen rows goes with the page, and nothing keeps clear of it.
+  expect(css).toMatch(
+    /@media \(height < 30rem\) \{\s*html \[data-kit="selection-bar"\] \{\s*position: relative;\s*top: auto;\s*\}\s*html:has\(\[data-kit="selection-bar"\]\) \{\s*--clear-selection: 0px;/,
+  );
 });
 
 test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {

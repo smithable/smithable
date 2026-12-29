@@ -674,6 +674,17 @@
   html [data-kit="selection-bar"] {
     top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
   }
+  /* On a window this short (a phone held sideways, a page at 400%) the bars together would leave
+     little or no room for what has the focus: the bar for chosen rows goes with the page. */
+  @media (height < 30rem) {
+    html [data-kit="selection-bar"] {
+      position: relative;
+      top: auto;
+    }
+    html:has([data-kit="selection-bar"]) {
+      --clear-selection: 0px;
+    }
+  }
   /* The question about cookies: the page ends that much later, so its last links can be scrolled
      above it, and the other bars at the foot stand on it. */
   html:has([data-part="consent"]) body {
