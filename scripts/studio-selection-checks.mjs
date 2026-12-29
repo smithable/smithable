@@ -369,14 +369,21 @@ export async function checkStudioSelection(browser, base, shot) {
     await link.click();
     await form.waitFor();
     assert.equal(await form.evaluate((element) => element.closest("[data-guide=change]")), null);
-    await hero.locator("a[data-sm-selected]").waitFor();
+    const selectedLink = hero.locator("a[data-sm-selected]");
+    await selectedLink.waitFor();
     const overlay = page.locator('[data-studio-overlay="selection"]');
     const move = form.getByRole("button", { name: "Move selection", exact: true });
     await move.press("Enter");
     await form.getByRole("button", { name: "Top left", exact: true }).press("Enter");
     assert.ok((await overlay.boundingBox()).x <= 16);
-    await form.getByRole("button", { name: "Close selection", exact: true }).click();
-    await form.waitFor({ state: "hidden" });
+    const closeLinkSelection = async () => {
+      await form.getByRole("button", { name: "Close selection", exact: true }).click();
+      await form.waitFor({ state: "hidden" });
+      // Studio closes its form before the frame handles its clear-selection message. The next
+      // press can select this same link, so let the previous mark go before pressing it again.
+      await selectedLink.waitFor({ state: "detached" });
+    };
+    await closeLinkSelection();
     // Closing the form leaves Select on: only Escape or Select again end it (T1684).
     assert.equal(await select.getAttribute("aria-pressed"), "true");
     await frame.locator("html[data-sm-selecting]").waitFor();
@@ -413,10 +420,9 @@ export async function checkStudioSelection(browser, base, shot) {
         assert.ok((await moved(height)) > height, "the page did not move under the pointer"),
       );
       await form.waitFor();
-      await hero.locator("a[data-sm-selected]").waitFor();
+      await selectedLink.waitFor();
       await shifted("");
-      await form.getByRole("button", { name: "Close selection", exact: true }).click();
-      await form.waitFor({ state: "hidden" });
+      await closeLinkSelection();
     }
     // A link that is pressed and moved further is dragged, with no click at all: so the button's
     // edge, let go two pixels below it on a page that stays, and then the heading.
