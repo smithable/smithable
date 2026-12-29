@@ -191,7 +191,10 @@ export function Wizard({
           const { verification: _old, warnings: _said, ...rest } = proposal;
           const { verification } = result;
           setProposal({ ...rest, ...(verification ? { verification } : {}) });
-          setMoved(result.output);
+          // Said here, not as the server words it: the button to press again is Create.
+          setMoved(
+            `The app changed since this was proposed. ${verification ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
+          );
         } else if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).

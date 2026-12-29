@@ -91,7 +91,7 @@ test("an app that moved: what it does now is shown, nothing is made, and the nex
   w.apply.mockResolvedValueOnce({
     ok: false,
     stale: true,
-    output: "The app changed since this was proposed.",
+    output: "apply again",
     verification: verification(records("40 visits so far.")),
   });
   // There, and empty, before there is anything to say: a region that comes with its words is not read.
@@ -99,7 +99,9 @@ test("an app that moved: what it does now is shown, nothing is made, and the nex
   expect(status?.textContent).toBe("");
   await w.press("Create");
   expect(w.container.querySelector('[role="status"]')).toBe(status);
-  expect(status?.textContent).toBe("The app changed since this was proposed.");
+  expect(status?.textContent).toBe(
+    "The app changed since this was proposed. Here is what it does now; press Create again if you still want it.",
+  );
   expect(w.container.querySelector(".text-red-700")).toBeNull();
   expect(w.container.textContent).toContain("40 visits so far.");
   expect(w.container.textContent).not.toContain("4 visits so far.");
@@ -116,9 +118,11 @@ test("an app that moved: what it does now is shown, nothing is made, and the nex
 
 test("a moved app with no new answer shows none of the old one", async () => {
   const w = await wizard(proposed(records("4 visits so far.")));
-  w.apply.mockResolvedValueOnce({ ok: false, stale: true, output: "The app changed." });
+  w.apply.mockResolvedValueOnce({ ok: false, stale: true, output: "apply again" });
   await w.press("Create");
-  expect(w.container.textContent).toContain("The app changed.");
+  expect(w.container.textContent).toContain(
+    "The app changed since this was proposed. Press Create again if you still want it.",
+  );
   expect(w.container.textContent).not.toContain("What else it touches");
 });
 
@@ -127,13 +131,13 @@ test("an edited proposal shows nothing that was worked out for the one proposed"
   w.apply.mockResolvedValueOnce({
     ok: false,
     stale: true,
-    output: "The app changed.",
+    output: "apply again",
     verification: verification(records("40 visits so far.")),
   });
   await w.press("Create");
   w.type("Kind of record", "Call");
   expect(w.container.textContent).not.toContain("40 visits so far.");
-  expect(w.container.textContent).not.toContain("The app changed.");
+  expect(w.container.textContent).not.toContain("The app changed");
   await w.press("Create");
   expect(w.run).toHaveBeenCalledWith("batch", {
     operations: [{ op: "addModel", args: { model: "Call", fields: { day: "date" } } }],
