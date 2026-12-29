@@ -18,14 +18,15 @@ import { fileURLToPath } from "node:url";
 import { mergedNumbers } from "./kit-size-merge.mjs";
 
 // A case waits for the programs it starts, so the file runs its cases in four processes at once (T6015): this one starts
-// them, each takes every fourth case, and what they print is shown. Asked for some cases by name, it runs them itself.
+// them, each takes every fourth case, and what they print is shown. A local verify run already
+// limits test-file concurrency, so run this file's cases in its own process there, as for named cases.
 // Which part a process is stands in its arguments, never in its environment: `node --test` hands a file no arguments, so
 // a lint run cannot take itself for a part and pass with a quarter of the cases.
 const PARTS = 4;
 const part = process.argv[2];
 assert.ok(part === undefined || /^[0-3]$/.test(part), `no such part: ${part}`);
 const byName = process.execArgv.some((arg) => /^--test-(name|skip)-pattern|^--test-only/.test(arg));
-const whole = part === undefined && !byName;
+const whole = part === undefined && !byName && process.env.VERIFY_SCRIPT_TESTS !== "1";
 let cases = 0;
 const test = (...args) => {
   const mine = part === undefined || cases % PARTS === Number(part);
