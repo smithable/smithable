@@ -1,3 +1,5 @@
+import { P } from "./patience.mjs";
+
 /** An entry of the No code form by its name in the files; its heading says the name in words. */
 export const formEntry = (scope, name) => scope.locator(`details[data-path$='"${name}"]']`);
 
@@ -23,6 +25,20 @@ export async function openPreviewAddress(page) {
 export async function leaveField(page) {
   const look = page.getByRole("button", { name: "Look", exact: true });
   await look.and(page.locator(":enabled")).focus();
+}
+
+/**
+ * Waits until focus is back on a control after what it opened has closed. Studio gives it back just
+ * after the panel has left the page, so one look at that moment can find it nowhere (T6297).
+ */
+export async function focusReturned(control, message) {
+  const button = await control.elementHandle();
+  await control
+    .page()
+    .waitForFunction((node) => document.activeElement === node, button, { timeout: 5000 * P })
+    .catch((cause) => {
+      throw new Error(message, { cause });
+    });
 }
 
 export async function toolbarAction(page, name) {
@@ -106,8 +122,8 @@ export async function checkAppOwnsPhoneSwipe(page) {
 export async function openSmith(page) {
   const face = page
     .locator("[data-studio-header]")
-    .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ });
-  await face.waitFor();
+    .locator('button[aria-label="Smith"], button[aria-label="Smith, a question is waiting"]');
+  await face.waitFor({ state: "attached" });
   if ((await face.getAttribute("aria-pressed")) === "false") await face.click();
   return face;
 }

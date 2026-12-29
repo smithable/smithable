@@ -23,9 +23,10 @@
 # While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
 # lint beside it timed the gate out (T1855).
 # At most two lint runs at a time on the machine, over all worktrees (T5033: eight at once took 20 minutes
-# each): a run holds one of two places while it lints (--lint: until it ends), the others wait in turn and
+# each): a run holds one of two places during ordinary lint, the others wait in turn and
 # say who holds them. A place is a file lock, so a stopped run frees it. VERIFY_LINT_PLACES sets the number
 # (0: no queue); CI has none.
+# The script tests share one local place and run two files at a time at low priority.
 # vitest is called directly: through "pnpm test --" it reads every option after the -- as nothing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -79,6 +80,33 @@ gently() {
     "$@"
   fi
 }
+script_tests() (
+  local dir=${GATE_HOME:-/var/lib/smithable-gate} lock rc
+  if [ -z "${CI:-}" ] && command -v flock >/dev/null; then
+    [ -n "${GATE_HOME:-}" ] || [ -w "$dir" ] || dir=$HOME/repos
+    lock=$dir/.lint-script-tests
+    # A missing or unwritable gate folder means there is no shared queue on this machine.
+    if { exec 9>>"$lock"; } 2>/dev/null; then
+      flock -n -E 75 9 2>/dev/null
+      rc=$?
+      if [ "$rc" = 75 ]; then
+        echo "verify: waiting for script tests, held by: $(cat "$lock" 2>/dev/null)"
+        flock 9 2>/dev/null
+        rc=$?
+      fi
+      if [ "$rc" != 0 ] ||
+        ! { printf '%s in %s (pid %s, since %s)\n' "${SESSION:-?}" "$PWD" "$BASHPID" "$(date +%H:%M)" > "$lock"; } 2>/dev/null; then
+        exec 9>&-
+      fi
+    fi
+  fi
+  # A waiting subprocess can outlive a killed verify. Do not start its tests in that case.
+  kill -0 "$$" 2>/dev/null || exit 1
+  # The runner owns the lock until it exits. Killing the outer verify process cannot let another
+  # runner in while these tests are still running.
+  export VERIFY_SCRIPT_TESTS=1
+  exec nice -n 19 sh -c "exec node --test --test-concurrency=2 $1"
+)
 # The files the change touches; a list that cannot be made (no origin/main) names the places every check looks at.
 # NUL-delimited, so that a name Git would quote (an accent, a quote) is listed as it is.
 changed_files_z() {
@@ -127,9 +155,12 @@ changed_checks() {
 # origin/main, its merge base or the lint line's shape cannot be read, the whole of `pnpm lint` runs, and one line says so.
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
+lint_test_args=
 lint() {
-  local rest base list changed outside driving name status=0 tests
-  rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
+  local lint_command rest= base list changed outside driving name status=0
+  local tests='^(.+) && node --test ([^&|;]+)$'
+  lint_command=$(node -p 'require("./package.json").scripts.lint || ""' 2>/dev/null) || lint_command=
+  if [[ $lint_command == "biome check . && "* ]]; then rest=${lint_command:17}; fi
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
   # A list Git could not make in full is no list: the whole tree is read then, never a part of the change.
@@ -137,7 +168,12 @@ lint() {
     ! { git diff -z --name-only --no-renames --diff-filter=d "$base" && git ls-files -z --others --exclude-standard; } > "$list" 2>/dev/null; then
     rm -f "$list"
     echo "verify: lint on the whole tree (origin/main, its merge base, the changed files or the lint script could not be read)."
-    gently pnpm lint
+    if [[ $lint_command =~ $tests ]]; then
+      lint_test_args=${BASH_REMATCH[2]}
+      gently pnpm exec sh -c "${BASH_REMATCH[1]}"
+    else
+      gently pnpm lint
+    fi
     return
   fi
   # T5674: the scripts' own tests (the lint line's last part, node --test) take far longer than the rest of lint,
@@ -146,7 +182,6 @@ lint() {
   # change to those alone runs the rest. A list that cannot be made runs all of them.
   outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
   driving='^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$'
-  tests='^(.+) && node --test [^&|;]*$'
   if changed=$(changed_files); then
     if ! grep -E "$driving" <<<"$changed" >/dev/null && [[ $rest =~ $tests ]]; then
       rest=${BASH_REMATCH[1]}
@@ -166,7 +201,19 @@ lint() {
       status=$?
   fi
   rm -f "$list"
-  [ "$status" -eq 0 ] && gently sh -c "$rest"
+  [ "$status" -eq 0 ] || return "$status"
+  if [[ $rest =~ $tests ]]; then
+    lint_test_args=${BASH_REMATCH[2]}
+    gently sh -c "${BASH_REMATCH[1]}"
+  else
+    gently sh -c "$rest"
+  fi
+}
+run_lint() {
+  lint 7>&- || return 1
+  exec 7>&-
+  unset VERIFY_PLACE_HELD
+  [ -z "$lint_test_args" ] || script_tests "$lint_test_args"
 }
 # The places are files beside the gate's lock. Descriptor 7 holds the place and 8 the turn; the work is
 # run with 7 closed (7>&-), so that a child left behind by a stopped run does not keep the place.
@@ -205,7 +252,7 @@ if [ "${1:-}" = --lint ]; then
   take_place
   # The tree is read after the wait: an edit made while waiting is part of what is linted.
   before=$(scripts/mark-verified.sh --tree) || exit 1
-  { lint && current && changed_checks && scripts/mark-verified.sh --lint "$before"; } 7>&- && exit 0
+  run_lint && current && changed_checks && scripts/mark-verified.sh --lint "$before" && exit 0
   exit 1
 fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
@@ -289,9 +336,7 @@ units() {
 }
 # The place is given back once lint is done: the build and the units do not hold it.
 linted() {
-  { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; }; } 7>&- || return 1
-  exec 7>&-
-  unset VERIFY_PLACE_HELD
+  run_lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; }
 }
 if ! { linted && gently pnpm build && units; }; then
   echo "verify: a step failed: no marker written." >&2

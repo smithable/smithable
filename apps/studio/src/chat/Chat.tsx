@@ -53,6 +53,7 @@ export function ChatLauncher({
   seenKey,
   open,
   onOpen,
+  ref,
   children,
   ...button
 }: {
@@ -61,14 +62,16 @@ export function ChatLauncher({
   seenKey: string;
   open: boolean;
   onOpen: () => void;
+  ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children">) {
   const hinted = useFirstHint(seenKey, open);
   return (
-    <div data-chat="corner">
+    <div data-chat="corner" hidden={open}>
       {hinted && <ChatHint text={hint} onOpen={onOpen} />}
       <button
         type="button"
+        ref={ref}
         data-chat="launcher"
         aria-label={name}
         title={name}
@@ -288,6 +291,7 @@ export function ChatPanel({
   children,
   place = "floating",
   onClose,
+  returnFocus,
   ...section
 }: {
   label: string;
@@ -296,13 +300,20 @@ export function ChatPanel({
   children: ReactNode;
   place?: "floating" | "inline";
   onClose?: () => void;
+  returnFocus?: () => void;
 } & Omit<HTMLAttributes<HTMLElement>, "children" | "onKeyDown">) {
   const root = useRef<HTMLElement>(null);
+  const focusBack = useRef(returnFocus);
+  focusBack.current = returnFocus;
   // The focus goes in when it opens and back where it was when it closes.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     root.current?.focus();
     return () => {
+      if (focusBack.current) {
+        setTimeout(focusBack.current);
+        return;
+      }
       // The launcher may have been made anew while the panel was open: then the one there now.
       const back = before?.isConnected
         ? before
