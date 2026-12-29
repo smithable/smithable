@@ -345,7 +345,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
       // Until something of the change is in, the database is as people left it and stays.
       else if (marker.wrote !== false || migratedSince(dir, marker.id)) {
         // The database as it is now is kept too, beside the snapshot it goes back to.
-        keepCutOff(dir, marker.id);
+        const kept = cutOffName(marker.id, keepCutOff(dir, marker.id));
         step = "put back";
         const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
         if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
@@ -356,7 +356,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
         const mark = marker.mark ?? randomInt(1, 2 ** 31);
         if (!marker.mark) writeMarker(path, { ...marker, mark });
         const warn = (warning: string) => said.push(warning);
-        restored = restoreDatabase(dir, marker.id, undefined, warn, mark);
+        restored = restoreDatabase(dir, marker.id, undefined, warn, { mark, kept });
       }
     } catch (error) {
       return left(`${step} (${error instanceof Error ? error.message : String(error)})`);

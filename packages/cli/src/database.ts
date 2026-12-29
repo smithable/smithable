@@ -652,33 +652,60 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 /**
  * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
  * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child, which may
- * outlive a parent that was killed. With a `mark` that is in `from`, it looks before each try: a
- * `to` that has the mark got it from another run and is left alone (0), and so is one that something
- * else wrote in since the first look (3).
+ * outlive a parent that was killed. With `kept`, the copy of `to` that was made before, nothing that
+ * is not in that copy is written over. A `to` that has the `mark` got it from another run and is left
+ * alone (0). One that is not as the copy has it (`check` is where it is copied to, to compare), or
+ * that something wrote in since, is left alone too (3). The last look is after the backup's first
+ * pages, when it holds the lock that keeps others from writing.
  */
 const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
-const [from, to, ms, mark] = process.argv.slice(1);
+const { createReadStream, openSync, readSync } = require("node:fs");
+const { createHash } = require("node:crypto");
+const [from, to, ms, mark, kept, check] = process.argv.slice(1);
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
-const live = Number(mark) ? new DatabaseSync(to, { readOnly: true }) : undefined;
-const read = (name) => live.prepare("PRAGMA " + name).get()[name];
-let first;
-const again = () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1));
-const copy = () => {
-  if (live) {
-    let now;
-    try {
-      if (read("application_id") === Number(mark)) process.exit(0);
-      now = read("data_version");
-    } catch {
-      return again();
-    }
-    first ??= now;
-    if (now !== first) process.exit(3);
-  }
-  backup(source, to, { rate: 0x7fffffff }).then(() => process.exit(0), again);
+const live = kept ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
+const read = (db, name) => db.prepare("PRAGMA " + name).get()[name];
+const hash = async (path) => {
+  const sum = createHash("sha256");
+  for await (const part of createReadStream(path)) sum.update(part);
+  return sum.digest("hex");
 };
-copy();`;
+// The backup shuts every reader out where there is no WAL, so there it is the header's own count of
+// changes, read past SQLite. Never closed: closing the file here would let the backup's lock go.
+const file = live && read(live, "journal_mode") !== "wal" ? openSync(to, "r") : undefined;
+const changes = () => {
+  if (file === undefined) return read(live, "data_version");
+  const count = Buffer.alloc(4);
+  readSync(file, count, 0, 4, 24);
+  return count.readUInt32BE();
+};
+let first;
+const look = () => {
+  if (changes() !== first) process.exit(3);
+};
+const rate = live ? Math.min(100, Math.max(1, read(source, "page_count") - 1)) : 0x7fffffff;
+const copy = () => {
+  if (live) look();
+  let locked = !live;
+  const progress = () => {
+    if (!locked) look();
+    locked = true;
+  };
+  backup(source, to, { rate, progress }).then(
+    () => process.exit(0),
+    () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
+  );
+};
+(async () => {
+  if (live) {
+    first = changes();
+    if (read(live, "application_id") === Number(mark)) process.exit(0);
+    live.exec("VACUUM INTO '" + check.replaceAll("'", "''") + "'");
+    if ((await hash(check)) !== (await hash(kept))) process.exit(3);
+  }
+  copy();
+})().catch(() => process.exit(1));`;
 
 /** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
 function isDatabase(path: string): boolean {
@@ -698,26 +725,28 @@ function isDatabase(path: string): boolean {
 /**
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
- * `mark` comes into the database with the snapshot, in the same transaction, and stays through what is
- * written after: `databaseMark` then tells that this snapshot was put back.
+ * `over` is for a cut-off change: `mark` comes into the database with the snapshot, in the same
+ * transaction, and stays through what is written after, so `databaseMark` tells that this snapshot
+ * was put back; and it goes over nothing that is not in the snapshot `kept`.
  */
 function restoreDatabaseHere(
   dir: string,
   id: string,
   today?: Today,
-  mark?: number,
+  over?: { mark: number; kept: string },
 ): { restored: boolean; reopenNeeded?: boolean } {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return { restored: false };
   const target = databasePath(dir);
   const incoming = `${target}.incoming`;
+  const check = snapshotPath(dir, `compare-${randomUUID()}`);
   copyFileSync(source, incoming);
   try {
     if (today) dropEndedSessions(dir, incoming, today);
-    if (mark) {
+    if (over) {
       const db = new DatabaseSync(incoming);
       try {
-        db.exec(`PRAGMA application_id = ${Math.trunc(mark)}`);
+        db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
       } finally {
         db.close();
       }
@@ -727,7 +756,10 @@ function restoreDatabaseHere(
       // its next query, and what it writes from then on is in the file its next start opens.
       const run = spawnSync(
         process.execPath,
-        ["-e", COPY_INTO, incoming, target, String(BUSY_MS), String(mark ?? 0)],
+        [
+          ...["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
+          ...(over ? [String(over.mark), snapshotPath(dir, over.kept), check] : []),
+        ],
         { ...childOptions(), stdio: "ignore" },
       );
       if (run.error) throw run.error;
@@ -739,6 +771,7 @@ function restoreDatabaseHere(
     }
   } finally {
     rmSync(incoming, { force: true });
+    rmSync(check, { force: true });
   }
   try {
     reopenDatabase(dir);
@@ -1006,9 +1039,9 @@ export function restoreDatabase(
   id: string,
   today?: Today,
   warn: (line: string) => void = (line) => process.emitWarning(line),
-  mark?: number,
+  over?: { mark: number; kept: string },
 ): boolean {
-  const { restored, reopenNeeded } = restoreAsProject(dir, id, today, mark);
+  const { restored, reopenNeeded } = restoreAsProject(dir, id, today, over);
   if (reopenNeeded) warn(REOPEN_WARNING);
   return restored;
 }

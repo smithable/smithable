@@ -184,18 +184,32 @@ test("a restore that comes late, after another try put the database back, leaves
   recoverCutOff(dir);
   enter("Entered after");
   // As the child of a killed try would, once it gets its turn.
-  expect(restoreDatabase(dir, "op", undefined, undefined, mark)).toBe(true);
+  expect(restoreDatabase(dir, "op", undefined, undefined, { mark, kept: "cut-off-op" })).toBe(true);
   expect(names()).toEqual(["Ada", "Entered after"]);
 });
 
-test("a record written while the restore waits for the lock: nothing goes back", async () => {
+test("a record written after the copy, before the restore starts: nothing goes back", () => {
   enter("Bo");
-  // Another process has the lock, and writes its record two seconds after the copy is there.
-  const holder = spawn(
-    process.execPath,
-    [
-      "-e",
-      `const { DatabaseSync } = require("node:sqlite");
+  failedTry();
+  enter("Cy");
+  const over = { mark: 7, kept: "cut-off-op" };
+  expect(() => restoreDatabase(dir, "op", undefined, undefined, over)).toThrow("changed meanwhile");
+  expect(names()).toEqual(["Ada", "Bo", "Cy"]);
+  // What it compared with is gone again.
+  expect(readdirSync(snapshots()).sort()).toEqual(["cut-off-op.db", "op.db"]);
+});
+
+test.each(["delete", "wal"])(
+  "a record written while the restore waits for the lock (journal %s): nothing goes back",
+  async (journal) => {
+    sql(databasePath(dir), `PRAGMA journal_mode = ${journal}`);
+    enter("Bo");
+    // Another process has the lock, and writes its record two seconds after the copy is there.
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
 db.exec("BEGIN IMMEDIATE; INSERT INTO customers (name) VALUES ('Written meanwhile')");
 console.log("has it");
@@ -204,20 +218,22 @@ const look = setInterval(() => {
   clearInterval(look);
   setTimeout(() => db.exec("COMMIT"), 2000);
 }, 20);`,
-      databasePath(dir),
-      copy("cut-off-op"),
-    ],
-    { stdio: ["ignore", "pipe", "ignore"] },
-  );
-  const gone = once(holder, "exit");
-  await once(holder.stdout, "data");
-  const said = recoverCutOff(dir);
-  expect(await gone).toEqual([0, null]);
-  expect(said).toContain("could not be put back (something in it changed meanwhile)");
-  expect(names()).toEqual(["Ada", "Bo", "Written meanwhile"]);
-  expect(recoverCutOff(dir)).toContain("cut-off-op-2");
-  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Written meanwhile"]);
-}, 20_000);
+        databasePath(dir),
+        copy("cut-off-op"),
+      ],
+      { stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const gone = once(holder, "exit");
+    await once(holder.stdout, "data");
+    const said = recoverCutOff(dir);
+    expect(await gone).toEqual([0, null]);
+    expect(said).toContain("could not be put back (something in it changed meanwhile)");
+    expect(names()).toEqual(["Ada", "Bo", "Written meanwhile"]);
+    expect(recoverCutOff(dir)).toContain("cut-off-op-2");
+    expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Written meanwhile"]);
+  },
+  20_000,
+);
 
 test("more than five tries: the cleaning leaves the first and the newest, whatever their age", () => {
   for (const name of ["Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"]) {
