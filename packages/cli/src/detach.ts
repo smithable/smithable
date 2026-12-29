@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { readme } from "@smithable/adapter-tanstack";
 import { withoutStyleMarkers } from "@smithable/core";
 import { readRecord } from "./generate.js";
-import { ownRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, ownRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { loadSpec } from "./validate.js";
 
@@ -50,7 +50,7 @@ export function detach(dir: string, io: Io): number {
   }
   const refused =
     ownRepository(dir) &&
-    uncommittedRefusal(dir, "so the detach can be reviewed and reverted on its own");
+    changeRefusal(dir, "so the detach can be reviewed and reverted on its own");
   if (refused) {
     io.err(refused);
     return 1;

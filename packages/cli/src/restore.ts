@@ -22,13 +22,13 @@ import {
 import { misfits, retypedFields } from "./convert-fields.js";
 import { countValue, countValues, databasePath, roleHolders } from "./database.js";
 import {
+  changeRefusal,
   git,
   HistoryError,
   history,
   isChangeMessage,
   ownRepository,
   trailer,
-  uncommittedRefusal,
 } from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
@@ -163,7 +163,7 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
 
 function planned(dir: string, change: string): RestorePlan | string {
   if (!ownRepository(dir)) return "There is no version to apply: this project has no history yet.";
-  const refused = uncommittedRefusal(dir, "so applying a version can be undone on its own");
+  const refused = changeRefusal(dir, "so applying a version can be undone on its own");
   if (refused) return refused.trimEnd();
   const branch = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out;
   if (branch.startsWith("fix/"))

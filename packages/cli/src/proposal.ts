@@ -13,7 +13,7 @@ import {
 } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
-import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, discardChanges, ensureRepository, git, ownRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import type { Outcome } from "./op-flags.js";
@@ -96,7 +96,7 @@ function linked(dir: string, path: string): boolean {
  * is committed or discarded with the reload.
  */
 function writeRefusal(dir: string, paths: string[]): string | undefined {
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) return refused;
   const link = paths.find((p) => linked(dir, p));
   return link
@@ -249,7 +249,7 @@ export async function reloadPicture(
   }
   const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
   if (back !== true) return back;
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
@@ -411,7 +411,7 @@ export async function reloadSamples(
   }
   const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
   if (back !== true) return back;
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
