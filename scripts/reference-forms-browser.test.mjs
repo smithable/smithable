@@ -215,6 +215,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await scope.getByRole("button", { name: label, exact: true }).click();
       const result = await (await response).json();
       assert.ok(result.ok, result.output);
+      return result.change;
     };
     await go("/customers");
     await followed("customers");
@@ -333,7 +334,8 @@ test("typed reference forms write complete operations and protect unfinished dra
       .getByRole("combobox", { name: "Amount", exact: true })
       .selectOption("creditLimit");
     assert.equal(operations.length, beforeParent);
-    await save(payment, "Save Reference payment");
+    const paymentChange = await save(payment, "Save Reference payment");
+    assert.match(paymentChange, /^[a-f0-9]{40}$/);
     await waitStored(["payments", "referencePayment", "on"], "Customer");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
     assert.equal(
@@ -343,7 +345,35 @@ test("typed reference forms write complete operations and protect unfinished dra
     );
     assert.deepEqual(operations.at(-1).args.path, ["payments", "referencePayment"]);
     assert.equal(operations.at(-1).args.value.amount, "creditLimit");
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    const paymentUndo = async (button) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/api/undo" &&
+            response.request().method() === "POST",
+        ),
+        button.click(),
+      ]);
+      assert.ok(response.ok(), `Payment Undo returned HTTP ${response.status()}`);
+      assert.equal(response.request().postDataJSON().newest, paymentChange);
+      return response.json();
+    };
+    let undone = await paymentUndo(page.getByRole("button", { name: "Undo", exact: true }));
+    if (undone.needsConfirm) {
+      // The fixture's saved fields stay put until the person confirms the preview.
+      assert.equal(undone.ok, false);
+      assert.equal(undone.undoPreview?.change, paymentChange);
+      assert.ok(undone.undoPreview.warning, "Payment Undo asked without a warning");
+      assert.equal(await stored(["payments", "referencePayment", "on"]), "Customer");
+      assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
+      undone = await paymentUndo(
+        page
+          .getByRole("alert")
+          .filter({ hasText: undone.undoPreview.warning })
+          .getByRole("button", { name: "Undo anyway", exact: true }),
+      );
+    }
+    assert.ok(undone.ok, "Payment Undo did not succeed");
     await waitStored(["payments", "referencePayment", "on"], "Order");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "total");
     console.log("PASS payment parent/dependent draft writes once and real Undo restores both");
