@@ -16,9 +16,10 @@ import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
 import {
+  applyToRecords,
   beginRecords,
-  endRecords,
-  migrateRecords,
+  sayAhead,
+  tryOnCopy,
   type UpgradeRecords,
 } from "./upgrade-records.js";
 import { loadSpec } from "./validate.js";
@@ -44,11 +45,9 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   const records = beginRecords(dir);
-  try {
-    return await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  } finally {
-    endRecords(dir, io, records);
-  }
+  const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
+  if (code !== 0) sayAhead(dir, io, records);
+  return code;
 }
 
 async function upgradeFiles(
@@ -125,12 +124,8 @@ async function upgradeFiles(
     .filter((f) => !before.has(f))
     .map((f) => readFileSync(join(drizzle, f), "utf8"));
   const migration = migrationKind(written, carried);
-  // Rows it changes, such as those that go by an earlier name, are more than an addition here.
-  const database =
-    migration === "none"
-      ? ""
-      : await migrateRecords(dir, io, records, migrationKind(written) === "additive");
-  if (database === undefined) return 1;
+  const tried = migration === "none" ? { ran: false } : tryOnCopy(dir, io, records);
+  if (!tried) return 1;
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const behind = copiesBehind(dir, record, readRecord(dir))
@@ -144,7 +139,11 @@ async function upgradeFiles(
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
-  records.committed = true;
+  // Rows it changes, such as those that go by an earlier name, are more than an addition here.
+  const database =
+    migration === "none"
+      ? ""
+      : await applyToRecords(dir, io, records, migrationKind(written) === "additive", tried);
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length

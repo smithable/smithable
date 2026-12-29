@@ -1,8 +1,9 @@
-// The development database in an upgrade: its migration is tried on a copy of the records before the
-// upgrade is kept, and one that only adds is then run on them with a snapshot, as an edit's is
-// (op-apply.ts). One that may delete or change something is left to the app's next start, which says
-// what goes and waits for a yes. Without a development database (a fresh clone, as the hosted service
-// upgrades one) there is nothing to try, and the first start runs it.
+// The development database in an upgrade. Its migration is tried on a copy of the records before the
+// upgrade is committed, and one that only adds is run on them right after. One that may delete or
+// change something is left to the app's next start, which says what goes and waits for a yes. The
+// upgrade itself never puts the database back: what fails takes itself back (a migration is one
+// transaction) or never ran, and undo has the snapshot. Without a development database (a fresh
+// clone, as the hosted service upgrades one) there is nothing to try, and the first start runs it.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -12,121 +13,122 @@ import {
   keepForPerson,
   migratedSince,
   migrationsWait,
-  restoreDatabase,
   snapshotDatabase,
 } from "./database.js";
-import { applyPending, migrationHashes } from "./generate.js";
+import { applyPending, hashFile, migrationHashes, readRecord } from "./generate.js";
 import type { Io } from "./io.js";
-import { beginOp, endOp } from "./op-recovery.js";
 import { otherData, startApp } from "./pending-first.js";
 import { projectMigrations } from "./taken-back.js";
 
 export interface UpgradeRecords {
-  /** The snapshot's name, and the marker's. */
+  /** The snapshot's name. */
   id: string;
   /** A development database from before the upgrade, copied under `id`. */
   snapshot: boolean;
-  /** The marker is there, by which the next change puts a cut-off upgrade back. */
-  began: boolean;
   /** How many migrations the project had, and those of them the database had yet to run (undefined: not known). */
   from: number;
   waited: string[] | undefined;
-  /** The upgrade is in Git: nothing goes back from here. */
-  committed: boolean;
 }
 
-/** Before the upgrade's first write: the copy it goes back to, and the marker only a kill leaves. */
+/** Before the upgrade's first write: the snapshot its commit names, for undo. */
 export function beginRecords(dir: string): UpgradeRecords {
   const id = new Date().toISOString().replace(/[-:.]/g, "").replace("T", "-").slice(0, 17);
   // An app told of another data folder does not use this one: it is left alone.
   const snapshot =
     otherData(dir) === undefined && existsSync(databasePath(dir)) && snapshotDatabase(dir, id);
-  const from = projectMigrations(dir).length;
-  const waited = snapshot ? migrationsWait(dir) : [];
-  const began = beginOp(dir, { id, snapshot, importing: false });
-  return { id, snapshot, began, from, waited, committed: false };
+  return {
+    id,
+    snapshot,
+    from: projectMigrations(dir).length,
+    waited: snapshot ? migrationsWait(dir) : [],
+  };
+}
+
+/** What the app's start is, and where it finds its database: as Smithable wrote them. */
+const START = ["src/db/index.ts", "src/db/changed-values.ts", "src/kit/visitor.ts"];
+function startIsOurs(dir: string): boolean {
+  const { files } = readRecord(dir);
+  return START.every((path) => {
+    const file = join(dir, path);
+    return existsSync(file) && files[path] === hashFile(file);
+  });
 }
 
 /**
- * Tries the upgrade's migration on a copy of the records, and runs it on them when it only adds.
- * What to say of it; undefined when the upgrade cannot be kept, as said. The commit names the
- * snapshot either way, as an edit's does: the running app may take the migration in at any moment.
+ * Before the commit: tries the upgrade's migration on a copy of the records. Whether it ran there,
+ * and what the app's start asks a yes for, if anything; undefined when the upgrade cannot be kept,
+ * as said. A start that someone edited may open any database: it is not run here.
  */
-export async function migrateRecords(
+export function tryOnCopy(
   dir: string,
   io: Io,
-  { id, snapshot, began, from, waited }: UpgradeRecords,
-  additive: boolean,
-): Promise<string | undefined> {
-  if (!snapshot) return "";
+  { id, snapshot, waited }: UpgradeRecords,
+): { ran: boolean; asks?: string } | undefined {
+  if (!snapshot || !startIsOurs(dir)) return { ran: false };
   if (!waited) {
     io.err(
       "The development database's list of migrations could not be read, so the upgrade's database change could not be tried. Try again when the database is available.\n",
     );
     return undefined;
   }
-  let asks: string | undefined;
   try {
     const copy = copyForTrial(dir, id);
     const data = join(copy, "data");
-    let ran = startApp(copy, undefined, undefined, data);
+    const first = startApp(copy, undefined, undefined, data);
     // Its lock lies beside the database it opened: without one there it was not the copy, and no
     // yes meant for the copy may reach another.
-    if (!existsSync(join(data, "db", "migrating.lock")) && typeof ran !== "string") {
+    if (!existsSync(join(data, "db", "migrating.lock")) && typeof first !== "string") {
       io.err(
         "The app's start (src/db/index.ts) did not open the copy of your development database it was given, so the upgrade's database change could not be tried and the upgrade was not kept.\n",
       );
       return undefined;
     }
-    if (typeof ran === "object") {
-      asks = ran.says;
-      ran = startApp(copy, ran.word, undefined, data);
-    }
-    if (ran !== true) {
-      io.err(
-        `The upgrade's database change fails on the records in your development database. It was tried on a copy: they are as they were.\n${typeof ran === "string" ? `${ran}\n` : ""}`,
-      );
-      return undefined;
-    }
+    const asks = typeof first === "object" ? first : undefined;
+    const ran = asks ? startApp(copy, asks.word, undefined, data) : first;
+    if (ran === true) return { ran: true, ...(asks ? { asks: asks.says } : {}) };
+    io.err(
+      `The upgrade's database change fails on the records in your development database. It was tried on a copy, not on the records themselves.\n${typeof ran === "string" ? `${ran}\n` : ""}`,
+    );
+    return undefined;
   } finally {
     dropTrials(dir);
   }
-  // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to; and
-  // without the marker nothing would put a cut-off one back.
-  if (!additive || !began || asks || waited.length)
-    return migratedSince(dir, id)
-      ? "The running app has taken it into your development database.\n"
-      : `It ran on a copy of your records. Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
-  const listed = { from, hashes: migrationHashes(dir).slice(from) };
-  const plan = { name: "upgrade", renames: [], apply: true, listed };
-  if (!(await applyPending(dir, io, undefined, plan))) {
-    io.err("Migrating the development database failed.\n");
-    return undefined;
-  }
-  return "It ran on a copy of your records first, and your development database has it now.\n";
 }
 
-/** After an upgrade that was not kept: the database as it was, when a migration ran on it. */
-export function endRecords(dir: string, io: Io, records: UpgradeRecords): void {
-  const { id, snapshot, began, committed } = records;
+/** After the commit: runs a migration that only adds on the records. What to say of it. */
+export async function applyToRecords(
+  dir: string,
+  io: Io,
+  { id, snapshot, from, waited }: UpgradeRecords,
+  additive: boolean,
+  { ran, asks }: { ran: boolean; asks?: string },
+): Promise<string> {
+  if (!snapshot) return "";
+  const next = `Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
+  // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
+  if (!additive || !ran || asks || waited?.length)
+    return migratedSince(dir, id)
+      ? "The running app has taken it into your development database.\n"
+      : `${ran ? "It ran on a copy of your records. " : "It was not tried on your records, since the app's start was edited (src/db/index.ts). "}${next}`;
+  const listed = { from, hashes: migrationHashes(dir).slice(from) };
+  const plan = { name: "upgrade", renames: [], apply: true, listed };
   try {
-    if (!committed && snapshot && migratedSince(dir, id)) {
-      // An upgrade takes minutes: what was entered in the running app meanwhile stays in a copy.
-      const found = `failed-${id}`;
-      const kept = snapshotDatabase(dir, found);
-      const back = restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
-      io.err(
-        back
-          ? `The development database is as it was before the upgrade.${kept ? ` Its records as they were when the upgrade failed are kept in the copy ${found}.` : ""}\n`
-          : `The copy of the development database from before the upgrade (${id}) is gone, so the database was left as it is, ahead of the files.\n`,
-      );
-    }
+    if (await applyPending(dir, io, undefined, plan))
+      return "It ran on a copy of your records first, and your development database has it now.\n";
   } catch (error) {
-    // The marker stays, so that the next change puts the database back before anything else.
-    io.err(
-      `The development database could not be put back (${error instanceof Error ? error.message : String(error)}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the upgrade it is the snapshot ${keepForPerson(dir, id)}.`}\n`,
-    );
-    return;
+    io.err(`${error instanceof Error ? error.message : String(error)}\n`);
   }
-  endOp(dir);
+  return `It ran on a copy of your records, but could not be run on your development database now. ${next}`;
+}
+
+/**
+ * After an upgrade that was not kept: the running app may have started on its files and taken its
+ * migration in. The database then stays as it is, since what people enter meanwhile is in no copy,
+ * and the one from before the upgrade is named.
+ */
+export function sayAhead(dir: string, io: Io, { id, snapshot }: UpgradeRecords): void {
+  if (snapshot && migratedSince(dir, id))
+    io.err(
+      `The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files. Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
+    );
 }
