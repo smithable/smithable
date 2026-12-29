@@ -133,6 +133,19 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/**
+ * Whether the folder has no entry named `.git` at all, so no change has ever been recorded in it.
+ * One that is damaged, unreadable or a link to nowhere counts as there: nothing is said then.
+ */
+export function noHistory(dir: string): boolean {
+  try {
+    lstatSync(join(dir, ".git"));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 const unusable = (said: string) =>
   `Git cannot be used here, so nothing was changed. It said:\n${said}\n`;
 

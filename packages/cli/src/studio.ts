@@ -34,7 +34,7 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository, standing } from "./git.js";
+import { asMade, git, noHistory, ownRepository, standing } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
 import { devServer, type Io, lapFrom, listening, portFault } from "./io.js";
@@ -806,6 +806,8 @@ export async function studio(
       trace: trace(dir, history),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
       ...(asMade(dir, history.own) ? { asMade: true as const } : {}),
+      // Nothing has been recorded yet, which `asMade` alone does not tell from a changed app.
+      ...(noHistory(dir) ? { noHistory: true as const } : {}),
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
       revision: projectRevision(dir, true, history),
