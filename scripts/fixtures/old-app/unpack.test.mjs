@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,6 +13,10 @@ test("historical archive checks its hash and refuses paths outside the temporary
   try {
     const good = archive("app/file.txt");
     assert.throws(() => unpackOldApp(good, dir), /checksum/);
+    assert.deepEqual(readdirSync(dir), []);
+    const mixed = Buffer.from(JSON.stringify({ "app/before.txt": "fixture", "../escape": "bad" }));
+    assert.throws(() => unpackOldApp(mixed, dir, hash(mixed)), /unsafe historical app path/);
+    assert.deepEqual(readdirSync(dir), []);
     unpackOldApp(good, dir, hash(good));
     assert.equal(readFileSync(join(dir, "app/file.txt"), "utf8"), "fixture");
     for (const path of [
@@ -25,9 +29,6 @@ test("historical archive checks its hash and refuses paths outside the temporary
       const bad = archive(path);
       assert.throws(() => unpackOldApp(bad, dir, hash(bad)), /unsafe historical app path/);
     }
-    const mixed = Buffer.from(JSON.stringify({ "app/before.txt": "fixture", "../escape": "bad" }));
-    assert.throws(() => unpackOldApp(mixed, dir, hash(mixed)), /unsafe historical app path/);
-    assert.equal(existsSync(join(dir, "app/before.txt")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
