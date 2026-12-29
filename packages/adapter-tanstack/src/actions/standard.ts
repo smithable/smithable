@@ -16,6 +16,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import { checksLoaded, chosenPeople, hasLocks, isOrderLine, opening, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
+import { momentImports } from "../moments.js";
 import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
@@ -412,7 +413,7 @@ import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionC
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
-${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
+${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports([...values, ...adds.flatMap((x) => x.values)].join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
 import { ${granted && !closes ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${closes ? `import { ${[...(actionCloses(action, model) ? [closes.closed] : []), closes.granted].join(", ")} } from "${closes.module}";\n` : ""}${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
@@ -696,7 +697,7 @@ import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
-${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
+${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports(values.join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${checks} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
 ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l.ln.data === n.data ? "" : `import { ${l.ln.data} } from "${l.ln.module}.server";\n`}`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";

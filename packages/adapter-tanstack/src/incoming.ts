@@ -12,6 +12,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { emptyAsNone, formulaCompiler } from "./formulas.js";
+import { momentImports } from "./moments.js";
 import {
   dataKey,
   HEADER,
@@ -210,7 +211,7 @@ ${
 import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
-
+${momentImports([...lines, reply?.code ?? ""].join("\n"))}
 const NAME = ${JSON.stringify(incoming.name)};
 const DAY = 86_400_000;
 /** A first call still pending after this long was left by a process that stopped: its id may be taken again. */

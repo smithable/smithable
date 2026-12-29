@@ -97,11 +97,11 @@ export const occupiesDrizzle = (away: boolean) => [
   "ne",
 ];
 
-/** The data module's imports for the parts. */
-export const occupiesImports = () =>
+/** The data module's imports for the parts, and for its fields' default times (`moments`). */
+export const occupiesImports = (moments: boolean) =>
   `import { app } from "./app";
 import { addDays, around, fits as fitsTime, freeTimes, type Schedule, type Taken } from "#/kit/slots";
-import { wallTime } from "#/kit/zoned";
+import { ${moments ? "instantOf, " : ""}wallTime } from "#/kit/zoned";
 `;
 
 /** Whether a record `row` holds its time, as code: each field of `while` with one of its values. */

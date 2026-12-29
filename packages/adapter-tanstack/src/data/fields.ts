@@ -13,13 +13,19 @@ import {
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
-import { momentText } from "../moments.js";
+import { momentCode, momentText, readsMoment } from "../moments.js";
 import { occupying } from "../occupies.js";
 import { code, dataKey, literal, shownTitleKey, type Texts } from "../shared.js";
 import { timesName } from "./server-names.js";
 
 /** A field written as Markdown. */
 export const isMarkdown = (f: FieldIR) => f.type.kind === "scalar" && f.type.name === "markdown";
+
+/** A default time as its form reads it, a text: the app works out a wall time, any other stays. */
+function momentValue(value: string, timeZone?: string) {
+  const at = momentCode(value, timeZone);
+  return readsMoment(at) ? code(`${at}.toISOString()`) : momentText(value, timeZone);
+}
 
 export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux: UxIR) {
   const tones = ux.tones[`${model.name}.${field.name}`] ?? {};
@@ -57,7 +63,7 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
             kind === "money"
               ? Math.round(Number(field.default) * 100)
               : kind === "datetime"
-                ? momentText(String(field.default), ir.app.timezone)
+                ? momentValue(String(field.default), ir.app.timezone)
                 : field.default,
         }
       : {}),
