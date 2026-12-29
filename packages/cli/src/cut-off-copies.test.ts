@@ -252,34 +252,44 @@ test.each([
         stdio: ["ignore", "pipe", "ignore"],
         env: { ...process.env, ...user },
       });
-    // The app is writing, and commits only a while after the kill.
+    // The app is writing, and commits only once it is told to: after the kill, however slow all is.
+    const go = join(dir, "data", "go");
     const app = run(
-      `import { DatabaseSync } from "node:sqlite";
+      `import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
 db.exec("BEGIN IMMEDIATE; INSERT INTO customers (name) VALUES ('Written meanwhile')");
 console.log("has it");
-setTimeout(() => db.exec("COMMIT"), 2500);`,
+const wait = setInterval(() => {
+  if (!existsSync(process.argv[2])) return;
+  db.exec("COMMIT");
+  clearInterval(wait);
+}, 20);`,
       path,
+      go,
     );
     const ended = once(app, "exit");
     await once(app.stdout, "data");
     // An undo or a failed change: it goes back with no mark and no copy.
     const starter = run(
       `import { restoreDatabase } from ${JSON.stringify(new URL("../dist/database.js", import.meta.url).href)};
-console.log("begins");
 restoreDatabase(process.argv[1], "op");`,
       dir,
     );
     const killed = once(starter, "exit");
-    await once(starter.stdout, "data");
-    await new Promise((done) => setTimeout(done, 1200));
+    await vi.waitFor(() => expect(readdirSync(snapshots()).join()).toContain("incoming-"), {
+      timeout: 30_000,
+    });
+    // Long enough for its child to have begun; if it has not, nothing is written either.
+    await new Promise((done) => setTimeout(done, 1000));
     starter.kill("SIGKILL");
     expect(await killed).toEqual([null, "SIGKILL"]);
+    writeFileSync(go, "");
     expect(await ended).toEqual([0, null]);
     await new Promise((done) => setTimeout(done, 1500));
     expect(names()).toEqual(["Ada", "Written meanwhile"]);
   },
-  20_000,
+  90_000,
 );
 
 test("a restore that cannot tell whether its starter is there writes nothing", () => {
@@ -303,12 +313,13 @@ test("a starter killed between the last look and the commit: the next try sees i
   // The child itself, held up for a while where it has looked for the last time.
   const last = "    if (live) look();\n  };\n";
   expect(COPY_INTO.split(last)).toHaveLength(2);
-  const there = join(dir, "data", "looked");
+  const [there, go] = [join(dir, "data", "looked"), join(dir, "data", "go")];
   const child = COPY_INTO.replace(
     last,
     () => `    if (live) look();
     require("node:fs").writeFileSync(${JSON.stringify(there)}, "");
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    while (!require("node:fs").existsSync(${JSON.stringify(go)}))
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   };
 `,
   );
@@ -323,10 +334,11 @@ test("a starter killed between the last look and the commit: the next try sees i
     { stdio: "ignore" },
   );
   const killed = once(starter, "exit");
-  await vi.waitFor(() => expect(existsSync(there)).toBe(true), { timeout: 8000 });
+  await vi.waitFor(() => expect(existsSync(there)).toBe(true), { timeout: 30_000 });
   starter.kill("SIGKILL");
   expect(await killed).toEqual([null, "SIGKILL"]);
   // The app writes at that moment: it gets its turn once the commit is done.
+  writeFileSync(go, "");
   const app = new DatabaseSync(databasePath(dir), { timeout: 5000 });
   app.exec("INSERT INTO customers (name) VALUES ('Entered after')");
   app.close();
@@ -334,7 +346,7 @@ test("a starter killed between the last look and the commit: the next try sees i
   expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
   expect(names()).toEqual(["Ada", "Entered after"]);
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
-}, 20_000);
+}, 90_000);
 
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
@@ -494,6 +506,16 @@ test("a killed try that puts the database back while the next one does the same:
   expect(names()).toEqual(["Ada", "Entered after"]);
 });
 
+test("a snapshot that stays at one page is refused: it would go in past the last look", () => {
+  rmSync(copy("op"));
+  const db = new DatabaseSync(copy("op"));
+  db.exec("PRAGMA auto_vacuum = 1; CREATE TABLE t (x); DROP TABLE t");
+  expect(db.prepare("PRAGMA page_count").get()).toEqual({ page_count: 1 });
+  db.close();
+  expect(() => restoreDatabase(dir, "op")).toThrow("cannot be put back safely");
+  expect(names()).toEqual(["Ada"]);
+});
+
 test("a snapshot of an empty database goes back in more than one step, and is empty", () => {
   recoverCutOff(dir);
   const empty = tempDir("smithable-empty-");
@@ -558,7 +580,7 @@ const look = setInterval(() => {
     expect(recoverCutOff(dir)).toContain("cut-off-op-2");
     expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Written meanwhile"]);
   },
-  20_000,
+  90_000,
 );
 
 test("more than five tries: the cleaning leaves the first and the newest, whatever their age", () => {

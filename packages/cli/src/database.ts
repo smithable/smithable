@@ -814,8 +814,10 @@ function restoreDatabaseHere(
         if (over) db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
         // One page would go in with one step, past the look inside the lock: an empty database gets
         // a second one, unused.
-        if (Number(db.prepare("PRAGMA page_count").get()?.page_count) < 2)
-          db.exec("CREATE TABLE second_page (x); DROP TABLE second_page");
+        const pages = () => Number(db.prepare("PRAGMA page_count").get()?.page_count);
+        if (pages() < 2) db.exec("CREATE TABLE second_page (x); DROP TABLE second_page");
+        // One that gives free pages back at once (auto_vacuum) has lost it again.
+        if (pages() < 2) throw new Error("the snapshot is empty and cannot be put back safely");
       } finally {
         db.close();
       }
