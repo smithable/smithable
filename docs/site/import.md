@@ -33,7 +33,7 @@ Undo takes back records, not what was sent about them: a mail or a call the impo
 
 ## Which one to use
 
-| | The app's **Import** | The [API](api.md#many-at-once), with a list | The project: `smithable import`, or in Studio **Change**, **Records from a CSV file** |
+| | The app's **Import** | The [API](api.md#many-at-once), with a list | The project: `smithable import`, or in Studio **All settings**, **Behavior**, **Data**, the kind of record, **Import records from a file…** |
 | --- | --- | --- | --- |
 | Takes | A CSV file | A JSON list | A CSV file |
 | At most, at a time | 10,000 rows | 1,000 records | 10,000 rows |

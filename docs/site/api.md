@@ -12,6 +12,7 @@ Nothing is offered until the app says so. The status starter already has this in
 api:
   models: [Component, Incident]
   actions: [resolve]
+  assistants: true
 ```
 
 For your own app, the operation sets it:
@@ -42,12 +43,12 @@ curl -s https://status.example.com/api/v1/components?limit=2 -H "Authorization: 
 ```json
 {
   "items": [
-    { "id": 3, "name": "Mobile app", "status": "operational", "description": "The app for iOS and Android.", "createdAt": "2026-10-04T06:53:17.287Z", "updatedAt": "2026-10-04T06:53:17.287Z" },
-    { "id": 2, "name": "Payments", "status": "degraded", "description": "Card payments at checkout.", "createdAt": "2026-10-04T06:53:17.287Z", "updatedAt": "2026-10-04T06:53:17.287Z" }
+    { "id": 6, "name": "Delivery tracking", "status": "operational", "description": "Parcel tracking on the order page and the tracking links in our emails. The data comes from the carriers a few times an hour.", "createdAt": "2026-12-29T07:38:33.140+00:00", "updatedAt": "2026-12-29T07:38:33.140+00:00" },
+    { "id": 5, "name": "Order emails", "status": "operational", "description": "Order confirmations, receipts and shipping notices sent by email after each order.", "createdAt": "2026-12-29T07:38:33.140+00:00", "updatedAt": "2026-12-29T07:38:33.140+00:00" }
   ],
   "page": 1,
-  "pages": 2,
-  "total": 3
+  "pages": 3,
+  "total": 6
 }
 ```
 
@@ -62,19 +63,19 @@ curl -s -X POST https://status.example.com/api/v1/incidents \
 ```
 
 ```json
-{ "id": 3, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00.000Z", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
+{ "id": 6, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00+00:00", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
 ```
 
-It answers `201` with the new record, its computed fields included; where the key's role may not read it, with its id and the fields you gave. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
+It answers `201` with the new record, its computed fields included; where the key's role may not read it, with its id and the fields you gave. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/6` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
 
 **Run an action:** the same button a person presses, with the same checks.
 
 ```sh
-curl -s -X POST https://status.example.com/api/v1/incidents/3/actions/resolve -H "Authorization: Bearer $KEY"
+curl -s -X POST https://status.example.com/api/v1/incidents/6/actions/resolve -H "Authorization: Bearer $KEY"
 ```
 
 ```json
-{ "id": 3, "title": "Checkout is slow", "status": "resolved", "resolvedAt": "2026-10-04T06:54:25.856Z", "…": "…" }
+{ "id": 6, "title": "Checkout is slow", "status": "resolved", "resolvedAt": "2026-12-29T07:38:42.860+00:00", "…": "…" }
 ```
 
 **Run an action on several records:** a custom action on rows (its input names a list, like `customers: Customer[]`), offered in `actions`, runs on the ids given, with whatever else it asks for beside them. It answers with what the action returns, and Activity has one line for the run.
