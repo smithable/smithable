@@ -12,6 +12,7 @@ Nothing is offered until the app says so. The status starter already has this in
 api:
   models: [Component, Incident]
   actions: [resolve]
+  assistants: true
 ```
 
 For your own app, the operation sets it:

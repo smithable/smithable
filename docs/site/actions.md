@@ -9,21 +9,21 @@ $ smithable new books --starter invoicing
 $ cd books
 ```
 
-The starter already has three actions, **Mark sent**, **Mark paid** and **Mark overdue**; the last is run by a timer a week after the due date, so it is not a button on the page. You can see them in `smithable.yml`:
+The starter already has five actions: **Send invoice**, **Mark sent**, **Mark paid**, **Mark overdue** and **Duplicate**. **Mark overdue** is run by a timer a week after the due date, so it is not a button on the page. You can see them in `smithable.yml`:
 
 ```yaml
 actions:
   markSent:
     on: Invoice
     when: { status: draft }
-    set: { status: sent }
+    set: { status: sent, sentAt: NOW() }
 ```
 
 ## Set a field, under a condition
 
 ```console
 $ smithable op addAction reopen --on Invoice --when status=sent --set status=draft
-Generated 166 files (7 changed, 0 removed).
+Generated 245 files (8 changed, 0 removed).
 Add the standard action reopen. Undo with: smithable undo
 ```
 
@@ -39,7 +39,7 @@ A field given no value is asked for when someone presses the button:
 
 ```console
 $ smithable op addAction postpone --on Invoice --when "status=sent | overdue" --set dueOn= --set status=sent
-Generated 168 files (7 changed, 0 removed).
+Generated 247 files (8 changed, 0 removed).
 Add the standard action postpone. Undo with: smithable undo
 ```
 
@@ -53,7 +53,7 @@ Add the standard action postpone. Undo with: smithable undo
 
 ```console
 $ smithable op addAction lateFee --on Invoice --when status=overdue --add "InvoiceLine.description=Late payment fee" --add InvoiceLine.unitPrice=25
-Generated 170 files (7 changed, 0 removed).
+Generated 249 files (8 changed, 0 removed).
 Add the standard action lateFee. Undo with: smithable undo
 ```
 
@@ -64,12 +64,12 @@ Pressing **Late fee** on an overdue invoice adds a line of 25.00, and the invoic
 `--copy` makes a new record from this one instead of changing it, and `--with` copies its lists too:
 
 ```console
-$ smithable op addAction duplicate --on Invoice --copy status=draft --copy "issuedOn=TODAY()" --copy number= --with lines
-Generated 172 files (7 changed, 0 removed).
-Add the standard action duplicate. Undo with: smithable undo
+$ smithable op addAction copyInvoice --on Invoice --copy status=draft --copy "issuedOn=TODAY()" --copy number= --with lines
+Generated 251 files (8 changed, 0 removed).
+Add the standard action copyInvoice. Undo with: smithable undo
 ```
 
-**Duplicate** asks for the new number (an invoice's number is unique, so it cannot be copied), then opens the copy: a draft issued today, with the same client and every line. Computed fields, pictures and the owner are never copied; the copy belongs to whoever pressed the button.
+**Copy invoice** asks for the new number (an invoice's number is unique, so it cannot be copied), then opens the copy: a draft issued today, with the same client and every line. Computed fields, pictures and the owner are never copied; the copy belongs to whoever pressed the button.
 
 ## The person pressing the button
 
@@ -131,7 +131,7 @@ actions:
       InvoiceLine:
         description: Late payment fee
         unitPrice: 25
-  duplicate:
+  copyInvoice:
     on: Invoice
     copy:
       status: draft
@@ -140,7 +140,7 @@ actions:
     with: [lines]
 ```
 
-and the invoice page lists them: `actions: [markSent, markPaid, reopen, postpone, lateFee, duplicate]`.
+and the invoice page lists them: `actions: [sendInvoice, markSent, markPaid, duplicate, reopen, postpone, lateFee, copyInvoice]`.
 
 ## Change or remove one
 
