@@ -765,18 +765,19 @@ function LandingLayoutView({
           )}
         >
           {over && over !== "field" && (
-            // The hero's wash under the bar, faded out as the bar takes its own surface. The dark one
-            // is whole behind the bar's words at every width, since the hero's own is under the
-            // hero's words alone; the others clear above the hero's text below lg.
+            // The hero's wash under the bar, faded out as the bar takes its own surface: whole behind
+            // the bar's words at every width, since the hero's own is under the hero's words alone.
             <div
               aria-hidden
+              // The brand's color and strength, as the hero's own wash has them (styles.css).
+              data-wash={over === "brand" ? "brand" : undefined}
               className={cn(
                 "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
                 over === "dark"
                   ? "-bottom-8 from-black/65 via-black/65 via-[calc(100%_-_2rem)] to-transparent"
                   : over === "paper"
                     ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
-                    : "max-lg:-bottom-8 max-lg:via-[3.5rem] from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
+                    : "-bottom-8 from-(--strip) via-(--strip) via-[calc(100%_-_2rem)] to-transparent [--strip:color-mix(in_oklab,var(--wash-color)_calc(var(--wash-from)*100%),transparent)]",
                 clear ? "opacity-100" : "opacity-0",
               )}
             />
@@ -821,7 +822,7 @@ function LandingLayoutView({
                       over !== "paper" &&
                       (over === "dark"
                         ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
-                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
+                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!"),
                   )}
                 >
                   {link.label}
@@ -1578,7 +1579,7 @@ function HeroView({
           "border-white/70 bg-transparent text-white hover:bg-black/30 hover:text-white dark:hover:bg-black/30",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
-          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",
+          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!",
       )}
     >
       <span {...mark(texts, "secondButton")}>{secondLink.label}</span>
