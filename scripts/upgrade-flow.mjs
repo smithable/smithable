@@ -49,11 +49,7 @@ export function oldAppUpgrade({ run, smithable }) {
     const before = readFileSync(custom, "utf8");
     git("init", "-q");
     git("add", "-A");
-    git(
-      "commit",
-      "-qm",
-      "An app made by Smithable v0.1.1\n\nSigned-off-by: Johan Ekenlycka <johan@smithable.ai>\nCo-Authored-By: GPT-6 <noreply@openai.com>\nTask: T5555",
-    );
+    git("commit", "-qm", "An app made by Smithable v0.1.1");
     const upgrade = smithable(dir, "upgrade");
     if (upgrade.code !== 0) throw new Error(upgrade.out);
     if (readFileSync(custom, "utf8") !== before) throw new Error("custom code changed");
