@@ -50,6 +50,19 @@ describe("compare", () => {
     expect(holds(a, b)).toBe(expected);
   });
 
+  // An instant before 1970 is a negative number, so a blank one must not count as 0.
+  const early = "1969-07-20T20:17:00.000Z";
+  test.each([
+    ["blank, Date before 1970", null, new Date(early), LESS],
+    ["Date before 1970, blank", new Date(early), null, MORE],
+    ["empty text, ISO text before 1970", "", early, LESS],
+    ["ISO text before 1970, empty text", early, "", MORE],
+    ["blank, the start of 1970", null, new Date(0), LESS],
+    ["the start of 1970, blank", new Date(0), null, MORE],
+  ])("%s", (_, a, b, expected) => {
+    expect(holds(a, b)).toBe(expected);
+  });
+
   test("a date-time before NOW() is overdue", () => {
     expect(F.compare("<", new Date(Date.now() - 60_000), F.NOW())).toBe(true);
     expect(F.compare("<", new Date(Date.now() + 60_000), F.NOW())).toBe(false);
