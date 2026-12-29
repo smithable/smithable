@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
-import { asProject } from "./as-project.js";
+import { asChild, asProject } from "./as-project.js";
 import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
@@ -663,16 +663,28 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 /**
  * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
  * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child, which may
- * outlive a parent that was killed. With `kept`, the copy of `to` that was made before, nothing that
+ * outlive a parent that was killed. It then writes nothing: `starters` are its own ends of pipes that
+ * lead to whoever holds the project, and it writes to them before each attempt and once more when it
+ * has the lock that keeps others from writing. While that one lives no other try can begin, and what
+ * is committed after that look has nothing newer under it. With `kept`, the copy of `to` that was made before, nothing that
  * is not in that copy is written over. A `to` that has the `mark` got it from another run and is left
  * alone (0). One that is not as the copy has it (`check` is where it is copied to, to compare), or
  * that something wrote in since, is left alone too (3). The last look is after the backup's first
  * pages, when it holds the lock that keeps others from writing.
  */
 const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
-const { createReadStream, fstatSync, openSync, readSync, statSync } = require("node:fs");
+const { createReadStream, fstatSync, openSync, readSync, statSync, writeSync } = require("node:fs");
 const { createHash } = require("node:crypto");
-const [from, to, ms, mark, kept, check] = process.argv.slice(1);
+const [from, to, ms, starters, mark, kept, check] = process.argv.slice(1);
+// Whoever started this holds the project, and the other ends of these. Once it is gone the project is
+// someone else's, and nothing is written any more; the system closes them however it ended.
+const started = () => {
+  try {
+    for (const fd of starters.split(",")) writeSync(Number(fd), " ");
+  } catch {
+    process.exit(1);
+  }
+};
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
 // Never closed: closing it here would let the backup's lock go.
@@ -707,13 +719,17 @@ const look = () => {
   } catch {}
   process.exit(3);
 };
-const rate = live ? Math.min(100, Math.max(1, read(source, "page_count") - 1)) : 0x7fffffff;
+// In two steps or more: after the first the lock is held, and nothing is committed before the last.
+const rate = Math.min(100, Math.max(1, read(source, "page_count") - 1));
 const copy = () => {
+  started();
   if (live) look();
-  let locked = !live;
+  let locked = false;
   const progress = () => {
-    if (!locked) look();
+    if (locked) return;
     locked = true;
+    started();
+    if (live) look();
   };
   backup(source, to, { rate, progress }).then(
     () => process.exit(0),
@@ -773,16 +789,17 @@ function restoreDatabaseHere(
     // Where there is none, over an empty one: made only if there still is none, and the child then
     // looks that it is still empty. SQLite itself drops what an earlier one left beside it.
     const none = !existsSync(target);
-    if (over && none) {
+    if (none) {
       mkdirSync(dirname(target), { recursive: true });
       closeSync(openSync(target, "a"));
     }
-    if (over && !isDatabase(target)) throw new Error("it cannot be read");
+    const readable = isDatabase(target);
+    if (over && !readable) throw new Error("it cannot be read");
     if (today) dropEndedSessions(dir, incoming, today);
-    if (over) {
+    if (readable) {
       const db = new DatabaseSync(incoming);
       try {
-        db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
+        if (over) db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
         // One page would go in with one step, past the look inside the lock: an empty database gets
         // a second one, unused.
         if (Number(db.prepare("PRAGMA page_count").get()?.page_count) < 2)
@@ -790,24 +807,25 @@ function restoreDatabaseHere(
       } finally {
         db.close();
       }
-    }
-    if (over || (existsSync(target) && isDatabase(target))) {
       // Into the file that is there, in one transaction: an app that has it open reads the copy at
       // its next query, and what it writes from then on is in the file its next start opens.
       const run = spawnSync(
         process.execPath,
         [
-          ...["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
+          ...["-e", COPY_INTO, incoming, target, String(BUSY_MS), asChild() ? "1,2" : "1"],
           ...(over ? [String(over.mark), none ? "" : snapshotPath(dir, over.kept), check] : []),
         ],
-        { ...childOptions(), stdio: "ignore" },
+        // As the project's user this is a child itself: its own starter reads its standard error.
+        { ...childOptions(), stdio: ["ignore", "pipe", asChild() ? "inherit" : "ignore"] },
       );
       if (run.error) throw run.error;
       if (run.status === 3) throw new Error("something in it changed meanwhile");
       if (run.status !== 0) throw new Error("database is locked");
     } else {
+      // Beside it first: the snapshots may be on another file system.
+      copyFileSync(incoming, `${target}.incoming`);
       for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
-      renameSync(incoming, target);
+      renameSync(`${target}.incoming`, target);
     }
   } finally {
     rmSync(incoming, { force: true });

@@ -230,6 +230,40 @@ test("a record entered before the copy and taken back before the question: it as
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 });
 
+test("a restore whose starter is killed while it waits for the lock writes nothing", async () => {
+  const path = databasePath(dir);
+  const run = (source: string, ...args: string[]) =>
+    spawn(process.execPath, ["--input-type=module", "-e", source, ...args], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  // The app is writing, and commits only a while after the kill.
+  const app = run(
+    `import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
+db.exec("BEGIN IMMEDIATE; INSERT INTO customers (name) VALUES ('Written meanwhile')");
+console.log("has it");
+setTimeout(() => db.exec("COMMIT"), 2500);`,
+    path,
+  );
+  const ended = once(app, "exit");
+  await once(app.stdout, "data");
+  // An undo or a failed change: it goes back with no mark and no copy.
+  const starter = run(
+    `import { restoreDatabase } from ${JSON.stringify(new URL("../dist/database.js", import.meta.url).href)};
+console.log("begins");
+restoreDatabase(process.argv[1], "op");`,
+    dir,
+  );
+  const killed = once(starter, "exit");
+  await once(starter.stdout, "data");
+  await new Promise((done) => setTimeout(done, 1200));
+  starter.kill("SIGKILL");
+  expect(await killed).toEqual([null, "SIGKILL"]);
+  expect(await ended).toEqual([0, null]);
+  await new Promise((done) => setTimeout(done, 1500));
+  expect(names()).toEqual(["Ada", "Written meanwhile"]);
+}, 20_000);
+
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
   failedTry();

@@ -103,8 +103,13 @@ function inChild(name: string, args: unknown[]): unknown {
   return answer.value;
 }
 
+let child = false;
+/** Whether this process is such a child. */
+export const asChild = (): boolean => child;
+
 /** In the child: runs one registered function on the call read from standard input. */
 export function answerCall(text: string): { code: number; out: string } {
+  child = true;
   const { name, args } = decode(text) as { name: string; args: unknown[] };
   const fn = ops.get(name);
   if (!fn) return { code: 2, out: encode({ error: { name: "Error", message: `No ${name}.` } }) };
