@@ -9153,6 +9153,11 @@ async function linkedCardMotionFlow(base) {
     await card.hover();
     await grown("hover");
     await page.mouse.move(0, 0);
+    await page.waitForFunction(
+      (element) => (Number.parseFloat(getComputedStyle(element).scale) || 1) === 1,
+      await image.elementHandle(),
+      { timeout: 10000 * P },
+    );
     await card.focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
@@ -9164,6 +9169,18 @@ async function linkedCardMotionFlow(base) {
     await card.blur();
     await card.hover();
     if ((await scale()) !== 1) throw new Error("the hovered card grows with reduced motion");
+    if (
+      await image.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const properties = style.transitionProperty.split(", ");
+        const durations = style.transitionDuration.split(", ").map(Number.parseFloat);
+        return properties.some(
+          (property, i) =>
+            ["scale", "all"].includes(property) && durations[i % durations.length] > 0,
+        );
+      })
+    )
+      throw new Error("the hovered card transitions scale with reduced motion");
     console.log(
       "  ✓ linked card: hover and keyboard focus enlarge the clipped picture; reduced motion keeps it still",
     );
