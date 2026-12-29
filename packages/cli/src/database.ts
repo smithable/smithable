@@ -663,24 +663,27 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 /**
  * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
  * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child, which may
- * outlive a parent that was killed. It then writes nothing: `starters` are its own ends of pipes that
- * lead to whoever holds the project, and it writes to them before each attempt and once more when it
- * has the lock that keeps others from writing. While that one lives no other try can begin, and what
- * is committed after that look has nothing newer under it. With `kept`, the copy of `to` that was made before, nothing that
- * is not in that copy is written over. A `to` that has the `mark` got it from another run and is left
- * alone (0). One that is not as the copy has it (`check` is where it is copied to, to compare), or
- * that something wrote in since, is left alone too (3). The last look is after the backup's first
- * pages, when it holds the lock that keeps others from writing.
+ * outlive a parent that was killed. It then writes nothing: `starters` are its ends of pipes to
+ * whoever holds the project, looked at before each attempt and after the backup's first pages, when
+ * it has the lock that keeps others from writing. While that one lives no other change can begin.
+ * With `guarded`, nothing goes over what is not in `kept`, the copy of `to` that was made before (or
+ * over anything at all, with none): it is compared (`check` is where `to` is copied to for that), and
+ * looked at with each look above. If it is not as that copy has it, it is left alone (3).
  */
-const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
+export const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
 const { createReadStream, fstatSync, openSync, readSync, statSync, writeSync } = require("node:fs");
 const { createHash } = require("node:crypto");
-const [from, to, ms, starters, mark, kept, check] = process.argv.slice(1);
-// Whoever started this holds the project, and the other ends of these. Once it is gone the project is
-// someone else's, and nothing is written any more; the system closes them however it ended.
+const [from, to, ms, starters, guarded, kept, check] = process.argv.slice(1);
+// Whoever started this holds the project, and the other ends of these pipes, which the system closes
+// however it ends. Once it is gone the project is someone else's: nothing is written any more. What
+// cannot be told counts as gone.
 const started = () => {
   try {
-    for (const fd of starters.split(",")) writeSync(Number(fd), " ");
+    for (const fd of starters.split(",").map(Number)) {
+      const pipe = fstatSync(fd);
+      if (!pipe.isFIFO() && !pipe.isSocket()) process.exit(1);
+      writeSync(fd, " ");
+    }
   } catch {
     process.exit(1);
   }
@@ -688,8 +691,8 @@ const started = () => {
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
 // Never closed: closing it here would let the backup's lock go.
-const file = mark ? openSync(to, "r") : undefined;
-const live = mark ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
+const file = guarded ? openSync(to, "r") : undefined;
+const live = guarded ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
 const read = (db, name) => db.prepare("PRAGMA " + name).get()[name];
 const hash = async (path) => {
   const sum = createHash("sha256");
@@ -728,6 +731,7 @@ const copy = () => {
   const progress = () => {
     if (locked) return;
     locked = true;
+    // From here to the commit nobody else can write, so one that ends in between changes nothing.
     started();
     if (live) look();
   };
@@ -739,7 +743,6 @@ const copy = () => {
 (async () => {
   if (live) {
     first = changes();
-    if (read(live, "application_id") === Number(mark)) process.exit(0);
     if (kept) {
       live.exec("VACUUM INTO '" + check.replaceAll("'", "''") + "'");
       if ((await hash(check)) !== (await hash(kept))) process.exit(3);
@@ -794,7 +797,9 @@ function restoreDatabaseHere(
       closeSync(openSync(target, "a"));
     }
     const readable = isDatabase(target);
-    if (over && !readable) throw new Error("it cannot be read");
+    // Replaced only by the process that holds the project itself: a child could outlive it, and then
+    // take away one that was mended since.
+    if ((over || asChild()) && !readable) throw new Error("it cannot be read");
     if (today) dropEndedSessions(dir, incoming, today);
     if (readable) {
       const db = new DatabaseSync(incoming);
@@ -813,7 +818,7 @@ function restoreDatabaseHere(
         process.execPath,
         [
           ...["-e", COPY_INTO, incoming, target, String(BUSY_MS), asChild() ? "1,2" : "1"],
-          ...(over ? [String(over.mark), none ? "" : snapshotPath(dir, over.kept), check] : []),
+          ...(over ? ["guarded", none ? "" : snapshotPath(dir, over.kept), check] : []),
         ],
         // As the project's user this is a child itself: its own starter reads its standard error.
         { ...childOptions(), stdio: ["ignore", "pipe", asChild() ? "inherit" : "ignore"] },

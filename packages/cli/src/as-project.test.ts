@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync, utimesSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test } from "vitest";
@@ -151,4 +151,42 @@ test("the child knows where every function run as the project's user lives", asy
       expect(main, `${name} in ${file}`).toContain(
         `  ${name}: () => import("./${file.replace(/\.ts$/, ".js")}"),`,
       );
+});
+
+test("a child restores a database, and never replaces one that cannot be read: it could outlive its starter", () => {
+  if (!asOwnUser()) return;
+  const dir = tempDir("smithable-as-project-restore-");
+  const path = databasePath(dir);
+  mkdirSync(join(path, ".."), { recursive: true });
+  const names = () => {
+    const db = new DatabaseSync(path);
+    try {
+      return db
+        .prepare("SELECT name FROM customers")
+        .all()
+        .map((row) => row.name);
+    } finally {
+      db.close();
+    }
+  };
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE customers (name TEXT); INSERT INTO customers VALUES ('Ada')");
+  snapshotDatabase(dir, "op");
+  db.exec("INSERT INTO customers VALUES ('Bo')");
+  db.close();
+  const calls = childCallsForTests();
+  expect(restoreDatabase(dir, "op")).toBe(true);
+  expect(childCallsForTests()).toBeGreaterThan(calls);
+  expect(names()).toEqual(["Ada"]);
+
+  const broken = Buffer.alloc(8192, 7);
+  writeFileSync(path, broken);
+  expect(() => restoreDatabase(dir, "op")).toThrow("it cannot be read");
+  expect(readFileSync(path).equals(broken)).toBe(true);
+  // The process that holds the project itself replaces it.
+  delete process.env.SMITHABLE_PROJECT_UID;
+  delete process.env.SMITHABLE_PROJECT_GID;
+  forgetProjectUserForTests();
+  expect(restoreDatabase(dir, "op")).toBe(true);
+  expect(names()).toEqual(["Ada"]);
 });

@@ -105,16 +105,14 @@ export function stillCutOff(dir: string): boolean {
 
 /**
  * The copies of the database that the cleaning leaves while a cut-off change is not put back: the
- * first, as it was found, the newest, and that of the latest try, whatever their number and age.
+ * first, as it was found, and the newest, whatever their number and age.
  */
 export function keptForCutOff(dir: string): string[] {
   const path = markerPath(dir);
   const marker = path && existsSync(path) ? readMarker(path) : undefined;
   const newest = marker?.snapshot ? newestCutOff(dir, marker.id) : 0;
   return marker && newest
-    ? [...new Set([1, marker.tries?.at(-1)?.kept || newest, newest])].map((copy) =>
-        cutOffName(marker.id, copy),
-      )
+    ? [...new Set([1, newest])].map((copy) => cutOffName(marker.id, copy))
     : [];
 }
 
