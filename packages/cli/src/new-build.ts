@@ -70,7 +70,8 @@ export async function build(
   // History from the moment the project is made (B 79, cloud #348): a project published before
   // any change has a commit to check out and to name its engine by. Changes, undo and the change
   // numbers read this commit as the start, not a change.
-  ensureRepository(dir);
+  // The folder is new and the app's own, so a history that cannot start takes nothing else's.
+  if (ensureRepository(dir)) io.err("The app is made, but Git could not start its history.\n");
   io.out(
     `\nCreated ${options.shown}. Open it in Studio, to see it and change it:\n\n  cd ${options.shown}\n  smithable studio\n\nor only run the app with smithable run.\n`,
   );
