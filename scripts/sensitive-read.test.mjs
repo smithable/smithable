@@ -119,6 +119,42 @@ test("a second approver counts alone, never on its own work, and none does when 
     check({ globs, paths: ["LICENSE"], reads, messages: [rx, "no trailer"], families: two });
   assert.match(both([r("sonnet"), r("r3")]), /needs approving reads from two/);
 });
+test("an approver never counts alone for work signed with a name that may be its own", () => {
+  const named = { ...families, maker: "s", rz: "s", other: "s", "@approver": ["fable", "rz"] };
+  const go = (author, families, branch, ...reads) =>
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: reads.length ? reads : [r("rz")],
+      messages: [`x\n\nCo-Authored-By: ${author} <noreply@example.com>`],
+      families,
+      branch,
+    });
+  const same = { ...named, "@same:rz": ["maker", "other"] };
+  for (const author of ["Maker 4 Rz", "MAKER", "Other 4", "Rz 4"])
+    assert.match(go(author, same), /needs an approve by fable, or/, author);
+  assert.match(go("Claude Sonnet 5.5", same, "maker-1/x"), /needs an approve by fable, or/);
+  // Another approver still does, and that one still for others' work; its family's reads never count beside it.
+  assert.equal(go("Maker 4 Rz", same, "", r("fable")), "");
+  assert.equal(go("Claude Sonnet 5.5", same), "");
+  assert.match(go("Maker 4 Rz", same, "", r("rz"), r("r1")), /LICENSE/);
+  // One name, as the file's other settings have it, and no line at all.
+  assert.match(go("Maker 4", { ...named, "@same:rz": "maker" }), /needs an approve by fable, or/);
+  assert.equal(go("Maker 4", named), "");
+  assert.equal(familyOf("@same:rz", same), undefined);
+});
+test("a line that says no fix file is needed may stand among the trailers", () => {
+  const trailer = "Co-Authored-By: Claude Sonnet 5.5 <a@b>";
+  for (const line of ["Fix file: none", "Fix file: none, because nothing an app gets changes"]) {
+    assert.deepEqual(authorsOf(`x\n\n${line}\n${trailer}\nTask: T1`), ["sonnet"]);
+    assert.deepEqual(authorsOf(`x\n\n${trailer}\n\n${line}`), ["sonnet"]);
+    assert.equal(run(["LICENSE"], [r("fable")], `x\n\n${line}\n${trailer}`), "");
+    assert.match(run(["LICENSE"], [r("fable")], `x\n\n${line}`), /known model/);
+  }
+  // Any other line of words before a colon is still text.
+  for (const line of ["Some words: none", "Fix files: none", "The Fix file: none"])
+    assert.deepEqual(authorsOf(`x\n\n${line}\n${trailer}`), [], line);
+});
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
   const known = { ...families, rx: "q" };
   assert.equal(branchAuthor("sonnet-opus-1/T1", known), "sonnet");
@@ -190,6 +226,13 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   assert.match(left.stdout, /A read by r1 does not count for a sensitive path/);
   writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   writeFileSync(join(dir, "reads"), "o/r #1 h rx 2026-12-07T00:00:00Z verdict=approve\n");
+  writeFileSync(
+    join(dir, "fam"),
+    "r1 q\nsonnet p\n@approver fable rx\nrx q\n@same:rx r1 Sonnet\n@default p\n",
+  );
+  const alike = go(join(odd, "sensitive-read.mjs"), "LICENSE\n");
+  assert.deepEqual([alike.status, /by fable, or/.test(alike.stdout)], [1, true]);
+  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
   assert.equal(own.status, 1);
   assert.match(own.stdout, /an approve by fable, or/);
