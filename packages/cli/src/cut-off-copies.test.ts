@@ -348,6 +348,40 @@ test("a starter killed between the last look and the commit: the next try sees i
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 }, 90_000);
 
+test("a restore killed half way: the next try takes the half back first, and goes on", () => {
+  // Large enough that SQLite writes pages into the database before the last step.
+  const big = new DatabaseSync(copy("op"));
+  big.exec(`CREATE TABLE big (x); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+INSERT INTO big SELECT randomblob(4000) FROM n`);
+  big.close();
+  enter("Bo");
+  failedTry();
+  const incoming = join(dir, "data", "incoming.db");
+  copyFileSync(copy("op"), incoming);
+  sql(incoming, `PRAGMA application_id = ${markNow()}`);
+  const step = "  const progress = () => {\n";
+  expect(COPY_INTO.split(step)).toHaveLength(2);
+  const child = COPY_INTO.replace(
+    step,
+    () => `let steps = 0;\n${step}    if (++steps === 25) process.kill(process.pid, "SIGKILL");\n`,
+  );
+  const given = [incoming, databasePath(dir), "3000", "1", "guarded", copy("cut-off-op")];
+  const run = spawnSync(process.execPath, ["-e", child, ...given, join(dir, "data", "check.db")], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  expect(run.signal).toBe("SIGKILL");
+  // As it was left, one that may only read cannot open it.
+  expect(existsSync(`${databasePath(dir)}-journal`)).toBe(true);
+  const reader = new DatabaseSync(databasePath(dir), { readOnly: true });
+  expect(() => reader.prepare("SELECT * FROM customers").all()).toThrow("readonly");
+  reader.close();
+
+  // With no question first, whose copy is made by one that may write.
+  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
+  expect(names()).toEqual(["Ada"]);
+  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
+});
+
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
   failedTry();

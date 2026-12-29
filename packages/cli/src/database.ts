@@ -173,13 +173,17 @@ function keepCutOffHere(
   }
 }
 
-/** The mark the dev database got with the snapshot last put back with one; 0 for none. */
+/**
+ * The mark the dev database got with the snapshot last put back with one; 0 for none. Opened as one
+ * that may write: a restore killed half way leaves a journal, which SQLite then takes back first.
+ * Whoever may only read is refused until that is done.
+ */
 function databaseMarkHere(dir: string): number {
   return existsSync(databasePath(dir)) ? markOf(databasePath(dir)) : 0;
 }
 
 function markOf(path: string): number {
-  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  const db = openThere(path);
   try {
     return Number(db.prepare("PRAGMA application_id").get()?.application_id ?? 0);
   } finally {
@@ -756,7 +760,7 @@ const copy = () => {
 function openThere(path: string): DatabaseSync {
   const url = pathToFileURL(path);
   url.searchParams.set("mode", "rw");
-  return new DatabaseSync(url);
+  return new DatabaseSync(url, { timeout: BUSY_MS });
 }
 
 /** Whether a file can be read as a database: one that cannot is of no use to who has it open. */

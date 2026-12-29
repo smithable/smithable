@@ -90,9 +90,13 @@ export function markWrite(dir: string): void {
   if (path && marker && !marker.wrote) writeMarker(path, { ...marker, wrote: true });
 }
 
-/** The try that put the database back already, and was killed after it: the one whose mark it has. */
+/**
+ * The try that put the database back already, and was killed after it: the one whose mark it has.
+ * Asked before anything reads the database, also with no try yet: one killed half way through a
+ * restore is whole again after it.
+ */
 function wentBack(dir: string, marker: OpMarker) {
-  const mark = marker.tries?.length ? databaseMark(dir) : 0;
+  const mark = marker.tries?.length || marker.wrote !== false ? databaseMark(dir) : 0;
   return marker.tries?.find((t) => t.mark === mark);
 }
 const marksOf = (marker: OpMarker) => marker.tries?.map((t) => t.mark);
