@@ -1031,6 +1031,7 @@ export const w = {
     "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
   rowNotSaved:
     "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
+  paidKept: "Det här är betalt. Be oss ändra det.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notYoursToFill: (label: string) =>
     `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,

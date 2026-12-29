@@ -63,6 +63,7 @@ import {
   discardChanges,
   ensureRepository,
   git,
+  gitUnusable,
   ownRepository,
   ROUTE_TREE,
   trailer,
@@ -253,6 +254,15 @@ export async function applyAndCheckpoint(
     io.err("The Apply request's id or source revision is malformed; reopen the look editor.\n");
     return 2;
   }
+  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
+  // started for it and no runtime update made (docs/design/import-file-in-project.md).
+  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
+  // Before anything reads the history or writes: a Git that cannot answer is not a new folder.
+  const unusable = onlyShows ? undefined : gitUnusable(dir);
+  if (unusable) {
+    io.err(unusable);
+    return 1;
+  }
   if (name === "applyTheme" && flags.requestId) {
     // The same request again (its first answer was lost): done already, when the last commit is
     // its Apply of the same draft. Before the revision check, since that Apply moved the revision.
@@ -323,9 +333,6 @@ export async function applyAndCheckpoint(
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
-  // started for it and no runtime update made (docs/design/import-file-in-project.md).
-  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
   const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
     ? { ok: true }
     : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
@@ -386,7 +393,11 @@ export async function applyAndCheckpoint(
       io.err(inTheWay);
       return 1;
     }
-    ensureRepository(dir);
+    const why = ensureRepository(dir);
+    if (why) {
+      io.err(why);
+      return 1;
+    }
   }
   lap("repository");
   const own = ownRepository(dir);
@@ -844,7 +855,11 @@ export async function applyAndCheckpoint(
     // Establish existing history only for a real change. Its initial checkpoint changes HEAD,
     // which is our own change; verify all working source bytes independently across it.
     const workingRevision = projectRevision(dir, false);
-    ensureRepository(dir);
+    const why = ensureRepository(dir);
+    if (why) {
+      io.err(why);
+      return 1;
+    }
     if (projectRevision(dir, false) !== workingRevision) {
       io.err(
         "The project source changed while history was initialized. The draft was not written.\n",

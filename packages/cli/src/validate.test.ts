@@ -60,6 +60,9 @@ test("validate explains order choices, closed sign-up and both scopes of theme s
     "supplies order: price price (order), quantity quantity (order), available available (order), wanted none (by rule), group none (by rule)",
   );
   expect(io.stdout).toContain(
+    "  once paid (repairCollection), estimate is changed and the record deleted only by admin, staff, the app (the roles that change everyone's)",
+  );
+  expect(io.stdout).toContain(
     "supplies order cards of RepairKit: text description, picture photo (by rule)",
   );
   expect(io.stdout).toContain(

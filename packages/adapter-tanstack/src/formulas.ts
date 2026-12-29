@@ -149,6 +149,31 @@ function aggregatesOf(model: ModelIR, fields: FieldIR[]): Aggregate[] {
   return found;
 }
 
+/** Names of the record's own fields that these fields are worked out from, themselves among them. */
+export function fieldsRead(model: ModelIR, fields: FieldIR[]): Set<string> {
+  const names = new Set<string>();
+  const visit = (e: unknown): void => {
+    if (!e || typeof e !== "object") return;
+    const node = e as Expr;
+    if (node.kind === "field") add(node.name.split(".")[0] ?? node.name);
+    for (const value of Object.values(e)) visit(value);
+  };
+  const add = (name: string): void => {
+    if (names.has(name)) return;
+    names.add(name);
+    visit(model.fields.find((f) => f.name === name)?.formula);
+  };
+  for (const field of fields) add(field.name);
+  return names;
+}
+
+/** What the fields read of each list they add up: a field of its records, or none for a count. */
+export const listsRead = (model: ModelIR, fields: FieldIR[]): { list: string; field?: string }[] =>
+  aggregatesOf(model, fields).map(({ name, list, field }) => ({
+    list,
+    ...(name === "COUNT" || !field ? {} : { field }),
+  }));
+
 /** Lists that aggregates in the model's formulas read, e.g. "lines" for SUM(lines.amount). */
 export const aggregatedLists = (model: ModelIR): string[] => [
   ...new Set(aggregatesOf(model, model.fields).map((a) => a.list)),
