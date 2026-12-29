@@ -20,7 +20,7 @@ import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
-import { databasePath } from "./database.js";
+import { databasePath, pruneSnapshots } from "./database.js";
 import { hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
@@ -243,27 +243,10 @@ test("the snapshot stays while anything may lead to it", async () => {
   // A commit that names it was tried.
   dropUnused(dir, { ...records, named: true });
   expect(snapshots(dir)).toEqual(kept);
-  // An app's start is migrating at this moment, and changes the database before it is done.
-  const start = spawn(process.execPath, [
-    "-e",
-    `const { DatabaseSync } = require("node:sqlite");
-    const turn = new DatabaseSync(process.argv[1] + "/migrating.lock");
-    turn.exec("BEGIN EXCLUSIVE");
-    console.log("migrating");
-    setTimeout(() => {
-      new DatabaseSync(process.argv[1] + "/app.db").exec(process.argv[2]);
-      turn.close();
-    }, 500);`,
-    dirname(databasePath(dir)),
-    ADDS,
-  ]);
-  const ended = once(start, "exit");
-  await once(start.stdout, "data");
-  expect(dishes(dir)).toEqual(BEFORE);
+  // A migration ran.
+  sql(dir, ADDS);
   dropUnused(dir, records);
   expect(snapshots(dir)).toEqual(kept);
-  expect(await ended).toEqual([0, null]);
-  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
   // As it was once more: nothing leads to it.
   sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
   dropUnused(dir, records);
@@ -345,6 +328,50 @@ test("an upgrade that fails after the running app took the migration in leaves e
   // The one from before the upgrade is there under the name that is said.
   const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
   expect(snapshots(dir)).toContain(`${name}.db`);
+  const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
+  expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
+  before.close();
+  tidy(dir);
+});
+
+test("a start still migrating when the upgrade fails is waited for, and the copy from before it is told of and kept", async () => {
+  const dir = app();
+  writes = ADDS;
+  let ended: Promise<unknown[]> | undefined;
+  written = () => {
+    // Another process has the lock of the app's start by now, and changes the database later.
+    const ready = join(dir, "../migrating");
+    const start = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+      const [, folder, change, ready] = process.argv;
+      const turn = new DatabaseSync(folder + "/migrating.lock");
+      turn.exec("BEGIN EXCLUSIVE");
+      require("node:fs").writeFileSync(ready, "");
+      setTimeout(() => {
+        new DatabaseSync(folder + "/app.db").exec(change);
+        turn.close();
+      }, 2000);`,
+      dirname(databasePath(dir)),
+      ADDS,
+      ready,
+    ]);
+    ended = once(start, "exit");
+    while (!existsSync(ready)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    // What the type check finds: the database as it was. Then it fails.
+    writeFileSync(
+      join(dir, "../bin/pnpm"),
+      `#!/bin/sh\n"${process.execPath}" -e 'const { DatabaseSync } = require("node:sqlite"); console.log(Object.keys(new DatabaseSync(process.argv[1]).prepare("SELECT * FROM dishes").get()).join())' "${databasePath(dir)}"\nexit 1\n`,
+    );
+  };
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("\nid,name,allergens\n");
+  expect(await ended).toEqual([0, null]);
+  const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  // The next edit takes away what nobody was told of.
+  pruneSnapshots(dir, new Set());
+  expect(snapshots(dir)).toEqual([`${name}.db`]);
   const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
   expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
   before.close();

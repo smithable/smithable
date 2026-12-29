@@ -47,7 +47,9 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
   }
   const records = beginRecords(dir);
   const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  if (code === 0 || !sayAhead(dir, io, records)) dropUnused(dir, records);
+  // In this order: a start that was still migrating is waited for, and then told of.
+  const gone = dropUnused(dir, records);
+  if (code !== 0 && !gone) sayAhead(dir, io, records);
   return code;
 }
 

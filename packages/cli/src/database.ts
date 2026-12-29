@@ -736,16 +736,19 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
 /**
  * Deletes the snapshot of a change that was not made, unless a migration ran on the dev database
  * since. Under the lock an app's start migrates with (src/db/index.ts), so none runs between the look
- * and the deletion. One that stays, as when a start holds the lock for long, is left to pruneSnapshots.
+ * and the deletion; one at work is waited for, as long as another start waits. Whether it is gone.
  */
-function dropSnapshotHere(dir: string, id: string): void {
+function dropSnapshotHere(dir: string, id: string): boolean {
   let turn: DatabaseSync | undefined;
   try {
     const beside = dirname(realpathSync(databasePath(dir)));
-    turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: BUSY_MS });
+    turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: 60_000 });
     turn.exec("BEGIN EXCLUSIVE");
-    if (!migratedSinceHere(dir, id)) rmSync(snapshotPath(dir, id), { force: true });
+    if (migratedSinceHere(dir, id)) return false;
+    rmSync(snapshotPath(dir, id), { force: true });
+    return true;
   } catch {
+    return false;
   } finally {
     turn?.close();
   }
