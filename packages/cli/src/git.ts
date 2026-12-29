@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -142,15 +142,17 @@ const unusable = (said: string) =>
  * neither, and `ownRepository`'s no would be taken for "none".
  */
 export function gitUnusable(dir: string): string | undefined {
-  // Untranslated, so that "no repository" can be told from the rest.
-  const { ok, out } = git(dir, ["rev-parse", "--show-prefix"], { LC_ALL: "C" });
-  // A folder with a .git of its own has to be that repository, or it would be set up over. One
-  // without gets its own, whatever stands above it.
+  const { ok, out } = git(dir, ["rev-parse", "--show-prefix"], {
+    // Untranslated, so that "no repository" can be told from the rest.
+    LC_ALL: "C",
+    // Nothing above the folder is looked at: one without a repository gets its own, whatever is there.
+    ...(existsSync(dir) ? { GIT_CEILING_DIRECTORIES: dirname(realpathSync(dir)) } : {}),
+  });
+  // A folder with a .git of its own has to be that repository, or it would be set up over.
   const usable = lstatSync(join(dir, ".git"), { throwIfNoEntry: false })
     ? ok && out === ""
-    : ok || /not a git repository|dubious ownership/.test(out);
-  if (usable) return undefined;
-  return unusable(ok ? "the folder's .git is not a repository it can open" : out);
+    : ok || out.includes("not a git repository");
+  return usable ? undefined : unusable(out);
 }
 
 /** Where a project's own history stands: whether it has one, and its newest commit. */

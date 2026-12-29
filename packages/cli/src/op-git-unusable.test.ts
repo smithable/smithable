@@ -195,6 +195,16 @@ test("a history whose first files cannot be taken in stops the change", async ()
   expect(io.stderr).toContain("locked.txt");
 });
 
+test("a folder without a history gets one, whatever stands above it", () => {
+  project(false);
+  write(".git", "junk\n");
+  const below = join(dir, "data/below");
+  mkdirSync(below);
+  writeFileSync(join(below, "file.txt"), "below\n");
+  expect(ensureRepository(below)).toBeUndefined();
+  expect(git(below, ["rev-list", "--count", "HEAD"]).out).toBe("1");
+});
+
 test("untracked files hidden in Git's settings: a new file still refuses the change", async () => {
   project();
   git(dir, ["config", "status.showUntrackedFiles", "no"]);
