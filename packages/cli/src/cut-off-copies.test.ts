@@ -24,10 +24,11 @@ import {
   restoreDatabase,
   snapshotDatabase,
 } from "./database.js";
-import { ensureRepository } from "./git.js";
+import { ensureRepository, git } from "./git.js";
 import type { Outcome } from "./op-flags.js";
 import {
   beginOp,
+  cutOffFollows,
   cutOffQuestion,
   goBack,
   keptForCutOff,
@@ -382,6 +383,44 @@ INSERT INTO big SELECT randomblob(4000) FROM n`);
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 });
 
+/** A commit as a theme Apply makes it while the change waits: staged, then made. */
+function themed(name: string, told = true) {
+  writeFileSync(join(dir, "smithable.ux.yml"), `theme: { preset: ${name} }\n`);
+  expect(git(dir, ["add", "smithable.ux.yml"]).ok).toBe(true);
+  if (told) expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", name]).ok).toBe(true);
+}
+
+test("themes applied while a change waits to go back: it goes back all the same, and they stay", () => {
+  enter("Bo");
+  failedTry();
+  themed("paper");
+  themed("ink");
+  const last = git(dir, ["rev-parse", "HEAD"]).out;
+  expect(cutOffQuestion(dir)?.question).toContain("A copy is kept: cut-off-op.");
+  expect(keptForCutOff(dir)).toEqual(["op", "cut-off-op"]);
+  // One more try that fails, on top of them.
+  failedTry();
+  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(names()).toEqual(["Ada"]);
+  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(last);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("ink");
+});
+
+test("only the theme's own commit is followed: another one leaves nothing to put back", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  // The Apply was killed here, and someone commits something else.
+  themed("mine", false);
+  expect(cutOffQuestion(dir)).toBeUndefined();
+  expect(recoverCutOff(dir)).toBeUndefined();
+  expect(stillCutOff(dir)).toBe(false);
+});
+
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
   failedTry();
@@ -624,8 +663,8 @@ test("more than five tries: the cleaning leaves the first and the newest, whatev
   }
   expect(copies()).toHaveLength(7);
   for (const file of copies()) utimesSync(join(snapshots(), file), 1000, 1000);
-  expect(keptForCutOff(dir)).toEqual(["cut-off-op", "cut-off-op-7"]);
-  pruneSnapshots(dir, new Set(["op", ...keptForCutOff(dir)]));
+  expect(keptForCutOff(dir)).toEqual(["op", "cut-off-op", "cut-off-op-7"]);
+  pruneSnapshots(dir, new Set(keptForCutOff(dir)));
   expect(copies()).toEqual(["cut-off-op-7.db", "cut-off-op.db"]);
 
   // The next goes on from the newest number, and what is then named outlives the next cleaning.
