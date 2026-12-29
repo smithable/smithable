@@ -452,9 +452,10 @@ test("a theme is not let through while Git cannot tell where the project is", ()
 test("a marker that cannot be read is kept, and nothing is let through or cleaned beside it", () => {
   failedTry();
   const text = readFileSync(marker(), "utf8");
-  // In its place what no user can read as a file: a folder, and a link to itself, for which even
-  // existsSync says there is nothing.
-  for (const put of [() => mkdirSync(marker()), () => symlinkSync(marker(), marker())]) {
+  // In its place what no user can read as a file: a folder, and a link to itself or to nothing, for
+  // which even existsSync says there is nothing.
+  const link = (to: string) => () => symlinkSync(to, marker());
+  for (const put of [() => mkdirSync(marker()), link(marker()), link(`${marker()}.gone`)]) {
     rmSync(marker(), { recursive: true, force: true });
     put();
     expect(cutOffFollows(dir)).toBe(false);

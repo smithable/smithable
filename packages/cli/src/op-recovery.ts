@@ -278,7 +278,12 @@ function readMarker(path: string): OpMarker | undefined {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    // A link that leads nowhere answers the same, and is there.
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" &&
+      !lstatSync(path, { throwIfNoEntry: false })
+    )
+      return undefined;
     throw new Error("The note of an interrupted change could not be read.");
   }
   try {
