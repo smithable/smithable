@@ -49,6 +49,7 @@ export function ArticleList({
                 <div className="overflow-hidden">
                   <AiMarked generated={item.picture.generated} kind={item.picture.kind}>
                     <img
+                      data-photo="tone"
                       src={item.picture.src}
                       alt={item.picture.alt}
                       width={item.picture.width}
@@ -128,12 +129,13 @@ export function ArticleView({
       {picture && (
         <AiMarked generated={picture.generated} kind={picture.kind} full>
           <img
+            data-photo="full"
             src={picture.src}
             alt={picture.alt}
             width={picture.width}
             height={picture.height}
             fetchPriority="high"
-            className="aspect-[3/2] w-full rounded-xl object-cover"
+            className="aspect-[3/2] w-full [--photo-radius:var(--radius-xl)] object-cover"
           />
         </AiMarked>
       )}

@@ -775,12 +775,13 @@ function View({
               <div className={cn("flex justify-center", worded && "lg:flex-3")}>
                 <AiMarked generated={picture.generated} kind={picture.kind} full className="w-fit">
                   <img
+                    data-photo="full"
                     src={picture.src}
                     srcSet={picture.srcSet}
                     sizes={SIZES}
                     alt={picture.alt}
                     className={cn(
-                      "max-w-full rounded-md object-contain lg:max-h-[calc(100dvh-10rem)]",
+                      "max-w-full [--photo-radius:var(--radius-md)] object-contain lg:max-h-[calc(100dvh-10rem)]",
                       worded ? "max-h-[45dvh]" : "max-h-[calc(100dvh-12rem)]",
                     )}
                   />

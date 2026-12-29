@@ -869,7 +869,9 @@ try {
       // The customers' email (the first kind of record that has one), in No code.
       const unfold = summary.getByRole("button", { name: /^Unfold Customer/ }).first();
       await unfold.press("Enter");
-      const email = summary.getByRole("button", { name: "an email (unique)", exact: true }).first();
+      const email = summary
+        .getByRole("button", { name: "an email (no two the same)", exact: true })
+        .first();
       await email.click();
       await page
         .getByRole("region", { name: "What the app does" })

@@ -118,6 +118,7 @@ function Waiting({
       {item.kind === "picture" ? (
         // Not marked: a person's own upload, waiting for review, as it was sent.
         <img
+          data-photo="plain"
           src={fileUrl(item.id)}
           alt={`${item.label}: ${item.title}`}
           className="aspect-video w-full rounded-md bg-muted object-contain"

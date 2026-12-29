@@ -485,6 +485,7 @@ export function ModelTable<R extends Row>({
           className="shrink-0"
         >
           <img
+            data-photo="tone"
             data-part="mark"
             {...pictureAt(pictureField, row)}
             sizes="2rem"
@@ -526,10 +527,11 @@ export function ModelTable<R extends Row>({
           className="w-fit"
         >
           <img
+            data-photo="full"
             {...pictureAt(field, row)}
             sizes="2.5rem"
             alt={text}
-            className="h-10 w-10 rounded-md border object-cover"
+            className="h-10 w-10 [--photo-radius:var(--radius-md)] border object-cover"
           />
         </AiMarked>
       );
@@ -685,6 +687,7 @@ export function ModelTable<R extends Row>({
                       className="w-full"
                     >
                       <img
+                        data-photo="tone"
                         {...pictureAt(cardPicture, row)}
                         sizes="(min-width: 768px) 50vw, 100vw"
                         alt={nameOf(row)}
@@ -700,6 +703,7 @@ export function ModelTable<R extends Row>({
                     className="-mx-5 w-[calc(100%+2.5rem)]"
                   >
                     <img
+                      data-photo="tone"
                       {...pictureAt(cardPicture, row)}
                       sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                       alt={formatValue(cardPicture, displayValue(cardPicture, row), app)}
@@ -723,7 +727,7 @@ export function ModelTable<R extends Row>({
                 ))}
               <div className="flex items-start justify-between gap-3">
                 {selection && !cardPicture && (
-                  <span className="relative z-10 -my-2.5 -ml-3 flex size-11 shrink-0">
+                  <span className="relative z-10 -my-2.5 -ml-3 flex size-11 shrink-0 print:hidden">
                     {check(
                       row,
                       index,
