@@ -157,15 +157,16 @@ export async function openStudio(dir: string, patience = 10_000): Promise<number
 
 /**
  * Records this process as the one running the project's dev server on `port`. Nothing is recorded
- * over another that still runs, or where this process cannot be told from others (Windows).
+ * over another that still runs (`other` is then its port), or where this process cannot be told
+ * from others (Windows).
  */
 export function keepRecord(dir: string, kind: Kind, port: number, say: (line: string) => void) {
   const me = identify(process.pid);
   const mine = (record: ServerRecord | undefined) =>
     record?.owner.pid === me?.pid && record?.owner.started === me?.started;
-  const other = readRecord(dir, kind);
-  if (!me || (other && !mine(other) && running(other.owner)))
-    return { server: () => {}, end: () => {} };
+  const found = readRecord(dir, kind);
+  const other = found && !mine(found) && running(found.owner) ? found.owner.port : undefined;
+  if (!me || other !== undefined) return { other, server: () => {}, end: () => {} };
   // A record that cannot be written costs the next start its clean-up, never this run.
   const write = (server?: Identity) => {
     try {
@@ -181,6 +182,7 @@ export function keepRecord(dir: string, kind: Kind, port: number, say: (line: st
   };
   write();
   return {
+    other,
     /** The dev server just started: again at each start of it. */
     server: (pid: number | undefined) => {
       const server = pid ? identify(pid) : undefined;
@@ -188,7 +190,12 @@ export function keepRecord(dir: string, kind: Kind, port: number, say: (line: st
     },
     /** At a normal end: the record goes, unless another has taken its place. */
     end: () => {
-      if (mine(readRecord(dir, kind))) changeTree([{ path: recordPath(dir, kind), data: null }]);
+      // One that stays does no harm: its process is gone.
+      try {
+        if (mine(readRecord(dir, kind))) changeTree([{ path: recordPath(dir, kind), data: null }]);
+      } catch (error) {
+        say(`${(error as Error).message}\n`);
+      }
     },
   };
 }

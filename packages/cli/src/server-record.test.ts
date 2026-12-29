@@ -155,6 +155,7 @@ test("a record is not written over one whose process runs, and goes only with it
   const other = sleeper();
   record("preview", { owner: { ...other, port: 7 } });
   const second = keepRecord(dir, "preview", 8, () => {});
+  expect(second.other).toBe(7);
   second.end();
   expect(readRecord(dir, "preview")?.owner.port).toBe(7);
 
@@ -164,6 +165,17 @@ test("a record is not written over one whose process runs, and goes only with it
   expect(readRecord(dir, "preview")).toMatchObject({ owner: { port: 8 }, server: other });
   mine.end();
   expect(readRecord(dir, "preview")).toBeUndefined();
+});
+
+test("a record that cannot be removed does not fail the end of a run", () => {
+  const mine = keepRecord(dir, "preview", 8, () => {});
+  const folder = join(dir, "data/.smithable");
+  chmodSync(folder, 0o500);
+  try {
+    expect(() => mine.end()).not.toThrow();
+  } finally {
+    chmodSync(folder, 0o700);
+  }
 });
 
 /** `smithable preview` in this process, up; `hangUp` is what a closed terminal calls. */

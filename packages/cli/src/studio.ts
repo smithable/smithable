@@ -279,11 +279,12 @@ export async function studio(
   const previewPort = port + 1;
   // A second Studio on a project would share its preview's files and close its old version: it is
   // told of the first instead. Behind a proxy a workspace has one, and always starts.
-  const open = options.host ? undefined : await openStudio(folder);
-  if (open !== undefined) {
+  const refuse = (open: number) => {
     io.err(`Studio is already open on this project: http://localhost:${open}\n`);
     return 1;
-  }
+  };
+  const open = options.host ? undefined : await openStudio(folder);
+  if (open !== undefined) return refuse(open);
   // What a closed terminal or a crash left running has the port.
   await endLeftovers(folder, io.err);
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
@@ -297,6 +298,9 @@ export async function studio(
     io.err(taken);
     return 1;
   }
+  // Recorded before the rest of the start, so one that comes during it is told of this one.
+  const record = keepRecord(folder, "studio", port, io.err);
+  if (record.other !== undefined && !options.host) return refuse(record.other);
   // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
@@ -532,14 +536,13 @@ export async function studio(
       ),
     );
   writePreviewConfig();
-  let record: ReturnType<typeof keepRecord> | undefined;
   const previewServer = previewProcess(() => {
     const child = spawn(...devServer(dir, previewPort, { config, host: options.host }), {
       cwd: dir,
       ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
       detached: true,
     });
-    record?.server(child.pid);
+    record.server(child.pid);
     if (options.host) child.stdout?.on("data", (d) => log(String(d)));
     else void sayAsApp(child.stdout, log);
     child.stderr?.on("data", (d) => log(String(d)));
@@ -1450,13 +1453,13 @@ export async function studio(
   if (fault) {
     io.err(fault);
     await previewServer.close();
+    record.end();
     return 1;
   }
   if (options.host === "0.0.0.0") {
     const without = await listenAlsoOn(server, port, eachAddress());
     if (without.length) io.err(`Studio does not listen on ${without.join(", ")} by itself.\n`);
   }
-  record = keepRecord(folder, "studio", port, log);
   // Where this process ends with no stop asked for (a crash), its preview does not outlive it.
   process.once("exit", previewServer.drop);
   // Heard from before the preview starts: a signal in between would end Studio and leave it
