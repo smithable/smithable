@@ -59,6 +59,20 @@ function run(fake) {
         ...fake,
       },
     });
+    const out = readFileSync(join(dir, "out"), "utf8");
+    if (/^repeat=true$/m.test(out)) {
+      assert.equal(done.status, 0);
+      assert.doesNotMatch(out, /^(full|basics)=true$/m);
+      const report = workflow.jobs.scope.steps.find(
+        (s) => s.name === `Repeat scheduled full failure on \${{ github.sha }}`,
+      );
+      assert.equal(
+        report.if,
+        "github.event_name == 'schedule' && steps.scope.outputs.repeat == 'true'",
+      );
+      assert.equal(report.run, "exit 1");
+      return { status: 1, repeat: true };
+    }
     return {
       status: done.status,
       full: /^full=(\w+)$/m.exec(readFileSync(join(dir, "out"), "utf8"))?.[1],
@@ -95,7 +109,10 @@ test("an unreadable run is no check: the full runs", () => {
 });
 
 test("the last scheduled run of this head failed in its full job: this run fails", () => {
-  assert.equal(run({ FAKE_LAST: "5 abc", FAKE_RESULT: "failure" }).status, 1);
+  assert.deepEqual(run({ FAKE_LAST: "5 abc", FAKE_RESULT: "failure" }), {
+    status: 1,
+    repeat: true,
+  });
 });
 
 test("the last scheduled run of this head had no full job (the plan step failed): the full runs", () => {
