@@ -551,7 +551,7 @@ export function PublishConfirmation({
       onClose={onClose}
       className={`${reviewDialog} md:w-96`}
     >
-      <header className="sticky top-0 z-10 -mx-4 -mt-4 mb-3 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
+      <header className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
         <h2 id="studio-publish-title" className="text-lg font-semibold">
           Publish {project}?
         </h2>
