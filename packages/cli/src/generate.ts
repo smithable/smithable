@@ -710,7 +710,7 @@ export async function applyPending(
 }
 
 /** The project's migrations by their content, as the migrator names them. */
-const migrationHashes = (dir: string) =>
+export const migrationHashes = (dir: string) =>
   projectMigrations(dir).map(({ tag }) => hash(readFileSync(join(dir, "drizzle", `${tag}.sql`))));
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -1046,7 +1046,7 @@ function serializeRecord(record: FileRecord): string {
   return `${JSON.stringify(saved, null, 2)}\n`;
 }
 
-function hash(text: string | Buffer): string {
+export function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
 }
 

@@ -2,15 +2,19 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
@@ -81,16 +85,65 @@ function roleHoldersHere(dir: string): Map<string, number> | undefined {
 /** Saves a consistent copy of the dev database (if there is one). Returns whether it did. */
 function snapshotDatabaseHere(dir: string, id: string): boolean {
   if (!existsSync(databasePath(dir))) return false;
-  const target = snapshotPath(dir, id);
+  copyTo(dir, snapshotPath(dir, id));
+  return true;
+}
+
+function copyTo(dir: string, target: string): void {
   mkdirSync(join(target, ".."), { recursive: true });
   rmSync(target, { force: true });
+  vacuumInto(dir, target);
+}
+
+/** The dev database written to `target`, where nothing may be. */
+function vacuumInto(dir: string, target: string): void {
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
   try {
     db.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`);
   } finally {
     db.close();
   }
-  return true;
+}
+
+/** Beside the snapshots: folders to try a migration in. */
+const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
+
+/**
+ * A folder to start the app in on a copy of the dev database as it is now. It has the project's
+ * migrations and `files`, copied, the installed packages, and a data folder that is the copy. Where
+ * the app's imports lead is said here and not by the project, so they stay in this folder, and
+ * neither DATA_DIR nor the app's own `data` leads to the database itself.
+ */
+function copyForTrialHere(dir: string, files: string[]): string {
+  mkdirSync(trials(dir), { recursive: true });
+  // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
+  const folder = mkdtempSync(join(trials(dir), "trial-"));
+  try {
+    mkdirSync(join(folder, "data", "db"), { recursive: true });
+    vacuumInto(dir, databasePath(folder));
+    // What a link leads to, and not the link: a file's imports are found beside it.
+    cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
+    for (const path of files.filter((path) => existsSync(join(dir, path)))) {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      copyFileSync(join(dir, path), join(folder, path));
+    }
+    symlinkSync(join(resolve(dir), "node_modules"), join(folder, "node_modules"), "junction");
+    const own = { type: "module", imports: { "#/*": "./src/*.ts" } };
+    writeFileSync(join(folder, "package.json"), JSON.stringify(own));
+    writeFileSync(
+      join(folder, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { paths: { "#/*": ["./src/*"] } } }),
+    );
+    return folder;
+  } catch (error) {
+    dropTrialHere(folder);
+    throw error;
+  }
+}
+
+/** Only the folder that was made: what else lies beside it is not this one's to remove. */
+function dropTrialHere(folder: string): void {
+  rmSync(folder, { recursive: true, force: true });
 }
 
 export interface SnapshotRows {
@@ -800,6 +853,8 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
+export const dropTrial = asProject("dropTrial", dropTrialHere);
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);

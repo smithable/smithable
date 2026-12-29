@@ -17,11 +17,15 @@ interface Loss {
 const ASKS =
   /This version ((?:deletes|clears) [^\n]+?)\. Nothing has changed yet\.[^\n]*MIGRATION_DELETES=(\S+)/;
 
-/** The app's own start: what it deletes when that is not agreed to, or what it said when it failed. */
+/**
+ * The app's own start: what it deletes when that is not agreed to, or what it said when it failed.
+ * On the database in `data`, when given, in place of the project's own.
+ */
 export function startApp(
   dir: string,
   agreed?: string,
   listed?: MigrationPlan["listed"],
+  data?: string,
 ): Loss | true | string {
   if (
     listed &&
@@ -32,6 +36,7 @@ export function startApp(
   const { code, said } = execSaid(command, args, dir, {
     ...(agreed !== undefined || listed ? { MIGRATION_DELETES: agreed ?? "" } : {}),
     ...(listed ? { APP_CHANGE_MIGRATIONS: JSON.stringify(listed) } : {}),
+    ...(data ? { DATA_DIR: data } : {}),
   });
   if (code === 0) return true;
   const [, says, word] = ASKS.exec(said) ?? [];
