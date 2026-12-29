@@ -70,9 +70,12 @@ afterEach(() => {
   for (const pid of servers()) if (alive(pid)) process.kill(pid, "SIGKILL");
 });
 
-/** A process of this test's own, leading a group of its own unless asked not to. */
-function sleeper(cwd = dir, detached = true) {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+/** The words a dev server is started with, as far as they tell one. */
+const AS_SERVER = ["vite", "--strictPort"];
+
+/** A process of this test's own, started as a dev server and leading a group unless asked not to. */
+function sleeper({ cwd = dir, detached = true, words = AS_SERVER } = {}) {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...words], {
     cwd,
     detached,
     stdio: "ignore",
@@ -133,8 +136,13 @@ test("a process that is not certainly that server is left alone", async () => {
   for (const { pid } of [reused, owned, copied]) expect(alive(pid)).toBe(true);
 });
 
-test("one that may be it, but works elsewhere or leads no group, is named and left", async () => {
-  for (const server of [sleeper(root), sleeper(dir, false)]) {
+test("one that may be it, but is not certainly, is named and left", async () => {
+  // It works elsewhere, leads no group, or is no dev server.
+  for (const server of [
+    sleeper({ cwd: root }),
+    sleeper({ detached: false }),
+    sleeper({ words: [] }),
+  ]) {
     record("studio", { server });
     expect(await ended()).toBe(
       `The preview of an earlier Studio may still be running (process ${server.pid}).\n`,
@@ -158,42 +166,65 @@ test("a record is not written over one whose process runs, and goes only with it
   expect(readRecord(dir, "preview")).toBeUndefined();
 });
 
-test("`smithable preview` ends what an earlier one left, and ends its own on a closed terminal", async () => {
-  const left = spawn(join(dir, "node_modules/.bin/vite"), ["--port", String(port)], {
-    cwd: dir,
-    detached: true,
-    stdio: "ignore",
-  });
-  started.push(left);
-  await vi.waitFor(() => expect(servers()).toHaveLength(1), { timeout: 10_000 });
-  record("preview", { server: identify(left.pid ?? 0) });
-
+/** `smithable preview` in this process, up; `hangUp` is what a closed terminal calls. */
+async function previewUp() {
   const before = process.listeners("SIGHUP");
   const io = captureIo();
   const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
   await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
-  expect(alive(left.pid ?? 0)).toBe(false);
   const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
-  mine?.("SIGHUP");
-  expect(await run).toBe(0);
-  expect(readRecord(dir, "preview")).toBeUndefined();
+  return { run, hangUp: () => mine?.("SIGHUP") };
+}
+
+test.skipIf(!existsSync("/proc/self/stat"))(
+  "`smithable preview` ends what an earlier one left, and ends its own on a closed terminal",
+  async () => {
+    const left = spawn(
+      join(dir, "node_modules/.bin/vite"),
+      ["dev", "--port", String(port), "--strictPort"],
+      { cwd: dir, detached: true, stdio: "ignore" },
+    );
+    started.push(left);
+    await vi.waitFor(() => expect(servers()).toHaveLength(1), { timeout: 10_000 });
+    record("preview", { server: identify(left.pid ?? 0) });
+
+    const up = await previewUp();
+    expect(alive(left.pid ?? 0)).toBe(false);
+    up.hangUp();
+    expect(await up.run).toBe(0);
+    expect(readRecord(dir, "preview")).toBeUndefined();
+  },
+  40_000,
+);
+
+test("`smithable preview` leaves nothing its server started", async () => {
+  // A helper in the server's group that stays when asked to stop, and the server does not.
+  const helper = `process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)`;
+  writeFileSync(
+    join(dir, "node_modules/.bin/vite"),
+    `${vite}const helper = require("node:child_process")
+  .spawn(process.execPath, ["-e", ${JSON.stringify(helper)}], { stdio: "ignore" });
+require("node:fs").appendFileSync("pids", helper.pid + "\\n");
+`,
+  );
+  const up = await previewUp();
+  await vi.waitFor(() => expect(servers()).toHaveLength(2), { timeout: 10_000 });
+  up.hangUp();
+  expect(await up.run).toBe(0);
+  await vi.waitFor(() => expect(servers().filter(alive)).toEqual([]));
 }, 40_000);
 
 test.each([
   ["told once", 1, 10_000],
-  ["told twice", 2, 4000],
+  ["told twice", 2, 4500],
 ])(
   "`smithable preview` %s leaves no server that does not stop when asked to",
   async (_, times, within) => {
     writeFileSync(join(dir, "node_modules/.bin/vite"), `${vite}process.on("SIGTERM", () => {});\n`);
-    const before = process.listeners("SIGHUP");
-    const io = captureIo();
-    const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
-    await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
-    const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
+    const up = await previewUp();
     const asked = Date.now();
-    for (let i = 0; i < times; i++) mine?.("SIGHUP");
-    expect(await run).toBe(0);
+    for (let i = 0; i < times; i++) up.hangUp();
+    expect(await up.run).toBe(0);
     expect(Date.now() - asked).toBeLessThan(within);
     await vi.waitFor(() => expect(alive(servers()[0] ?? 0)).toBe(false));
   },

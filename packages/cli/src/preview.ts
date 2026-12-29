@@ -113,6 +113,8 @@ export async function preview(
     server.on("exit", (status) => resolve(status ?? (stopping ? 0 : 1))),
   );
   void exited.then(() => {
+    // What it started and left behind goes with it: it may still have the port.
+    drop();
     for (const signal of SHUTDOWN_SIGNALS) process.removeListener(signal, interrupt);
     process.removeListener("exit", drop);
     clearTimeout(hard);
