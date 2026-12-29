@@ -2,7 +2,7 @@
 // nobody works in an app with half a change in it, and nothing is generated on top of one. Records
 // entered since are asked about first.
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -91,6 +91,34 @@ function cutOff({ record = false, text = HALF } = {}) {
   writeFileSync(join(dir, "smithable.yml"), text);
 }
 
+const SHED = SPEC.replace("Shop", "Shed");
+
+/** The change goes on in another process, which has the project's turn until `ms` have passed. */
+async function live(ms: number) {
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const { withProjectMutation } = await import(${JSON.stringify(new URL("../dist/project-mutation.js", import.meta.url).href)});
+const { endOp } = await import(${JSON.stringify(new URL("../dist/op-recovery.js", import.meta.url).href)});
+await withProjectMutation(process.argv[1], async (dir) => {
+  console.log("holds");
+  await new Promise((done) => setTimeout(done, ${ms}));
+  endOp(dir);
+});`,
+      dir,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  children.push(child);
+  await new Promise((done) => child.stdout.once("data", done));
+}
+
+/** The branch names no commit: whether the change was committed cannot be told. */
+const loseHistory = () => writeFileSync(join(dir, ".git/HEAD"), "ref: refs/heads/none\n");
+const LOST = "the project's history could not be read to put it back";
+
 const starts = {
   generate: (io: ReturnType<typeof captureIo>, ...yes: string[]) =>
     run(["generate", ...yes, "--dir", dir], io),
@@ -101,7 +129,7 @@ const starts = {
 for (const [name, start] of Object.entries(starts)) {
   test(`${name}: an interrupted change goes back first, and it is said`, async () => {
     cutOff();
-    vi.mocked(generate).mockImplementation(async () => {
+    vi.mocked(generate).mockImplementationOnce(async () => {
       expect(spec()).toBe(SPEC);
       return 0;
     });
@@ -127,6 +155,29 @@ for (const [name, start] of Object.entries(starts)) {
     expect(names()).toEqual(["Ada"]);
     expect(spec()).toBe(SPEC);
     expect(generate).toHaveBeenCalledOnce();
+  });
+
+  test(`${name}: a change that still runs in another process is waited for, and nothing goes back`, async () => {
+    cutOff({ record: true, text: SHED });
+    await live(1000);
+    const io = captureIo();
+    expect(await start(io), io.stderr).toBe(0);
+    expect([io.stdout, io.stderr]).toEqual(["", ""]);
+    expect(names()).toEqual(["Ada", "Bo"]);
+    expect(spec()).toBe(SHED);
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  test(`${name}: with a history that cannot be read nothing goes back or is generated`, async () => {
+    cutOff({ record: true });
+    loseHistory();
+    const io = captureIo();
+    await start(io, "--yes");
+    expect(io.stderr).toContain(LOST);
+    expect(names()).toEqual(["Ada", "Bo"]);
+    expect(spec()).toBe(HALF);
+    expect(stillCutOff(dir)).toBe(true);
+    expect(generate).not.toHaveBeenCalled();
   });
 
   test(`${name}: without an interrupted change nothing is asked, in a merge too`, async () => {
@@ -159,6 +210,16 @@ test("run and preview: the app still starts for who keeps the records", async ()
   expect(io.stdout).toContain("The app starts as the interrupted change left it.");
 });
 
+test("run and preview: without installed packages nothing is made of half a change", async () => {
+  cutOff({ record: true });
+  rmSync(join(dir, "node_modules"), { recursive: true });
+  const io = captureIo();
+  expect(await prepareDevApp(dir, io)).toBe(1);
+  expect(io.stdout).toContain(QUESTION);
+  expect(generate).not.toHaveBeenCalled();
+  expect(names()).toEqual(["Ada", "Bo"]);
+});
+
 /** Studio as a person starts it, once it answers: its first read of the project, and what it said. */
 async function studio() {
   const port = 20000 + Math.floor(Math.random() * 6000) * 2;
@@ -189,7 +250,7 @@ test("Studio starts on the app from before the interrupted change, and its first
 }, 60_000);
 
 test("Studio keeps records entered since, and its first read says what waits", async () => {
-  cutOff({ record: true, text: SPEC.replace("Shop", "Shed") });
+  cutOff({ record: true, text: SHED });
   const { said, project } = await studio();
   expect(project?.notice, said).toContain(QUESTION);
   expect(project?.notice).toContain("you are asked at your next change");
@@ -203,4 +264,33 @@ test("Studio that cannot read half a change says what asks about it", async () =
   expect(project).toBeUndefined();
   expect(said).toContain("Run `smithable generate` first");
   expect(names()).toEqual(["Ada", "Bo"]);
+}, 60_000);
+
+test("Studio starts, and nothing goes back, with a history that cannot be read", async () => {
+  cutOff({ record: true, text: SHED });
+  loseHistory();
+  const { said, project } = await studio();
+  expect(project, said).toBeDefined();
+  expect(said).toContain(LOST);
+  expect(names()).toEqual(["Ada", "Bo"]);
+  expect(spec()).toBe(SHED);
+  expect(stillCutOff(dir)).toBe(true);
+}, 60_000);
+
+test("beside a change that goes on for long, run is refused once and Studio starts", async () => {
+  cutOff({ record: true, text: SHED });
+  await live(50_000);
+  const io = captureIo();
+  const [code, { said, project }] = await Promise.all([prepareDevApp(dir, io), studio()]);
+  expect(code).toBe(1);
+  expect(io.stdout).toBe("");
+  expect(io.stderr).toMatch(
+    /^Another change has been running since .* Retry when it finishes\.\n$/,
+  );
+  expect(project, said).toBeDefined();
+  expect(said).toContain("Another change has been running");
+  expect(said).not.toContain(QUESTION);
+  expect(names()).toEqual(["Ada", "Bo"]);
+  expect(spec()).toBe(SHED);
+  expect(stillCutOff(dir)).toBe(true);
 }, 60_000);

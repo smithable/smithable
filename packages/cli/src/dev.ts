@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { goBackAtStart } from "./ask.js";
+import { goBackFirst, waitsToGoBack } from "./ask.js";
 import { ownedChild } from "./child-shutdown.js";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
@@ -124,12 +124,15 @@ export async function prepareDevApp(
   io: Io,
   { asItIs = false, yes = false }: { asItIs?: boolean; yes?: boolean } = {},
 ): Promise<number> {
-  await goBackAtStart(dir, io, { yes });
+  const waits = await waitsToGoBack(dir, io);
+  if (typeof waits === "number") return waits;
+  if (waits) await goBackFirst(dir, io, { yes });
   return projectCommand(dir, io, async (root) => {
     const installed = existsSync(join(root, "node_modules"));
     // Not agreed to, or not possible yet: the records it would take can still be looked at, and
     // nothing is written on top of half a change.
-    if (installed && stillCutOff(root)) {
+    if (stillCutOff(root)) {
+      if (!installed) return 1;
       io.out("The app starts as the interrupted change left it.\n");
       return 0;
     }

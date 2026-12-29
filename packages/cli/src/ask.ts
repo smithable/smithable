@@ -633,11 +633,24 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
 }
 
 /**
+ * Whether an interrupted change waits to go back, or the exit code when that could not be asked. In
+ * the project's turn, since a change that runs in another process has its marker there too: it is
+ * waited for, and nothing is asked about it.
+ */
+export async function waitsToGoBack(dir: string, io: Io): Promise<boolean | number> {
+  if (!stillCutOff(dir)) return false;
+  const code = await projectCommand(dir, io, async () => 0);
+  return code === 0 ? stillCutOff(dir) : code;
+}
+
+/**
  * goBackFirst for what only starts the app or writes its files again: nothing is asked of a project
  * without an interrupted change, one in the middle of a merge included.
  */
 export async function goBackAtStart(dir: string, io: Io, flags: GoBack): Promise<true | number> {
-  return stillCutOff(dir) ? goBackFirst(dir, io, flags) : true;
+  const waits = await waitsToGoBack(dir, io);
+  if (typeof waits === "number") return waits;
+  return waits ? goBackFirst(dir, io, flags) : true;
 }
 
 /** What a change does now; nothing, and why, when it cannot be worked out or no longer fits. */
