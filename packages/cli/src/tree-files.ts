@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 
 /**
  * A file to write (making its folders) or append to; with `data: null`, one file to remove; with
@@ -44,6 +44,7 @@ export type TreeChange =
 /** Applies the changes in order, all in one child where there is a project user. */
 export const changeTree = asProject("changeTree", (changes: TreeChange[]): void => {
   for (const change of changes) {
+    stopIfAlone(change.path);
     if ("folder" in change) {
       mkdirSync(change.path, { recursive: true });
       continue;
@@ -100,6 +101,7 @@ export function writeTreeFile(path: string, data: string | Uint8Array, mode?: nu
 
 /** Removes a file or folder and all in it; nothing when it is not there. */
 export const removeTree = asProject("removeTree", (path: string): void => {
+  stopIfAlone(path);
   rmSync(path, { recursive: true, force: true });
 });
 

@@ -37,7 +37,7 @@ import {
   type SpecIR,
   type StoredRow,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import { readBeta } from "./beta.js";
 import { BUSY_MS, databasePath } from "./database.js";
 import { git, ownRepository } from "./git.js";
@@ -300,6 +300,7 @@ function insertImportHere(
         );
       }
     });
+    stopIfAlone(dir);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -369,6 +370,7 @@ export function importFileRefusal(dir: string, from: string): string | undefined
 /** Keeps the raw CSV under data/.smithable/imports/ so redo can run it again; returns the path. */
 function keepImportHere(dir: string, id: string, text: string): string {
   const path = importPath(id);
+  stopIfAlone(dir);
   mkdirSync(dirname(join(dir, path)), { recursive: true });
   writeFileSync(join(dir, path), text);
   return path;
@@ -377,6 +379,7 @@ function keepImportHere(dir: string, id: string, text: string): string {
 /** Forgets the kept file of an import that was rolled back. */
 function dropImportHere(dir: string, id: string): void {
   if (!SAFE_IMPORT_ID.test(id)) return;
+  stopIfAlone(dir);
   rmSync(join(dir, importPath(id)), { force: true });
 }
 

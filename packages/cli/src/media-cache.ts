@@ -31,7 +31,7 @@ import {
   findOperation,
   mediaInUse,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
 
@@ -252,7 +252,13 @@ function placeMediaHere(
   for (const path of [join(dir, "public"), media, join(media, asset)]) folder(path);
   const temporary = join(media, asset, `.${variant}.${randomBytes(6).toString("hex")}`);
   writeFileSync(temporary, bytes, { flag: "wx", mode: 0o644 });
-  renameSync(temporary, join(media, asset, variant));
+  try {
+    stopIfAlone(dir);
+    renameSync(temporary, join(media, asset, variant));
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
 }
 
 /** Takes one stored file's renditions, or one rendition, out of the cache, through no link. */
@@ -263,6 +269,7 @@ function dropMediaHere(dir: string, asset: string, variant?: string): void {
   if (!media) return;
   const folder = join(media, asset);
   if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return;
+  stopIfAlone(dir);
   if (variant === undefined) rmSync(folder, { recursive: true, force: true });
   else if (existsSync(join(folder, variant))) unlinkSync(join(folder, variant));
 }

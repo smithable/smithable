@@ -23,7 +23,7 @@ import {
   type PictureKind,
   YamlEditor,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import { databasePath } from "./database.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { inkWashTreatment } from "./picture-recolour.js";
@@ -758,6 +758,7 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
     const { generated: _, ...rest } = p;
     return { ...rest, file, ...webpSize(swap.to), ...(swap.generated ? { generated: true } : {}) };
   };
+  stopIfAlone(dir);
   mkdirSync(uploads, { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
   let changed = 0;
@@ -793,6 +794,7 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
           changed++;
         }
       }
+    stopIfAlone(dir);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

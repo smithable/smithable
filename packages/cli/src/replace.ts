@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import { BETA } from "./beta.js";
 import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
@@ -205,6 +205,7 @@ function syncHere(from: string, dir: string): string[] {
     const target = join(dir, path);
     if (existsSync(target) && statSync(target).isFile() && readFileSync(target).equals(source))
       continue;
+    stopIfAlone(target);
     // A file of the old app where the new one has a folder: it is not wanted, so it goes now.
     for (let up = dirname(target); up.startsWith(dir) && up !== dir; up = dirname(up))
       if (existsSync(up) && statSync(up).isFile()) rmSync(up, { force: true });
@@ -223,6 +224,7 @@ function syncHere(from: string, dir: string): string[] {
   for (const path of before) {
     if (wanted.has(path)) continue;
     const target = join(dir, path);
+    stopIfAlone(target);
     // Still a file: one the writes turned into a folder is the new app's now.
     if (existsSync(target) && statSync(target).isFile()) rmSync(target, { force: true });
     changed.push(path);
@@ -235,7 +237,10 @@ function syncHere(from: string, dir: string): string[] {
       const path = join(under, entry.name);
       if (stays(path) || !entry.isDirectory() || !prune(path)) empty = false;
     }
-    if (empty && under) rmSync(join(dir, under), { recursive: true, force: true });
+    if (empty && under) {
+      stopIfAlone(join(dir, under));
+      rmSync(join(dir, under), { recursive: true, force: true });
+    }
     return empty;
   };
   prune("");

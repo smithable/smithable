@@ -10,7 +10,8 @@
 // opens, reads or writes itself. keepImport's answer, for one, only goes into the operation log's
 // recorded arguments, which the child then appends to (op.ts).
 import { spawnSync } from "node:child_process";
-import { fstatSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, fstatSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { childOptions, projectUser } from "./secrets.js";
 
@@ -105,6 +106,8 @@ function inChild(name: string, args: unknown[]): unknown {
 }
 
 let child = false;
+/** The function this child runs. */
+let running = "";
 /** Whether this process is such a child. */
 export const asChild = (): boolean => child;
 /**
@@ -112,7 +115,7 @@ export const asChild = (): boolean => child;
  * be told counts as gone. What a child listed before it asks was there while that one still held the
  * project, so nothing of a later change is in the list.
  */
-export function starterGone(): boolean {
+function starterGone(): boolean {
   if (!child) return false;
   try {
     const pipe = fstatSync(2);
@@ -124,10 +127,34 @@ export function starterGone(): boolean {
   }
 }
 
+/** Where a child that stopped for this says so: nobody reads its answer any more. */
+const LATE = join("data", ".smithable", "late-children.log");
+
+/**
+ * Asked right before a child writes: once its starter is gone the project is someone else's, and
+ * nothing more is written. In a transaction it is asked with the lock held, before the commit. A
+ * file has no such lock, so there the moment between this and the write is left. `at` is a path in
+ * the project, whose log then has a line.
+ */
+export function stopIfAlone(at: string): void {
+  if (!starterGone()) return;
+  try {
+    let root = at;
+    while (!existsSync(join(root, "smithable.yml")) && dirname(root) !== root) root = dirname(root);
+    if (existsSync(join(root, "smithable.yml")) && existsSync(join(root, "data", ".smithable")))
+      appendFileSync(
+        join(root, LATE),
+        `${new Date().toISOString()} ${running} stopped: its command is gone\n`,
+      );
+  } catch {}
+  throw new Error("The command that started this is gone, so nothing more was written.");
+}
+
 /** In the child: runs one registered function on the call read from standard input. */
 export function answerCall(text: string): { code: number; out: string } {
   child = true;
   const { name, args } = decode(text) as { name: string; args: unknown[] };
+  running = name;
   const fn = ops.get(name);
   if (!fn) return { code: 2, out: encode({ error: { name: "Error", message: `No ${name}.` } }) };
   try {
