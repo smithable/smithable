@@ -166,7 +166,7 @@ A benchmark that calls a paid model asks before it runs.
 
 ## Where things are
 
-- App templates live in `packages/adapter-tanstack/templates/` as real files; `pnpm build` embeds them (and the example specs used as starters) via `scripts/embed.mjs`. Generated `*.gen.ts` files are never edited by hand.
+- App templates live in `packages/adapter-tanstack/templates/` as real files; `pnpm build` embeds them (and the example specs used as starters) via `scripts/embed.mjs`. It takes the files Git tracks, and a new one that is not ignored; its `--check` takes the tracked ones alone, so it names a new file until it is added. Without a Git checkout it takes every file and says so. Generated `*.gen.ts` files are never edited by hand.
 - The spec reference is `docs/spec/v0.1.md`. Update it together with any change to the spec grammar.
 - The Studio web app (Builder and Studio modes) is `apps/studio` (React + Vite); `pnpm build` builds it, and `smithable studio` serves it.
 - New packages go in `packages/<name>` with a `tsconfig.json` extending `tsconfig.base.json`. Add them to the root `tsconfig.json` references.

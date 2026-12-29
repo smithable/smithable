@@ -5,6 +5,9 @@
 // - fixes/*.yml                         → packages/cli/src/fixes.gen.ts
 // All three are committed. --check writes nothing: it names the ones that no longer match their
 // sources and exits 1.
+// The sources are what Git lists, so an ignored file is in no app. A new file that is not ignored is
+// embedded while writing; --check leaves it out, and so names it until it is added.
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -16,6 +19,7 @@ import {
 import { basename, dirname, join, relative, sep } from "node:path";
 
 const repo = new URL("..", import.meta.url).pathname;
+const check = process.argv.includes("--check");
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -24,7 +28,47 @@ function walk(dir) {
   });
 }
 
-const check = process.argv.includes("--check");
+// The source files under the folders read below. Without Git, or where the repository is not this
+// folder (a packed build, perhaps inside someone else's repository), all that lies there.
+function listSources(folders) {
+  // A hook's GIT_DIR or GIT_WORK_TREE would answer for another folder than this one.
+  const { GIT_DIR, GIT_WORK_TREE, ...env } = process.env;
+  const git = (...args) =>
+    execFileSync("git", ["-C", repo, ...args], {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  try {
+    if (git("rev-parse", "--show-prefix").trim() === "") {
+      const which = check ? ["--cached"] : ["--cached", "--others", "--exclude-standard"];
+      // A path in a merge conflict is listed once per side; a deleted one is still listed.
+      return [...new Set(git("ls-files", "-z", ...which, "--", ...folders).split("\0"))]
+        .filter(Boolean)
+        .map((path) => join(repo, path))
+        .filter((path) => existsSync(path));
+    }
+  } catch {
+    // No Git here, or no repository.
+  }
+  console.log("No Git checkout here: embedding every file in the source folders.");
+  return folders
+    .map((folder) => join(repo, folder))
+    .filter(existsSync)
+    .flatMap(walk);
+}
+
+const sources = listSources(["packages/adapter-tanstack/templates", "fixes", "examples"]).sort();
+/** The source files below a folder, at any depth, sorted by path. */
+const under = (dir) => sources.filter((path) => path.startsWith(`${dir}${sep}`));
+/** The names of the source files directly in a folder, sorted. */
+const names = (dir) =>
+  under(dir)
+    .filter((path) => dirname(path) === dir)
+    .map((path) => basename(path))
+    .sort();
+
 const stale = [];
 function output(target, text, done) {
   const path = join(repo, target);
@@ -86,8 +130,7 @@ function writeTemplates(entries) {
 
 const templates = join(repo, "packages/adapter-tanstack/templates");
 writeTemplates(
-  walk(templates)
-    .sort()
+  under(templates)
     .map((file) => [relative(templates, file).split(sep).join("/"), readFileSync(file, "utf8")])
     // The one CSV reader, core's, in every app as well (docs: A 238).
     .concat([["src/kit/csv-read.ts", readFileSync(join(repo, "packages/core/src/csv.ts"), "utf8")]])
@@ -112,28 +155,29 @@ writeTemplates(
 writeModule(
   "packages/cli/src/fixes.gen.ts",
   "FIXES",
-  readdirSync(join(repo, "fixes"))
+  names(join(repo, "fixes"))
     .filter((f) => f.endsWith(".yml"))
-    .sort()
     .map((f) => [f, readFileSync(join(repo, "fixes", f), "utf8")]),
   "fixes/*.yml",
 );
 
 const examples = join(repo, "examples");
-const starters = readdirSync(examples, { withFileTypes: true })
-  .filter((e) => e.isDirectory())
-  .map((e) => e.name)
-  .sort()
-  .map((name) => {
-    const files = readdirSync(join(examples, name))
-      .filter((f) => /^smithable(\.[a-z]+)?\.yml$/.test(f))
-      .sort()
-      .map((f) => [
-        f,
-        readFileSync(join(examples, name, f), "utf8").replace(/^# yaml-language-server:.*\n/, ""),
-      ]);
-    return [name, Object.fromEntries(files)];
-  });
+// An example is a folder with a source file in it.
+const exampleNames = new Set(
+  under(examples)
+    .map((path) => relative(examples, path).split(sep))
+    .filter((parts) => parts.length > 1)
+    .map(([name]) => name),
+);
+const starters = [...exampleNames].sort().map((name) => {
+  const files = names(join(examples, name))
+    .filter((f) => /^smithable(\.[a-z]+)?\.yml$/.test(f))
+    .map((f) => [
+      f,
+      readFileSync(join(examples, name, f), "utf8").replace(/^# yaml-language-server:.*\n/, ""),
+    ]);
+  return [name, Object.fromEntries(files)];
+});
 // A starter's own custom code (examples/*/src/custom/**, and .smithable/custom-code.json), written by
 // `smithable new` for the plain starter only: an app drafted from it may have changed what the code
 // relies on.
@@ -141,8 +185,9 @@ const code = starters.map(([name]) => {
   const dir = join(examples, name, "src", "custom");
   // Which of it is the owner's own file from the start (custom-code-surface.md §5).
   const list = join(examples, name, ".smithable", "custom-code.json");
-  const files = existsSync(dir)
-    ? [...walk(dir), ...(existsSync(list) ? [list] : [])]
+  const custom = under(dir);
+  const files = custom.length
+    ? [...custom, ...(sources.includes(list) ? [list] : [])]
         .sort()
         .map((path) => [relative(join(examples, name), path), readFileSync(path, "utf8")])
     : [];
@@ -150,15 +195,10 @@ const code = starters.map(([name]) => {
 });
 // A starter's pictures (examples/*/public/**), base64: every app from the starter gets them.
 const assets = starters.map(([name]) => {
-  const dir = join(examples, name, "public");
-  const files = existsSync(dir)
-    ? walk(dir)
-        .sort()
-        .map((path) => [
-          relative(join(examples, name), path),
-          readFileSync(path).toString("base64"),
-        ])
-    : [];
+  const files = under(join(examples, name, "public")).map((path) => [
+    relative(join(examples, name), path),
+    readFileSync(path).toString("base64"),
+  ]);
   return [name, Object.fromEntries(files)];
 });
 const assetCounts = new Map();
@@ -186,12 +226,9 @@ const assetBody = assets
 // A starter's sample records (examples/*/samples/*.yml): copied into a new project from it.
 const samples = starters.map(([name]) => {
   const dir = join(examples, name, "samples");
-  const files = existsSync(dir)
-    ? readdirSync(dir)
-        .filter((f) => /\.ya?ml$/.test(f))
-        .sort()
-        .map((f) => [`samples/${f}`, readFileSync(join(dir, f), "utf8")])
-    : [];
+  const files = names(dir)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .map((f) => [`samples/${f}`, readFileSync(join(dir, f), "utf8")]);
   return [name, Object.fromEntries(files)];
 });
 const body = starters
@@ -206,6 +243,8 @@ output(
   `Embedded ${starters.length} starters into packages/cli/src/starters.gen.ts.`,
 );
 if (stale.length) {
-  console.error(`Out of date: ${stale.join(", ")}. Run "pnpm build" and commit.`);
+  console.error(
+    `Out of date: ${stale.join(", ")}. Run "pnpm build" and commit; a new source file counts once it is added to Git.`,
+  );
   process.exit(1);
 }
