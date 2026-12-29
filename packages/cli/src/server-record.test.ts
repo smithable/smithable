@@ -110,7 +110,7 @@ test("a process is told by its number and its start", () => {
 test.skipIf(!existsSync("/proc/self/stat"))(
   "the server a gone Studio or preview left is ended",
   async () => {
-    for (const kind of ["studio", "preview"]) {
+    for (const kind of ["studio", "preview-3000", "preview-3001"]) {
       const server = sleeper();
       record(kind, { server });
       expect(await ended()).toBe("");
@@ -153,22 +153,22 @@ test("one that may be it, but is not certainly, is named and left", async () => 
 
 test("a record is not written over one whose process runs, and goes only with its own", () => {
   const other = sleeper();
-  record("preview", { owner: { ...other, port: 7 } });
-  const second = keepRecord(dir, "preview", 8, () => {});
+  record("preview-8", { owner: { ...other, port: 7 } });
+  const second = keepRecord(dir, "preview-8", 8, () => {});
   expect(second.other).toBe(7);
   second.end();
-  expect(readRecord(dir, "preview")?.owner.port).toBe(7);
+  expect(readRecord(dir, "preview-8")?.owner.port).toBe(7);
 
-  record("preview", {});
-  const mine = keepRecord(dir, "preview", 8, () => {});
+  record("preview-8", {});
+  const mine = keepRecord(dir, "preview-8", 8, () => {});
   mine.server(other.pid);
-  expect(readRecord(dir, "preview")).toMatchObject({ owner: { port: 8 }, server: other });
+  expect(readRecord(dir, "preview-8")).toMatchObject({ owner: { port: 8 }, server: other });
   mine.end();
-  expect(readRecord(dir, "preview")).toBeUndefined();
+  expect(readRecord(dir, "preview-8")).toBeUndefined();
 });
 
 test("a record that cannot be removed does not fail the end of a run", () => {
-  const mine = keepRecord(dir, "preview", 8, () => {});
+  const mine = keepRecord(dir, "preview-8", 8, () => {});
   const folder = join(dir, "data/.smithable");
   chmodSync(folder, 0o500);
   try {
@@ -179,10 +179,10 @@ test("a record that cannot be removed does not fail the end of a run", () => {
 });
 
 /** `smithable preview` in this process, up; `hangUp` is what a closed terminal calls. */
-async function previewUp() {
+async function previewUp(on = port) {
   const before = process.listeners("SIGHUP");
   const io = captureIo();
-  const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
+  const run = preview(dir, io, { live: false, fast: true, minutes: 1, port: on });
   await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
   const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
   return { run, hangUp: () => mine?.("SIGHUP") };
@@ -198,16 +198,27 @@ test.skipIf(!existsSync("/proc/self/stat"))(
     );
     started.push(left);
     await vi.waitFor(() => expect(servers()).toHaveLength(1), { timeout: 10_000 });
-    record("preview", { server: identify(left.pid ?? 0) });
+    record(`preview-${port + 1}`, { server: identify(left.pid ?? 0) });
 
     const up = await previewUp();
     expect(alive(left.pid ?? 0)).toBe(false);
     up.hangUp();
     expect(await up.run).toBe(0);
-    expect(readRecord(dir, "preview")).toBeUndefined();
+    expect(readRecord(dir, `preview-${port}`)).toBeUndefined();
   },
   40_000,
 );
+
+test("a second `smithable preview`, on another port, is recorded beside the first", async () => {
+  const first = await previewUp();
+  const second = await previewUp(port + 2);
+  for (const on of [port, port + 2])
+    expect(readRecord(dir, `preview-${on}`)?.server?.pid).toBeDefined();
+  first.hangUp();
+  second.hangUp();
+  expect(await first.run).toBe(0);
+  expect(await second.run).toBe(0);
+}, 60_000);
 
 test("`smithable preview` leaves nothing its server started", async () => {
   // A helper in the server's group that stays when asked to stop, and the server does not.

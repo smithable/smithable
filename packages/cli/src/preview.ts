@@ -106,7 +106,7 @@ export async function preview(
     detached: true,
   });
   void sayAsApp(server.stdout, io.out);
-  const record = keepRecord(dir, "preview", options.port, io.err);
+  const record = keepRecord(dir, `preview-${options.port}`, options.port, io.err);
   record.server(server.pid);
   const exited = new Promise<number>((resolve) =>
     // No status: a signal ended it, which is well only when the signal was ours.

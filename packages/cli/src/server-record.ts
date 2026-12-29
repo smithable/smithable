@@ -3,14 +3,16 @@
 // project's, so nothing in it is believed: a process is the one written only while the system says
 // it started when the record says, and only such a one is stopped.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { childOptions, projectUser, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
-/** Which record: Studio's, or `smithable preview`'s. */
-type Kind = "studio" | "preview";
-const KINDS: Kind[] = ["studio", "preview"];
+/**
+ * Which record: Studio's, or a `smithable preview`'s. A project has one Studio, and may have a
+ * preview on each of several ports.
+ */
+type Kind = "studio" | `preview-${number}`;
 
 /** A process's number and when it started: a number alone is another program's sooner or later. */
 export interface Identity {
@@ -28,6 +30,17 @@ export interface ServerRecord {
 }
 
 const recordPath = (dir: string, kind: Kind) => join(dir, "data", ".smithable", `${kind}.json`);
+
+/** The records there are for this project. */
+function kinds(dir: string): Kind[] {
+  try {
+    const names = readdirSync(join(dir, "data", ".smithable"));
+    const previews = names.filter((name) => /^preview-\d+\.json$/.test(name));
+    return ["studio", ...previews.map((name) => name.slice(0, -".json".length) as Kind)];
+  } catch {
+    return [];
+  }
+}
 
 /** The fields of /proc/<pid>/stat after the program's name, which may hold spaces and brackets. */
 const stat = (pid: number) => {
@@ -114,7 +127,7 @@ function ours(folder: string, server: Identity): boolean {
  * alone and named.
  */
 export async function endLeftovers(dir: string, say: (line: string) => void): Promise<void> {
-  for (const kind of KINDS) {
+  for (const kind of kinds(dir)) {
     const record = readRecord(dir, kind);
     const server = record?.server;
     if (!record || !server || running(record.owner) || !running(server)) continue;
