@@ -488,12 +488,14 @@ export function cronText(cron: string): string {
   const plain = /^\d+$/;
   if (
     plain.test(minute) &&
-    plain.test(hour) &&
+    /^\d+(,\d+)*$/.test(hour) &&
     (plain.test(dom) || dom === "*") &&
     (plain.test(month) || month === "*") &&
     (plain.test(dow) || dow === "*")
   ) {
-    const time = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+    const time = listed(
+      hour.split(",").map((h) => `${h.padStart(2, "0")}:${minute.padStart(2, "0")}`),
+    );
     const day = plain.test(dom) ? ` on the ${ordinal(Number(dom))}` : "";
     const when = plain.test(month)
       ? ` of ${MONTHS[Number(month)]}`
@@ -568,7 +570,7 @@ export function recordTime(
       ? `${article(one)}'s ${happens[1]} ${happens[2]}`
       : own
         ? `${article(one)} ${own[1]}`
-        : belonging(one, field);
+        : belonging(one, said.thing?.(t.on ?? "", s.path) ?? field);
   if (!s.offset) return (happens && !quoted) || own ? `When ${time}` : `When ${time} comes`;
   const { amount, unit, direction } = s.offset;
   const n = amount === 1 ? (unit === "hour" ? "An" : "A") : String(amount);

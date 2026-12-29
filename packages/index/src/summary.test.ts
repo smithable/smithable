@@ -50,8 +50,8 @@ test("the CRM in plain language, with labels from the content file", () => {
   expect(sections[1]?.sentences).toEqual([
     "- Overview: a dashboard: customers, open orders, follow ups due and recent. Also on the page: briefing.",
     "- Customers: a list of customers. Search by name or email. Sort by name or date added. Buttons: “Merge customers” and “Schedule follow ups”.",
-    "- Orders: a list of orders. Search by number or customer. Filter by status. Sort by placed on, total or number.",
-    "- Follow ups: a list of follow ups. Search by customer or note. Filter by done. Sort by due on.",
+    "- Orders: a list of orders. Search by number or customer. Filter by status. Sort by placed date, total or number.",
+    "- Follow ups: a list of follow ups. Search by customer or note. Filter by done. Sort by due date.",
     "- Team: who has access: invite people, change roles, remove users. Only for admins.",
     "- Privacy: a privacy page written from the app: who runs it, what it stores and why, cookies, email, what the server records, and your rights.",
   ]);
@@ -85,7 +85,7 @@ test("the CRM with its saved query, timer and mail says each of them", () => {
     "- Overview: a dashboard: customers, open orders, follow ups due, quiet and recent. Also on the page: briefing.",
   );
   expect(said("outgoing:followUpsThisWeek")).toEqual([
-    "Every Monday at 08:00, mails the administrators the follow ups due no later than 6 days from now, where done is no, with customer, due on and note. With nothing to send, no mail goes.",
+    "Every Monday at 08:00, mails the administrators the follow ups due no later than 6 days from now, where done is no, with customer, due date and note. With nothing to send, no mail goes.",
   ]);
   expect(said("timer:mondaySummary")).toEqual([
     "Every Monday at 08:00: a moment that messages or custom code can act on.",
@@ -116,9 +116,9 @@ models:
       }).ir as never,
     ).find((s) => s.concept === "model:Invoice")?.sentences;
   const closed =
-    "While its status is sent or paid, its lines are closed: none is added, changed, moved or deleted, by anyone; an action that says so may.";
+    "While its status is sent or paid, nobody can add, change, move or delete its lines, except through an action made for it.";
   expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
-  expect(said("")?.join(" ")).not.toContain("closed");
+  expect(said("")?.join(" ")).not.toContain("nobody can");
 });
 
 test("a plugin's section is summarized in its own words", () => {
@@ -342,7 +342,7 @@ actions:
   if (!ir) throw new Error("invalid spec");
   const sections = summarize(ir, undefined, emptyContent());
   expect(sections.find((s) => s.concept === "action:resolve")?.sentences).toEqual([
-    "Changes the status to resolved, “Resolved at” to now and “Pinned” to no. Possible for an incident that is investigating, identified or monitoring.",
+    "Changes the status to resolved, the resolved time to now and “Pinned” to no. Possible for an incident that is investigating, identified or monitoring.",
     "The incident is over.",
   ]);
   expect(sections.find((s) => s.concept === "action:pin")?.sentences).toEqual([
@@ -373,7 +373,35 @@ actions:
   expect(
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === "action:resolve")?.sentences,
   ).toEqual([
-    "Changes the status to resolved; asks you for “Note” and the update's message; adds an update (at now). Possible for an incident that is open.",
+    "Changes the status to resolved; asks you for “Note” and the update's message; adds an update (time: now). Possible for an incident that is open.",
+  ]);
+});
+
+test("a field's own label keeps its letters, and only a date's name becomes a time or a date", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields: { number: string!, reference: string, basedOn: string, issuedOn: date!, dueOn: date }
+actions:
+  fill:
+    on: Invoice
+    set: { reference: , basedOn: Offer, dueOn: 'DATEADD(issuedOn, 30, "day")' }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const content = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: "smithableContent: 0.1\nmodels: { Invoice: { fields: { reference: { label: your reference } } } }\n",
+    },
+    ir,
+  ).content;
+  const sections = summarize(ir, undefined, content);
+  expect(sections.find((s) => s.concept === "action:fill")?.sentences).toEqual([
+    "Changes “Based on” to “Offer” and the due date to 30 days after the issued date; asks you for “your reference”.",
   ]);
 });
 
@@ -401,7 +429,7 @@ actions:
   const sentences = (name: string) =>
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === `action:${name}`)?.sentences;
   expect(sentences("duplicate")).toEqual([
-    "Makes a copy of an invoice with status draft, asking for the number; its lines are copied too.",
+    "Copies an invoice and its lines (status: draft). You give the number.",
   ]);
   expect(sentences("take")).toEqual(["Changes the handler to whoever presses it."]);
 });
@@ -574,7 +602,7 @@ test("a crud page's document is said with the fields it prints (record-documents
   if (!ir) throw new Error("invalid spec");
   const pages = summarize(ir, undefined, emptyContent()).find((s) => s.concept === "pages");
   expect(pages?.sentences.find((s) => s.startsWith("- Orders"))).toContain(
-    "An order can be printed or saved as PDF, with its number, placed at and total.",
+    "An order can be printed or saved as PDF, with its number, placed time and total.",
   );
 });
 
@@ -664,9 +692,8 @@ public: { pages: [menu, stops], read: [Employee] }
   expect(said).toContain(
     "Unless a role or the public list below says otherwise, people see, change and delete only what they added.",
   );
-  expect(said).toContain(
-    "- staff: opens the pages “Order from the truck” and “Where we are”; sees everyone's mentors",
-  );
+  expect(said).toContain("- staff: opens the pages “Order from the truck” and “Where we are”.");
+  expect(said).toContain("- staff: sees everyone's mentors.");
   expect(said).toContain(
     "Open to anyone without signing in: the pages “Order from the truck” and “Where we are”; reading mentors.",
   );

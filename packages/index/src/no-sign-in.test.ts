@@ -31,7 +31,7 @@ test("no sign-in: what anyone can use, and that nothing else works for anyone un
   );
   // The summary says the same, in its sign-in part.
   const section = summarize(ir, open, emptyContent()).find((s) => s.concept === "auth");
-  expect(section?.sentences[0]).toMatch(/^This app has no sign-in\./);
+  expect(section?.sentences[0]).toMatch(/^This app has no sign-in\..* until you add sign-in\.$/);
   // Nothing public: nothing in it can be used.
   expect(noSignIn(ir, auth("signIn: none\n"))).toBe(
     "This app has no sign-in. Nothing in it can be used by anyone, you included, until you add sign-in (smithable op setProviders email).",

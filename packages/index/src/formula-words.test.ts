@@ -13,6 +13,14 @@ test("formulas read as plain words", () => {
   expect(words('IF(AND(method = "standard", total > 100), 0, 5)')).toBe(
     "0 if the method is “standard” and the total is more than 100, otherwise 5",
   );
+  expect(words("ROUND(quantity * price, 2)")).toBe(
+    "the quantity times the price, rounded to 2 decimals",
+  );
+  expect(words("ROUND(price, 0) + fee")).toBe(
+    "(the price, rounded to a whole number) plus the fee",
+  );
+  expect(words('DATEADD(TODAY(), 1, "day")')).toBe("1 day from today");
+  expect(words('DATEADD(issued, 30, "day")')).toBe("30 days after the issued");
   expect(words("SUM(lines.amount)")).toBe("the total amount of its lines");
   expect(words("SUM(lines.total)")).toBe("the sum of the totals of its lines");
   expect(words("COUNT(orders)")).toBe("the number of its orders");

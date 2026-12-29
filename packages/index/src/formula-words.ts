@@ -32,8 +32,13 @@ const PRECEDENCE: Record<string, number> = {
  * times the unit price", IF(total > 100, 0, 5) → "0 if the total is more than 100, otherwise
  * 5". `label` names a field, or for "lines.amount" the list and the field.
  */
-export function formulaInWords(expr: Expr, label: (name: string) => string): string {
-  const words = (e: Expr) => formulaInWords(e, label);
+export function formulaInWords(
+  expr: Expr,
+  label: (name: string) => string,
+  /** The whole formula, not a part of a longer one. */
+  whole = true,
+): string {
+  const words = (e: Expr) => formulaInWords(e, label, false);
   const operand = (e: Expr, min: number) =>
     e.kind === "binary" && (PRECEDENCE[e.op] ?? 0) < min ? `(${words(e)})` : words(e);
   const own = (list: string, field?: string) =>
@@ -68,8 +73,10 @@ export function formulaInWords(expr: Expr, label: (name: string) => string): str
           return expr.args.map(words).join(" or ");
         case "NOT":
           return `not ${a}`;
-        case "ROUND":
-          return `${a} rounded to ${b ?? 0} decimals`;
+        case "ROUND": {
+          const to = !b || b === "0" ? "a whole number" : `${b} decimal${b === "1" ? "" : "s"}`;
+          return whole ? `${a}, rounded to ${to}` : `(${a}, rounded to ${to})`;
+        }
         case "ABS":
           return `the absolute value of ${a}`;
         case "PMT":
@@ -82,8 +89,12 @@ export function formulaInWords(expr: Expr, label: (name: string) => string): str
           return "today";
         case "NOW":
           return "now";
-        case "DATEADD":
-          return `${a} plus ${b} ${String(c).replace(/[“”]/g, "")}s`;
+        case "DATEADD": {
+          const unit = String(c).replace(/[“”]/g, "");
+          if (!/^\d+$/.test(b ?? "")) return `${a} plus ${b} ${unit}s`;
+          const span = `${b} ${unit}${b === "1" ? "" : "s"}`;
+          return a === "today" || a === "now" ? `${span} from ${a}` : `${span} after ${a}`;
+        }
         case "DAYS":
           return `the number of days from ${b} to ${a}`;
         case "CONCAT":
