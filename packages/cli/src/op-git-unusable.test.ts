@@ -1,6 +1,14 @@
 // A Git that is missing or refuses the folder stops a change before it writes anything, and is
 // never taken for a folder without a history; files hidden from a plain status still count.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { generate } from "./generate.js";
@@ -88,13 +96,13 @@ for (const [state, { make, said }] of Object.entries(states)) {
       const io = captureIo();
       const code = await run(io);
       vi.unstubAllEnvs();
-      expect(code, io.stderr).toBe(1);
-      expect(io.stderr).toContain("Git cannot be used here, so nothing was changed.");
-      expect(io.stderr).toContain(said);
       expect(snapshot()).toEqual(before);
       expect(generate).not.toHaveBeenCalled();
       expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
       expect(marker()).toBe(false);
+      expect(code, io.stderr).toBe(1);
+      expect(io.stderr).toContain("Git cannot be used here, so nothing was changed.");
+      expect(io.stderr).toContain(said);
     });
 
   test(`${state}: undo and redo give Git's words, not that there is no history`, async () => {
@@ -123,10 +131,10 @@ test("a new history Git then refuses to use: no file of the project is written",
   const io = captureIo();
   const code = await addPhone(io);
   vi.unstubAllEnvs();
-  expect(code, io.stderr).toBe(1);
-  expect(io.stderr).toContain("dubious ownership");
   expect(snapshot()).toEqual(before);
   expect(generate).not.toHaveBeenCalled();
+  expect(code, io.stderr).toBe(1);
+  expect(io.stderr).toContain("dubious ownership");
 });
 
 test("what counts as usable: no history of its own is, a broken pointer to one is not", () => {
@@ -141,6 +149,50 @@ test("what counts as usable: no history of its own is, a broken pointer to one i
   project(false);
   write(".git", "gitdir: /nowhere-at-all\n");
   expect(gitUnusable(dir)).toContain("not a git repository");
+  const below = join(dir, "data/below");
+  mkdirSync(below);
+  expect(gitUnusable(below)).toBeUndefined();
+});
+
+test("a damaged history of its own is refused, never set up over", async () => {
+  project();
+  rmSync(join(dir, ".git/HEAD"));
+  const before = snapshot();
+  const io = captureIo();
+  const code = await addPhone(io);
+  expect(existsSync(join(dir, ".git/HEAD"))).toBe(false);
+  expect(snapshot()).toEqual(before);
+  expect(generate).not.toHaveBeenCalled();
+  expect(code, io.stderr).toBe(1);
+  expect(io.stderr).toContain("Git cannot be used here");
+});
+
+test("a history that cannot be started never reaches the repository above", () => {
+  project();
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  const inner = join(dir, "data/app");
+  mkdirSync(inner);
+  writeFileSync(join(inner, "file.txt"), "inner\n");
+  chmodSync(inner, 0o555);
+  const why = ensureRepository(inner);
+  chmodSync(inner, 0o755);
+  expect(why).toContain("Git cannot be used here");
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  expect(git(dir, ["diff", "--cached", "--name-only"]).out).toBe("");
+});
+
+test("a history whose first files cannot be taken in stops the change", async () => {
+  project(false);
+  write("locked.txt", "no\n");
+  const before = snapshot();
+  chmodSync(join(dir, "locked.txt"), 0);
+  const io = captureIo();
+  const code = await addPhone(io);
+  chmodSync(join(dir, "locked.txt"), 0o644);
+  expect(snapshot()).toEqual(before);
+  expect(generate).not.toHaveBeenCalled();
+  expect(code, io.stderr).toBe(1);
+  expect(io.stderr).toContain("locked.txt");
 });
 
 test("untracked files hidden in Git's settings: a new file still refuses the change", async () => {
@@ -174,6 +226,7 @@ test("untracked files hidden in Git's settings: one made during a failed change 
 test("a dry run of an import only shows, so it is not refused for Git", async () => {
   project();
   write("data/in.csv", "name\nRack\n");
+  const before = snapshot();
   vi.stubEnv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
   const io = captureIo();
   await runOperation(
@@ -183,5 +236,7 @@ test("a dry run of an import only shows, so it is not refused for Git", async ()
     { model: "Customer", from: "data/in.csv", dryRun: true },
     { yes: false },
   );
-  expect(io.stderr).not.toContain("Git cannot be used");
+  // The preview, as with a Git that answers.
+  expect(io.stderr).toContain('2: {"name":"Rack"}');
+  expect(snapshot()).toEqual(before);
 });

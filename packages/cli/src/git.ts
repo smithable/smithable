@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { childOptions } from "./secrets.js";
 
@@ -133,18 +133,24 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+const unusable = (said: string) =>
+  `Git cannot be used here, so nothing was changed. It said:\n${said}\n`;
+
 /**
  * Why Git cannot be used in `dir`, in Git's own words, or undefined: it answers for the folder's
- * own repository or says that there is none. Git missing or refusing the folder is neither, and
- * `ownRepository`'s no would be taken for "none".
+ * own repository, or the folder has none and can get one. Git missing or refusing the folder is
+ * neither, and `ownRepository`'s no would be taken for "none".
  */
 export function gitUnusable(dir: string): string | undefined {
   // Untranslated, so that "no repository" can be told from the rest.
   const { ok, out } = git(dir, ["rev-parse", "--show-prefix"], { LC_ALL: "C" });
-  if (ok || /not a git repository \(or any/.test(out)) return undefined;
-  // Someone else's repository above a folder without one: the folder still gets its own.
-  if (!existsSync(join(dir, ".git")) && /dubious ownership/.test(out)) return undefined;
-  return `Git cannot be used here, so nothing was changed. It said:\n${out}\n`;
+  // A folder with a .git of its own has to be that repository, or it would be set up over. One
+  // without gets its own, whatever stands above it.
+  const usable = lstatSync(join(dir, ".git"), { throwIfNoEntry: false })
+    ? ok && out === ""
+    : ok || /not a git repository|dubious ownership/.test(out);
+  if (usable) return undefined;
+  return unusable(ok ? "the folder's .git is not a repository it can open" : out);
 }
 
 /** Where a project's own history stands: whether it has one, and its newest commit. */
@@ -189,10 +195,17 @@ export function ensureRepository(dir: string): string | undefined {
   if (ownRepository(dir)) return undefined;
   const why = gitUnusable(dir);
   if (why) return why;
-  git(dir, ["init", "-q"]);
-  git(dir, ["add", "-A"]);
-  git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
-  return gitUnusable(dir);
+  const init = git(dir, ["init", "-q"]);
+  // Only in a repository of its own: else `add` and `commit` would reach one above.
+  if (!init.ok || !ownRepository(dir)) return gitUnusable(dir) ?? unusable(init.out);
+  for (const args of [
+    ["add", "-A"],
+    ["commit", "-q", "--allow-empty", "-m", "smithable: start of history"],
+  ]) {
+    const step = git(dir, args);
+    if (!step.ok) return unusable(step.out);
+  }
+  return undefined;
 }
 
 export const ROUTE_TREE = "src/routeTree.gen.ts";
