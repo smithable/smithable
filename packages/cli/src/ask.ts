@@ -37,7 +37,7 @@ import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { PolicyError, projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
-import { heldOther, type ProposalShown, proposalShown } from "./proposal-shown.js";
+import { heldOther, type ProposalShown, proposalShown, saysUnfit } from "./proposal-shown.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
@@ -632,14 +632,17 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
   return code === 0 || code;
 }
 
-/** What a change does now; nothing, and why, when it cannot be worked out. */
+/** What a change does now; nothing, and why, when it cannot be worked out or no longer fits. */
 function shownNow(
   dir: string,
   io: Io,
   { operations }: Extract<Proposal, { kind: "change" }>,
 ): ProposalShown | undefined {
   try {
-    return proposalShown(dir, operations);
+    const shown = proposalShown(dir, operations);
+    if (!shown.unfit) return shown;
+    io.err(`${saysUnfit(shown.unfit)}\n`);
+    return undefined;
   } catch (error) {
     io.err(
       `What this takes away could not be worked out, so nothing was changed: ${(error as Error).message}\n`,

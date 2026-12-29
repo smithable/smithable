@@ -181,34 +181,63 @@ export function requiredButEmpty(
 }
 
 /**
+ * What a kind of record and a field of it were called before a change: nothing for a kind that was
+ * not there, and no `field` for a field that was not.
+ */
+type NamesBefore = (
+  model: string,
+  field: string,
+) => { model: string; field: string | undefined } | undefined;
+
+/**
+ * Back through a change's steps, each in the names of its time. A name that a step took away from
+ * something was free after it, so what has that name in the end is new.
+ */
+export const stepsBack =
+  (effects: Effect[]): NamesBefore =>
+  (model, field) => {
+    const was: { model: string; field: string | undefined } = { model, field };
+    for (const e of effects.toReversed()) {
+      if (e.kind === "rename-model") {
+        if (e.to === was.model) was.model = e.from;
+        else if (e.from === was.model) return undefined;
+      } else if (e.kind === "rename-field" && e.model === was.model) {
+        // One that leaves its column behind (the app's own, core's names.ts) has no values yet.
+        if (e.to === was.field) was.field = e.storage === "none" ? undefined : e.from;
+        else if (e.from === was.field) was.field = undefined;
+      }
+    }
+    return was;
+  };
+
+/** The same for the renames between two versions of an app (restore.ts), which hold all at once. */
+export const versionBack =
+  (effects: Effect[]): NamesBefore =>
+  (model, field) => {
+    const { models, renames } = namesIn(effects);
+    const before = (list: { from: string; to: string }[], name: string) =>
+      list.find((r) => r.to === name)?.from ??
+      (list.some((r) => r.from === name) ? undefined : name);
+    const was = before(models, model);
+    if (was === undefined) return undefined;
+    const fields = renames.filter((r) => r.model === model);
+    return { model: was, field: before(fields, field) };
+  };
+
+/**
  * The required fields a change adds, without a default, to a kind of record that is there: this
  * project has none of them (requiredButEmpty), but a published app may, and it would not start.
  */
-export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect[]): string[] {
-  return after.models.flatMap((model) => {
-    const was = effects.flatMap((e) =>
-      e.kind === "rename-model" && e.to === model.name ? [e.from] : [],
-    )[0];
-    const old = before.models.find((m) => m.name === (was ?? model.name));
-    if (!old) return [];
-    const renames = effects.flatMap((e) =>
-      e.kind === "rename-field" && e.storage !== "none" && [model.name, old.name].includes(e.model)
-        ? [e]
-        : [],
-    );
-    // One that is added and then renamed in the same go was not there either.
-    const named = (name: string) => renames.some((e) => e.to === name);
-    const renamed = (name: string) =>
-      named(name) &&
-      old.fields.some(
-        (f) => f.name === renames.reduceRight((n, e) => (e.to === n ? e.from : n), name),
-      );
-    return model.fields
+export function requiredElsewhere(before: SpecIR, after: SpecIR, was: NamesBefore): string[] {
+  return after.models.flatMap((model) =>
+    model.fields
       .filter((field) => {
         if (!field.required || field.default !== undefined || storageOf(field) === "none")
           return false;
-        const same = named(field.name) ? undefined : old.fields.find((f) => f.name === field.name);
-        return !renamed(field.name) && (!same || storageOf(same) !== storageOf(field));
+        const names = was(model.name, field.name);
+        const old = names && before.models.find((m) => m.name === names.model);
+        const same = old?.fields.find((f) => f.name === names?.field);
+        return old !== undefined && (!same || storageOf(same) !== storageOf(field));
       })
       .map(({ name, defaultFormula, defaultMe }) => {
         const late = defaultFormula || defaultMe;
@@ -216,8 +245,8 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
           ? "and its default, worked out as a record is made, does not reach the records already there"
           : "and has no default";
         return `${model.name}.${name} is required ${why}. If a published app already has ${plural(model.name).toLowerCase()}, they have no value for it, and the new version does not start: give it a ${late ? "fixed " : ""}default or make it optional (without "!") then.`;
-      });
-  });
+      }),
+  );
 }
 
 /**

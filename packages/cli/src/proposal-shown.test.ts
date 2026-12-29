@@ -562,6 +562,55 @@ test("a required field that takes a renamed one's name is a new one", () => {
   expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
 });
 
+test("a required field added under a name that a rename freed is a new one", () => {
+  const { shown } = studio(project([]), [
+    { op: "renameField", args: { model: "Customer", from: "phone", to: "mobile" } },
+    { op: "addField", args: { model: "Customer", field: "phone", type: "string!" } },
+  ]);
+  expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
+});
+
+test("a kind of record that takes another's name keeps its own fields apart from the other's", () => {
+  const dir = project([]);
+  const text = spec(dir)
+    .replace("phone: string", "phone: string\n      code: string!")
+    .replace("pages:", "  Agent:\n    fields:\n      name: string!\n      tag: string!\npages:");
+  writeFileSync(join(dir, "smithable.yml"), text);
+  git(dir, ["commit", "-qam", "Agents"]);
+  const { shown } = studio(dir, [
+    { op: "renameModel", args: { from: "Customer", to: "Client" } },
+    { op: "renameModel", args: { from: "Agent", to: "Customer" } },
+    { op: "renameField", args: { model: "Customer", from: "tag", to: "code" } },
+  ]);
+  expect(shown.join(" ")).not.toContain("is required");
+});
+
+test("a proposal with a later step that no longer fits begins none of them", async () => {
+  const dir = project(["1"]);
+  const steps = [
+    REMOVE,
+    { op: "renameField", args: { model: "Customer", from: "city", to: "town" } },
+  ];
+  const text = spec(dir);
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    text.replace("phone: string", "phone: string\n      city: string"),
+  );
+  git(dir, ["commit", "-qam", "City"]);
+  const { apply } = studio(dir, steps);
+  writeFileSync(join(dir, "smithable.yml"), text);
+  git(dir, ["commit", "-qam", "No city"]);
+  const at = head(dir);
+  const answer = await apply();
+  expect(answer).toMatchObject({
+    ok: false,
+    output: expect.stringMatching(/Step 2 of 2 .*Nothing was changed/),
+  });
+  expect(answer).not.toHaveProperty("stale");
+  expect(head(dir)).toBe(at);
+  expect(spec(dir)).toContain("phone");
+});
+
 test("a required field that stops a change of the whole spec: no value is said to be cleared", () => {
   const dir = project(["x"]);
   const text = spec(dir).replace("phone: string", "phone: int\n      city: string!");
