@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { cardTexts } from "./card.js";
+import { cardTexts, projectFacts } from "./card.js";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { tempDir } from "./test-dir.js";
@@ -50,4 +50,18 @@ test("Studio's card is the command's, in Markdown and HTML, or what stops it (A 
   expect(card.html).toMatch(/^<!doctype html>/);
   writeFileSync(join(dir, "smithable.yml"), "app: [\n");
   expect(cardTexts(dir)).toHaveProperty("error");
+});
+
+test("a spec file that is not committed counts, whatever Git's settings hide", () => {
+  const dir = tempDir("smithable-card-untracked-");
+  writeFileSync(join(dir, "smithable.yml"), "app: { name: Shop }\n");
+  git(dir, ["init", "-q"]);
+  git(dir, ["config", "status.showUntrackedFiles", "no"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "start"]);
+  const uncommitted = () =>
+    projectFacts(dir, ["smithable.yml", "smithable.ux.yml"]).commit?.uncommitted;
+  expect(uncommitted()).toBe(false);
+  writeFileSync(join(dir, "smithable.ux.yml"), "smithableUx: 0.1\n");
+  expect(uncommitted()).toBe(true);
 });
