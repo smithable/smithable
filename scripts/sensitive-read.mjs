@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 // Which model family each reader belongs to is kept outside this public repository, in a file beside the
 // records (reader-families: "<reader> <family>" per line; a reader not named there counts for nothing; `@approver`
 // names the readers whose approve is enough alone, in one line, `@only:<family>` the readers that may speak for that family
-// in the reads of two families, `@default` the family of a pull request with no trailer naming a model).
+// in the reads of two families, `@same:<approver>` the author names that may be that approver under another name, whose work
+// it never approves alone, `@default` the family of a pull request with no trailer naming a model).
 export function familyOf(name, families) {
   const key = name.toLowerCase();
   // Only a reader's own line: never a setting (`@...`), nor what every object inherits ("constructor").
@@ -25,6 +26,11 @@ export function speaksFor(reader, families) {
   const family = familyOf(reader, families);
   const only = family && families[`@only:${family}`];
   return !only || [only].flat().includes(reader.toLowerCase()) ? family : undefined;
+}
+
+/** Whether an author's name is the approver's own, or one the `@same` line says may be it. */
+export function mayBe(author, approver, families) {
+  return author === approver || [families[`@same:${approver}`] ?? []].flat().includes(author);
 }
 
 /** A glob as a RegExp: `**` any depth, `*` within a folder, `?` one character. */
@@ -48,9 +54,16 @@ export function globToRegExp(glob) {
 /** Who wrote a commit: the models in its message's Co-Authored-By trailers. */
 export function authorsOf(message) {
   // Only the trailers at the message's end: a line in its body that looks like one names nobody.
+  // "Fix file: none" and "Fix file: none, because ..." (fixes/README.md) may stand among them, and no other words with a blank.
   const blocks = message.trim().split(/\n\s*\n/);
   let from = blocks.length;
-  while (from > 1 && blocks[from - 1].split("\n").every((l) => /^[\w-]+: |^\s+\S/.test(l))) from--;
+  while (
+    from > 1 &&
+    blocks[from - 1]
+      .split("\n")
+      .every((l) => /^[\w-]+: |^Fix file: none(?:$|, because \S)|^\s+\S/.test(l))
+  )
+    from--;
   const names = [
     ...blocks
       .slice(from)
@@ -85,7 +98,9 @@ export function check({ globs, paths, reads, messages, families, branch }) {
   if (unknown || !authorFamilies.size) authorFamilies.add(families["@default"]);
   const approving = reads.filter((r) => /^verdict=(approve|none|low)\b/.test(r.verdict));
   const approvers = [families["@approver"] ?? []].flat();
-  const mayApprove = unknown ? [] : approvers.filter((a) => !authors.includes(a));
+  const mayApprove = unknown
+    ? []
+    : approvers.filter((a) => !authors.some((n) => mayBe(n, a, families)));
   if (
     approving.some((r) => mayApprove.includes(r.reader) && r.verdict.startsWith("verdict=approve"))
   )
@@ -123,7 +138,7 @@ if (
       .map(([name, ...rest]) => [name.toLowerCase(), rest.map((r) => r.toLowerCase())])
       .map(([name, rest]) => [
         name,
-        name === "@approver" || name.startsWith("@only:") ? rest : rest[0],
+        name === "@approver" || /^@(?:only|same):/.test(name) ? rest : rest[0],
       ]),
   );
   const globs = readFileSync(listFile, "utf8")

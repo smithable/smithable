@@ -39,7 +39,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
-import { namesIn, requiredElsewhere } from "./op-data.js";
+import { namesIn, requiredElsewhere, versionBack } from "./op-data.js";
 import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
@@ -246,7 +246,7 @@ function planned(dir: string, change: string): RestorePlan | string {
     rolesGone,
     kept: rules?.says ?? [],
     required: [
-      ...requiredElsewhere(today, target, shape.effects),
+      ...requiredElsewhere(today, target, versionBack(shape.effects)),
       // Those this project's own records lose are named among what is lost.
       ...retypedFields(today, target, namesIn(shape.effects))
         .filter(({ was }) => !shape.lost.some((l) => l.key === `${was.model}.${was.field.name}`))

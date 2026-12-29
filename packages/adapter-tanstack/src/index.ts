@@ -61,6 +61,7 @@ export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export { calendarBlockName } from "./pages/calendar.js";
 export { landingCardFields, onlyChoiceValue } from "./pages/landing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
+export { siteFrameMeetsGuest } from "./pages/root.js";
 export { dataKey, scalarField, tableNames, titleField } from "./shared.js";
 export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
