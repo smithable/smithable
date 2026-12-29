@@ -632,6 +632,14 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
   return code === 0 || code;
 }
 
+/**
+ * goBackFirst for what only starts the app or writes its files again: nothing is asked of a project
+ * without an interrupted change, one in the middle of a merge included.
+ */
+export async function goBackAtStart(dir: string, io: Io, flags: GoBack): Promise<true | number> {
+  return stillCutOff(dir) ? goBackFirst(dir, io, flags) : true;
+}
+
 /** What a change does now; nothing, and why, when it cannot be worked out or no longer fits. */
 function shownNow(
   dir: string,

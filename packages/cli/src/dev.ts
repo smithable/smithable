@@ -2,11 +2,13 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { goBackAtStart } from "./ask.js";
 import { ownedChild } from "./child-shutdown.js";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
 import { runtimeDrift } from "./maintenance.js";
+import { stillCutOff } from "./op-recovery.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
@@ -69,8 +71,8 @@ async function placeOf(dir: string): Promise<{ args: string[]; env: NodeJS.Proce
 }
 
 /** `smithable run [dir]`: regenerates if needed, starts the dev server and opens the app. */
-export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
-  const code = await prepareDevApp(dir, io, { asItIs: true });
+export async function runDev(dir: string, io: Io, open: boolean, yes = false): Promise<number> {
+  const code = await prepareDevApp(dir, io, { asItIs: true, yes });
   if (code !== 0) return code;
   const place = await placeOf(dir);
   const { child: server } = ownedChild((detached) =>
@@ -117,13 +119,20 @@ async function passOn(
   }
 }
 
-export function prepareDevApp(
+export async function prepareDevApp(
   dir: string,
   io: Io,
-  { asItIs = false }: { asItIs?: boolean } = {},
+  { asItIs = false, yes = false }: { asItIs?: boolean; yes?: boolean } = {},
 ): Promise<number> {
+  await goBackAtStart(dir, io, { yes });
   return projectCommand(dir, io, async (root) => {
     const installed = existsSync(join(root, "node_modules"));
+    // Not agreed to, or not possible yet: the records it would take can still be looked at, and
+    // nothing is written on top of half a change.
+    if (installed && stillCutOff(root)) {
+      io.out("The app starts as the interrupted change left it.\n");
+      return 0;
+    }
     // Only to look at it, nobody has to take an update's files first.
     if (asItIs && installed && runtimeDrift(root).differences.length) {
       io.out(

@@ -12,7 +12,7 @@ import {
   type ThemeArea,
 } from "@smithable/core";
 import { android } from "./android.js";
-import { ask, goBackFirst } from "./ask.js";
+import { ask, goBackAtStart, goBackFirst } from "./ask.js";
 import { backup, restore } from "./backup.js";
 import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
@@ -462,8 +462,11 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         values.explain === true,
         values.write === true,
       );
-    case "generate":
+    case "generate": {
+      const back = await goBackAtStart(dir, io, { yes: values.yes === true });
+      if (back !== true) return back;
       return generateProject(dir, io, { tools: true, force: values.force === true });
+    }
     case "card":
       return card(dir, io, {
         ...(values.format ? { format: values.format } : {}),
@@ -646,7 +649,7 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
       return 0;
     }
     case "run":
-      return runDev(dir, io, values.open !== false);
+      return runDev(dir, io, values.open !== false, values.yes === true);
     case "preview": {
       const minutes = Number(values.for ?? 60);
       if (!(minutes > 0 && minutes <= 24 * 60)) {
@@ -661,6 +664,7 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         everything: values.everything === true,
         minutes,
         port,
+        yes: values.yes === true,
       });
     }
     case "build":

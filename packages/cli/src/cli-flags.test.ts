@@ -70,7 +70,8 @@ test("preview passes on --fast, --everything and --for, each its own", async () 
 });
 
 test("run passes on --no-open", async () => {
-  expect(await reached("run", app, "--no-open")).toEqual(["run", app, false]);
+  expect(await reached("run", app, "--no-open")).toEqual(["run", app, false, false]);
+  expect(await reached("run", app, "--yes")).toEqual(["run", app, true, true]);
 });
 
 test("studio passes on --preview-url", async () => {
