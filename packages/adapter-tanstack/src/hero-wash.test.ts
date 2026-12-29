@@ -80,6 +80,13 @@ test("a hero with white words lays nothing over its picture but the shade under 
   // The brand and paper washes alone are laid, each on its words.
   expect(landing.match(/\{roomy && \(?\s*<div\s+aria-hidden\s+data-wash=/g)).toHaveLength(2);
   expect(landing).toContain("{onPicture && <WordShade film={!!film} />}");
+  // Nor do the words fade as they leave: their shade would fade with them.
+  expect(landing).toContain(
+    'className={onPicture ? "relative w-fit [--leave-fade:1]" : undefined}',
+  );
+  expect(kit("src/styles.css")).toMatch(
+    /@keyframes kit-leave \{\s*to \{[^}]*opacity: var\(--leave-fade, 0\.15\);/,
+  );
   // The second button gets darker under the pointer, never lighter: its label is white.
   expect(landing).not.toMatch(/text-white hover:bg-white/);
   // The primary button's label has the button's own ground.
@@ -137,11 +144,33 @@ test("only a picture whose file says it is one still frame is measured", async (
     ["png cut short", png("IHDR"), false],
     ["avif", "\0\0\0\x18ftypavif\0\0\0\0mif1miaf", true],
     ["avif sequence", "\0\0\0\x18ftypavis\0\0\0\0avifmsf1", false],
+    ["avif with a brand past the file", "\0\0\x02\0ftypavif\0\0\0\0mif1miaf", false],
+    ["avif with avis across two brands", "\0\0\0\x18ftypavif\0\0\0\0zzaviszz", true],
     ["gif", "GIF89a", false],
     ["svg", "<svg xmlns=", false],
     ["nothing", "", false],
   ] as const)
     expect(isStill(bytes(file)), name).toBe(still);
+});
+
+test("only a picture at an address that always gives the same file is measured", async () => {
+  const { isKept } = (await import(`${"../templates/src/kit"}/WordShade.tsx`)) as {
+    isKept(src: string, origin: string): boolean;
+  };
+  const tag = "?v=2815c2869815d216";
+  for (const [address, kept] of [
+    [`/images/hero.webp${tag}`, true],
+    [`/images/rooms/hero-1200.webp${tag}`, true],
+    ["/media/m_0123456789abcdefghjkmnpqrs/w1200.webp", true],
+    ["/images/hero.webp", false],
+    [`/preview?asset=/images/hero.webp${tag}`, false],
+    ["/images/hero.webp?v=2", false],
+    [`/images/hero.webp${tag}&w=2`, false],
+    ["/uploads/hero.webp", false],
+  ] as const) {
+    expect(isKept(`https://app.example${address}`, "https://app.example"), address).toBe(kept);
+    expect(isKept(`https://other.example${address}`, "https://app.example"), address).toBe(false);
+  }
 });
 
 test("a brand or paper hero fades both the picture and film below lg", () => {

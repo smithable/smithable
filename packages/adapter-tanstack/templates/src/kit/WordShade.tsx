@@ -17,12 +17,15 @@ const light = (r: number, g: number, b: number) =>
 /** How dark the shade must be for white words over these pixels (red, green, blue, alpha), 0 for none. */
 export function shadeFor(pixels: ArrayLike<number>): number {
   let most = 0;
-  let color = [0, 0, 0];
+  let at = 0;
   for (let i = 0; i < pixels.length; i += 4) {
-    const [r = 0, g = 0, b = 0] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-    const its = light(r, g, b);
-    if (its > most) [most, color] = [its, [r, g, b]];
+    const its = light(pixels[i] ?? 0, pixels[i + 1] ?? 0, pixels[i + 2] ?? 0);
+    if (its > most) {
+      most = its;
+      at = i;
+    }
   }
+  const color = [pixels[at] ?? 0, pixels[at + 1] ?? 0, pixels[at + 2] ?? 0];
   for (let shade = 0; shade < FULL; shade += 0.02) {
     const [r = 0, g = 0, b = 0] = color.map((v) => Math.ceil(v * (1 - shade)));
     if (light(r, g, b) <= LIGHTEST) return shade;
@@ -45,38 +48,59 @@ export function isStill(bytes: Uint8Array): boolean {
       if (text(at + 4) === "acTL") return false;
       if (text(at + 4) === "IDAT") return true;
     }
-  if (text(4) !== "ftyp") return false;
-  const brands = text(8, Math.min(view.getUint32(0), 256));
+  if (text(4) !== "ftyp" || view.getUint32(0) > Math.min(bytes.length, 1024)) return false;
+  const brands: string[] = text(8, view.getUint32(0)).match(/.{4}/gs) ?? [];
   return brands.includes("avif") && !brands.includes("avis");
 }
 
-/** The answer for each picture's address, from the file the browser has already loaded. */
-const STILL = new Map<string, Promise<boolean>>();
-async function readStill(src: string): Promise<boolean> {
+/**
+ * Whether an address always gives the same file, so that the one read is the one shown: a picture of
+ * the app's own with its content's tag (?v=), or a stored one by its id and width (server.mjs).
+ */
+export const isKept = (src: string, origin: string) =>
+  src.startsWith(`${origin}/`) &&
+  /^[^?#]*\/(images\/[^?#]+\?v=[0-9a-f]{16}|media\/m_[0-9a-z]{26}\/w\d+\.webp)$/.test(src);
+
+/**
+ * For each picture's address the picture itself, or false for one that may move, from the file the
+ * browser has already loaded. By itself, as the one on the page tells its size by the screen's.
+ */
+type Still = HTMLImageElement | false;
+const STILL = new Map<string, Still | Promise<Still>>();
+async function readStill(src: string): Promise<Still> {
+  if (!isKept(src, window.location.origin)) return false;
   try {
     const file = await fetch(src, { cache: "force-cache" });
-    return file.ok && isStill(new Uint8Array(await file.arrayBuffer()));
+    // One that depends on how it is asked for can be another file for the picture itself.
+    const varies = (file.headers.get("vary") ?? "").toLowerCase().split(/[\s,]+/);
+    if (file.redirected || varies.some((by) => by && by !== "accept-encoding" && by !== "origin"))
+      return false;
+    const still = file.ok && isStill(new Uint8Array(await file.arrayBuffer())) && new Image();
+    if (!still) return false;
+    still.src = src;
+    await still.decode();
+    return still;
   } catch {
     return false;
   }
 }
 
 /** How dark the shade must be for the words of an element, as the picture is cropped to its place. */
-function needed(words: Element, picture: HTMLImageElement): number {
+function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElement): number {
   const around = picture.offsetParent as HTMLElement | null;
   const place = around?.getBoundingClientRect();
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   // Also while they lean back together as the page scrolls on (styles.css, --hero-recede).
   if (!around || !place || !context || Math.abs(place.width - around.offsetWidth) > 1) return FULL;
   // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave): from their place
-  // at rest, all of that way counts.
+  // at rest, all of that way counts. A picture that leans back (--hero-recede) takes them with it.
   const risen = Number.parseFloat(getComputedStyle(words).translate.split(" ")[1] ?? "") || 0;
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const way = words.getAnimations().length ? Math.ceil(6 * rem) : 0;
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
-  const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
-  const [drawnWidth, drawnHeight] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
+  const way = words.getAnimations().length ? Math.ceil(6 * rem) : 0;
+  const scale = Math.max(width / file.naturalWidth, height / file.naturalHeight);
+  const [drawnWidth, drawnHeight] = [file.naturalWidth * scale, file.naturalHeight * scale];
   const { filter, objectPosition } = getComputedStyle(picture);
   // The theme's tone can make a picture lighter (--picture-filter); not every browser draws it here.
   if (filter !== "none" && !("filter" in context)) return FULL;
@@ -84,27 +108,45 @@ function needed(words: Element, picture: HTMLImageElement): number {
   // Only shares of the room left are reckoned with; any other place gets what a white picture needs.
   if (position.length !== 2 || !position.every((part) => /^[\d.]+%$/.test(part))) return FULL;
   const [x = 0.5, y = 0.5] = position.map((part) => Number.parseFloat(part) / 100);
+  const head = place.top + picture.offsetTop;
   const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
-  const top = place.top + picture.offsetTop + (height - drawnHeight) * y;
+  const top = head + (height - drawnHeight) * y;
   let shade = 0;
+  // Read by the file's own pixels and one more on each side: no screen shows a lighter one, however
+  // sharp it is or large the picture. One far larger than its place would take too long.
+  if (scale < 0.25) return FULL;
+  const span = (from: number, to: number, size: number) => {
+    const [first, last] = [Math.floor(from / scale) - 1, Math.ceil(to / scale) + 1];
+    // Past the picture's edge only where the words are.
+    return [
+      from > -0.5 ? Math.max(0, first) : first,
+      to < size * scale + 0.5 ? Math.min(size, last) : last,
+    ] as const;
+  };
   const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     // A filled button has a ground of its own.
     if (texts.currentNode.parentElement?.closest("[data-filled]")) continue;
     const range = document.createRange();
     range.selectNodeContents(texts.currentNode);
-    for (const line of range.getClientRects()) {
+    // A button's white outline counts too.
+    const button = texts.currentNode.parentElement?.closest("[data-part='second-button']");
+    for (const line of (button ?? range).getClientRects()) {
       if (line.width <= 1) continue;
-      // Two pixels more on each side, for the letters' own reach.
-      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height) + 4 + way];
+      // Two pixels more on each side, for the letters' own reach; the way up ends with the picture.
+      const rest = line.top - risen;
+      const up = Math.min(way, Math.max(0, rest - head - 2));
+      const [x0, x1] = span(line.left - 2 - left, line.right + 2 - left, file.naturalWidth);
+      const [y0, y1] = span(rest - 2 - up - top, rest + line.height + 2 - top, file.naturalHeight);
+      const [w, h] = [x1 - x0, y1 - y0];
       Object.assign(context.canvas, { width: w, height: h });
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
       context.filter = filter;
-      const above = top - (line.top - risen) + 2 + way;
-      context.drawImage(picture, left - line.left + 2, above, drawnWidth, drawnHeight);
+      context.drawImage(file, -x0, -y0);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, w, h).data));
+      if (shade >= FULL - 0.02) return shade;
     }
   }
   return shade;
@@ -113,7 +155,7 @@ function needed(words: Element, picture: HTMLImageElement): number {
 /**
  * The shade under the words of the element it stands in, a hero's over its picture: it goes softly
  * out into the picture, further on a wide screen, or it would look like a box on a light one. It
- * reaches twice its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, and a
+ * reaches two and a half times its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, and a
  * picture that may move, it stays as dark as a white one needs: a canvas sees the first frame alone.
  */
 export function WordShade({ film }: { film?: boolean }) {
@@ -130,20 +172,29 @@ export function WordShade({ film }: { film?: boolean }) {
     if (film || !words || !picture) return setShade(FULL);
     let here = true;
     const measure = async () => {
-      if (!picture.complete) return;
+      // Another one on its way may be painted bit by bit.
+      if (!picture.complete) return setShade(FULL);
       const src = picture.currentSrc;
       // One that did not come leaves the page's own ground, which may be white.
       if (!picture.naturalWidth) return setShade(FULL);
+      // Lively motion lets it settle once from a little larger (--hero-motion).
+      const settling = picture
+        .getAnimations()
+        .filter((motion) => motion.timeline === document.timeline)
+        .map((motion) => motion.finished);
+      if (settling.length || !STILL.has(src) || STILL.get(src) instanceof Promise) setShade(FULL);
       if (!STILL.has(src)) {
-        setShade(FULL);
-        STILL.set(src, readStill(src));
+        const read = readStill(src);
+        STILL.set(src, read);
+        read.then((still) => STILL.set(src, still));
       }
       const still = await STILL.get(src);
+      await Promise.allSettled(settling);
       // Another picture has come meanwhile, or the hero is drawn anew: that one is measured itself.
       if (!here || !picture.complete || picture.currentSrc !== src) return;
       if (!still) return setShade(FULL);
       try {
-        setShade(needed(words, picture));
+        setShade(needed(words, picture, still));
       } catch {
         // A picture of another site's is not read: enough for any.
         setShade(FULL);
@@ -155,12 +206,16 @@ export function WordShade({ film }: { film?: boolean }) {
     for (const end of ["load", "error"]) picture.addEventListener(end, measure);
     // A font that comes late moves the lines, in a block that may keep its size.
     document.fonts.addEventListener("loadingdone", measure);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    motion.addEventListener("change", measure);
     // Light and dark mode can tone the picture differently.
     const mode = new MutationObserver(measure);
     mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
+    mode.observe(picture, { attributeFilter: ["src", "srcset"] });
     return () => {
       here = false;
       document.fonts.removeEventListener("loadingdone", measure);
+      motion.removeEventListener("change", measure);
       mode.disconnect();
       sizes.disconnect();
       for (const end of ["load", "error"]) picture.removeEventListener(end, measure);
@@ -171,7 +226,7 @@ export function WordShade({ film }: { film?: boolean }) {
       ref={ref}
       aria-hidden
       data-part="word-shade"
-      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[4rem] transition-opacity duration-(--motion-slow)"
+      className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[3rem] transition-opacity duration-(--motion-slow)"
       // At once where the words need it, slowly where they no longer do.
       style={{ opacity: shade, transitionDuration: darker ? "0s" : undefined }}
     />

@@ -103,10 +103,10 @@ test("outgoing reads an event or an action, a condition, and every kind of recip
   const texts = (result.ir?.outgoing ?? []).map((o) => outgoingText(o));
   expect(texts).toEqual([
     "When a booking is added: mails its owner.",
-    "When a booking changes so that status is confirmed: mails customer's email.",
-    "When a booking is deleted: mails every staff.",
-    "When “Confirm” runs on a booking: mails contact.",
-    "When a booking is added: mails customer's manager.",
+    "When a booking changes so that status is confirmed: mails the customer's address.",
+    "When a booking is deleted: mails all staff.",
+    "When “Confirm” runs on a booking: mails the contact address.",
+    "When a booking is added: mails the customer's manager.",
     "When a booking is added: tells status feed.",
   ]);
 });
@@ -412,7 +412,7 @@ test("show and previous: the fields the mail lists, none, and what changed; refu
   if (!entry) throw new Error("entry");
   expect(entry).toMatchObject({ show: ["title", "status"], previous: true });
   expect(outgoingText(entry)).toBe(
-    "When a booking is changed: mails its owner with its title, status and what the changed fields were.",
+    "When a booking is changed: mails its owner showing its title, status, and what the changed fields were before.",
   );
   const none = read(
     "  made:\n    when: Booking created\n    to: mail\n    recipient: owner\n    show: none\n",

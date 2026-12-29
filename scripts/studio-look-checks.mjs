@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { projectRevision } from "../packages/cli/dist/project-revision.js";
 import { heldRoute } from "./held-route.mjs";
 import { P } from "./patience.mjs";
-import { openSettings, toolbarAction } from "./studio-form-checks.mjs";
+import { focusReturned, openSettings, toolbarAction } from "./studio-form-checks.mjs";
 
 /**
  * Applies and closes Look, and waits until it is gone: it stays up, disabled, until the project is read
@@ -143,13 +143,9 @@ export async function checkStudioLook(page, dir) {
       name: "Customize",
       exact: true,
     });
-    await customize.evaluate((button) => {
-      if (document.activeElement !== button) throw new Error("Focus did not return to Customize");
-    });
+    await focusReturned(customize, "Focus did not return to Customize");
     await closeLookPanel(page);
-    await launch.evaluate((button) => {
-      if (document.activeElement !== button) throw new Error("Focus did not return to Look");
-    });
+    await focusReturned(launch, "Focus did not return to Look");
     assert.equal(projectRevision(dir), baseline, "discard wrote project source");
     assert.equal(rows(), before, "discard wrote the database");
     assert.equal(

@@ -11923,6 +11923,90 @@ async function recordDocumentFlow(dir, base) {
     console.log(
       "  ✓ browser: Print opens the invoice as a document with the owner's details, the client and its lines, and nothing unnamed",
     );
+    // On a phone and on paper, from dark mode: space between the columns, and black words (T5538).
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const crowded = () =>
+      page.locator('[data-kit="document"] table').evaluate((table) =>
+        [...table.rows].flatMap((row) => {
+          const words = [...row.cells].map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return range.getBoundingClientRect();
+          });
+          return words.slice(1).flatMap((box, i) => {
+            const gap = box.left - words[i].right;
+            return box.width && words[i].width && gap < 8 ? [`${Math.round(gap)}px`] : [];
+          });
+        }),
+      );
+    if ((await crowded()).length)
+      throw new Error(`the document's columns run together on a phone: ${await crowded()}`);
+    await page.emulateMedia({ media: "print", colorScheme: "dark" });
+    const pale = await page.locator('[data-kit="document"]').evaluate((doc) =>
+      [doc, ...doc.querySelectorAll("*")]
+        .filter((e) => {
+          const { color, backgroundColor } = getComputedStyle(e);
+          const clear = e === doc ? "rgb(255, 255, 255)" : "rgba(0, 0, 0, 0)";
+          return e.checkVisibility() && (color !== "rgb(0, 0, 0)" || backgroundColor !== clear);
+        })
+        .map((e) => e.tagName),
+    );
+    if (pale.length) throw new Error(`printed from dark mode, not black on white: ${pale}`);
+    await page.emulateMedia({ media: null, colorScheme: null });
+    await page.setViewportSize(size);
+    console.log(
+      "  ✓ browser: the document keeps its columns apart on a phone and prints black from dark mode",
+    );
+    // A field edited in place shows its whole value on an ordinary screen (T5538).
+    write(dir, "update invoice_lines set unit_price = 8950000 where description = 'Logo design'");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open(page, `${base}/invoices/${id("DOC-001")}`);
+    await hydrated(page);
+    const fields = page.locator('tr[data-part="row"] input:visible');
+    await fields.first().waitFor({ timeout: 5000 * P });
+    // As in a table of many columns, where each field gets its least width and no more.
+    await page.addStyleTag({ content: "table { width: min-content !important }" });
+    // A number's field reports no overflow of its own, so its words are measured.
+    const cut = await fields.evaluateAll((inputs) =>
+      inputs.flatMap((input) => {
+        const style = getComputedStyle(input);
+        const context = document.createElement("canvas").getContext("2d");
+        context.font = style.font;
+        const room =
+          input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const needs = context.measureText(input.value).width;
+        return needs > room ? [`${input.value} needs ${Math.ceil(needs)}px of ${room}px`] : [];
+      }),
+    );
+    if (cut.length) throw new Error(`a field edited in place is cut: ${cut}`);
+    console.log("  ✓ browser: a line's fields show their whole values when edited in place");
+    // A printed list keeps its columns: no row buttons or tick boxes over them (T5538).
+    await open(page, `${base}/invoices`);
+    await hydrated(page);
+    await page.setViewportSize({ width: 794, height: 1100 });
+    await page.emulateMedia({ media: "print" });
+    const printed = await page
+      .locator(
+        '[data-part="header"] [data-part="actions"], [data-part="row-actions"], input[data-part^="select"]',
+      )
+      .filter({ visible: true })
+      .count();
+    if (printed) throw new Error(`a printed list still shows ${printed} buttons or tick boxes`);
+    const over = await page
+      .locator('[data-kit="model-table"] table')
+      .evaluate((table) => table.getBoundingClientRect().right - innerWidth);
+    if (over > 0) throw new Error(`a printed list's last column is ${over}px off the paper`);
+    // Narrower than the table, the list prints as cards, with no tick boxes either.
+    await page.setViewportSize({ width: 390, height: 1100 });
+    const ticked = await page
+      .locator('input[data-part^="select"]')
+      .filter({ visible: true })
+      .count();
+    if (ticked) throw new Error(`a printed list of cards still shows ${ticked} tick boxes`);
+    await page.emulateMedia({ media: null });
+    await page.setViewportSize(size);
+    console.log("  ✓ browser: a printed list leaves out its buttons and tick boxes");
     // The client is another user's: the person may not read that block, so nothing prints.
     await open(page, `${base}/invoices/${id("DOC-002")}/document`);
     await page

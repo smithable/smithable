@@ -31,7 +31,7 @@ actions:
 pages:
   customers:
     crud: Customer
-    actions: [scheduleFollowUps]
+    actions: [mergeCustomers, scheduleFollowUps]
 ```
 
 `input` uses the same shorthand as fields (`Customer!` is a required reference to a customer), and `output` declares what it returns. `intent` and `rules` say what it is for in words: they go into the stub's comment, into Studio (the visual editor), and to a coder (an AI coding agent such as Claude Code, see [AI setup](../ai.md)) if one writes it. From the command line, typed inputs and no `--on` make an action custom:

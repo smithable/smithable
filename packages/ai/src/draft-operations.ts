@@ -27,8 +27,10 @@ import {
   type Assumption,
   checkSpecFiles,
   type Draft,
+  offerTransitions,
   type SpecFiles,
   themeGuidance,
+  toProject,
 } from "./draft.js";
 import {
   closeShared,
@@ -686,12 +688,6 @@ export function websiteDraftProblem(
     return "The website draft would expose private records to visitors.";
 }
 
-const toProject = (files: SpecFiles): ProjectFiles => ({
-  spec: files["smithable.yml"] ?? "",
-  auth: files["smithable.auth.yml"],
-  content: files["smithable.content.yml"],
-  ux: files["smithable.ux.yml"],
-});
 const toFiles = (files: ProjectFiles): SpecFiles => ({
   "smithable.yml": files.spec,
   "smithable.auth.yml": files.auth ?? "",
@@ -907,7 +903,7 @@ export async function draftProjectByOperations(options: {
       if (failure) return { kind: "failed", message: failure, usage };
       const steps = [...(best ? done.slice(0, best.count) : done)];
       const chosen = applyAll(
-        selected,
+        offerTransitions(selected, steps),
         steps,
         others.map((other) => ({ op: "addLanguage", args: { language: other } })),
       ).files;

@@ -43,6 +43,18 @@ export function readme(
 
 The app has no dependency on Smithable: it builds and runs with the ordinary tools above.
 `;
+  // An app with sign-in does not start in production without these two (auth.ts). The secret is the
+  // reader's own: a value written here would be known to everyone who reads a README.
+  const signsIn = auth !== undefined && hasSignIn(auth);
+  const secret = signsIn
+    ? `BETTER_AUTH_SECRET="\${BETTER_AUTH_SECRET:?first set it to at least 32 random characters}" `
+    : "";
+  const env = signsIn ? " --env BETTER_AUTH_SECRET -e BETTER_AUTH_URL=http://localhost:3000" : "";
+  const secretNote = signsIn
+    ? `
+Sessions are signed with \`BETTER_AUTH_SECRET\`. Make it once, for example with \`export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"\`, and keep it: with a new one everyone is signed out.
+`
+    : "";
   return `# ${ir.app.name}
 ${ir.app.description ? `\n${ir.app.description}\n` : ""}
 ${origin}
@@ -60,9 +72,9 @@ Build and run a container (data is kept in the \`/data\` volume):
 
 \`\`\`sh
 docker build -t ${name} .
-docker run -p 3000:3000 -v ${name}-data:/data ${name}
+${secret}docker run -p 3000:3000${env} -v ${name}-data:/data ${name}
 \`\`\`
-
+${secretNote}
 ${auth ? signInReadme(ir, auth) : ""}${auth && hasInvitations(ir, auth) ? usersReadme(ir, auth, detached) : ""}${mailReadme(ir, auth, detached)}${limitsReadme(ir, auth)}${stylesReadme(detached)}${licensesReadme()}
 ## Project structure
 

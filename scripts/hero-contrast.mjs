@@ -2,6 +2,8 @@
 // black, then toned, partly clear and moving from dark to light, and each line of text measured against the darkest and lightest pixel behind it, the words
 // of a header standing over the picture too. A hero whose wash hides the picture is said, and so is
 // a dark shade where the picture itself is dark enough for white words.
+import { createHash } from "node:crypto";
+
 const PICTURES = {
   white: [
     "white.png",
@@ -44,16 +46,21 @@ export async function heroUnreadable(page) {
   const hero = page.locator("[data-hero]");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo(0, 0));
-  // Of the app's own address, as its pictures are: the kit reads the file too, which a page may
-  // not do with a data: address.
-  await page.route("**/hero-contrast/*", (route) => {
-    const file = Object.values(PICTURES).find(([name]) => route.request().url().endsWith(name));
+  // At an address like the app's own pictures', with the content's tag: the kit reads the file too.
+  await page.route("**/images/hero-contrast/*", (route) => {
+    const file = Object.values(PICTURES).find(([name]) =>
+      route.request().url().includes(`/${name}?`),
+    );
     return route.fulfill({
       contentType: `image/${file[0].split(".")[1]}`,
       body: Buffer.from(file[1], "base64"),
     });
   });
-  for (const [color, [file]] of Object.entries(PICTURES)) {
+  for (const [color, [file, bytes]] of Object.entries(PICTURES)) {
+    const tag = createHash("sha256")
+      .update(Buffer.from(bytes, "base64"))
+      .digest("hex")
+      .slice(0, 16);
     await hero.evaluate(
       async (el, { src, tone }) => {
         // The picture across the hero, not the app's logo in place of the title.
@@ -63,7 +70,7 @@ export async function heroUnreadable(page) {
         img.src = src;
         await img.decode();
       },
-      { src: `/hero-contrast/${file}`, tone: color === "a toned grey" ? TONE : "" },
+      { src: `/images/hero-contrast/${file}?v=${tag}`, tone: color === "a toned grey" ? TONE : "" },
     );
     // The shade under white words is measured again on the new picture (the kit's WordShade).
     await page.waitForTimeout(300);
@@ -167,7 +174,7 @@ export async function heroUnreadable(page) {
     });
     if (!lines.length) throw new Error("the hero has no text to measure");
   }
-  await page.unroute("**/hero-contrast/*");
+  await page.unroute("**/images/hero-contrast/*");
   // How much of the picture comes through: how far white and black are apart on the page.
   low.shown = await hero.evaluate(async (el, shots) => {
     const { x, y, width, height } = el.getBoundingClientRect();
