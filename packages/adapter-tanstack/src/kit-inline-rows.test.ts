@@ -27,6 +27,9 @@ vi.mock("react", () => {
   }
   return {
     useState,
+    // The Markdown editor's preview.
+    lazy: () => "div",
+    Suspense: "div",
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
     useId: () => `${hooks.at}#${hooks.cursor++}`,
@@ -123,6 +126,8 @@ function pressEnter(target: Drawn) {
   if (target.type === "button" && !event.defaultPrevented) {
     (target.props.onClick as () => void)();
   }
+  /** What the browser would have in focus where Enter was pressed. */
+  return event.target;
 }
 
 afterEach(() => {
@@ -461,6 +466,8 @@ test("a row's control gets what the form's gets, a refused save's error too", as
     return null;
   };
   const refusal = new Error("not-free:");
+  // A refused Enter asks where the focus is.
+  vi.stubGlobal("document", { activeElement: null, body: {}, cookie: "" });
   const update = vi.fn(async (): Promise<void> => {
     throw refusal;
   });
@@ -542,4 +549,104 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   expect(given.at(-1)?.place).toContain("/1/");
   (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
   expect(empty().control.refused).toBeUndefined();
+});
+
+/** A line whose note is Markdown, in Preview, with a document that finds what is drawn. */
+async function notePage() {
+  const rowsPath: string = "../templates/src/kit/InlineRows.tsx";
+  const editorPath: string = "../templates/src/kit/Markdown.tsx";
+  const { InlineRows } = await import(rowsPath);
+  const { MarkdownEditor } = await import(editorPath);
+  const note = { name: "note", label: "Note", kind: "string", input: MarkdownEditor };
+  const update = vi.fn(async (): Promise<void> => {});
+  const list = element(InlineRows, {
+    ui: {
+      fields: [quantity, { ...note, get: get("note") }],
+    },
+    app: { timeZone: "UTC" },
+    rows: [{ id: 7, quantity: 1, note: "a", updatedAt: "then" }],
+    fields: ["quantity", "note"],
+    label: "line",
+    update,
+  });
+  const draw = () => {
+    const root: Drawn = { type: "main", props: {}, children: [] };
+    drawInto(root, list, "page");
+    return root;
+  };
+  const cell = (name: string) =>
+    one(draw(), (d) => d.props["data-field"] === name && d.type === "td");
+  const focus = vi.fn();
+  const found = (filter: (d: Drawn) => boolean) => all(draw(), filter)[0];
+  const document = {
+    body: {},
+    activeElement: {} as unknown,
+    getElementById: (id: string) =>
+      found((d) => d.props.id === id && d.type !== "label")
+        ? { matches: () => true, focus: () => focus(id) }
+        : null,
+    querySelector: (selector: string) => {
+      const button = found((d) => `[data-writes="${d.props["data-writes"]}"]` === selector);
+      return button ? { click: button.props.onClick as () => void } : null;
+    },
+  };
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+  const preview = one(cell("note"), (d) => d.type === "button" && text(d) === "Preview");
+  (preview.props.onClick as () => void)();
+  const quantityField = () => one(cell("quantity"), (d) => d.type === "input");
+  (quantityField().props.onChange as (e: unknown) => void)({ target: { value: "2" } });
+  const refusal = new Error(
+    JSON.stringify([
+      { expected: "string", code: "invalid_type", path: ["values", "note"], message: "Required" },
+    ]),
+  );
+  return {
+    update,
+    refusal,
+    document,
+    focus,
+    enter: () => pressEnter(quantityField()),
+    writes: () => all(cell("note"), (d) => d.type === "textarea"),
+    alerts: () => all(draw(), (d) => d.props.role === "alert"),
+  };
+}
+
+test.each(["the field", "the body"])(
+  "a save refused after Enter takes the person from %s to the refused field",
+  async (where) => {
+    const page = await notePage();
+    page.update.mockRejectedValueOnce(page.refusal);
+    expect(page.writes()).toEqual([]);
+    const at = page.enter();
+    page.document.activeElement = where === "the field" ? at : page.document.body;
+    await vi.waitFor(() => expect(page.focus).toHaveBeenCalledTimes(1));
+    expect(page.focus).toHaveBeenCalledWith(page.writes()[0]?.props.id);
+  },
+);
+
+test("a refusal after the person has moved on leaves the focus where it is", async () => {
+  const page = await notePage();
+  let refuse = () => {};
+  page.update.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        refuse = () => reject(page.refusal);
+      }),
+  );
+  page.document.activeElement = page.enter();
+  page.document.activeElement = {};
+  refuse();
+  await vi.waitFor(() => expect(page.alerts()).toHaveLength(1));
+  expect(page.focus).not.toHaveBeenCalled();
+  expect(page.writes()).toEqual([]);
+});
+
+test("a save that goes through on Enter moves no focus", async () => {
+  const page = await notePage();
+  page.document.activeElement = page.enter();
+  await vi.waitFor(() => expect(page.update).toHaveBeenCalledTimes(1));
+  await new Promise((done) => setTimeout(done));
+  expect(page.focus).not.toHaveBeenCalled();
+  expect(page.writes()).toEqual([]);
 });

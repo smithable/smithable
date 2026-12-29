@@ -293,7 +293,13 @@ function InlineRow({
           if (e.key !== "Enter" || e.defaultPrevented) return;
           if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
           e.preventDefault();
-          void commit(true);
+          const at = e.target;
+          void commit(true).then((mend) => {
+            if (mend === undefined) return;
+            // Only while the person has not moved on during the save.
+            const active = document.activeElement;
+            if (active === at || active === document.body) focusField(`${id}-${mend}`);
+          });
         }}
       >
         {fields.map((f) => (
