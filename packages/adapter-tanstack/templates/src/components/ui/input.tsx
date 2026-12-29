@@ -13,7 +13,8 @@ const never = () => () => {};
 
 /**
  * React writes a text area's own text back as it takes over a page. What was typed before that is
- * read first and put back, for the form's submit button to hand over (button.tsx).
+ * read first and put back, with the caret or selection, for the form's submit button to hand over
+ * (button.tsx).
  */
 export function Textarea({ className, ref, ...props }: React.ComponentProps<"textarea">) {
   const own = React.useRef<HTMLTextAreaElement>(null);
@@ -26,11 +27,14 @@ export function Textarea({ className, ref, ...props }: React.ComponentProps<"tex
   const [typed] = React.useState(() => {
     if (here || typeof document === "undefined" || !props.id) return undefined;
     const field = document.getElementById(props.id);
-    return field instanceof HTMLTextAreaElement ? field.value : undefined;
+    return field instanceof HTMLTextAreaElement
+      ? { value: field.value, place: [field.selectionStart, field.selectionEnd] as const }
+      : undefined;
   });
   React.useLayoutEffect(() => {
-    if (own.current && typed !== undefined && own.current.value !== typed)
-      own.current.value = typed;
+    if (!own.current || typed === undefined || own.current.value === typed.value) return;
+    own.current.value = typed.value;
+    own.current.setSelectionRange(...typed.place);
   }, [typed]);
   return (
     <textarea ref={own} className={cn(fieldClassName, "min-h-24 py-2", className)} {...props} />

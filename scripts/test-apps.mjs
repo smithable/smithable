@@ -5222,6 +5222,11 @@ async function earlyInputFlow(dir, port) {
     for (const [name, value] of Object.entries(changed)) await field(name).fill(value);
     await field("size").selectOption("small");
     await field("done").uncheck();
+    // Somebody is editing in the middle of the longer text.
+    await field("notes").evaluate((e) => {
+      e.focus();
+      e.setSelectionRange(2, 2);
+    });
     if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
       throw new Error("the page was ready before the fields were changed");
     holding = false;
@@ -5233,7 +5238,8 @@ async function earlyInputFlow(dir, port) {
     if (!(await save.isDisabled()) || !(await page.evaluate(() => window.letGo())))
       throw new Error("the hand-over did not wait for the typing");
     changed.title += "!";
-    changed.notes += "!";
+    // The longer text's caret is where it was, so its letter lands there.
+    changed.notes = "Ot!her notes";
     await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
     const after = Object.fromEntries(
       await Promise.all(Object.keys(changed).map(async (n) => [n, await field(n).inputValue()])),
