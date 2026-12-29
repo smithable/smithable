@@ -95,7 +95,10 @@ export function formulaInWords(expr: Expr, label: (name: string) => string): str
       const what = own(expr.list, expr.field);
       switch (expr.name) {
         case "SUM":
-          return `the total ${what}`;
+          // A field that is itself a total: "the total total" says nothing.
+          return /^total\b/.test(label(expr.field ?? ""))
+            ? `the sum of the ${label(expr.field ?? "") === "total" ? "totals" : label(expr.field ?? "")} of its ${label(expr.list)}`
+            : `the total ${what}`;
         case "COUNT":
           return `the number of ${what}`;
         case "COUNTIF":

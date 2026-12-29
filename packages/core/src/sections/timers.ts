@@ -19,7 +19,7 @@ import {
   type TimerIR,
   type TimerScheduleIR,
 } from "../ir.js";
-import { article, capitalize, humanize, listed, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, several } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { called, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -530,7 +530,7 @@ export function clockText(s: Exclude<TimerScheduleIR, { kind: "record" }>): stri
 
 export function timerText(t: TimerIR, label?: (model: string) => string): string {
   const one = (label ?? ((m: string) => humanize(m).toLowerCase()))(t.on ?? "");
-  const many = t.on ? plural(one) : "";
+  const many = t.on ? several(one) : "";
   const s = t.schedule;
   let when: string;
   if (s.kind === "record") {

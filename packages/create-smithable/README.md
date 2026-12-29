@@ -4,7 +4,7 @@
 
 ```sh
 npm create smithable my-crm                          # a CRM from the starter, with sample data
-npm create smithable my-site -- --starter booking    # or marketplace, invoicing, records, status, api
+npm create smithable my-site -- --starter booking    # or marketplace, invoicing and the others: docs.smithable.ai/starters
 ```
 
 Then `cd my-crm && npx smithable studio` opens the editor in the browser. Smithable needs Node 26 and pnpm (`npm install -g pnpm`).

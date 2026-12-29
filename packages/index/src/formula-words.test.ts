@@ -14,6 +14,7 @@ test("formulas read as plain words", () => {
     "0 if the method is “standard” and the total is more than 100, otherwise 5",
   );
   expect(words("SUM(lines.amount)")).toBe("the total amount of its lines");
+  expect(words("SUM(lines.total)")).toBe("the sum of the totals of its lines");
   expect(words("COUNT(orders)")).toBe("the number of its orders");
   expect(words("customer.creditLimit - total")).toBe(
     "the credit limit of the customer minus the total",

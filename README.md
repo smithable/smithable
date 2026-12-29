@@ -80,9 +80,11 @@ The fifteen starters, with pictures: [docs.smithable.ai/starters](https://docs.s
 | `packages/adapter-tanstack` | The generator for the TanStack stack, and the app kit it copies into apps |
 | `packages/index` | The implementation index, the context builder for AI, the plain-language summary |
 | `packages/ai` | Model providers, the AI policy, requests to operations |
+| `packages/look-editor` | The theme editor that Studio and the theme lab share |
 | `packages/cli` | The `smithable` command, the Studio server, the MCP server, deploy and backup targets |
 | `packages/create-smithable` | `npm create smithable`, which starts an app with `smithable new` (on npm, like the other packages) |
 | `apps/studio` | The editor: Smith, the preview, and the No code and Code views (called Builder and Studio in the source), one web app served by `smithable studio` |
+| `apps/theme-lab` | The theme lab, where a theme is made on a real app's pages |
 | `examples/` | The starters' apps, one folder each ([the starters](https://docs.smithable.ai/starters.html)) |
 | `docs/` | The pages of [docs.smithable.ai](https://docs.smithable.ai) (`docs/site/`), [vision](docs/VISION.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), the [spec reference](docs/spec/v0.1.md), [AI setup](docs/ai.md), [how things were built and measured](docs/as-built.md), benchmarks and research |
 

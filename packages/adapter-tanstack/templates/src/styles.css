@@ -818,7 +818,24 @@
     margin: 15mm;
   }
   body:has([data-kit="document"]) :is(header, nav, aside, footer):not([data-kit="document"] *),
-  [data-kit="document"] [data-print="hide"] {
+  body:has([data-kit="document"]) [data-print="hide"] {
+    display: none !important;
+  }
+  /* Black on white, whatever the theme or the system's dark mode says. */
+  html:has([data-kit="document"]),
+  body:has([data-kit="document"]),
+  [data-kit="document"] {
+    background: #fff !important;
+  }
+  [data-kit="document"] {
+    color: #000 !important;
+  }
+  [data-kit="document"] * {
+    color: #000 !important;
+    background-color: transparent !important;
+  }
+  /* A printed list has no use for the buttons above it; another page's stay. */
+  [data-part="header"]:has(~ [data-kit="model-table"]) [data-part="actions"] {
     display: none !important;
   }
   [data-kit="document"] {

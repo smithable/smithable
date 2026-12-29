@@ -413,7 +413,8 @@ export function ModelTable<R extends Row>({
   );
   const status = others.find((f) => f.kind === "choice");
   const amount = others.find((f) => numeric(f.kind));
-  const date = others.find((f) => f.kind === "date" || f.kind === "datetime");
+  const date = others.find((f) => isDate(f.kind));
+  const dates = others.filter((f) => isDate(f.kind)).length > 1;
   const secondary = others.find((f) => f !== status && f !== amount && f !== date);
   const description = ui.fields.find((f) => f.name === text);
   const phoneTitle =
@@ -535,8 +536,11 @@ export function ModelTable<R extends Row>({
     // A long text (a message's words, where a model has nothing shorter to show) cut to two lines.
     if ((field.kind === "text" || field.kind === "markdown") && text !== "—")
       return <span className="line-clamp-2 max-w-md">{text}</span>;
-    if (field.kind !== "choice" || text === "—")
-      return labelled && plain(field.kind) ? `${field.label} ${text}` : text;
+    if (field.kind !== "choice" || text === "—") {
+      // Two dates on a card say which is which.
+      const which = plain(field.kind) || (dates && isDate(field.kind));
+      return labelled && which ? `${field.label} ${text}` : text;
+    }
     const tone = field.choices?.find((c) => c.value === displayValue(field, row))?.tone;
     return <Badge variant={tone}>{text}</Badge>;
   };
@@ -581,7 +585,7 @@ export function ModelTable<R extends Row>({
     target = "absolute inset-0 z-10 flex cursor-pointer items-center px-cell",
   ) =>
     selection && (
-      <label className={target}>
+      <label className={cn(target, "print:hidden")}>
         <input
           type="checkbox"
           data-part="select"
@@ -820,7 +824,10 @@ export function ModelTable<R extends Row>({
                 </dl>
               )}
               {rowActions && (
-                <div data-part="row-actions" className="relative z-10 flex flex-wrap gap-2">
+                <div
+                  data-part="row-actions"
+                  className="relative z-10 flex flex-wrap gap-2 print:hidden"
+                >
                   <RowName value={nameOf(row)}>{rowActions(row)}</RowName>
                 </div>
               )}
@@ -837,7 +844,7 @@ export function ModelTable<R extends Row>({
                   )}
                 >
                   <span className="text-muted-foreground">
-                    {date ? cell(date, row) : amount?.label}
+                    {date ? cell(date, row, true) : amount?.label}
                   </span>
                   {amount && (
                     <span className="whitespace-nowrap">
@@ -862,7 +869,7 @@ export function ModelTable<R extends Row>({
             <TableHeader data-part="header">
               <TableRow className="hover:bg-transparent">
                 {selection && (
-                  <TableHead className="w-10">
+                  <TableHead className="w-10 print:hidden">
                     <input
                       type="checkbox"
                       data-part="select-all"
@@ -929,7 +936,7 @@ export function ModelTable<R extends Row>({
                   </TableHead>
                 )}
                 {rowActions && (
-                  <TableHead className="sticky right-0 bg-muted">
+                  <TableHead className="sticky right-0 bg-muted print:hidden">
                     <span className="sr-only">{w.actions}</span>
                   </TableHead>
                 )}
@@ -943,7 +950,9 @@ export function ModelTable<R extends Row>({
                   data-state={selection?.ids.has(row.id) ? "selected" : undefined}
                   className={onOpen ? "relative cursor-pointer" : undefined}
                 >
-                  {selection && <TableCell className="relative">{check(row, index)}</TableCell>}
+                  {selection && (
+                    <TableCell className="relative print:hidden">{check(row, index)}</TableCell>
+                  )}
                   {columns.map((field) => (
                     <RowCell
                       names={field === title}
@@ -982,7 +991,7 @@ export function ModelTable<R extends Row>({
                     // under it.
                     <TableCell
                       data-part="row-actions"
-                      className="sticky right-0 z-10 w-px bg-card py-2 shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.3)]"
+                      className="sticky right-0 z-10 w-px bg-card py-2 shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.3)] print:hidden"
                     >
                       <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                         <RowName value={nameOf(row)}>{rowActions(row)}</RowName>
@@ -996,7 +1005,7 @@ export function ModelTable<R extends Row>({
                   data-part="totals"
                   className="bg-muted/50 font-semibold hover:bg-muted/50"
                 >
-                  {selection && <TableCell />}
+                  {selection && <TableCell className="print:hidden" />}
                   {columns.map((field) => (
                     <TableCell
                       key={field.name}
@@ -1012,7 +1021,7 @@ export function ModelTable<R extends Row>({
                   ))}
                   {thread && <TableCell />}
                   {saved && <TableCell />}
-                  {rowActions && <TableCell className="sticky right-0 bg-muted/50" />}
+                  {rowActions && <TableCell className="sticky right-0 bg-muted/50 print:hidden" />}
                 </TableRow>
               )}
             </TableBody>
@@ -1154,6 +1163,10 @@ function numeric(kind: string): boolean {
 
 function contactField(kind: string | undefined): boolean {
   return kind === "email" || kind === "phone";
+}
+
+function isDate(kind: string): boolean {
+  return kind === "date" || kind === "datetime";
 }
 
 /** A number that does not say what it is. */
