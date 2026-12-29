@@ -47,7 +47,7 @@ A [TanStack Start](https://tanstack.com/start) app with React, Tailwind, shadcn/
 Node 26 and pnpm (`npm install -g pnpm`), then:
 
 ```sh
-npm install -g smithable                        # or run any command once with npx smithable@latest
+npm install -g smithable                        # or run any command once with npx smithable@latest (not the agent tools)
 smithable --version                             # smithable 0.1.1 (spec 0.1)
 smithable new my-crm                            # a CRM from the starter, with sample data
 smithable new torget --starter marketplace      # or business, booking, invoicing and others
@@ -55,6 +55,8 @@ smithable new dogs --describe "a site to show my dogs"   # up to three questions
 smithable new cafe --from https://example.com            # a page as the description; --with-pictures takes its pictures
 cd my-crm && smithable studio                   # the editor, with Smith, in the browser
 ```
+
+Agent tools need Smithable installed: `npm install -g smithable`, because an app's `.mcp.json` runs `smithable mcp`.
 
 From inside a project, the everyday commands:
 
