@@ -133,6 +133,10 @@ export async function checkStudioSmithDockedEscape(browser, base) {
       try {
         localStorage.setItem("smithable:smith", "docked");
       } catch {}
+      // A headless browser has no voice, and Studio shows Voice settings only where one can speak.
+      window.speechSynthesis.getVoices = () => [
+        { name: "Daniel", lang: "en-GB", localService: true },
+      ];
     });
     await page.goto(`${base}/?guide=off`);
     const title = page.getByRole("heading", { name: "Ask Smith", exact: true });
