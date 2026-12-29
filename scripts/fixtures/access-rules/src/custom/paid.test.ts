@@ -299,6 +299,49 @@ test("a merge is not undone by the payer once the kept record is paid, but by st
   expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(other);
 });
 
+test("a merge undone holds the values the paid record was given, and leaves out a line gone before", async () => {
+  // Nothing to move: only the fee the kept one took.
+  const [kept, other] = [order("Same"), order("Same")];
+  db.update(orders).set({ fee: 700 }).where(eq(orders.id, other)).run();
+  await runJoinOrders(payer, [kept, other], { fee: other });
+  expect(await total(kept)).toBe(700);
+  pay("orderPaid", kept);
+  await refused(() => orderData.restore(payer, [other]));
+  expect(await total(kept)).toBe(700);
+  await done(() => orderData.restore(admin, [other]));
+  expect(await total(kept)).toBe(500);
+  // A line in the trash when the kept one was paid is no part of its amount.
+  const [into, away] = [order("Same"), order("Same")];
+  const moved = line(away);
+  await runJoinOrders(payer, [into, away]);
+  await done(() => lineData.remove(payer, moved));
+  pay("orderPaid", into);
+  await done(() => orderData.restore(payer, [away]));
+  expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(away);
+});
+
+test("merges undone together do not tell whether another person's record is paid", async () => {
+  const merged = async (hidden: boolean, isPaid: boolean) => {
+    const [kept, other] = [order("Same"), order("Same")];
+    line(other);
+    await runJoinOrders(payer, [kept, other]);
+    if (hidden) db.update(orders).set({ ownerId: admin.id }).where(eq(orders.id, kept)).run();
+    if (isPaid) pay("orderPaid", kept);
+    return other;
+  };
+  for (const theirs of [false, true]) {
+    const both = [await merged(true, theirs), await merged(false, true)];
+    await refused(() => orderData.restore(payer, both));
+    await refused(() => orderData.restore(payer, [...both].reverse()));
+    // Refused as a whole: nothing of it has come back.
+    const trashed = db.select().from(orders).where(inArray(orders.id, both)).all();
+    expect(trashed.every((row) => row.deletedAt)).toBe(true);
+  }
+  expect(await said(async () => orderData.restore(payer, [await merged(true, true)]))).toBe(
+    w.notAllowed,
+  );
+});
+
 test("a paid record in the trash is not removed for good by its payer, and may come back", async () => {
   const { id } = paidOrder();
   await done(() => orderData.remove(admin, id, true));

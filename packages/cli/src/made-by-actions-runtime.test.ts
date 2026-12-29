@@ -133,12 +133,13 @@ test("a file that a merge replaced waits for review again once the merge is undo
     customerAccess: { write: {} },
     revived: (_like: unknown, value: unknown) => value,
     // What a paid record keeps is the generated app's own test's.
-    keepPaidMoves: () => {},
+    paidMoves: () => [],
+    paidAmount: () => [],
     queueReviews: (...a: unknown[]) => queued.push(a.slice(1)),
   });
   const viewer = { id: "bob", role: "member" };
   const tx = { select: () => chain(rows.shift()), update: () => chain(back) };
-  expect(unmerge(tx, viewer, 2, new Date(5))).toBe(0);
+  expect(unmerge(tx, viewer, 2, new Date(5), [])).toBe(0);
   expect(queued).toEqual([[viewer, 1, kept, back]]);
 });
 
