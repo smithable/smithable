@@ -592,7 +592,7 @@ async function places(body, { scripts = false } = {}) {
   };
   const clean = Object.fromEntries(Object.entries(env).filter(([k]) => k !== "CI"));
   const runs = [];
-  const start = (name) => {
+  const start = (name, scriptChange = scripts) => {
     const dir = join(root, name);
     write(`${name}/scripts/verify.sh`, verify, 0o755);
     write(`${name}/scripts/gate.sh`, "#!/bin/sh\nexit 0\n", 0o755);
@@ -633,7 +633,7 @@ ${hold}`,
       const git = ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args];
       assert.equal(spawnSync("git", git, { env: clean }).status, 0, args.join(" "));
     }
-    if (scripts) write(`${name}/scripts/changed.mjs`, "");
+    if (scripts) write(`${name}/${scriptChange ? "scripts/changed.mjs" : "docs/changed.md"}`, "");
     const child = spawn("bash", ["scripts/verify.sh", "--lint"], {
       cwd: dir,
       env: {
@@ -676,7 +676,7 @@ ${hold}`,
         readFileSync(join(root, "a.args"), "utf8").trim(),
         "19 --test --test-concurrency=2 scripts/a.test.mjs",
       );
-      await body({ a, b, root, write, until, linting });
+      await body({ a, b, root, write, until, linting, start });
       return;
     }
     const b = start("b");
@@ -715,22 +715,30 @@ test("a killed run frees its place though its child lives on", { skip }, () =>
   }),
 );
 
-test("script tests serialize across two lints and mark only after success", { skip }, () =>
-  places(
-    async ({ a, b, root, write, until, linting }) => {
-      const marked = (name) => existsSync(join(root, `${name}.marked`));
-      assert.ok(!marked("a") && !marked("b"));
-      write("a.release", "");
-      assert.equal(await a.done, 0, a.out);
-      assert.ok(marked("a"));
-      await until(() => linting("b"));
-      assert.ok(!marked("b"));
-      write("b.release", "");
-      assert.equal(await b.done, 0, b.out);
-      assert.ok(marked("b"));
-    },
-    { scripts: true },
-  ),
+test(
+  "script tests serialize, leave ordinary lint places free, and mark only after success",
+  { skip },
+  () =>
+    places(
+      async ({ a, b, root, write, until, linting, start }) => {
+        const marked = (name) => existsSync(join(root, `${name}.marked`));
+        assert.ok(!marked("a") && !marked("b"));
+        const docs = start("c", false);
+        await until(() => marked("c"));
+        assert.equal(await docs.done, 0, docs.out);
+        assert.ok(!linting("c"), "a documentation-only lint runs without script tests");
+        assert.ok(!marked("a") && !marked("b"), "the other two still wait for their own results");
+        write("a.release", "");
+        assert.equal(await a.done, 0, a.out);
+        assert.ok(marked("a"));
+        await until(() => linting("b"));
+        assert.ok(!marked("b"));
+        write("b.release", "");
+        assert.equal(await b.done, 0, b.out);
+        assert.ok(marked("b"));
+      },
+      { scripts: true },
+    ),
 );
 
 test("killing the script-test runner frees its place without writing a marker", { skip }, () =>
@@ -754,15 +762,17 @@ test("lint runs the scripts' tests only for a change to scripts, workflows or th
   const files = `scripts/a.test.mjs ${slow} scripts/z.test.mjs`;
   const lint = `biome check . && echo checks >> calls && node --test ${files}`;
   const node = `#!/bin/sh\n[ "$1" != --test ] || { echo "ran $*" >> calls; exit 0; }\nexec "${process.execPath}" "$@"\n`;
-  const ran = (changed, main = true) => {
+  const ran = (changed, main = true, envx = {}) => {
     const extra = [["bin/node", node]];
     const r = run(changed, {
       base: JSON.stringify({ scripts: { lint } }),
       extra,
       exec: ["bin/node"],
       main,
+      envx,
     });
     assert.equal(r.status, 0, r.err);
+    assert.ok(r.calls.includes("marked"), r.err);
     if (main) assert.ok(r.calls.includes("checks"), String(changed));
     return r.calls.find((c) => c.startsWith("ran "));
   };
@@ -798,6 +808,10 @@ test("lint runs the scripts' tests only for a change to scripts, workflows or th
   ])
     assert.equal(ran(changed), `ran --test --test-concurrency=2 ${files}`, String(changed));
   assert.equal(ran("docs/a.md", false), `ran --test --test-concurrency=2 ${files}`);
+  assert.equal(
+    ran("scripts/changed.mjs", true, { GATE_HOME: "missing-gate-folder", CI: "" }),
+    `ran --test --test-concurrency=2 ${files}`,
+  );
   // The tests are left out only as the lint line's one last part: another shape would run them always.
   const real = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.match(
