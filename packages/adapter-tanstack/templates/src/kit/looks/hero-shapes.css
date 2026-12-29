@@ -41,19 +41,15 @@
     background-image: none !important;
   }
   /* A bar standing over this hero is on the same field: the strip behind its words is that color.
-     Where another hero comes before it on the page, the bar stands on that one. */
-  [data-kit="landing"]:has([data-hero][data-field-tone="wash"]):not(
-      :has([data-hero]:not([data-field-tone="wash"]) ~ [data-hero][data-field-tone="wash"])
-    )
+     Only the page's first hero counts: it is the one the bar stands on. */
+  [data-kit="landing"]:has([data-hero][data-field-tone="wash"]:not([data-hero] ~ *))
     [data-part="header"]
     > [data-wash] {
     --wash-color: var(--primary);
     --wash-from: 1;
   }
   [data-appearance="dark"]
-    [data-kit="landing"]:has([data-hero][data-field-tone="wash"]):not(
-      :has([data-hero]:not([data-field-tone="wash"]) ~ [data-hero][data-field-tone="wash"])
-    )
+    [data-kit="landing"]:has([data-hero][data-field-tone="wash"]:not([data-hero] ~ *))
     [data-part="header"]
     > [data-wash] {
     --wash-color: color-mix(in oklab, var(--primary) 35%, var(--background));
