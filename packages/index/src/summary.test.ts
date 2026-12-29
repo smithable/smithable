@@ -782,3 +782,27 @@ actions:
     expect(text).toContain(line);
   expect(text).not.toMatch(/““|””|”s\b|”'s|\bwaiting\b|\bready\b|becomes paid/);
 });
+
+test("a formula's condition on a yes/no field, says it is yes", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Orders }
+models:
+  Order:
+    fields:
+      rush: bool
+      price: money
+      fee: { type: money, formula: "IF(rush, price, 0)" }
+      ready: { type: bool, formula: "AND(rush, price > 0)" }
+`,
+  });
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  const order = summarize(ir).find((s) => s.concept === "model:Order");
+  expect(order?.sentences).toEqual(
+    expect.arrayContaining([
+      "Fee: the price if rush is yes, otherwise 0.",
+      "Ready: rush is yes and the price is more than 0.",
+    ]),
+  );
+});
