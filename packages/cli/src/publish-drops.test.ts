@@ -37,3 +37,23 @@ test("a field that has such a name is said as the field it is", () => {
     ["the pay held at values on customers", "the name values on customers"],
   );
 });
+
+test("without the trash itself, what goes of it is said as it is", () => {
+  expect(says("      name: string!\n", ["deleted_by", "deleted_with"])).toEqual([
+    "who put customers in the trash",
+    "what customers went to the trash with",
+  ]);
+});
+
+test("where the model is not known, a column may be a field: its name is said", () => {
+  const lost = ["pay_held_at", "owner_id", "deleted_at"].map((column) => ({
+    table: "shops",
+    column,
+  }));
+  for (const ir of [undefined, spec("      name: string!\n")])
+    expect(sayDrops(dir, "HEAD", ir, lost)).toEqual([
+      "the pay held at values on shops records",
+      "the owner id values on shops records",
+      "the trash of shops records",
+    ]);
+});

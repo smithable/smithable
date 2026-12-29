@@ -207,8 +207,8 @@ export function publishLosses(dir: string, published: number): Dropped[] {
 const OWN_WORDS: Record<string, (kind: string) => string> = {
   owner_id: (kind) => `the owners of ${kind}`,
   deleted_at: (kind) => `the trash of ${kind}`,
-  deleted_by: (kind) => `the trash of ${kind}`,
-  deleted_with: (kind) => `the trash of ${kind}`,
+  deleted_by: (kind) => `who put ${kind} in the trash`,
+  deleted_with: (kind) => `what ${kind} went to the trash with`,
   window_from: (kind) => `the show dates of ${kind}`,
   window_until: (kind) => `the show dates of ${kind}`,
   pay_held_at: (kind) => `the marks on ${kind} that wait for payment`,
@@ -239,8 +239,13 @@ export function sayDrops(dir: string, rev: string, ir: SpecIR | undefined, lost:
         columnOf(model.name, f.name, storage === "reference").column === column
       );
     });
-    const own = field ? undefined : OWN_WORDS[column];
-    if (own) return own(kind(table));
+    // Without its model a column may be a field of that name: only the trash is known by itself.
+    if (!field && (model || column === "deleted_at")) {
+      // Who put a record in the trash, and with what, goes unsaid beside the trash itself.
+      const trash = lost.some((d) => d.table === table && d.column === "deleted_at");
+      const own = OWN_WORDS[trash && column.startsWith("deleted_") ? "deleted_at" : column];
+      if (own) return own(kind(table));
+    }
     const label =
       (model && field && content?.models[model.name]?.fields[field.name]?.label) ??
       humanize(field?.name ?? column);
