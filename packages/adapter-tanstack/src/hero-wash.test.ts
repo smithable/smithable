@@ -69,6 +69,10 @@ test("a bar over a hero has its whole strip behind its words at every width, the
   expect(shapes.replace(/\s+/g, " ").split(first)).toHaveLength(3);
   // On the wash a button answers the pointer with its outline: a tint would take from the contrast.
   expect(landing).not.toMatch(/hover:bg-(?:primary-)?foreground\/10!/);
+  // The header's button and the hero's second one.
+  expect(
+    landing.match(/hover:border-primary-foreground! .*dark:hover:border-foreground!/g),
+  ).toHaveLength(2);
 });
 
 // T6066: no dark film over a picture. White words have a shade of their own, only as dark as needed.
