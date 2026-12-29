@@ -721,6 +721,11 @@ function specExplanation(
         `  held until paid, unless made by the app${writers.length ? ` or by ${writers.join(", ")} (the roles that change everyone's)` : ""}`,
       );
     }
+    // Once paid, by the access rules too (payments.md §4.8).
+    for (const { name, amount } of ir.payments.filter((p) => p.on === model.name))
+      lines.push(
+        `  once paid (${name}), ${amount} is changed and the record deleted only by ${[...modelAccess(model, auth).write.roles, "the app"].join(", ")} (the roles that change everyone's)`,
+      );
     const shownAsThread = ir.pages.some((p) =>
       Object.entries(ux?.pages[p.id]?.lists ?? {}).some(
         ([name, look]) =>
