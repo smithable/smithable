@@ -12,6 +12,7 @@ import {
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
 import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
+import { momentImports } from "./moments.js";
 import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
 import {
@@ -185,7 +186,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 

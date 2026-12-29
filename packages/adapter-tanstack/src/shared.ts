@@ -26,7 +26,7 @@ import {
 } from "@smithable/core";
 import "./auth.js";
 import { dataKey, keyOf, longTitle, modelNamed, references, userFields } from "./ir-queries.js";
-import { momentText } from "./moments.js";
+import { momentCode } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 import { attr, literal, templateText } from "./text.js";
 
@@ -347,7 +347,7 @@ export const allOf = (conditions: string[]): string =>
 
 /**
  * A literal as code, as the app stores it: an amount in cents, a date and time as a Date (on the
- * app's clock, `timeZone`), else JSON.
+ * app's clock, `timeZone`; its file then needs momentImports), else JSON.
  */
 export function storedLiteral(
   field: FieldIR,
@@ -356,8 +356,7 @@ export function storedLiteral(
 ): string {
   const scalar = field.type.kind === "scalar" ? field.type.name : undefined;
   if (scalar === "money") return String(Math.round(Number(value) * 100));
-  if (scalar === "datetime")
-    return `new Date(${JSON.stringify(momentText(String(value), timeZone))})`;
+  if (scalar === "datetime") return momentCode(String(value), timeZone);
   return JSON.stringify(value);
 }
 

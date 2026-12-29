@@ -12,7 +12,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
-import { momentText } from "./moments.js";
+import { momentCode, momentImports } from "./moments.js";
 import { sampleRows } from "./sample-data.js";
 import { dependencyOrder } from "./schema.js";
 import {
@@ -137,7 +137,7 @@ export function examplesTest(action: CustomActionIR, ir: SpecIR, auth: AuthIR): 
       ...(example.now ? [`at ${example.now}`] : []),
     ].join(", ");
     return `test(${JSON.stringify(`example ${i + 1} of ${action.name}${said ? ` (${said})` : ""}`)}, async () => {
-${example.now ? `  vi.useFakeTimers({ now: new Date(${JSON.stringify(momentText(example.now, ir.app.timezone))}), toFake: ["Date"] });\n` : ""}  empty();
+${example.now ? `  vi.useFakeTimers({ now: ${momentCode(example.now, ir.app.timezone)}, toFake: ["Date"] });\n` : ""}  empty();
   const viewer = person(${JSON.stringify(example.as ?? "admin")});
 ${seeded.join("\n")}
 ${example.nothingElse ? "  const before = snapshot();\n" : ""}${output}
@@ -232,7 +232,7 @@ function unnamed(
 import { ${clock ? "afterEach, " : ""}expect, test${clock ? ", vi" : ""} } from "vitest";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import { ${a.run} } from "./${kebab(action.name)}.server";
+${momentImports(body)}import { ${a.run} } from "./${kebab(action.name)}.server";
 
 /** The app's tables, records that refer to others first: what an example empties. */
 const TABLES = { ${tables.map((m) => `${JSON.stringify(m.name)}: ${tableRef(m)}`).join(", ")} };

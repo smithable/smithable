@@ -39,6 +39,8 @@ const WRITTEN = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(:\d{2})?)?$/;
  * without one it is the clock's time in the app's zone ("2026-09-01T09:30" is
  * "2026-09-01T09:30:00+03:00" in Mariehamn), UTC in an app that names none. A plain date is the
  * start of its day. One that names its zone, or is no date and time at all, stays as written.
+ * For a migration, whose number is right to be fixed once; in the app's files a wall time is
+ * momentCode.
  */
 export function momentText(value: string, timeZone?: string): string {
   const [, day, time = "00:00", seconds = ":00"] = WRITTEN.exec(value) ?? [];
@@ -51,3 +53,28 @@ export function momentText(value: string, timeZone?: string): string {
   const by = Math.abs(ahead);
   return `${wall}${ahead < 0 ? "-" : "+"}${part(Math.floor(by / 60))}:${part(by % 60)}`;
 }
+
+/**
+ * A date and time from the spec as code, a Date in the app: the wall time as written, which the
+ * app reads on its own clock (the kit's instantOf). How far that is from UTC is never worked out
+ * here, since each Node carries the zone tables of the day it was built, and the same spec must
+ * give the same files on every machine. Its file needs momentImports.
+ */
+export function momentCode(value: string, timeZone?: string): string {
+  const [, day, time = "00:00", seconds = ":00"] = WRITTEN.exec(value) ?? [];
+  if (!timeZone || !day || Number.isNaN(Date.parse(`${day}T${time}:00Z`)))
+    return `new Date(${JSON.stringify(momentText(value, timeZone))})`;
+  const at = `instantOf("${day}T${time}", app.timeZone)`;
+  // The kit reads a wall time to the minute.
+  const more = Number(seconds.slice(1)) * 1000;
+  return more ? `new Date(${at}.getTime() + ${more})` : at;
+}
+
+/** Whether code holds a time momentCode wrote; a text of the spec has its quotes escaped. */
+export const readsMoment = (code: string): boolean => /\binstantOf\("\d/.test(code);
+
+/** The imports of a file whose code holds a time momentCode wrote, else nothing. */
+export const momentImports = (code: string): string =>
+  readsMoment(code)
+    ? 'import { app } from "#/generated/app";\nimport { instantOf } from "#/kit/zoned";\n'
+    : "";

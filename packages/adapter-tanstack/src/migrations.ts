@@ -85,6 +85,7 @@ export function emptyValue(field: FieldIR, timeZone: string | undefined): string
   if (field.type.kind === "relation" || field.unique || field.sequence) return undefined;
   const type = field.type.kind === "choice" ? "choice" : field.type.name;
   if (field.default !== undefined) {
+    // A number, fixed the once this is written: a migration that has run never changes.
     if (type === "datetime") return String(Date.parse(momentText(String(field.default), timeZone)));
     if (type === "money") return String(Math.round(Number(field.default) * 100));
     return typeof field.default === "string"
