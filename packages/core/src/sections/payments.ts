@@ -358,8 +358,8 @@ function choiceWords(c: Condition, model: ModelIR | undefined, said: Said): stri
 }
 
 /**
- * A payments entry in words (§3.6): "An order is paid when it is added, on the payment provider's
- * page; a paid order becomes paid: yes. Admins may refund a declined order." The model's word comes
+ * A payments entry in words (§3.6): "Adding an order opens the payment provider's
+ * page; once paid, it is marked paid. Admins may refund a declined order." The model's word comes
  * from `label` when the summary has the content file's labels.
  */
 export function paymentText(
@@ -373,7 +373,7 @@ export function paymentText(
   // "added" is the created word outgoing's summary uses too, right for any model.
   const when =
     p.when === "created"
-      ? `${capitalize(article(one))} is paid when it is added, on the payment provider's page`
+      ? `Adding ${article(one)} opens the payment provider's page to pay for it`
       : `${capitalize(article(one))} can be paid while ${
           choiceWords(p.when, model, said)
             ? `it is ${choiceWords(p.when, model, said)}`

@@ -730,7 +730,7 @@ export function summarize(
           }),
         );
     const run = offered.actions.length
-      ? `, and can use ${listed(offered.actions.map((a) => `“${humanize(a)}”`))}`
+      ? `, and can use ${listed(offered.actions.map((a) => `“${content.actions[a]?.label ?? humanize(a)}”`))}`
       : "";
     const api =
       auth.api && (everything || offered.models.length)
