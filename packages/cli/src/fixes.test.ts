@@ -235,12 +235,14 @@ test("a migration only adds, or the build before it may not run on it", () => {
   // What is worked out when a record is written can refuse one that the build before writes.
   for (const statement of [
     "CREATE INDEX magnitude ON t (abs(id))",
-    "CREATE INDEX some ON t (id) WHERE abs(id) > 1",
+    "CREATE INDEX `some` ON `t` (`id`) WHERE abs(id) > 1",
+    "CREATE INDEX `some` ON `t` (1)",
+    'CREATE INDEX `some` ON `t` ("no column")',
     "ALTER TABLE t ADD a integer DEFAULT (abs(1))",
     "ALTER TABLE t ADD a integer AS (abs(id))",
   ])
     expect(migrationKind([statement]), statement).toBe("destructive");
-  for (const where of ["", " WHERE `t`.`gone` is null", " WHERE gone IS NOT NULL"])
+  for (const where of ["", " WHERE `t`.`gone` is null", ' WHERE "t"."gone" is not null'])
     expect(migrationKind([`CREATE INDEX \`some\` ON \`t\` (\`id\`,\`a\`)${where};`])).toBe(
       "additive",
     );

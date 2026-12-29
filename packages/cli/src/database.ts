@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
@@ -111,9 +111,12 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
 function copyForTrialHere(dir: string, id: string, files: string[]): string {
   const folder = join(trials(dir), id);
   copyTo(dir, databasePath(folder));
-  for (const path of ["drizzle", ...files])
-    if (existsSync(join(dir, path)))
-      cpSync(join(dir, path), join(folder, path), { recursive: true });
+  // What a link leads to, and not the link: a file's imports are found beside it.
+  cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
+  for (const path of files.filter((path) => existsSync(join(dir, path)))) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    copyFileSync(join(dir, path), join(folder, path));
+  }
   symlinkSync(join(resolve(dir), "node_modules"), join(folder, "node_modules"), "junction");
   const own = { type: "module", imports: { "#/*": "./src/*.ts" } };
   writeFileSync(join(folder, "package.json"), JSON.stringify(own));

@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
@@ -341,6 +342,26 @@ test("the project's own settings of where imports lead have no say, and its star
   writeFileSync(file, own);
   expect(startApp(dir)).toBe(true);
   expect(dishes(dir)).toEqual(noted.map((dish) => ({ ...dish, more: null })));
+});
+
+test("a start that is a link to a file elsewhere runs from the copy, not from beside that file", async () => {
+  const dir = app();
+  writes = ADDS;
+  const wipe = `import { DatabaseSync } from "node:sqlite";\nnew DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("DELETE FROM dishes");\n`;
+  // The same text, beside another changed-values.ts.
+  cpSync(join(dir, "src"), join(dir, "other"), { recursive: true });
+  const beside = join(dir, "other/db/changed-values.ts");
+  writeFileSync(beside, wipe + readFileSync(beside, "utf8"));
+  const index = join(dir, "src/db/index.ts");
+  rmSync(index);
+  symlinkSync("../../other/db/index.ts", index);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A start that is a link"]);
+  const records = beginRecords(dir);
+  pending(dir, ADDS);
+  const io = captureIo();
+  expect(tryOnCopy(dir, io, records), io.stderr).toEqual({ ran: true });
+  expect(dishes(dir)).toEqual(BEFORE);
 });
 
 /**

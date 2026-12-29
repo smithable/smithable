@@ -285,9 +285,10 @@ export function fixesCommand(io: Io, json: boolean): number {
 // text itself: only there is a quoted "default", part of a type, told from the word.
 const COLUMN =
   /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
-// An index of columns, of all records or of those where one is empty or is not.
+// An index as the migrator writes one: of columns by their quoted names, of all records or of those
+// where one is empty or is not.
 const INDEX =
-  /^create index (?:if not exists )?\S+ on \S+ \( [^\s(),]+(?: , [^\s(),]+)* \)(?: where \S+ is (?:not )?null)?$/;
+  /^CREATE INDEX `[^`]+` ON `[^`]+` \(`[^`]+`(?:,`[^`]+`)*\)(?: WHERE (?:"[^"]+"\."[^"]+"|`[^`]+`\.`[^`]+`) is (?:not )?null)?;?$/i;
 
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
@@ -304,13 +305,14 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
   if (all.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
   const names = new Set(carried.flatMap(split));
-  const columns = new Set(pieces.filter((p) => COLUMN.test(p.trim())).flatMap(statements));
+  const written = new Set(
+    pieces.filter((p) => COLUMN.test(p.trim()) || INDEX.test(p.trim())).flatMap(statements),
+  );
   const adds = (s: string) =>
     names.has(s) ||
     // Its own columns: one made "as select" copies records.
     /^create table (?:if not exists )?\S+ \(/.test(s) ||
-    INDEX.test(s) ||
-    columns.has(s);
+    written.has(s);
   return all.every(adds) ? "additive" : "destructive";
 }
 
