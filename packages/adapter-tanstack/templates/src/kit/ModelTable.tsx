@@ -723,7 +723,7 @@ export function ModelTable<R extends Row>({
                 ))}
               <div className="flex items-start justify-between gap-3">
                 {selection && !cardPicture && (
-                  <span className="relative z-10 -my-2.5 -ml-3 flex size-11 shrink-0">
+                  <span className="relative z-10 -my-2.5 -ml-3 flex size-11 shrink-0 print:hidden">
                     {check(
                       row,
                       index,

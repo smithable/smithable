@@ -11958,6 +11958,21 @@ async function recordDocumentFlow(dir, base) {
     console.log(
       "  ✓ browser: the document keeps its columns apart on a phone and prints black from dark mode",
     );
+    // Sums too large for the phone scroll in the lines' own box, never the page (T6570).
+    write(
+      dir,
+      "update invoice_lines set unit_price = 895000000000000 where description = 'Logo design'",
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, `${base}/invoices/${id("DOC-001")}/document`);
+    await hydrated(page);
+    const wide = await page.locator('[data-kit="document"] table').evaluate((table) => ({
+      box: table.parentElement.scrollWidth - table.parentElement.clientWidth,
+      page: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    if (wide.box <= 0 || wide.page > 0)
+      throw new Error(`the document's lines on a phone: ${JSON.stringify(wide)}`);
+    console.log("  ✓ browser: a wide lines table on a phone scrolls in its own box, not the page");
     // A field edited in place shows its whole value on an ordinary screen (T5538).
     write(dir, "update invoice_lines set unit_price = 8950000 where description = 'Logo design'");
     await page.setViewportSize({ width: 1280, height: 720 });
