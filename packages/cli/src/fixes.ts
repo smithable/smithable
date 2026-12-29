@@ -280,9 +280,14 @@ export function fixesCommand(io: Io, json: boolean): number {
   return 0;
 }
 
-// Read from the text itself: only there is a quoted "default", part of a type, told from the word.
-const FILLED =
-  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob) DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false) NOT NULL;?$/i;
+// A column as the migrator writes one: a plain type and a plain value, or empty. Nothing is worked
+// out when a record is written, and it is not named as SQLite names a row's own number. Read from the
+// text itself: only there is a quoted "default", part of a type, told from the word.
+const COLUMN =
+  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
+// An index of columns, of all records or of those where one is empty or is not.
+const INDEX =
+  /^create index (?:if not exists )?\S+ on \S+ \( [^\s(),]+(?: , [^\s(),]+)* \)(?: where \S+ is (?:not )?null)?$/;
 
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
@@ -299,20 +304,13 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
   if (all.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
   const names = new Set(carried.flatMap(split));
-  // Required columns with a plain value for the rows there are, as the migrator writes them.
-  const filled = new Set(pieces.filter((p) => FILLED.test(p.trim())).flatMap(statements));
+  const columns = new Set(pieces.filter((p) => COLUMN.test(p.trim())).flatMap(statements));
   const adds = (s: string) =>
     names.has(s) ||
     // Its own columns: one made "as select" copies records.
     /^create table (?:if not exists )?\S+ \(/.test(s) ||
-    s.startsWith("create index ") ||
-    (/^alter table \S+ add /.test(s) &&
-      // One clause only: "ADD a text, DROP b" is not an addition.
-      !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      (!/\bnot null\b/.test(s) || filled.has(s)) &&
-      !/\b(?:unique|primary key|references|check|constraint)\b/.test(s) &&
-      // Such a column takes the place of the row's own number, which queries may read.
-      !/^alter table \S+ add (?:column )?(?:rowid|_rowid_|oid)(?: |$)/.test(s));
+    INDEX.test(s) ||
+    columns.has(s);
   return all.every(adds) ? "additive" : "destructive";
 }
 

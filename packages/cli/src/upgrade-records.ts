@@ -7,17 +7,20 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  addedByHand,
   copyForTrial,
   databasePath,
   dropTrials,
   keepForPerson,
   migratedSince,
   migrationsWait,
+  reopenDatabase,
   snapshotDatabase,
 } from "./database.js";
-import { applyPending, hash, hashFile, readRecord } from "./generate.js";
+import { hash, hashFile, readRecord } from "./generate.js";
 import type { Io } from "./io.js";
 import { otherData, startApp } from "./pending-first.js";
+import { stepsFor } from "./project-worker.js";
 import { projectMigrations } from "./taken-back.js";
 
 export interface UpgradeRecords {
@@ -124,13 +127,17 @@ export async function applyToRecords(
     return migratedSince(dir, id)
       ? "The running app has taken it into your development database.\n"
       : `${ran ? "It ran on a copy of your records. " : "It was not tried on your records, since the app's start was edited (src/db/index.ts or a file it uses). "}${next}`;
+  // That start also looks at what was added by hand, which this SQL knows nothing of.
+  const hand = addedByHand(dir);
+  if (hand)
+    return `It ran on a copy of your records. Something was added to your development database by hand (${hand.what}), so it is left to the app's next start.\n`;
   const listed = { from, hashes: adds.map(hash) };
   const plan = { name: "upgrade", renames: [], apply: true, listed };
-  try {
-    if (await applyPending(dir, io, undefined, plan))
-      return "It ran on a copy of your records first, and your development database has it now.\n";
-  } catch (error) {
-    io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+  // In this process only: the app's own start, which an edit falls back on, runs what the project's
+  // files say, and that is for the person to start.
+  if (await stepsFor(dir, io).applyMigrations(plan)) {
+    reopenDatabase(dir);
+    return "It ran on a copy of your records first, and your development database has it now.\n";
   }
   return `It ran on a copy of your records, but could not be run on your development database now. ${next}`;
 }

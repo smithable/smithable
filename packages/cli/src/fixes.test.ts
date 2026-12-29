@@ -232,6 +232,18 @@ test("a migration only adds, or the build before it may not run on it", () => {
   // A quoted word is part of the column's type, not the word itself.
   for (const column of ['a "default" TEXT NOT NULL', 'a text "default" x NOT NULL'])
     expect(migrationKind([`ALTER TABLE t ADD ${column};`]), column).toBe("destructive");
+  // What is worked out when a record is written can refuse one that the build before writes.
+  for (const statement of [
+    "CREATE INDEX magnitude ON t (abs(id))",
+    "CREATE INDEX some ON t (id) WHERE abs(id) > 1",
+    "ALTER TABLE t ADD a integer DEFAULT (abs(1))",
+    "ALTER TABLE t ADD a integer AS (abs(id))",
+  ])
+    expect(migrationKind([statement]), statement).toBe("destructive");
+  for (const where of ["", " WHERE `t`.`gone` is null", " WHERE gone IS NOT NULL"])
+    expect(migrationKind([`CREATE INDEX \`some\` ON \`t\` (\`id\`,\`a\`)${where};`])).toBe(
+      "additive",
+    );
   // SQLite's own names for a row's number.
   for (const name of ["rowid", '"RowID"', "`_rowid_`", "COLUMN oid"])
     expect(migrationKind([`ALTER TABLE t ADD ${name} text;`]), name).toBe("destructive");

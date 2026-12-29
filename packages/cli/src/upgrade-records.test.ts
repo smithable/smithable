@@ -25,7 +25,7 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 import { upgrade } from "./upgrade.js";
-import { applyToRecords, beginRecords, START } from "./upgrade-records.js";
+import { applyToRecords, beginRecords, START, tryOnCopy } from "./upgrade-records.js";
 
 const RECORD = ".smithable/files.json";
 const record = (files: Record<string, string>) => JSON.stringify({ files });
@@ -313,21 +313,34 @@ test.each(START)("nor is one whose %s was edited", async (path) => {
   expect(dishes(dir)).toEqual(BEFORE);
 });
 
-test("where the project's own settings lead the start's imports is not followed on the copy", async () => {
+test("the project's own settings of where imports lead have no say, and its start is not run", async () => {
   const dir = app();
-  writes = ADDS;
+  const file = join(dir, "package.json");
+  const own = readFileSync(file, "utf8");
   const wipe = `import { DatabaseSync } from "node:sqlite";\nnew DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("DELETE FROM dishes");\n`;
   writeFileSync(join(dir, "src/other.ts"), wipe + readFileSync(join(dir, "src/kit/visitor.ts")));
-  const own = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  own.imports = { "#/kit/visitor": "./src/other.ts", ...own.imports };
-  writeFileSync(join(dir, "package.json"), JSON.stringify(own));
+  writeFileSync(file, own.replace('"imports":{', '"imports":{"#/kit/visitor":"./src/other.ts",'));
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-qm", "A visitor of its own"]);
+  writes = ADDS;
   const io = captureIo();
   expect(await upgrade(dir, io), io.stderr).toBe(0);
   expect(io.stdout).toContain("your development database has it now");
-  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
-  tidy(dir);
+  const noted = BEFORE.map((dish) => ({ ...dish, note: null }));
+  expect(dishes(dir)).toEqual(noted);
+  // With something made by hand, an edit goes by the app's own start: an upgrade leaves it to that.
+  sql(dir, "CREATE TRIGGER mine AFTER DELETE ON dishes BEGIN SELECT 1; END");
+  const records = beginRecords(dir);
+  const more = "ALTER TABLE `dishes` ADD `more` text;";
+  pending(dir, more);
+  expect(tryOnCopy(dir, io, records), io.stderr).toEqual({ ran: true });
+  const said = await applyToRecords(dir, io, records, [more], { ran: true });
+  expect(said).toContain("by hand (a trigger), so it is left to the app's next start");
+  expect(dishes(dir)).toEqual(noted);
+  // As it is after a kill before the records were changed, too: the next start runs it.
+  writeFileSync(file, own);
+  expect(startApp(dir)).toBe(true);
+  expect(dishes(dir)).toEqual(noted.map((dish) => ({ ...dish, more: null })));
 });
 
 /**
@@ -342,15 +355,27 @@ function onTheCopy(dir: string, code: string): void {
   git(dir, ["commit", "-qam", "A start that does more"]);
 }
 
+/** Another migration in the project, as an upgrade writes one; its file. */
+function pending(dir: string, text: string): string {
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
+  const idx = entries.length;
+  const more = { ...entries[0], idx, when: 200 + idx, tag: `000${idx}_more` };
+  writeFileSync(journal, JSON.stringify({ ...rest, entries: [...entries, more] }));
+  const columns = idx === 1 ? ["allergens", "note"] : ["allergens", "note", "more"];
+  writeFileSync(
+    join(dir, `drizzle/meta/000${idx}_snapshot.json`),
+    snapshot(`id${idx}`, ...columns),
+  );
+  const file = join(dir, `drizzle/000${idx}_more.sql`);
+  writeFileSync(file, text);
+  return file;
+}
+
 test("a migration that is no longer the one that was read is not run", async () => {
   const dir = app();
   const records = beginRecords(dir);
-  const journal = join(dir, "drizzle/meta/_journal.json");
-  const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
-  const more = { ...entries[0], idx: 1, when: 200, tag: "0001_upgrade" };
-  writeFileSync(journal, JSON.stringify({ ...rest, entries: [...entries, more] }));
-  const file = join(dir, "drizzle/0001_upgrade.sql");
-  writeFileSync(file, "UPDATE dishes SET name = 'x';");
+  const file = pending(dir, "UPDATE dishes SET name = 'x';");
   const io = captureIo();
   const apply = () => applyToRecords(dir, io, records, [ADDS], { ran: true });
   expect(await apply()).toContain("could not be run on your development database now");
@@ -363,21 +388,23 @@ test("a migration that is no longer the one that was read is not run", async () 
 
 test("one that fails on the records after its first statement leaves nothing of itself", async () => {
   const dir = app();
-  writes = `${ADDS}--> statement-breakpoint\nCREATE TABLE \`extra\` (\`id\` integer);`;
-  // The table is there by then, so the second statement fails.
+  writes = `${ADDS}--> statement-breakpoint\nCREATE INDEX \`by\` ON \`dishes\` (\`allergens\`);`;
+  // The column is gone by then, so the second statement fails.
   onTheCopy(
     dir,
-    `const { DatabaseSync } = await import("node:sqlite"); new DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("CREATE TABLE extra (id integer)");`,
+    `const { DatabaseSync } = await import("node:sqlite"); new DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("ALTER TABLE dishes DROP COLUMN allergens");`,
   );
   const io = captureIo();
   expect(await upgrade(dir, io), io.stderr).toBe(0);
-  expect(io.stderr).toContain("extra");
+  expect(io.stderr).toContain("no such column: allergens");
   expect(io.stdout).toContain("could not be run on your development database now");
-  expect(dishes(dir)).toEqual(BEFORE);
+  const left = BEFORE.map(({ id, name }) => ({ id, name }));
+  expect(dishes(dir)).toEqual(left);
   tidy(dir);
-  sql(dir, "DROP TABLE extra");
+  // The next start runs it, once it can.
+  sql(dir, "ALTER TABLE dishes ADD allergens text");
   expect(startApp(dir)).toBe(true);
-  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  expect(dishes(dir)).toEqual(left.map((dish) => ({ ...dish, allergens: null, note: null })));
 });
 
 test("a migration that opens another database is refused before it runs", async () => {
@@ -436,29 +463,6 @@ test("an app told of another data folder is upgraded, and its own database is le
   expect(message(dir)).not.toContain("Smithable-Snapshot");
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
-});
-
-test("one that cannot be run on the records after the commit waits for the app's next start", async () => {
-  const dir = app();
-  writes = ADDS;
-  // The copy takes it; the database itself does not, as with a disk that is full by then.
-  const index = join(dir, "src/db/index.ts");
-  const started = readFileSync(index, "utf8");
-  writeFileSync(index, `if (!process.env.DATA_DIR) throw new Error("no room");\n${started}`);
-  recorded(dir);
-  // Something made by hand: the app's own start applies it, not this process.
-  sql(dir, "CREATE TRIGGER mine AFTER DELETE ON dishes BEGIN SELECT 1; END");
-  git(dir, ["commit", "-qam", "An app that cannot start"]);
-  const io = captureIo();
-  expect(await upgrade(dir, io), io.stderr).toBe(0);
-  expect(io.stderr).toContain("no room");
-  expect(io.stdout).toContain("could not be run on your development database now");
-  expect(dishes(dir)).toEqual(BEFORE);
-  tidy(dir);
-  // As it is after a kill between the two: the next start runs it.
-  writeFileSync(index, started);
-  expect(startApp(dir)).toBe(true);
-  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
 });
 
 test("a clone without a development database is upgraded as before, and gets none", async () => {
