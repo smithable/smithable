@@ -179,6 +179,18 @@ test("`smithable preview` ends what an earlier one left, and ends its own on a c
   expect(readRecord(dir, "preview")).toBeUndefined();
 }, 40_000);
 
+test("`smithable preview` leaves no server that does not stop when asked to", async () => {
+  writeFileSync(join(dir, "node_modules/.bin/vite"), `${vite}process.on("SIGTERM", () => {});\n`);
+  const before = process.listeners("SIGHUP");
+  const io = captureIo();
+  const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
+  await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
+  const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
+  mine?.("SIGHUP");
+  expect(await run).toBe(0);
+  expect(alive(servers()[0] ?? 0)).toBe(false);
+}, 40_000);
+
 /** `smithable studio` in a process of its own, as a terminal runs it. */
 function studio(on: number, ...extra: string[]) {
   const child = spawn(process.execPath, [bin, "studio", dir, "--port", String(on), ...extra]);

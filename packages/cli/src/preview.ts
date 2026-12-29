@@ -94,21 +94,25 @@ export async function preview(
   };
   // The server is in a process group of its own: Ctrl+C or a closed terminal stops it from here,
   // whenever it comes, and so does a crash of this command.
-  let interrupted = () => {};
-  const interrupt = () => {
-    stopServer();
-    interrupted();
-  };
-  for (const signal of SHUTDOWN_SIGNALS) process.once(signal, interrupt);
   const drop = () => {
     try {
       if (server.pid) process.kill(-server.pid, "SIGKILL");
     } catch {}
   };
   process.once("exit", drop);
+  // A stuck server never gets to a request to stop: after a grace it is made to.
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  let interrupted = () => {};
+  const interrupt = () => {
+    stopServer();
+    hard = setTimeout(drop, 5000);
+    interrupted();
+  };
+  for (const signal of SHUTDOWN_SIGNALS) process.once(signal, interrupt);
   void exited.then(() => {
     for (const signal of SHUTDOWN_SIGNALS) process.removeListener(signal, interrupt);
     process.removeListener("exit", drop);
+    clearTimeout(hard);
     record.end();
   });
   let gone = false;
