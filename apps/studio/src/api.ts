@@ -1,5 +1,5 @@
 import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
-import type { ConceptInfo, Idea, IdeaId } from "@smithable/index";
+import type { ConceptInfo, Idea, IdeaId, RuleStatus } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
@@ -194,6 +194,8 @@ export interface Project {
   /** The project's plugins, which the engine imports from /api/plugins/<name>.mjs, or why not. */
   plugins: ({ name: string; path: string; version: number } | { refused: string })[];
   concepts: ConceptInfo[];
+  /** The words for a rule's status, as `smithable inspect` has them. */
+  ruleStatusText: Record<RuleStatus, string>;
   trace: TraceEntry[];
   /** The app is as it was made, with no change since (first-look.md §1): the look picker opens by itself. */
   asMade?: true;

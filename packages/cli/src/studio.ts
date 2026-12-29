@@ -73,7 +73,7 @@ import {
   replaceProject,
 } from "./replace.js";
 import { buildReport, recordFailure, reportChoice, reportsTaken, traceIdOf } from "./report.js";
-import { projectIndex } from "./rules.js";
+import { projectIndex, STATUS_TEXT } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
 import {
@@ -802,6 +802,7 @@ export async function studio(
       // its module cache.
       plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
+      ruleStatusText: STATUS_TEXT,
       trace: trace(dir, history),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
       ...(asMade(dir, history.own) ? { asMade: true as const } : {}),
