@@ -148,7 +148,8 @@ test("what counts as usable: no history of its own is, a broken pointer to one i
   vi.unstubAllEnvs();
   project(false);
   write(".git", "gitdir: /nowhere-at-all\n");
-  expect(gitUnusable(dir)).toContain("not a git repository");
+  // Git's words for it differ between its versions, so only that it is refused is told.
+  expect(gitUnusable(dir)).toContain("Git cannot be used here");
   const below = join(dir, "data/below");
   mkdirSync(below);
   expect(gitUnusable(below)).toBeUndefined();
