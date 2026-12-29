@@ -1213,6 +1213,8 @@
   /* a row of thumbnails scrolls sideways, and would cut the outline: room for it, never drawn over the photo */
   ul:has([aria-pressed] img) {
     padding: 4px;
+    /* and a thumbnail snapped to an end stops short of it by as much */
+    scroll-padding-inline: 4px;
   }
   /* the top menu scrolls sideways and would cut an outline outside its links */
   [data-kit="nav-top"] a:focus-visible {
