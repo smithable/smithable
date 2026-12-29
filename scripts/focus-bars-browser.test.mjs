@@ -36,7 +36,7 @@ const actions = ["Confirm", "Move to another day", "Mark as paid", "Cancel"].map
   run: async () => ({ changed: 2, skipped: 0 }),
 }));
 
-function App({ navigation }) {
+function App({ navigation, consent = false }) {
   return (
     <div>
       <div ref={noticeHeight} data-kit="live-notice" className="sticky top-0 z-40 bg-primary px-4 py-2 text-sm">{notice}</div>
@@ -47,6 +47,7 @@ function App({ navigation }) {
         <SelectionBar count={2} noun={["booking", "bookings"]} actions={actions} deletable={2} onDelete={async () => ({ deleted: 2, skipped: 0 })} titleOf={String} app={{}} onDone={async () => {}} onExport={() => {}} />
         {links}
       </main>
+      {consent && <Consent />}
     </div>
   );
 }
@@ -79,6 +80,7 @@ function Form() {
 }
 
 function makePage(mode) {
+  if (mode === "app-consent") return <App navigation="sidebar" consent />;
   if (mode === "app") return <App navigation="sidebar" />;
   if (mode === "top") return <App navigation="top" />;
   if (mode === "order") return <Order />;
@@ -247,6 +249,17 @@ test("A bar that stays on the screen never covers what has the focus", {
         await page.close();
       }
     }
+    // On a short window, a chosen-rows control must scroll above the cookie question too.
+    const consentPage = await open("app-consent", 568, 320);
+    await consentPage.evaluate(() => scrollTo(0, 500));
+    const chosenButton = consentPage.locator('[data-kit="selection-bar"] button').first();
+    await chosenButton.evaluate((el) => el.focus());
+    const clearance = await chosenButton.evaluate((el) => ({
+      bottom: el.getBoundingClientRect().bottom,
+      consentTop: document.querySelector('[data-part="consent"]').getBoundingClientRect().top,
+    }));
+    assert.ok(clearance.bottom <= clearance.consentTop + 0.5, JSON.stringify(clearance));
+    await consentPage.close();
     // A control in a bar takes the focus where it stands, clear of the other bars, and the page
     // does not move.
     for (const width of [375, 1280]) {
