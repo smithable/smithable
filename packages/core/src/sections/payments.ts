@@ -1,5 +1,13 @@
 import { isScalar, type ParsedNode } from "yaml";
-import { conditionArgs, followRenamed, isNone, lostValues, readCondition, PLAIN_SAID, type Said } from "../condition.js";
+import {
+  conditionArgs,
+  followRenamed,
+  isNone,
+  lostValues,
+  PLAIN_SAID,
+  readCondition,
+  type Said,
+} from "../condition.js";
 import { placeholderProblem } from "../content.js";
 import {
   checkKeys,

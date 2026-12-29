@@ -1,6 +1,15 @@
 import type { ParsedNode } from "yaml";
 import { runnerIn } from "../access.js";
-import { conditionArgs, followRenamed, isNone, lostValues, readCondition, PLAIN_SAID, type Said } from "../condition.js";
+import {
+  belonging,
+  conditionArgs,
+  followRenamed,
+  isNone,
+  lostValues,
+  PLAIN_SAID,
+  readCondition,
+  type Said,
+} from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
 import {
@@ -535,7 +544,7 @@ export function timerText(
   const only = t.where ? `, where ${said.condition(t.on ?? "", t.where)}` : "";
   const does = t.run
     ? `runs “${humanize(t.run)}”${t.on && s.kind !== "record" ? ` on each of the ${many}` : ""}`
-    : "the time for the messages that wait for it";
+    : "a moment that messages or custom code can act on";
   return `${when}${only}: ${does}.`;
 }
 
@@ -556,7 +565,7 @@ export function recordTime(
     ? `${article(one)}'s ${happens[1]} ${happens[2]}`
     : own
       ? `${article(one)} ${own[1]}`
-      : `${article(one)}'s ${field}`;
+      : belonging(one, field);
   if (!s.offset) return happens || own ? `When ${time}` : `When ${time} comes`;
   const { amount, unit, direction } = s.offset;
   const n = amount === 1 ? (unit === "hour" ? "An" : "A") : String(amount);

@@ -1,5 +1,5 @@
 // An outgoing entry in words (../outgoing.ts): "When a booking is added: mails its owner."
-import { PLAIN_SAID, type Said } from "../../condition.js";
+import { belonging, PLAIN_SAID, type Said } from "../../condition.js";
 import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "../../ir.js";
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
 import { article, capitalize, humanize, listed, several } from "../../naming.js";
@@ -27,10 +27,13 @@ export function outgoingText(
   const one = article(name);
   const changes = "event" in o.when && o.when.event === "changed" && o.where;
   const watched = o.fields?.length
-    ? o.fields.map((f) => said.field(model, [f])).join(" or ")
+    ? listed(
+        o.fields.map((f) => said.field(model, [f])),
+        "or",
+      )
     : undefined;
   const what = watched
-    ? `When ${one}'s ${watched} changes${o.where ? ` so that ${where()}` : ""}`
+    ? `When ${belonging(name, watched)} changes${o.where ? ` so that ${where()}` : ""}`
     : changes
       ? `When ${one} changes so that ${where()}`
       : "event" in o.when
@@ -53,7 +56,8 @@ function reminder(
 ): string {
   const timer = timers.find((t) => t.name === name);
   const at = timer?.schedule.kind === "record" ? recordTime(timer, label, said) : undefined;
-  const when = at ? ` (${at.charAt(0).toLowerCase()}${at.slice(1)})` : "";
+  const only = timer?.where ? `, where ${said.condition(timer.on ?? "", timer.where)}` : "";
+  const when = at ? ` (${at.charAt(0).toLowerCase()}${at.slice(1)}${only})` : "";
   return `When the timer “${humanize(name)}” comes for ${one}${when}`;
 }
 
@@ -73,7 +77,7 @@ function listText(
     schedule && schedule.kind !== "record"
       ? capitalize(clockText(schedule))
       : `When the timer “${humanize(timer)}” comes`;
-  const many = several(one);
+  const many = said.many?.(list.model) ?? several(one);
   const within = list.within ?? DUE_WITHIN;
   // A span of days or weeks has no lower bound (today and tomorrow are that day alone).
   const span = !list.query && list.when && typeof within !== "string" ? within : undefined;

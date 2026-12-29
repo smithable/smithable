@@ -265,7 +265,13 @@ export interface Said {
   condition(model: string, where: Condition): string;
   field(model: string, path: string[]): string;
   value(model: string, field: string, value: string): string;
+  /** The records' plural, where the app has one of its own. */
+  many?(model: string): string;
 }
+
+/** "a booking's session"; a quoted label takes no "'s": "the “Datum” of a “Bokning”". */
+export const belonging = (one: string, field: string) =>
+  one.startsWith("“") ? `the ${field} of ${article(one)}` : `${article(one)}'s ${field}`;
 
 export const PLAIN_SAID: Said = {
   condition: (_, where) => conditionText(where),

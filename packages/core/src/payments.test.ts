@@ -272,10 +272,10 @@ test("the summary's words", () => {
   const [order, invoice] = ir.payments;
   if (!order || !invoice) throw new Error("no payments");
   expect(paymentText(order, ir.models)).toBe(
-    "An order is paid when it is added, on the payment provider's page; a paid order becomes paid: yes. Admins may refund a declined order.",
+    "An order is paid when it is added, on the payment provider's page; once paid, it is marked paid. Admins may refund a declined order.",
   );
   expect(paymentText(invoice, ir.models)).toBe(
-    "An invoice can be paid while it is sent or overdue; a paid invoice becomes paid.",
+    "An invoice can be paid while it is sent or overdue; once paid, its status becomes paid.",
   );
   expect(paymentText({ ...invoice, paid: undefined, refund: { by: ["cashier"] } }, ir.models)).toBe(
     "An invoice can be paid while it is sent or overdue. Admins and cashiers may refund a paid invoice.",
