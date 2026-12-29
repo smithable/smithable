@@ -67,5 +67,5 @@ export function focusField(id: string) {
   }
   const control = "a[href], button, input, select, textarea";
   const first = field.matches(control) ? field : field.querySelector<HTMLElement>(control);
-  (first ?? field).focus();
+  focusTarget(first ?? field);
 }

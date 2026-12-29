@@ -498,6 +498,7 @@ test("a refused save puts the focus on the first of a field's radio buttons, and
       },
     };
   vi.stubGlobal("document", {
+    hasFocus: () => true,
     getElementById: (id: string) => dom(drawnIn(draw()).find((e) => e.props.id === id)),
   });
   const first = { type: "radio", value: "small" };
@@ -669,6 +670,21 @@ test("a refused Markdown field in Preview turns to its writing side and gets the
   settle();
   expect(focused).toEqual(["textarea", "textarea"]);
 });
+
+test.each([true, false])(
+  "a control on the page gets the focus only in an app the person is in: %s",
+  async (inApp) => {
+    const file = "focus";
+    const { focusField } = await import(`../templates/src/kit/${file}.ts`);
+    const focus = vi.fn();
+    vi.stubGlobal("document", {
+      hasFocus: () => inApp,
+      getElementById: () => ({ matches: () => true, focus }),
+    });
+    focusField("f-name");
+    expect(focus).toHaveBeenCalledTimes(inApp ? 1 : 0);
+  },
+);
 
 /** A Markdown field in Preview that focusField has turned to writing, its frame not yet run. */
 async function turned() {

@@ -300,6 +300,7 @@ async function orderPage() {
   const focus = vi.fn();
   // Every id asked for here is a control itself, so the focus goes to it and not into it.
   vi.stubGlobal("document", {
+    hasFocus: () => true,
     getElementById: (id: string) => ({ matches: () => true, focus: () => focus(id) }),
   });
   const problem = { expected: "number", code: "invalid_type", path: ["values", "quantity"] };
@@ -653,6 +654,23 @@ test("the focus moved on before the refused field's frame stays where it is", as
   page.document.activeElement = {};
   frames[0]?.();
   expect(page.writes()).toHaveLength(1);
+  expect(page.focus).not.toHaveBeenCalled();
+});
+
+test("a refused save moves no focus to a field in an app the person is not in", async () => {
+  const page = await notePage();
+  page.document.hasFocus = () => false;
+  page.update.mockRejectedValueOnce(
+    new Error(
+      JSON.stringify([
+        { expected: "number", code: "invalid_type", path: ["values", "quantity"], message: "" },
+      ]),
+    ),
+  );
+  // A frame the person has left keeps the field as its active element.
+  page.document.activeElement = page.enter();
+  await vi.waitFor(() => expect(page.alerts()).toHaveLength(1));
+  await new Promise((done) => setTimeout(done));
   expect(page.focus).not.toHaveBeenCalled();
 });
 
