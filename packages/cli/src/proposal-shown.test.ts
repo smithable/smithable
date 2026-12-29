@@ -577,11 +577,12 @@ test("a required field removed and added again is a new one, and a kind made aga
   ]);
   expect(shown).toContainEqual(expect.stringContaining("Customer.phone is required"));
   const dir = project([]);
+  const text = spec(dir);
   const agents = "  Agent:\n    fields:\n      name: string!\npages:";
-  writeFileSync(join(dir, "smithable.yml"), spec(dir).replace("pages:", agents));
+  writeFileSync(join(dir, "smithable.yml"), text.replace("pages:", agents));
   git(dir, ["commit", "-qam", "Agents"]);
   const again = studio(dir, [
-    { op: "removeModel", args: { model: "Agent" }, destructive: true },
+    { op: "editSpec", args: { text }, destructive: true },
     { op: "addModel", args: { model: "Agent", fields: { name: "string!" } } },
   ]);
   expect(again.held).toBeDefined();
