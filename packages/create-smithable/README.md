@@ -9,6 +9,8 @@ npm create smithable my-site -- --starter booking    # or marketplace, invoicing
 
 Then `cd my-crm && npx smithable studio` opens the editor in the browser. Smithable needs Node 26 and pnpm (`npm install -g pnpm`).
 
+Agent tools need Smithable installed: `npm install -g smithable`, because an app's `.mcp.json` runs `smithable mcp`.
+
 ## Links
 
 - Website: https://smithable.ai
