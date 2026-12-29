@@ -429,7 +429,7 @@ actions:
   const sentences = (name: string) =>
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === `action:${name}`)?.sentences;
   expect(sentences("duplicate")).toEqual([
-    "Copies an invoice (status: draft) and its lines. Asks you for “Number”.",
+    "Copies an invoice and its lines. On the copy, sets the status to draft. Asks you for “Number”.",
   ]);
   expect(sentences("take")).toEqual(["Changes the handler to whoever presses it."]);
 });

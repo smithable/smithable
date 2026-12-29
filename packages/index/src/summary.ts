@@ -578,17 +578,17 @@ export function summarize(
         ...(action.intent ? [action.intent] : []),
       ];
     }
-    // A copy: "Copies an invoice (status: draft) and its lines. Asks you for “Number”."
+    // A copy: "Copies an invoice and its lines. On the copy, sets the status to draft. Asks you for “Number”."
     if (action.copy) {
       const words = action.copy.map((v) => valueWords(model, v));
-      const given = words.flatMap((w) => ("pair" in w && w.pair ? [w.pair] : []));
+      const given = words.flatMap((w) => ("set" in w && w.set ? [w.set] : []));
       const askedOf = words.flatMap((w) => ("asked" in w && w.asked ? [`“${w.shown}”`] : []));
       const lists = (action.with ?? []).map((l) => {
         const f = field(l);
         return f ? fieldLabel(model, f) : l;
       });
       return [
-        `Copies ${article(item)}${given.length ? ` (${given.join(", ")})` : ""}${lists.length ? ` and its ${listed(lists)}` : ""}.${askedOf.length ? ` Asks you for ${listed(askedOf)}.` : ""}${only ? ` Possible for ${article(item)} ${only}.` : ""}`,
+        `Copies ${article(item)}${lists.length ? ` and its ${listed(lists)}` : ""}.${given.length ? ` On the copy, sets ${listed(given)}.` : ""}${askedOf.length ? ` Asks you for ${listed(askedOf)}.` : ""}${only ? ` Possible for ${article(item)} ${only}.` : ""}`,
         ...(action.intent ? [action.intent] : []),
       ];
     }
