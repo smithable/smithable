@@ -182,7 +182,7 @@ commit either way.
   3. a fixed source picture with fixed colours gives the expected output hash, on each platform (§4).
 
   These test the rendered pictures; whether a theme gets recoloured pictures at all is §6's rule.
-- No text sits on these pictures except on a hero, where the text has its own dark scrim or the
+- No text sits on these pictures except on a hero, where the text has a shade of its own or the
   primary's wash, so a picture's colours do not change text contrast.
 
 ## 8 Not done

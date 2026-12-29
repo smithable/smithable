@@ -69,7 +69,7 @@ vi.mock("#/components/ui/table", () => ({
   TableHeader: "thead",
   TableRow: "tr",
 }));
-vi.mock("#/lib/utils", () => ({ cn: () => "" }));
+vi.mock("#/lib/utils", () => ({ cn: (...names: unknown[]) => names.filter(Boolean).join(" ") }));
 
 function drawInto(parent: Drawn, node: unknown, at: string): void {
   if (Array.isArray(node)) {
@@ -263,6 +263,27 @@ test("two lists on a page share no id, and each label leads to the field in its 
     const cell = label.parent as Drawn;
     expect(one(cell, (d) => d.type === "input").props.id).toBe(label.props.htmlFor);
   }
+});
+
+test("a phone number edited in place gets a text's width, not a number's", async () => {
+  const path: string = "../templates/src/kit/InlineRows.tsx";
+  const { InlineRows } = await import(path);
+  const phone = { name: "phone", label: "Phone", kind: "phone", get: get("phone") };
+  const root: Drawn = { type: "main", props: {}, children: [] };
+  drawInto(
+    root,
+    element(InlineRows, {
+      ui: { fields: [phone] },
+      app: { timeZone: "UTC" },
+      rows: [{ id: 7, phone: "+358 40 123 4567" }],
+      fields: ["phone"],
+      label: "contact",
+      update: async () => {},
+    }),
+    "page",
+  );
+  const cell = one(root, (d) => d.type === "td" && d.props["data-field"] === "phone");
+  expect(cell.props.className).toContain("min-w-44");
 });
 
 /** An order's page: its form over its lines, and what the server says of a line without a number. */

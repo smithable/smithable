@@ -26,16 +26,13 @@ const worst = (wash: string, strength: number, text: string) =>
     ...["#ffffff", "#000000"].map((picture) => contrast(text, over(wash, picture, strength))),
   );
 
-test("the stylesheet mixes the brand wash as core does, and the dark wash is 72% black", () => {
+test("the stylesheet mixes the brand wash as core does", () => {
   // color-mix(in oklab, <the primary> N%, <the color opposite the text's>): N is what core keeps.
   expect(styles).toContain(`var(--primary) ${BRAND_WASH_KEEP * 100}%,`);
   expect(styles).toContain(
     `color-mix(in oklab, var(--background) 65%, var(--primary)) ${BRAND_WASH_KEEP * 100}%,`,
   );
   expect(styles).toContain("--wash-from: var(--wash-strength, 0.88);");
-  expect(styles).toMatch(/\[data-wash="dark"\] \{[^}]*--wash-from: 0\.72;/);
-  // White text on the black wash, over a white and over a black picture.
-  expect(worst("#000000", 0.72, "#ffffff")).toBeGreaterThanOrEqual(4.5);
 });
 
 test("each built-in theme's brand wash lets its text read over a white and a black picture, both modes, and shows the picture where it can", () => {

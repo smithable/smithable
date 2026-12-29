@@ -152,10 +152,10 @@ test("a list mail says itself in one sentence, with the timer's clock", () => {
 `).ir as SpecIR;
   const words = ir.outgoing.map((o) => outgoingText(o, undefined, ir.timers));
   expect(words).toEqual([
-    "Every day at 06:30: the day's bookings (session, attendee, status) to the administrators by mail; nothing to send is skipped.",
-    "Every day at 06:30: the bookings whose session's starts at is no later than 13 days from now, where status is confirmed, the first 20 (session, status) to all staff by mail; with nothing to send, a mail says so.",
-    "At 06:00 on the 1st of every month: the bookings of “Churn risk” (session, status) to all staff by mail; nothing to send is skipped.",
-    "Every day at 06:30: the bookings whose session's starts at is no later than 6 days from now (session) to the administrators by mail; nothing to send is skipped.",
+    "Every day at 06:30, mails the administrators the day's bookings, with session, attendee and status. With nothing to send, no mail goes.",
+    "Every day at 06:30, mails all staff the bookings whose session's starts at is no later than 13 days from now, where status is confirmed, the first 20, with session and status. With nothing to send, a mail says so.",
+    "At 06:00 on the 1st of every month, mails all staff the bookings of “Churn risk”, with session and status. With nothing to send, no mail goes.",
+    "Every day at 06:30, mails the administrators the bookings whose session's starts at is no later than 6 days from now, with session. With nothing to send, no mail goes.",
   ]);
   // A span of one is written as the generator writes it, days and weeks alike.
   const entry = ir.outgoing[1] as SpecIR["outgoing"][number];
@@ -171,7 +171,7 @@ test("a list mail says itself in one sentence, with the timer's clock", () => {
   }
   // Without the timers, the sentence still stands.
   expect(outgoingText(ir.outgoing[0] as SpecIR["outgoing"][number])).toContain(
-    "When the timer “Morning” comes: the day's bookings",
+    "When the timer “Morning” comes, mails the administrators the day's bookings",
   );
 });
 

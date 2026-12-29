@@ -409,7 +409,17 @@ function InlineRow({
 /** A field edited in place shows its whole value: money and words need more than a number does. */
 function width(kind: string): string {
   if (kind === "money") return "min-w-40";
-  return ["string", "text", "markdown", "email", "url", "choice", "relation", "user"].includes(kind)
+  return [
+    "string",
+    "text",
+    "markdown",
+    "email",
+    "url",
+    "phone",
+    "choice",
+    "relation",
+    "user",
+  ].includes(kind)
     ? "min-w-44"
     : "min-w-24";
 }
