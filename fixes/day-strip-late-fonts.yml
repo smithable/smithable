@@ -1,0 +1,8 @@
+id: day-strip-late-fonts
+title: In the picker of free times, the chosen day could be pushed out of sight when the page's font had loaded and made the days wider.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Slots.tsx]
+migration: none
