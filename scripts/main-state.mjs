@@ -22,6 +22,8 @@ const LEFT_OUT = /(\.md|\.gen\.ts)$/;
 const RUNS = 40;
 /** How many of main's last commits are asked for their runs one by one. */
 const RECENT = 5;
+/** How long the newest commit may be without a run, in ms: in that time no check of it can have failed. */
+const STARTS = 2 * 60_000;
 
 /** Whether the mark names this pull request as the mend: "mend #1", "mend #1, #2". */
 export function mends(mark, pr) {
@@ -60,7 +62,7 @@ function repeatsFullFailure(run, jobs) {
 
 /**
  * Whether a workflow runs on every push to main, from its `on`. Undefined for a form that is not read here, so that
- * nothing is guessed: no package reads YAML where this runs. With paths, or for tags alone, it does not.
+ * nothing is guessed: no package reads YAML where this runs. "some" with paths, and for tags alone it does not.
  */
 export function runsOnPush(workflow) {
   const lines = workflow.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "").trimEnd());
@@ -102,9 +104,12 @@ export function runsOnPush(workflow) {
   const has = (key) => filters.find((f) => f.key === key);
   if (filters.some((f) => !/^(branches|tags|tags-ignore|paths|paths-ignore)$/.test(f.key)))
     return undefined;
-  if (has("paths") || has("paths-ignore")) return false;
   const branches = has("branches");
-  return branches ? words(branches.value, branches.block)?.includes("main") : !filters.length;
+  const paths = has("paths") || has("paths-ignore");
+  const main = branches
+    ? words(branches.value, branches.block)?.includes("main")
+    : !!paths || !filters.length;
+  return main && paths ? "some" : main;
 }
 
 /**
@@ -125,7 +130,8 @@ export function firstParents(tip, commits, commit, most = RECENT) {
 /**
  * Main's runs, newest first. Those of its last commits are always asked for by commit too, since the list can lack any
  * of them. `cut`: the list holds none of those commits, or nothing before them, so what stands there says nothing.
- * `unknown`: those of the last commits, but the newest, that no run was found of; `why`: it cannot be judged at all.
+ * `unknown`: those of the last commits that must have a run by now, and that none was found of; `why`: it cannot be
+ * judged at all.
  */
 function runsOfMain(ask) {
   const runs = ask.mainRuns();
@@ -153,9 +159,12 @@ function runsOfMain(ask) {
   const older = first < 0 ? [] : runs.slice(first).filter((r) => !recent.includes(r.head_sha));
   return {
     runs: [...newer, ...of.flat(), ...older],
-    cut: first < 0 || (!older.length && recent.length === RECENT),
+    // Where only some pushes start a run, a commit without one is no gap.
+    cut: each === true && (first < 0 || (!older.length && recent.length === RECENT)),
     recent,
-    unknown: recent.filter((_, i) => i && !of[i].length),
+    unknown: recent.filter(
+      (sha, i) => each === true && !of[i].length && (i || Date.now() - ask.made(sha) > STARTS),
+    ),
   };
 }
 
@@ -168,7 +177,7 @@ export function shared(own, main) {
 
 /**
  * The verdict. `ask` holds GitHub's answers, each asked for when it is needed: mark(), mainRuns(), recent(),
- * workflow(), runsOf(commit), jobs(run id), pull(), headRuns(), files(), forked(), since(commit).
+ * workflow(), runsOf(commit), made(commit), jobs(run id), pull(), headRuns(), files(), forked(), since(commit).
  */
 export function mainState(ask, { pr, head, docs = false }) {
   const refuse = (why) => ({ ok: false, why });
@@ -281,6 +290,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           ),
         workflow: () =>
           orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), undefined),
+        made: (sha) => Date.parse(api(`commits/${sha}`).commit.committer.date),
         runsOf: (sha) =>
           api(`actions/runs?head_sha=${sha}&per_page=100`).workflow_runs.filter(
             (r) => r.path === WORKFLOW && r.head_branch === "main" && r.event !== "pull_request",
