@@ -1048,14 +1048,15 @@ function heldRecordsHere(dir: string, queries: string[], strict = false): string
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     db.exec("BEGIN");
-    // A whole number too large for JavaScript is read too, as its digits.
+    // JSON has no whole number this large and no infinity: such a one is told by its text.
     const rows = function* (query: string) {
       const found = db.prepare(query);
       found.setReadBigInts(true);
       for (const row of found.iterate())
-        yield Object.values(row).map((v) =>
-          typeof v !== "bigint" ? v : Number.isSafeInteger(Number(v)) ? Number(v) : `${v}`,
-        );
+        yield Object.values(row).map((v) => {
+          if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : `${v}`;
+          return typeof v === "number" && !Number.isFinite(v) ? `${v}` : v;
+        });
     };
     return heldDigest(queries, rows, strict);
   } finally {

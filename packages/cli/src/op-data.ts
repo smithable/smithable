@@ -191,17 +191,23 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
     )[0];
     const old = before.models.find((m) => m.name === (was ?? model.name));
     if (!old) return [];
-    const renamed = effects.flatMap((e) =>
+    const renames = effects.flatMap((e) =>
       e.kind === "rename-field" && e.storage !== "none" && [model.name, old.name].includes(e.model)
-        ? [e.to]
+        ? [e]
         : [],
     );
+    // One that is added and then renamed in the same go was not there either.
+    const renamed = (name: string) =>
+      renames.some((e) => e.to === name) &&
+      old.fields.some(
+        (f) => f.name === renames.reduceRight((n, e) => (e.to === n ? e.from : n), name),
+      );
     return model.fields
       .filter((field) => {
         if (!field.required || field.default !== undefined || storageOf(field) === "none")
           return false;
         const same = old.fields.find((f) => f.name === field.name);
-        return !renamed.includes(field.name) && (!same || storageOf(same) !== storageOf(field));
+        return !renamed(field.name) && (!same || storageOf(same) !== storageOf(field));
       })
       .map(({ name, defaultFormula, defaultMe }) => {
         const late = defaultFormula || defaultMe;

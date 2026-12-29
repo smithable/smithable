@@ -197,7 +197,7 @@ export function Wizard({
           });
           // Said here, not as the server words it: the button to press again is Create.
           setMoved(
-            `The app changed since this was proposed. ${verification?.consequences.length ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
+            `${result.why ?? "The app changed since this was proposed."} ${verification?.consequences.length ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
           );
         } else if (!ok) setRefused(plainRefusal(result));
       }

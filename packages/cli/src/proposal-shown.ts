@@ -61,8 +61,8 @@ export function proposalShown(
   const before = specOf(files);
   const after = result.ok && specOf({ ...result.files, plugins });
   if (!result.ok || !before || !after) return { base, verification };
-  const { consequences } = verification;
   const { effects } = result;
+  const names = namesIn(effects);
   const auth = (text: string | undefined, ir: SpecIR) =>
     text ? validateAuth({ path: AUTH, text }, ir).auth : undefined;
   const [was, now] =
@@ -71,10 +71,14 @@ export function proposalShown(
       : [auth(files.auth, before), auth(result.files.auth, after)];
   const takes =
     result.destructive ||
-    consequences.some((c) => c.undo !== "full") ||
+    verification.consequences.some((c) => c.undo !== "full") ||
     rolesGone(was, now).length > 0;
   // Before the counts: what comes in between makes Apply ask once more, and never too little.
   const held = takes ? heldRecords(dir, everything(before)) : undefined;
+  // Values that stop a change are not cleared by it, and it takes nothing.
+  const stops = steps.length === 1 ? requiredMisfits(dir, before, after, names) : undefined;
+  if (stops) verification.consequences = verification.consequences.filter((c) => c.undo === "full");
+  const { consequences } = verification;
   countConsequences(dir, before, effects, consequences);
   const say = (about: Consequence["about"], undo: Consequence["undo"], all: string[]) => {
     for (const s of all)
@@ -83,15 +87,12 @@ export function proposalShown(
   say("access", "full", rolesTaken(dir, was, now));
   // What a form says of its one change. Of several, a later one finds what those before it left,
   // which nothing here can count.
-  if (steps.length === 1) {
-    const names = namesIn(effects);
+  if (stops) say("records", "full", [stops]);
+  else if (steps.length === 1) {
     const trash = trashImpact(dir, before, effects);
-    // Values that stop the change are not cleared by it.
-    const stops = requiredMisfits(dir, before, after, names);
-    if (stops) say("records", "full", [stops]);
     say("records", "data-snapshot", [
       ...misfits(dir, before, after, names)
-        .filter((m) => m.lost > 0 && !stops)
+        .filter((m) => m.lost > 0)
         .map(saysMisfits),
       ...choicesJoined(dir, before, effects, []).map((says) => says()),
       ...(trash ? [trash] : []),

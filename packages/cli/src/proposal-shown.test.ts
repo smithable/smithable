@@ -530,6 +530,22 @@ test("a number too large for JavaScript stops no proposal, and is compared to it
   expect(await apply()).toMatchObject({ ok: true });
 });
 
+test("an infinite number is another value than none", async () => {
+  const dir = project(["1"]);
+  sql(dir, `ALTER TABLE "${table}" ADD COLUMN size REAL; UPDATE "${table}" SET size = 1e999`);
+  const { apply } = studio(dir, REMOVE);
+  sql(dir, `UPDATE "${table}" SET size = NULL`);
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+});
+
+test("a required field added and renamed in one proposal may stop a published app too", () => {
+  const { shown } = studio(project([]), [
+    { op: "addField", args: { model: "Customer", field: "city", type: "string!" } },
+    { op: "renameField", args: { model: "Customer", from: "city", to: "town" } },
+  ]);
+  expect(shown).toContainEqual(expect.stringContaining("Customer.town is required"));
+});
+
 test("values that stop a change are said to stop it, not to be cleared", () => {
   const { shown } = studio(project(["12", "x"]), {
     op: "changeField",
@@ -539,7 +555,7 @@ test("values that stop a change are said to stop it, not to be cleared", () => {
   expect(shown).toContainEqual(
     expect.stringMatching(/^1 customer has a value in phone that does not fit.*Correct it first/),
   );
-  expect(shown.join(" ")).not.toContain("is cleared");
+  expect(shown.join(" ")).not.toContain("cleared");
 });
 
 test("a choice given another name and then cleared: nothing untrue is said, and its records are compared", async () => {

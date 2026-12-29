@@ -974,6 +974,8 @@ export const api = {
         Result & {
           rest?: Proposal;
           again?: string;
+          /** Of a question asked again: the reason, in a sentence of its own. */
+          why?: string;
         }
       >("/api/ask/apply", { id, scope, again }),
     ),

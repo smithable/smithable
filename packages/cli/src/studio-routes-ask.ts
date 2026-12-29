@@ -351,6 +351,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ok: false,
         stale: true,
         again: next,
+        why: what,
         output: `${what} Here is what it does now; apply again if you still want it.`,
         ...(now.verification ? { verification: now.verification } : {}),
       });
