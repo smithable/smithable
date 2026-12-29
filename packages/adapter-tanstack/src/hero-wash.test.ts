@@ -63,6 +63,14 @@ test("a bar over a hero has its whole strip behind its words at every width, the
   // Over the shapes the bar is on their field, not on a picture: the field's own color, whole.
   const shapes = kit("src/kit/looks/hero-shapes.css");
   expect(shapes.match(/\[data-part="header"\]\s*> \[data-wash\] \{/g)).toHaveLength(2);
+  // Only where no hero of the page has a picture: the bar stands on the first, whichever that is.
+  expect(
+    shapes.match(
+      /:not\(\s*:has\(\[data-hero\]:not\(\[data-field-tone="wash"\]\)\)\s*\)\s*\[data-part="header"\]/g,
+    ),
+  ).toHaveLength(2);
+  // On the wash a button answers the pointer with its outline: a tint would take from the contrast.
+  expect(landing).not.toMatch(/hover:bg-(?:primary-)?foreground\/10!/);
 });
 
 // T6066: no dark film over a picture. White words have a shade of their own, only as dark as needed.

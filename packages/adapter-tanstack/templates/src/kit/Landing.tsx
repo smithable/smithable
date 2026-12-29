@@ -821,7 +821,7 @@ function LandingLayoutView({
                       over !== "paper" &&
                       (over === "dark"
                         ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
-                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
+                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!"),
                   )}
                 >
                   {link.label}
@@ -1577,7 +1577,7 @@ function HeroView({
           "border-white/70 bg-transparent text-white hover:bg-black/30 hover:text-white dark:hover:bg-black/30",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
-          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",
+          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!",
       )}
     >
       <span {...mark(texts, "secondButton")}>{secondLink.label}</span>
