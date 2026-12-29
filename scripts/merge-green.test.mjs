@@ -910,6 +910,83 @@ test("a rejected push puts the branch back where it was", () => {
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
 });
 
+test("a split snapshot conflict refreshes the joined files and requires CI and a new read", () => {
+  const dir = scratchDir("merge-split-snapshots-");
+  const source = readFileSync("scripts/merge-green.sh", "utf8");
+  const wrapper = source.match(/^ {2}if \[ "\$merge_state" = DIRTY \]; then[\s\S]*?^ {2}fi$/m)[0];
+  const merge = source.match(/^merge_generated\(\) \{[\s\S]*?^\}$/m)[0];
+  const snapshots = "packages/adapter-tanstack/src/__snapshots__/generated";
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\necho c/x\n");
+  writeFileSync(
+    join(dir, "pnpm"),
+    `#!/usr/bin/env bash
+set -e
+if [ "$1" = build ]; then exit 0; fi
+echo "$*" >> ../ran
+[ "$*" = "exec vitest run packages/adapter-tanstack/src/generate.test.ts -u" ]
+cat left.ts right.ts > ${snapshots}/src/kit/ActionButton.tsx.snap
+cat right.ts left.ts > ${snapshots}/src/kit/ActivityLog.tsx.snap
+cat right.ts > ${snapshots}/src/kit/New.tsx.snap
+rm -- ${snapshots}/src/kit/Old.tsx.snap
+`,
+  );
+  for (const name of ["gh", "pnpm"]) chmodSync(join(dir, name), 0o755);
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+snap=${snapshots}/src/kit
+mkdir -p "$snap"
+printf 'left before\\n' > left.ts
+printf 'right before\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+cp left.ts "$snap/Old.tsx.snap"
+git add -A; git commit -qm base; git push -q origin main
+git checkout -qb c/x
+printf 'left changed\\n' > left.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm branch; git push -q origin c/x
+git checkout -q main
+printf 'right changed\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm main; git push -q origin main
+git checkout -q c/x
+merge_state=DIRTY; want=; pr=1; repo=()
+busy_holder() { return 1; }
+take_lock() { :; }
+landed_unsaid() { :; }
+head_sha() { git rev-parse HEAD; }
+drop_lock() { :; }
+carry_read() { echo "old read carried"; }
+refuse() { echo "$*"; exit 72; }
+${merge}
+set +e
+(
+  ${wrapper}
+)
+echo "status $?"
+echo "clean $([ -z "$(git status --porcelain)" ] && echo yes || echo no)"
+echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && echo yes || echo no)"
+git diff --name-status HEAD^1 HEAD
+cat "$snap/ActionButton.tsx.snap"
+cat ../ran`;
+  const run = spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, ["status 72", "clean yes", "pushed yes", "left changed", "right changed"]);
+  assert.match(run.stdout, /Get an independent read and green checks on that head/);
+  assert.doesNotMatch(run.stdout, /old read carried/);
+  assert.match(run.stdout, /^A\t.*\/New\.tsx\.snap$/m);
+  assert.match(run.stdout, /^D\t.*\/Old\.tsx\.snap$/m);
+  assert.equal(run.stdout.match(/^exec vitest run .*generate\.test\.ts -u$/gm)?.length, 1);
+});
+
 // The kit's size numbers beside a snapshot (T5778): both sides made Form.tsx longer and gave it a new number, each
 // changed another number too, and the branch has a new file. "beside" also clashes in the test's own code.
 function mergeSizes(mode) {
