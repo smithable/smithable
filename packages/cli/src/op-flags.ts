@@ -15,6 +15,8 @@ export type RuntimeStage =
 export interface CutOffQuestion {
   digest: string;
   question: string;
+  /** The number of the copy it names for the records as they are now (database.ts); 0 when it names none. */
+  copy?: number;
 }
 
 /** What a change did, filled in for a host to read instead of its printed words. */

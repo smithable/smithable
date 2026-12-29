@@ -20,7 +20,11 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
 /** What stands in the way of the next restore, as a database in use would, or of the step after it. */
-const inTheWay = vi.hoisted(() => ({ restore: false, after: false }));
+const inTheWay = vi.hoisted(() => ({
+  restore: false,
+  after: false,
+  beforeCopy: undefined as (() => void) | undefined,
+}));
 vi.mock("./database.js", async (actual) => {
   const real = await actual<typeof import("./database.js")>();
   return {
@@ -28,6 +32,10 @@ vi.mock("./database.js", async (actual) => {
     restoreDatabase: (...args: Parameters<typeof real.restoreDatabase>) => {
       if (inTheWay.restore) throw new Error("database is locked");
       return real.restoreDatabase(...args);
+    },
+    keepCutOff: (...args: Parameters<typeof real.keepCutOff>) => {
+      if (!args[2]) inTheWay.beforeCopy?.();
+      return real.keepCutOff(...args);
     },
   };
 });
@@ -70,6 +78,7 @@ function failedTry() {
 beforeEach(() => {
   inTheWay.restore = false;
   inTheWay.after = false;
+  inTheWay.beforeCopy = undefined;
   dir = tempDir("smithable-cut-off-copies-");
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
@@ -129,6 +138,23 @@ test("a record entered between the question and the yes asks again", async () =>
   expect(names()).toEqual(["Ada", "Bo", "Cy"]);
 });
 
+test("a record entered after the yes, before the copy: not in the copy agreed to, so it asks again", async () => {
+  enter("Bo");
+  failedTry();
+  const asked = cutOffQuestion(dir);
+  inTheWay.beforeCopy = () => enter("Cy");
+  const outcome: Outcome = {};
+  const io = captureIo();
+  expect(await goBack(dir, io, asked?.digest ?? "", outcome)).toBe(1);
+  inTheWay.beforeCopy = undefined;
+  expect(io.stderr).toContain("something in it changed after the question");
+  expect(names()).toEqual(["Ada", "Bo", "Cy"]);
+  expect(outcome.cutOff).toEqual(cutOffQuestion(dir));
+  expect(outcome.cutOff?.question).toContain("cut-off-op-2, as it is now");
+  expect(await goBack(dir, io, outcome.cutOff?.digest ?? "", {})).toBe(0);
+  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Bo", "Cy"]);
+});
+
 test("more than five tries: the cleaning leaves the first and the newest, whatever their age", () => {
   for (const name of ["Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"]) {
     enter(name);
@@ -168,51 +194,32 @@ test("a copy that cannot be made: nothing goes back, and no half of one is left"
   expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 });
 
-test("killed once the database was back: what is entered after that stays, and the copy is named", () => {
-  markWrite(dir);
-  enter("Bo");
-  inTheWay.after = true;
-  expect(() => recoverCutOff(dir)).toThrow("killed here");
-  inTheWay.after = false;
-  expect(stillCutOff(dir)).toBe(true);
-  expect(names()).toEqual(["Ada"]);
+test.each([
+  ["wrote beside its migration", true],
+  ["had only its migration in", false],
+])(
+  "killed once the database was back, a change that %s: what is entered after that stays",
+  (_, wrote) => {
+    if (wrote) markWrite(dir);
+    enter("Bo");
+    failedTry();
+    const { mark } = JSON.parse(readFileSync(marker(), "utf8"));
+    // The first step after the restore: nothing is written between the two.
+    inTheWay.after = true;
+    expect(() => recoverCutOff(dir)).toThrow("killed here");
+    inTheWay.after = false;
+    // Every try has the same mark, so one that finishes late is seen too.
+    expect(JSON.parse(readFileSync(marker(), "utf8")).mark).toBe(mark);
+    expect(names()).toEqual(["Ada"]);
 
-  enter("Entered after");
-  expect(cutOffQuestion(dir)).toBeUndefined();
-  const outcome: Outcome = {};
-  expect(recoverCutOff(dir, outcome)).toContain("it is kept as the snapshot cut-off-op.");
-  expect(outcome.recovered).toContain("kept in the copy cut-off-op.");
-  expect(names()).toEqual(["Ada", "Entered after"]);
-  expect(copies()).toEqual(["cut-off-op.db"]);
-  expect(stillCutOff(dir)).toBe(false);
-});
-
-test("killed before the marker could say that: the database that is back is not taken for the one found", () => {
-  markWrite(dir);
-  enter("Bo");
-  const before = readFileSync(marker(), "utf8");
-  recoverCutOff(dir);
-  writeFileSync(marker(), before);
-  expect(cutOffQuestion(dir)).toBeUndefined();
-  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
-  expect(copies()).toEqual(["cut-off-op.db"]);
-  expect(names()).toEqual(["Ada"]);
-
-  // With something entered since, that is asked about and kept too.
-  writeFileSync(marker(), before);
-  enter("Entered after");
-  expect(cutOffQuestion(dir)?.question).toContain("cut-off-op-2, as it is now");
-  recoverCutOff(dir);
-  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
-  expect(names(copy("cut-off-op-2"))).toEqual(["Ada", "Entered after"]);
-});
-
-test("the same kill where the change had only its migration in: the copy is still named", () => {
-  enter("Bo");
-  const before = readFileSync(marker(), "utf8");
-  recoverCutOff(dir);
-  writeFileSync(marker(), before);
-  enter("Entered after");
-  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
-  expect(names()).toEqual(["Ada", "Entered after"]);
-});
+    enter("Entered after");
+    expect(cutOffQuestion(dir)).toBeUndefined();
+    const outcome: Outcome = {};
+    expect(recoverCutOff(dir, outcome)).toContain("it is kept as the snapshot cut-off-op.");
+    expect(outcome.recovered).toContain("kept in the copy cut-off-op.");
+    expect(names()).toEqual(["Ada", "Entered after"]);
+    expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
+    expect(copies()).toEqual(["cut-off-op.db"]);
+    expect(stillCutOff(dir)).toBe(false);
+  },
+);
