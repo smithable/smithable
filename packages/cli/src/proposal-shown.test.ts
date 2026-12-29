@@ -582,8 +582,9 @@ test("a required field removed and added again is a new one, and a kind made aga
   writeFileSync(join(dir, "smithable.yml"), text.replace("pages:", agents));
   git(dir, ["commit", "-qam", "Agents"]);
   const again = studio(dir, [
+    { op: "renameField", args: { model: "Agent", from: "name", to: "tag" } },
     { op: "editSpec", args: { text }, destructive: true },
-    { op: "addModel", args: { model: "Agent", fields: { name: "string!" } } },
+    { op: "addModel", args: { model: "Agent", fields: { tag: "string!", code: "string!" } } },
   ]);
   expect(again.held).toBeDefined();
   expect(again.shown.join(" ")).not.toContain("is required");

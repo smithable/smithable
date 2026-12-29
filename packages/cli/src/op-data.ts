@@ -207,7 +207,7 @@ export const stepsBack =
         if (e.to === was.field) was.field = e.storage === "none" ? undefined : e.from;
         else if (e.from === was.field) was.field = undefined;
       } else if (e.kind === "remove-model" && e.model === was.model) {
-        return was;
+        return undefined;
       } else if (e.kind === "remove-field" && e.model === was.model && e.field === was.field) {
         was.field = undefined;
       }
