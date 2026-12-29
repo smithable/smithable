@@ -157,7 +157,8 @@ jobs:
                 --jq '[.jobs[] | select(.name == "full-result") | .conclusion] | first // ""') || result=
               if [ "$result" = failure ]; then
                 echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
-                exit 1
+                echo "repeat=true" >> "$GITHUB_OUTPUT"
+                exit 0
               fi
             fi
           fi
@@ -225,6 +226,12 @@ jobs:
           basics=true
           { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "lane=$lane"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Keep the run red without making a failed plan indistinguishable from this report
+      # in the jobs API. scripts/main-state.mjs reads this step's name.
+      - name: Repeat scheduled full failure on ${{ github.sha }}
+        if: github.event_name == 'schedule' && steps.scope.outputs.repeat == 'true'
+        run: exit 1
 
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
       # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has ten
