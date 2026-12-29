@@ -108,19 +108,24 @@ if (typeof document !== "undefined") {
 const BARS =
   'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"], [data-kit="model-form"] [data-part="actions"].sticky';
 
-/** The focused control, and whether any bar that does not hold it lies over it. */
+/** The focused control, and whether any bar that does not hold it lies over it. One in a bar that
+    stays on the screen is left out; one in a bar that goes with the page is not. */
 function focused(page) {
   return page.evaluate((bars) => {
     const el = document.activeElement;
-    if (!el || el === document.body || el.closest(bars)) return null;
+    if (!el || el === document.body) return null;
+    const holds = el.closest(bars);
+    if (holds && getComputedStyle(holds).position !== "relative") return null;
     const own = el.getBoundingClientRect();
     const over = [...document.querySelectorAll(bars)].filter((bar) => {
+      if (bar === holds) return false;
       const r = bar.getBoundingClientRect();
       return r.height && own.top < r.bottom - 0.5 && own.bottom > r.top + 0.5;
     });
     const outside = own.top < -0.5 || own.bottom > innerHeight + 0.5;
     return {
       name: el.textContent.trim().slice(0, 30),
+      inBar: !!holds,
       under: [
         ...over.map((bar) => bar.dataset.kit ?? bar.dataset.part),
         ...(outside ? ["window"] : []),
@@ -129,18 +134,22 @@ function focused(page) {
   }, BARS);
 }
 
-/** Every control that had the focus while the key was pressed and lay under a bar. */
-async function walk(page, key, presses) {
+/** Every control that had the focus while the key was pressed and lay under a bar. `inBar` is how
+    many it must reach in a bar that goes with the page. */
+async function walk(page, key, presses, inBar = 0) {
   const covered = [];
   let seen = 0;
+  let held = 0;
   for (let i = 0; i < presses; i++) {
     await page.keyboard.press(key);
     const at = await focused(page);
     if (!at) continue;
     seen++;
+    if (at.inBar) held++;
     if (at.under.length) covered.push(`${at.name}: ${at.under.join(", ")}`);
   }
   assert.ok(seen > 20, `${key} reached only ${seen} controls`);
+  assert.ok(held >= inBar, `${key} reached only ${held} controls in the bar`);
   return covered;
 }
 
@@ -209,7 +218,8 @@ test("A bar that stays on the screen never covers what has the focus", {
       }
     }
     // On a very short window (a page at 400%, a phone held sideways) the bar for chosen rows goes
-    // with the page, and what has the focus has room; from 480 px on it stays.
+    // with the page, and what has the focus has room, in that bar too; from 30rem (480 px at the
+    // usual text size) on it stays.
     for (const mode of ["app", "top"]) {
       for (const [width, height] of [
         [1280, 256],
@@ -220,7 +230,7 @@ test("A bar that stays on the screen never covers what has the focus", {
         const page = await open(mode, width, height);
         const forwards = await walk(page, "Tab", 36);
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-        const backwards = await walk(page, "Shift+Tab", 36);
+        const backwards = await walk(page, "Shift+Tab", 40, 6);
         assert.deepEqual(
           { mode, width, height, forwards, backwards },
           { mode, width, height, forwards: [], backwards: [] },

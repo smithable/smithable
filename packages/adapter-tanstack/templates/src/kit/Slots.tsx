@@ -84,20 +84,23 @@ function reveal(day: HTMLElement | null) {
   show();
   if (typeof ResizeObserver === "undefined") return;
   // Again when the strip narrows (a phone turned upright) or a web font that has come makes its
-  // labels wider, but never once the person has scrolled it. A strip that widens past its end is
-  // moved back to it by the browser, which is no scroll of theirs.
+  // labels wider, but never once the person has scrolled it: away from where it was put and from
+  // its end, where the browser moves a strip that widens past it.
   let scrolled = false;
-  const again = () => {
+  const moved = () => {
     const end = strip.scrollWidth - strip.clientWidth;
     scrolled ||= Math.abs(Math.abs(strip.scrollLeft) - Math.min(Math.abs(left), end)) > 1;
-    if (!scrolled) show();
+    return scrolled;
   };
+  const again = () => void (moved() || show());
   const watch = new ResizeObserver(again);
   watch.observe(strip);
-  document.fonts.addEventListener("loadingdone", again);
+  const gone = new AbortController();
+  strip.addEventListener("scroll", moved, { signal: gone.signal });
+  document.fonts.addEventListener("loadingdone", again, { signal: gone.signal });
   return () => {
     watch.disconnect();
-    document.fonts.removeEventListener("loadingdone", again);
+    gone.abort();
   };
 }
 
