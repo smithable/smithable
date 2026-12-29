@@ -372,10 +372,17 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
             kept: number,
           };
           const before = marker.tries?.filter((t) => t !== now) ?? [];
-          writeMarker(path, { ...marker, tries: [...before, now] });
+          const tried = { ...marker, tries: [...before, now] };
+          writeMarker(path, tried);
           const over = { mark: now.mark, kept: cutOffName(marker.id, number) };
-          restored = restoreDatabase(dir, marker.id, undefined, warn, over);
-          if (restored) back = now;
+          try {
+            restored = restoreDatabase(dir, marker.id, undefined, warn, over);
+            if (restored) back = now;
+          } catch (error) {
+            // Refused since such a try was just then finishing: with a WAL it shows only now.
+            back = wentBack(dir, tried);
+            if (!back) throw error;
+          }
         }
       }
       // Nor does the change show any more once such a try has finished since the look above.

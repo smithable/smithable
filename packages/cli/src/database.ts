@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
-import { asChild, asProject } from "./as-project.js";
+import { asChild, asProject, starterGone } from "./as-project.js";
 import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
@@ -641,7 +641,7 @@ interface Today {
  * today's sessions to compare with, all of them. Throws when it cannot.
  */
 function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Today): void {
-  const db = new DatabaseSync(path);
+  const db = openThere(path);
   try {
     db.exec("PRAGMA trusted_schema = OFF");
     let known = false;
@@ -751,6 +751,13 @@ const copy = () => {
   copy();
 })().catch(() => process.exit(1));`;
 
+/** Opens a database that is there. SQLite would make an empty one of a file that is gone. */
+function openThere(path: string): DatabaseSync {
+  const url = pathToFileURL(path);
+  url.searchParams.set("mode", "rw");
+  return new DatabaseSync(url);
+}
+
 /** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
 function isDatabase(path: string): boolean {
   let db: DatabaseSync | undefined;
@@ -802,7 +809,7 @@ function restoreDatabaseHere(
     if ((over || asChild()) && !readable) throw new Error("it cannot be read");
     if (today) dropEndedSessions(dir, incoming, today);
     if (readable) {
-      const db = new DatabaseSync(incoming);
+      const db = openThere(incoming);
       try {
         if (over) db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
         // One page would go in with one step, past the look inside the lock: an empty database gets
@@ -959,6 +966,8 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
     .slice(0, TOLD_KEPT)
     .map(({ f }) => f);
   const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
+  // A later change may need what is there now.
+  if (starterGone()) return 0;
   for (const f of old) rmSync(join(folder, f), { force: true });
   return old.length;
 }

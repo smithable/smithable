@@ -1,6 +1,8 @@
-import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { childCallsForTests, decode, encode } from "./as-project.js";
 import {
@@ -189,4 +191,23 @@ test("a child restores a database, and never replaces one that cannot be read: i
   forgetProjectUserForTests();
   expect(restoreDatabase(dir, "op")).toBe(true);
   expect(names()).toEqual(["Ada"]);
+});
+
+test("a cleaning whose starter is gone deletes nothing: a later change may need what is there", () => {
+  if (process.platform === "win32") return;
+  const dir = tempDir("smithable-as-project-clean-");
+  const folder = join(dir, "data", ".smithable", "snapshots");
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, "incoming-1.db");
+  writeFileSync(file, "x");
+  const main = fileURLToPath(new URL("../dist/as-project-main.js", import.meta.url));
+  const clean = (error: "ignore" | "pipe") => {
+    const input = encode({ name: "pruneSnapshots", args: [dir, new Set()] });
+    const run = spawnSync(process.execPath, [main], { input, stdio: ["pipe", "pipe", error] });
+    return decode(run.stdout.toString());
+  };
+  expect(clean("ignore")).toEqual({ value: 0 });
+  expect(existsSync(file)).toBe(true);
+  expect(clean("pipe")).toEqual({ value: 1 });
+  expect(existsSync(file)).toBe(false);
 });

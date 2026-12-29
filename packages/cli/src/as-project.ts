@@ -10,6 +10,7 @@
 // opens, reads or writes itself. keepImport's answer, for one, only goes into the operation log's
 // recorded arguments, which the child then appends to (op.ts).
 import { spawnSync } from "node:child_process";
+import { fstatSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { childOptions, projectUser } from "./secrets.js";
 
@@ -106,6 +107,22 @@ function inChild(name: string, args: unknown[]): unknown {
 let child = false;
 /** Whether this process is such a child. */
 export const asChild = (): boolean => child;
+/**
+ * Whether the process that started this child is gone: its standard error leads there. What cannot
+ * be told counts as gone. What a child listed before it asks was there while that one still held the
+ * project, so nothing of a later change is in the list.
+ */
+export function starterGone(): boolean {
+  if (!child) return false;
+  try {
+    const pipe = fstatSync(2);
+    if (!pipe.isFIFO() && !pipe.isSocket()) return true;
+    writeSync(2, " ");
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 /** In the child: runs one registered function on the call read from standard input. */
 export function answerCall(text: string): { code: number; out: string } {

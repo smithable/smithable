@@ -467,6 +467,33 @@ test("a database that is gone, and there again when its place is taken: nothing 
   expect(stillCutOff(dir)).toBe(true);
 });
 
+test("a snapshot that is gone when it is to go back: nothing does, and no empty database takes its place", () => {
+  rmSync(databasePath(dir));
+  inTheWay.beforeMaking = () => {
+    for (const f of readdirSync(snapshots()))
+      if (f.startsWith("incoming-")) rmSync(join(snapshots(), f));
+  };
+  expect(recoverCutOff(dir)).toContain("could not be put back (unable to open database file)");
+  expect(sql(databasePath(dir), "SELECT name FROM sqlite_master")).toEqual([]);
+  inTheWay.beforeMaking = undefined;
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+  expect(names()).toEqual(["Ada"]);
+});
+
+test("a killed try that puts the database back while the next one does the same: that is told, not a failure", () => {
+  enter("Bo");
+  failedTry();
+  const over = { mark: markNow(), kept: "cut-off-op" };
+  inTheWay.beforeRestore = () => {
+    inTheWay.beforeRestore = undefined;
+    restoreDatabase(dir, "op", undefined, undefined, over);
+    enter("Entered after");
+  };
+  expect(recoverCutOff(dir)).toContain("it is kept as the snapshot cut-off-op.");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(names()).toEqual(["Ada", "Entered after"]);
+});
+
 test("a snapshot of an empty database goes back in more than one step, and is empty", () => {
   recoverCutOff(dir);
   const empty = tempDir("smithable-empty-");
