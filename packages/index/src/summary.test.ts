@@ -544,7 +544,7 @@ test("a field's rules on the record are said with it: who fills it, when it is f
   const said = lines.join("\n");
   expect(said).toContain("cannot be changed when status is shipped or cancelled");
   expect(said).toContain("required when status is shipped");
-  expect(said).toContain("whoever adds it, not on the form");
+  expect(said).toContain("whoever adds it by default, not on the form");
 });
 
 test("a list shown as a conversation is said on its page", () => {

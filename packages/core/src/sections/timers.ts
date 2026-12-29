@@ -561,12 +561,15 @@ export function recordTime(
   // A field named by what happens then: "a session starts", not "a session's starts at".
   const happens = /^(.*)'s (starts|ends|begins|opens|closes)( at| on)?$/.exec(field);
   const own = /^(starts|ends|begins|opens|closes)( at| on)?$/.exec(field);
-  const time = happens
-    ? `${article(one)}'s ${happens[1]} ${happens[2]}`
-    : own
-      ? `${article(one)} ${own[1]}`
-      : belonging(one, field);
-  if (!s.offset) return happens || own ? `When ${time}` : `When ${time} comes`;
+  // A quoted label takes no "'s", so it is said as what belongs to what.
+  const quoted = `${one}${field}`.includes("“");
+  const time =
+    happens && !quoted
+      ? `${article(one)}'s ${happens[1]} ${happens[2]}`
+      : own
+        ? `${article(one)} ${own[1]}`
+        : belonging(one, field);
+  if (!s.offset) return (happens && !quoted) || own ? `When ${time}` : `When ${time} comes`;
   const { amount, unit, direction } = s.offset;
   const n = amount === 1 ? (unit === "hour" ? "An" : "A") : String(amount);
   return `${n} ${unit}${amount === 1 ? "" : "s"} ${direction} ${time}`;

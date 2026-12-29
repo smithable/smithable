@@ -461,7 +461,9 @@ export function summarize(
               : String(v.value);
       const what =
         f?.type.kind === "scalar" && f.type.name === "bool"
-          ? `“${capitalize(name.replace(/^“|”$/g, ""))}”`
+          ? name.startsWith("“")
+            ? name
+            : `“${capitalize(name)}”`
           : "";
       return { set: `${what || changed(name)} to ${value}`, pair: `${name} ${value}` };
     };
@@ -1167,7 +1169,9 @@ const labelled = (name: string) =>
 /** A field's rules on the record (record-rules.md) in words: who fills it, when it is fixed or required. */
 function ruleNotes(f: FieldIR, condition: (where: Where) => string): string[] {
   return [
-    ...(f.defaultMe ? [f.byApp ? "whoever adds it" : "whoever adds it, unless changed"] : []),
+    ...(f.defaultMe
+      ? [f.byApp ? "whoever adds it by default" : "whoever adds it, unless changed"]
+      : []),
     ...(f.sequence ? ["numbered by the app, counting up"] : f.byApp ? ["not on the form"] : []),
     ...(f.locked === true
       ? ["cannot be changed later"]
