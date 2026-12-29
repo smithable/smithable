@@ -11917,14 +11917,25 @@ async function recordDocumentFlow(dir, base) {
       "  ✓ browser: the document keeps its columns apart on a phone and prints black from dark mode",
     );
     // A field edited in place shows its whole value on an ordinary screen (T5538).
-    write(dir, "update invoice_lines set unit_price = 1000000 where description = 'Logo design'");
+    write(dir, "update invoice_lines set unit_price = 8950000 where description = 'Logo design'");
     await page.setViewportSize({ width: 1280, height: 720 });
     await open(page, `${base}/invoices/${id("DOC-001")}`);
     await hydrated(page);
     const fields = page.locator('tr[data-part="row"] input:visible');
     await fields.first().waitFor({ timeout: 5000 * P });
+    // As in a table of many columns, where each field gets its least width and no more.
+    await page.addStyleTag({ content: "table { width: min-content !important }" });
+    // A number's field reports no overflow of its own, so its words are measured.
     const cut = await fields.evaluateAll((inputs) =>
-      inputs.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.value),
+      inputs.flatMap((input) => {
+        const style = getComputedStyle(input);
+        const context = document.createElement("canvas").getContext("2d");
+        context.font = style.font;
+        const room =
+          input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const needs = context.measureText(input.value).width;
+        return needs > room ? [`${input.value} needs ${Math.ceil(needs)}px of ${room}px`] : [];
+      }),
     );
     if (cut.length) throw new Error(`a field edited in place is cut: ${cut}`);
     console.log("  ✓ browser: a line's fields show their whole values when edited in place");
