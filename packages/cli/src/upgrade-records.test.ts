@@ -354,7 +354,10 @@ function migratesFor(dir: string, ms: number): Promise<unknown[]> {
     ready,
     String(ms),
   ]);
-  while (!existsSync(ready)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  for (const until = Date.now() + 10_000; !existsSync(ready); ) {
+    if (Date.now() > until) throw new Error("The other process did not start.");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
   return once(start, "exit");
 }
 
