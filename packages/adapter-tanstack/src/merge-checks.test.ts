@@ -187,10 +187,14 @@ pages:
   lines: { crud: Line }
 `,
   }).ir as SpecIR;
-  const text = generateApp(paying, { smithableVersion: "0.0.0", auth, content: emptyContent() })
-    .find((f) => f.path.endsWith("/order.server.ts"))
-    ?.content.split("\n  restore(")[1]
-    ?.split("\n  },")[0];
+  const made = generateApp(paying, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  }).find((f) => f.path.endsWith("/order.server.ts"))?.content;
+  // What the merge itself put in the trash is asked about there too.
+  expect(made).toContain("  back.push(...mine);");
+  const text = made?.split("\n  restore(")[1]?.split("\n  },")[0];
   const steps = [
     'const cameBack = comesBack(tx, "Order"',
     "unmerge(tx, viewer, row.id, row.deletedAt, asked, cameBack)",

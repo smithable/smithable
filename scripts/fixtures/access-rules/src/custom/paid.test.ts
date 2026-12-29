@@ -393,9 +393,10 @@ test.each(Object.keys(WAYS))(
           if (!readable)
             db.update(table).set({ ownerId: admin.id }).where(eq(table.id, into)).run();
           if (isPaid) pay(byOrder ? "orderPaid" : "parcelPaid", into);
-          const [before, answer] = [db.select().from(lines).all(), await said(run)];
+          const now = () => [db.select().from(lines).all(), db.select().from(extras).all()];
+          const [before, answer] = [now(), await said(run)];
           // Refused as a whole: nothing has come back or moved.
-          if (answer !== undefined) expect(db.select().from(lines).all()).toEqual(before);
+          if (answer !== undefined) expect(now()).toEqual(before);
           answers.push(answer);
         }
         const expected =
@@ -435,6 +436,23 @@ test("a merge is not undone by the payer once the kept record is paid, but by st
   expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(kept);
   await done(() => orderData.restore(admin, [other]));
   expect(db.select().from(lines).where(eq(lines.id, moved)).get()?.orderId).toBe(other);
+});
+
+test("a paid record merged away comes back without a line that went to the trash since, which then stays its own", async () => {
+  const [kept, paid] = [order("Same"), order("Same")];
+  const its = line(paid);
+  pay("orderPaid", paid);
+  await runJoinOrders(admin, [kept, paid]);
+  await done(() => orderData.remove(admin, kept, true));
+  // The line is in the trash with the kept one, so it adds nothing to the paid one's amount yet.
+  await done(() => orderData.restore(payer, [paid]));
+  const row = () => db.select().from(lines).where(eq(lines.id, its)).get();
+  expect(row()).toMatchObject({ orderId: paid, deletedAt: expect.any(Date) });
+  // It would with the kept one's restore.
+  await refused(() => orderData.restore(payer, [kept]));
+  expect(row()?.deletedAt).toBeTruthy();
+  await done(() => orderData.restore(admin, [kept]));
+  expect(row()).toMatchObject({ orderId: paid, deletedAt: null });
 });
 
 test("a merge undone holds the values the paid record was given, and leaves out a line gone before", async () => {

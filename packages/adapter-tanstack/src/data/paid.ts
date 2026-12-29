@@ -306,7 +306,7 @@ interface Moves {
   moved?: { model: string; key: string; id: number; to?: number }[];
 }
 
-/** What a merge or its undo takes away, or takes from or puts into a list; one gone from the list already is in neither. */
+/** What a merge or its undo takes away, or takes from or puts into a list; one in the trash may count in one of the two, or in neither. */
 export function paidMoves(tx: Tx, viewer: Viewer | null, plan: Moves): PaidFor[] {
   return [
     ...(plan.gone ?? []).flatMap(({ model, id }) => losing(tx, viewer, model, [id])),
@@ -314,7 +314,7 @@ export function paidMoves(tx: Tx, viewer: Viewer | null, plan: Moves): PaidFor[]
     ...(plan.moved ?? []).flatMap(({ model, key, id, to }) =>
       listsOf(model)
         .filter((c) => c.key === key)
-        .flatMap((c) => rootsOf(tx, viewer, rowsOf(tx, model, [id]).filter((row) => counts(tx, c, row)).flatMap((row) => [row, { [key]: to }]), [c])),
+        .flatMap((c) => rootsOf(tx, viewer, rowsOf(tx, model, [id]).flatMap((row) => [row, { ...row, [key]: to }]).filter((row) => counts(tx, c, row)), [c])),
     ),
   ];
 }
