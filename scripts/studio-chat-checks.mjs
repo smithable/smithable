@@ -137,6 +137,9 @@ export async function checkStudioSmithDockedEscape(browser, base) {
     await page.goto(`${base}/?guide=off`);
     const title = page.getByRole("heading", { name: "Ask Smith", exact: true });
     await title.waitFor();
+    // Docked: its own window's Undock is there, and the floating layer, which has an Escape of its own, is not.
+    await page.getByRole("button", { name: "Undock Smith", exact: true }).waitFor();
+    assert.equal(await page.locator("[data-smith-layer]:visible").count(), 0, "Smith is floating");
     const settings = page.getByRole("button", { name: "Voice settings", exact: true });
     const expanded = (open) =>
       page.locator(`button[aria-label="Voice settings"][aria-expanded="${open}"]`).waitFor();
@@ -145,10 +148,9 @@ export async function checkStudioSmithDockedEscape(browser, base) {
     await page.keyboard.press("Escape");
     await expanded(false);
     assert.ok(await title.isVisible(), "Escape closed the docked Smith with the voice settings");
-    assert.equal(
-      await settings.evaluate((el) => el === document.activeElement),
-      true,
-      "the focus did not go back to Voice settings",
+    // The focus is still inside the panel, so the next Escape is the panel's.
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('button[aria-label="Voice settings"]'),
     );
     await page.keyboard.press("Escape");
     await title.waitFor({ state: "hidden" });
