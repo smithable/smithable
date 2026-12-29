@@ -91,7 +91,7 @@ export function WordShade({ film }: { film?: boolean }) {
       ?.closest("[data-hero]")
       ?.querySelector<HTMLImageElement>("img.object-cover");
     // A moving picture is read by its first frame alone, so it counts as a film.
-    if (film || !words || !picture || /\.gif$/i.test(picture.src)) return setShade(FULL);
+    if (film || !words || !picture || /\.gif($|[?#])/i.test(picture.src)) return setShade(FULL);
     const measure = () => {
       if (!picture.complete) return;
       // One that did not come leaves the page's own ground, which may be white.
