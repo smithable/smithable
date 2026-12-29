@@ -96,6 +96,7 @@ function Slots({
   set,
   timeZone,
   refused,
+  sent,
   load,
   keys,
   "aria-describedby": describedBy,
@@ -123,11 +124,12 @@ function Slots({
   }
   // A refused save looks again (below), and a time refused as not free is not shown as one.
   const [refusedSeen, setRefusedSeen] = useState(refused);
-  const [gone, setGone] = useState<string>();
+  const [gone, setGone] = useState<string | boolean>();
   if (refused !== refusedSeen) {
     setRefusedSeen(refused);
     if (refused instanceof Error && /^(not-free:|time-passed$)/.test(refused.message))
-      setGone(value);
+      // The time that was sent: another may have been chosen while the save ran.
+      setGone(sent ?? value);
   }
   useEffect(() => {
     const told = goesOn.current;

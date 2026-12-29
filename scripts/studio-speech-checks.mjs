@@ -288,9 +288,38 @@ export async function checkStudioSpeech(
             window.speechFixture.utterances.some((u) => u.text.includes("This is my voice")),
           ),
         );
+        // A second preview stays unfinished, so Smith is speaking at the Escape below; the
+        // voice is then put back, which starts nothing while he speaks.
+        await page.waitForFunction(() => !window.speechSynthesis.speaking);
+        const spoken = await page.evaluate(() => {
+          window.speechFixture.hold = true;
+          return window.speechFixture.utterances.length;
+        });
+        await voice.selectOption("Google UK English Male");
+        await page.waitForFunction(
+          (before) => window.speechFixture.utterances.length > before,
+          spoken,
+        );
+        await voice.selectOption("Fixture voice");
       }
       await speed.selectOption("1.5");
+      const cancelled = await page.evaluate(() => window.speechFixture.cancelledSpeech);
       await speed.press("Escape");
+      // While Smith speaks, Escape in his panel only stops him; the next one closes the settings.
+      const open = (await settings.getAttribute("aria-expanded")) === "true";
+      if (support === "browser") {
+        assert.ok(open, "Escape closed the voice settings while Smith was speaking.");
+        await page.evaluate(() => {
+          window.speechFixture.hold = false;
+        });
+      }
+      if (open) {
+        assert.ok(
+          await page.evaluate((before) => window.speechFixture.cancelledSpeech > before, cancelled),
+          `Escape neither closed the voice settings nor stopped Smith (${support}).`,
+        );
+        await speed.press("Escape");
+      }
       await settings
         .and(page.locator(":focus"))
         .waitFor()

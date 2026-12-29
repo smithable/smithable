@@ -117,7 +117,7 @@ const FOUNDATIONS: Record<
   modern: {
     font: "Inter",
     radius: "10px",
-    shadow: SHADOWS.small,
+    shadow: SHADOWS.soft,
     chroma: 0.22,
     density: "comfortable",
     motion: "subtle",

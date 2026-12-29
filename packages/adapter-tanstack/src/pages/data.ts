@@ -568,7 +568,7 @@ ${
           : undefined,
       fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      details: detailTexts(r.details, did),${
+      details: detailTexts(r.details, did, r.action),${
         steps
           ? `
       resumeStep:
