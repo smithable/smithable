@@ -642,6 +642,7 @@ function LandingLayoutView({
       {logo && (
         // Not marked: the decorative app logo. The brand name is given by the text.
         <img
+          data-photo="plain"
           src={logo}
           alt=""
           data-part="logo"
@@ -764,18 +765,19 @@ function LandingLayoutView({
           )}
         >
           {over && over !== "field" && (
-            // The hero's wash under the bar, faded out as the bar takes its own surface. The dark one
-            // is whole behind the bar's words at every width, since the hero's own is under the
-            // hero's words alone; the others clear above the hero's text below lg.
+            // The hero's wash under the bar, faded out as the bar takes its own surface: whole behind
+            // the bar's words at every width, since the hero's own is under the hero's words alone.
             <div
               aria-hidden
+              // The brand's color and strength, as the hero's own wash has them (styles.css).
+              data-wash={over === "brand" ? "brand" : undefined}
               className={cn(
                 "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
                 over === "dark"
                   ? "-bottom-8 from-black/65 via-black/65 via-[calc(100%_-_2rem)] to-transparent"
                   : over === "paper"
                     ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
-                    : "max-lg:-bottom-8 max-lg:via-[3.5rem] from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
+                    : "-bottom-8 from-(--strip) via-(--strip) via-[calc(100%_-_2rem)] to-transparent [--strip:color-mix(in_oklab,var(--wash-color)_calc(var(--wash-from)*100%),transparent)]",
                 clear ? "opacity-100" : "opacity-0",
               )}
             />
@@ -820,7 +822,7 @@ function LandingLayoutView({
                       over !== "paper" &&
                       (over === "dark"
                         ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
-                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
+                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!"),
                   )}
                 >
                   {link.label}
@@ -1169,6 +1171,7 @@ function SectionBackdrop({ image }: { image: LandingImage }) {
     <>
       {/* Not marked: a picture under a scrim, like the photo hero (AiMark.tsx). */}
       <img
+        data-photo="tone"
         src={image.src}
         srcSet={image.srcSet}
         sizes={image.srcSet && "100vw"}
@@ -1576,7 +1579,7 @@ function HeroView({
           "border-white/70 bg-transparent text-white hover:bg-black/30 hover:text-white dark:hover:bg-black/30",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
-          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",
+          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!",
       )}
     >
       <span {...mark(texts, "secondButton")}>{secondLink.label}</span>
@@ -1612,7 +1615,12 @@ function HeroView({
         {logoMark ? (
           <>
             {/* Not marked: the app logo, like the mark in the header. */}
-            <img src={logoMark} alt="" className="h-auto max-h-40 max-w-full object-contain" />
+            <img
+              src={logoMark}
+              alt=""
+              data-photo="plain"
+              className="h-auto max-h-40 max-w-full object-contain"
+            />
             <span className="sr-only">{title}</span>
           </>
         ) : (
@@ -1712,6 +1720,7 @@ function HeroView({
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
+            data-photo="tone"
             src={image.src}
             alt={image.alt}
             srcSet={image.srcSet}
@@ -1781,6 +1790,7 @@ function HeroView({
           <div className="relative isolate flex min-h-[28rem] items-end overflow-hidden rounded-[var(--radius-xl)] lg:col-span-2 lg:row-span-2 lg:min-h-[36rem]">
             {/* Marked below: over its film (HeroMark). */}
             <img
+              data-photo="tone"
               src={image.src}
               alt={image.alt}
               srcSet={image.srcSet}
@@ -1821,6 +1831,7 @@ function HeroView({
                           className="size-full"
                         >
                           <img
+                            data-photo="tone"
                             src={s.image.src}
                             alt=""
                             srcSet={s.image.srcSet}
@@ -1879,6 +1890,7 @@ function HeroView({
       >
         {/* Marked below: over its wash (HeroMark). */}
         <img
+          data-photo="tone"
           src={image.src}
           alt={image.alt}
           srcSet={image.srcSet}
@@ -1928,6 +1940,7 @@ function HeroView({
       >
         {/* Marked below: over its film (HeroMark). */}
         <img
+          data-photo="tone"
           src={image.src}
           alt={image.alt}
           srcSet={image.srcSet}
@@ -2019,6 +2032,7 @@ function HeroView({
           <AiMarked generated={image.generated} kind={image.kind} full className={markGives}>
             {framedFilm(
               <img
+                data-photo="full"
                 src={image.src}
                 alt={image.alt}
                 srcSet={image.srcSet}
@@ -2068,6 +2082,7 @@ function HeroView({
         >
           <AiMarked generated={image.generated} kind={image.kind} full className="w-full">
             <img
+              data-photo="plain"
               src={image.src}
               alt={image.alt}
               srcSet={image.srcSet}
@@ -2109,6 +2124,7 @@ function HeroView({
       >
         {framedFilm(
           <img
+            data-photo="full"
             src={image.src}
             alt={image.alt}
             srcSet={image.srcSet}
@@ -2220,12 +2236,13 @@ function FeaturesView({
               {item.image && (
                 <AiMarked generated={item.image.generated} kind={item.image.kind}>
                   <img
+                    data-photo="full"
                     src={item.image.src}
                     alt={item.image.alt}
                     srcSet={item.image.srcSet}
                     sizes={item.image.srcSet && "(min-width: 768px) 33vw, 100vw"}
                     loading="lazy"
-                    className="aspect-video w-full rounded-md object-cover"
+                    className="aspect-video w-full [--photo-radius:var(--radius-md)] object-cover"
                   />
                 </AiMarked>
               )}
@@ -2375,12 +2392,19 @@ function RecordCardsView({
   // an icon then) and another card shown has one, so the cards stay even; a model without
   // pictures, or a section of records without any, keeps text cards.
   const pictured = cards.some((card) => card.picture);
-  const picture = (card: CardItem, className: string, linkImage = false) => {
+  const picture = (
+    card: CardItem,
+    className: string,
+    linkImage = false,
+    // A picture that meets the card's own edges takes its corners from the card.
+    photo: "full" | "tone" = "full",
+  ) => {
     if (!card.picture)
       return icon && pictured && <PicturePlaceholder icon={icon} className={className} />;
     const image = (
       <AiMarked generated={card.picture.generated} kind={card.picture.kind} className="shrink-0">
         <img
+          data-photo={photo}
           src={card.picture.src}
           alt={card.picture.alt}
           width={card.picture.width}
@@ -2598,7 +2622,7 @@ function RecordCardsView({
                   card.href && "hover:bg-hover",
                 )}
               >
-                {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
+                {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href), "tone")}
                 <div className="flex flex-1 flex-col gap-2 p-card">
                   <Under className="text-lg">{heading(card)}</Under>
                   {lineOf(card)}
@@ -3181,7 +3205,7 @@ function GalleryView({
             <figure>
               <button
                 type="button"
-                className="relative block w-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                className="relative block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                 aria-label={w.openPicture(item.image.alt)}
                 onClick={() => {
                   show(i);
@@ -3190,6 +3214,7 @@ function GalleryView({
               >
                 <AiMarked generated={item.image.generated} kind={item.image.kind}>
                   <img
+                    data-photo="full"
                     src={item.image.src}
                     alt={item.image.alt}
                     srcSet={item.image.srcSet}
@@ -3200,7 +3225,7 @@ function GalleryView({
                     loading="lazy"
                     {...mediaSize(aspect)}
                     className={cn(
-                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
+                      "aspect-[3/2] w-full [--photo-radius:var(--radius-lg)] object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
                       mediaClasses({ fit, aspect, focal }),
                     )}
                   />
@@ -3394,7 +3419,7 @@ function MediaTextView({
                   <button
                     type="button"
                     aria-label={w.openPicture(photo.alt)}
-                    className="block w-full overflow-hidden rounded-lg border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                    className="block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] border-2 border-background bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     onClick={() => {
                       show(index);
                       dialog.current?.showModal();
@@ -3402,6 +3427,7 @@ function MediaTextView({
                   >
                     <AiMarked generated={photo.generated} kind={photo.kind}>
                       <img
+                        data-photo="full"
                         src={photo.src}
                         alt={photo.alt}
                         srcSet={photo.srcSet}
@@ -3434,12 +3460,13 @@ function MediaTextView({
           >
             <button
               type="button"
-              className="block w-full overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              className="block w-full overflow-hidden rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               aria-label={w.openPicture(image.alt)}
               onClick={() => dialog.current?.showModal()}
             >
               <AiMarked generated={image.generated} kind={image.kind}>
                 <img
+                  data-photo="full"
                   src={image.src}
                   alt={image.alt}
                   srcSet={image.srcSet}
@@ -3449,7 +3476,10 @@ function MediaTextView({
                   }
                   loading="lazy"
                   {...mediaSize(aspect)}
-                  className={cn("block w-full", mediaClasses({ fit, aspect, focal }))}
+                  className={cn(
+                    "block w-full [--photo-radius:var(--radius-lg)]",
+                    mediaClasses({ fit, aspect, focal }),
+                  )}
                 />
               </AiMarked>
             </button>

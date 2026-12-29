@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateAuth, validateSpec } from "@smithable/core";
+import { themeNamed, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { tempDir } from "./test-dir.js";
@@ -58,6 +58,9 @@ test("validate explains order choices, closed sign-up and both scopes of theme s
   expect(await run(["validate", join(examples, "ultra"), "--explain"], io)).toBe(0);
   expect(io.stdout).toContain(
     "supplies order: price price (order), quantity quantity (order), available available (order), wanted none (by rule), group none (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "  once paid (repairCollection), estimate is changed and the record deleted only by admin, staff, the app (the roles that change everyone's)",
   );
   expect(io.stdout).toContain(
     "supplies order cards of RepairKit: text description, picture photo (by rule)",
@@ -620,3 +623,40 @@ pages:
   expect(io.stdout).toContain("explicit set");
   expect(io.stderr).toContain("finish → done");
 });
+
+test.each([
+  ["light", "both", 1],
+  ["both", "dark", 1],
+  ["dark", "dark", 0],
+] as const)(
+  "validate warns where a page's theme (%s) and the app's (%s) differ in modes",
+  async (page, app, warnings) => {
+    const dir = join(tempDir(), "app");
+    cpSync(join(examples, "painter"), dir, { recursive: true });
+    mkdirSync(join(dir, "themes"));
+    const palettes = themeNamed("modern");
+    for (const [name, modes] of [
+      ["ours", app],
+      ["front", page],
+    ] as const)
+      writeFileSync(
+        join(dir, "themes", `${name}.yml`),
+        JSON.stringify({
+          smithableTheme: "0.1",
+          name,
+          font: "Inter",
+          radius: "4px",
+          modes,
+          ...(modes !== "dark" ? { light: palettes?.light } : {}),
+          ...(modes !== "light" ? { dark: palettes?.dark } : {}),
+        }),
+      );
+    writeFileSync(
+      join(dir, "smithable.ux.yml"),
+      "smithableUx: 0.1\ntheme:\n  preset: ours\npages:\n  home:\n    theme: { preset: front }\n",
+    );
+    const io = captureIo();
+    expect(await run(["validate", dir], io)).toBe(0);
+    expect(io.stderr.match(/The page home has the theme front/g) ?? []).toHaveLength(warnings);
+  },
+);

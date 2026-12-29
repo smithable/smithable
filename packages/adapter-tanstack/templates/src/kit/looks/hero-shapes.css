@@ -40,9 +40,19 @@
   [data-field-tone="wash"] :is(a, button) {
     background-image: none !important;
   }
-  /* A bar standing over this hero is on the same field: its brand wash fades out of it. */
-  [data-kit="landing"]:has([data-hero][data-field-tone="wash"]) {
-    --cover-wash: color-mix(in oklab, var(--primary) 35%, var(--background));
+  /* A bar standing over this hero is on the same field: the strip behind its words is that color.
+     Only the page's first hero counts: it is the one the bar stands on. */
+  [data-kit="landing"]:has([data-hero][data-field-tone="wash"]:not([data-hero] ~ *))
+    [data-part="header"]
+    > [data-wash] {
+    --wash-color: var(--primary);
+    --wash-from: 1;
+  }
+  [data-appearance="dark"]
+    [data-kit="landing"]:has([data-hero][data-field-tone="wash"]:not([data-hero] ~ *))
+    [data-part="header"]
+    > [data-wash] {
+    --wash-color: color-mix(in oklab, var(--primary) 35%, var(--background));
   }
 
   [data-field-layer^="shapes-"] {

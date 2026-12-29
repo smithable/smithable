@@ -31,7 +31,7 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { actionNames, askedKeys } from "./actions.js";
-import { isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
+import { closedBy, isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
 import { aggregatedLists, totalsOf } from "./formulas.js";
 import {
   type Closing,
@@ -728,6 +728,41 @@ ${expectedRows}
     const row = insert${model.name}(viewer.id, { ${key}: kept.id${held ? `, ${held}` : ""} });
     expect((await ${used}.update(viewer, row.id, { ${key}: kept.id })).${key}).toBe(kept.id);
     await expect(${used}.update(viewer, row.id, { ${key}: other.id })).rejects.toThrow(AccessDenied);
+  });`);
+    }
+    // Once paid, the amount and the record are for those who change everyone's (payments.md §4.8).
+    const entry = ir.payments.find((p) => p.on === model.name);
+    const amount = entry && model.fields.find((f) => f.name === entry.amount);
+    const payer = roles.find((r) => {
+      const can = expected(access, r);
+      return r !== null && !access.write.roles.includes(r) && (can.changeOwn || can.deleteOwn);
+    });
+    const [staff] = access.write.roles;
+    // Not where another rule of the model may refuse first.
+    const plain =
+      !model.capacity && !model.occupies && !heldOnce(model).length && !closedBy(ir, model).length;
+    if (entry && amount && payer && staff && plain) {
+      const may = expected(access, payer);
+      const changes = may.changeOwn && !amount.formula && !amount.byApp && !lockOf(model, amount);
+      const answers = (run: string, by: string, is: boolean) =>
+        `    expect(await ${run}.then(() => "", (error: Error) => error.message)).toBe(${is ? "w.paidKept" : '""'});`.replace(
+          "VIEWER",
+          by,
+        );
+      const steps = (by: string, is: boolean) => [
+        ...(changes
+          ? [answers(`${used}.update(VIEWER, row.id, { ${dataKey(amount)}: 1234 })`, by, is)]
+          : []),
+        ...(may.deleteOwn ? [answers(`${data}.remove(VIEWER, row.id)`, by, is)] : []),
+      ];
+      const kept = steps("viewer", true);
+      // Fewer than its rules where nothing of it is this payer's to change so: no test then.
+      if (kept.length)
+        tests.push(`  test("a paid ${humanize(model.name).toLowerCase()} keeps its amount and is not deleted, but by who changes everyone's", async () => {
+    const viewer = signedIn(${JSON.stringify(payer)});
+    const row = insert${model.name}(viewer.id${ownFits(payer)});
+    db.insert(schema.payments).values({ entry: ${JSON.stringify(entry.name)}, record: row.id, amount: 100, currency: ${JSON.stringify(ir.app.currency ?? "EUR")}, status: "paid", provider: "fake", providerMode: "test" }).run();
+${[...kept, ...steps(`signedIn(${JSON.stringify(staff)})`, false)].join("\n")}
   });`);
     }
     // A list is for the records themselves: related records it adds up stay out of it, since
@@ -2172,7 +2207,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|paidKept|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

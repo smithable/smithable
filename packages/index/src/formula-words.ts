@@ -32,8 +32,13 @@ const PRECEDENCE: Record<string, number> = {
  * times the unit price", IF(total > 100, 0, 5) → "0 if the total is more than 100, otherwise
  * 5". `label` names a field, or for "lines.amount" the list and the field.
  */
-export function formulaInWords(expr: Expr, label: (name: string) => string): string {
-  const words = (e: Expr) => formulaInWords(e, label);
+export function formulaInWords(
+  expr: Expr,
+  label: (name: string) => string,
+  /** The whole formula, not a part of a longer one. */
+  whole = true,
+): string {
+  const words = (e: Expr) => formulaInWords(e, label, false);
   const operand = (e: Expr, min: number) =>
     e.kind === "binary" && (PRECEDENCE[e.op] ?? 0) < min ? `(${words(e)})` : words(e);
   const own = (list: string, field?: string) =>
@@ -68,8 +73,13 @@ export function formulaInWords(expr: Expr, label: (name: string) => string): str
           return expr.args.map(words).join(" or ");
         case "NOT":
           return `not ${a}`;
-        case "ROUND":
-          return `${a} rounded to ${b ?? 0} decimals`;
+        case "ROUND": {
+          const to = !b || b === "0" ? "a whole number" : `${b} decimal${b === "1" ? "" : "s"}`;
+          const first = expr.args[0];
+          // "(the price if urgent, otherwise the fee), rounded": whichever it is.
+          const value = first?.kind === "call" && first.name === "IF" ? `(${a})` : a;
+          return whole ? `${value}, rounded to ${to}` : `(${value}, rounded to ${to})`;
+        }
         case "ABS":
           return `the absolute value of ${a}`;
         case "PMT":
@@ -82,8 +92,17 @@ export function formulaInWords(expr: Expr, label: (name: string) => string): str
           return "today";
         case "NOW":
           return "now";
-        case "DATEADD":
-          return `${a} plus ${b} ${String(c).replace(/[“”]/g, "")}s`;
+        case "DATEADD": {
+          const unit = String(c).replace(/[“”]/g, "");
+          // "1 day after (the due date if late, otherwise the issued date)": after either of them.
+          const part = (i: number, said?: string) =>
+            /^(field|number)$/.test(expr.args[i]?.kind ?? "") ? said : `(${said})`;
+          const from = part(0, a);
+          if (!/^\d+$/.test(b ?? ""))
+            return `${a === "today" || a === "now" ? a : from} plus ${part(1, b)} ${unit}s`;
+          const span = `${b} ${unit}${b === "1" ? "" : "s"}`;
+          return a === "today" || a === "now" ? `${span} from ${a}` : `${span} after ${from}`;
+        }
         case "DAYS":
           return `the number of days from ${b} to ${a}`;
         case "CONCAT":

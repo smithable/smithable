@@ -148,3 +148,14 @@ test("the subject hint follows the app's rule: a mail thread's title, else the l
   });
   expect(resetWords(entry(), model).subject).toBe("");
 });
+
+test("the subject hint for a custom action's mail is the action's label, else its name (T2383)", () => {
+  const custom = entry({ name: "summary_mail", when: { custom: "sendSummary" } });
+  const ir = { incoming: [] } as unknown as SpecIR;
+  const labels = labelsOf({ actions: { sendSummary: { label: "Send the week's summary" } } });
+  expect(appSubject(custom, undefined, ir, labels)).toEqual({
+    subject: "Send the week's summary",
+    thread: false,
+  });
+  expect(appSubject(custom, undefined, ir).subject).toBe("Send summary");
+});

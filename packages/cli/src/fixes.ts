@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
+import { statements } from "./publish-drops.js";
 import { loadSpec } from "./validate.js";
 
 export const SEVERITIES = ["urgent", "security", "fix"] as const;
@@ -279,6 +280,20 @@ export function fixesCommand(io: Io, json: boolean): number {
   return 0;
 }
 
+// A column as the migrator writes one: a plain type and a plain value, or empty. Nothing is worked
+// out when a record is written, and it is not named as SQLite names a row's own number, or true or
+// false, which what is there may read. Read from the text itself: only there is a quoted "default", part of a type, told from the word.
+const COLUMN =
+  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid|true|false)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
+// An index as the migrator writes one: of columns by their quoted names, of all records or of those
+// where one is empty or is not.
+const INDEX =
+  /^CREATE INDEX `[^`]+` ON `[^`]+` \(`[^`]+`(?:,`[^`]+`)*\)(?: WHERE (?:"[^"]+"\."[^"]+"|`[^`]+`\.`[^`]+`) is (?:not )?null)?;?$/i;
+// A table as the migrator writes one, with columns of its own: whole texts and quoted names, and
+// between them no second statement, no comment and no parameter, which SQLite reads its own way.
+const TABLE =
+  /^CREATE TABLE (?:IF NOT EXISTS )?`[^`]+` \((?:'[^']*'|"[^"]*"|`[^`]*`|(?!--|\/\*)[^'"`;$@#:?[\]])*\);?$/i;
+
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
  * `additive` when every statement only adds (a table, a plain index, a column that may be
@@ -287,24 +302,19 @@ export function fixesCommand(io: Io, json: boolean): number {
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
 export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
-  // Comments out first, then every statement on its own, wherever its semicolon is.
-  const statements = sql
-    .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (statements.length === 0) return "none";
+  // Split as the migrator splits it, and each piece read as SQLite does: quotes, comments and all.
+  const split = (text: string) => text.split("--> statement-breakpoint");
+  const pieces = sql.flatMap(split).filter((piece) => statements(piece).length > 0);
+  if (pieces.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
-  const names = new Set(carried.map((s) => s.replace(/--.*$/gm, "").replace(/;\s*$/, "").trim()));
-  const adds = (s: string) =>
-    names.has(s) ||
-    /^CREATE TABLE\b/i.test(s) ||
-    /^CREATE INDEX\b/i.test(s) ||
-    (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&
-      // One clause only: "ADD a text, DROP b" is not an addition.
-      !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      (!/\bNOT NULL\b/i.test(s) || /\bDEFAULT\b/i.test(s)) &&
-      !/\b(?:UNIQUE|PRIMARY KEY|REFERENCES|CHECK|CONSTRAINT)\b/i.test(s));
-  return statements.every(adds) ? "additive" : "destructive";
+  const names = new Set(carried.flatMap(split).flatMap(statements));
+  // Each piece by its own text: two that differ only in their quotes are not the same statement.
+  const adds = (piece: string) =>
+    COLUMN.test(piece.trim()) ||
+    INDEX.test(piece.trim()) ||
+    TABLE.test(piece.trim()) ||
+    statements(piece).every((s) => names.has(s));
+  return pieces.every(adds) ? "additive" : "destructive";
 }
 
 /** A schema as drizzle-kit keeps it after each migration (drizzle/meta/NNNN_snapshot.json). */

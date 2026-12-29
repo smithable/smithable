@@ -18,7 +18,7 @@ export function outgoingText(
   timers: TimerIR[] = [],
   said: Said = PLAIN_SAID,
 ): string {
-  const to = tellsText(o, label);
+  const to = channelsOf(o) ? tellsText(o, label) : `tells the service “${humanize(o.to)}”`;
   if ("custom" in o.when) return `When “${humanize(o.when.custom)}” runs: ${to}.`;
   const name = (label ?? ((m: string) => humanize(m).toLowerCase()))(o.when.model);
   if (o.list && "timer" in o.when) return listText(o, o.list, o.when.timer, name, timers, said);
@@ -26,9 +26,10 @@ export function outgoingText(
   const where = () => said.condition(model, o.where as Condition);
   const one = article(name);
   const changes = "event" in o.when && o.when.event === "changed" && o.where;
+  const thing = said.thing ?? said.field;
   const watched = o.fields?.length
     ? listed(
-        o.fields.map((f) => said.field(model, [f])),
+        o.fields.map((f) => thing(model, [f])),
         "or",
       )
     : undefined;
@@ -89,12 +90,12 @@ function listText(
         ? `the day's ${many}`
         : within === "tomorrow"
           ? `tomorrow's ${many}`
-          : dueText(many, said.field(list.model, list.when.path), list.when.path, within);
+          : dueText(many, list.model, list.when.path, within, said);
   const only = list.where
     ? `${span ? "," : ""} where ${said.condition(list.model, list.where)}`
     : "";
   const first = list.limit ? `, the first ${list.limit}` : "";
-  const columns = listed(list.columns.map((c) => said.field(list.model, [c])));
+  const columns = listed(list.columns.map((c) => (said.thing ?? said.field)(list.model, [c])));
   const role = o.recipient?.kind === "role" ? o.recipient.role : "";
   const to = role === "admin" ? "the administrators" : everyOf(role);
   const empty =
@@ -107,10 +108,12 @@ function listText(
 /** "the follow ups due no later than 1 week from now"; past dates are among them. */
 function dueText(
   many: string,
-  field: string,
+  model: string,
   path: string[],
   within: { amount: number; unit: string },
+  said: Said,
 ): string {
+  const field = said.field(model, path);
   // The timer's own day is the first of the span (withinRange), so the last one is a day short of it.
   const last = within.amount * (within.unit === "week" ? 7 : 1) - 1;
   const until = last === 0 ? "today" : last === 1 ? "tomorrow" : `${last} days from now`;
@@ -119,7 +122,7 @@ function dueText(
   if (happened) return `the ${many} ${happened} up to ${until}`;
   if (path.length === 1 && /^due( at| on)?$/.test(field))
     return `the ${many} due no later than ${until}`;
-  return `the ${many} whose ${field} is no later than ${until}`;
+  return `the ${many} whose ${said.thing?.(model, path) ?? field} is no later than ${until}`;
 }
 
 /** Everyone with a role: "every admin", "all staff". */
@@ -131,7 +134,7 @@ function bodyText(o: OutgoingIR, model: string, said: Said): string {
     o.show === "none"
       ? " with the text alone"
       : o.show?.length
-        ? ` showing its ${o.show.map((f) => said.field(model, [f])).join(", ")}`
+        ? ` showing its ${listed(o.show.map((f) => (said.thing ?? said.field)(model, [f])))}`
         : "";
   if (!o.previous) return shown;
   return shown

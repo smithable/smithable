@@ -1,0 +1,8 @@
+id: lightbox-picture-keys
+title: A picture opened large took neither the corners nor the frame that the theme gives pictures.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/PictureDialog.tsx]
+migration: none

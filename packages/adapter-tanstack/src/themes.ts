@@ -355,7 +355,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     // "theme" leaves each picture its own rounding (initial: the kit's fallback applies).
     "picture-radius":
       style.pictures.corners === "square"
-        ? "0"
+        ? "0px"
         : style.pictures.corners === "round"
           ? "9999px"
           : "initial",
