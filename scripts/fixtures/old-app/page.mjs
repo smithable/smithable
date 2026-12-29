@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 
 const listener = createServer();
@@ -7,9 +8,10 @@ const port = listener.address().port;
 await new Promise((resolve) => listener.close(resolve));
 const server = spawn(process.execPath, ["server.mjs"], {
   env: {
-    ...process.env,
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
     PORT: String(port),
-    BETTER_AUTH_SECRET: "test-secret-0123456789abcdef0123456789",
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     BETTER_AUTH_URL: `http://localhost:${port}`,
   },
   stdio: "inherit",
