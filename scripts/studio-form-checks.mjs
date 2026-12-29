@@ -106,8 +106,8 @@ export async function checkAppOwnsPhoneSwipe(page) {
 export async function openSmith(page) {
   const face = page
     .locator("[data-studio-header]")
-    .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ });
-  await face.waitFor();
+    .locator('button[aria-label="Smith"], button[aria-label="Smith, a question is waiting"]');
+  await face.waitFor({ state: "attached" });
   if ((await face.getAttribute("aria-pressed")) === "false") await face.click();
   return face;
 }

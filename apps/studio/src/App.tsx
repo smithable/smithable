@@ -1835,6 +1835,7 @@ export function App() {
     else if (narrow) showWindow("preview");
     else setSmithHidden(true);
     hint.reveal("smith-hidden");
+    setTimeout(() => smithFace.current?.focus());
   };
   // "Need a hand? Ask Smith" beside the folded face (T3980): due once the first look and the guide
   // are over and nothing else has the person's attention.
@@ -2142,7 +2143,6 @@ export function App() {
             lookAlone={lookAlone}
             toggleSmith={toggleSmith}
             speakingHidden={speakingHidden}
-            guiding={guiding}
             onCall={onCall}
             audio={audio}
             listening={listening}
@@ -2693,6 +2693,12 @@ export function App() {
                             <Panel
                               key={w}
                               title="Ask Smith"
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape" && !event.defaultPrevented) {
+                                  event.preventDefault();
+                                  hideSmith();
+                                }
+                              }}
                               className={cx("min-h-0 flex-[3]", !narrow && smithHidden && "hidden")}
                               scroll={false}
                               actions={
