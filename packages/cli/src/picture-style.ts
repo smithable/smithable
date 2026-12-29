@@ -754,7 +754,10 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
       return undefined;
     if (!Buffer.from(swap.from).equals(readFileSync(stored))) return undefined;
     const file = `${m[1]}/${short(swap.to)}.webp`;
-    if (!plainFile(join(uploads, file))) writeFileSync(join(uploads, file), swap.to);
+    if (!plainFile(join(uploads, file))) {
+      stopIfAlone(dir);
+      writeFileSync(join(uploads, file), swap.to);
+    }
     const { generated: _, ...rest } = p;
     return { ...rest, file, ...webpSize(swap.to), ...(swap.generated ? { generated: true } : {}) };
   };

@@ -283,9 +283,14 @@ test("an Apply while an interrupted change waits: the next change puts that back
   expect(snapshotDatabase(dir, "op")).toBe(true);
   expect(beginOp(dir, { id: "op", snapshot: true, importing: false })).toBe(true);
   sql("ALTER TABLE items ADD COLUMN note TEXT");
+  // A hook of the project's own that would add to the commit: none runs, so its files are the staged ones.
+  mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+  const hook = "#!/bin/sh\necho x > hooked.txt\ngit add hooked.txt\n";
+  writeFileSync(join(dir, ".git", "hooks", "pre-commit"), hook, { mode: 0o755 });
   const io = captureIo();
   expect(await runOperation(dir, io, "applyTheme", args(dir), request(dir)), io.stderr).toBe(0);
   expect(stillCutOff(dir)).toBe(true);
+  expect(existsSync(join(dir, "hooked.txt"))).toBe(false);
   const next = captureIo();
   const other = { primary: "#334455" };
   expect(await runOperation(dir, next, "setTheme", other, flags), next.stderr).toBe(0);

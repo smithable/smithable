@@ -94,8 +94,9 @@ function writeMarker(path: string, value: OpMarker): void {
 }
 
 /**
- * The marker from the commit a theme Apply made while the change waited: that very one, by its
- * parent and its tree, both known before it was made. Any other commit leaves the marker as it is.
+ * The marker from the commit a theme Apply made while the change waited, known by its parent and its
+ * tree, both written down before it. One a person makes of the same files after a kill counts too:
+ * it holds nothing of the waiting change either. Any other commit leaves the marker as it is.
  */
 function followed(dir: string, marker: OpMarker | undefined): OpMarker | undefined {
   if (!marker?.next) return marker;

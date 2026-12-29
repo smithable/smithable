@@ -96,6 +96,7 @@ function snapshotDatabaseHere(dir: string, id: string): boolean {
 }
 
 function copyTo(dir: string, target: string): void {
+  stopIfAlone(dir);
   mkdirSync(join(target, ".."), { recursive: true });
   // Under a name of its own until it is whole: one that comes late replaces no newer copy. Left by a
   // kill, it goes with the snapshots that undo no longer reaches.
@@ -159,6 +160,7 @@ function keepCutOffHere(
   if (look && !newest) return 1;
   // One left behind by a kill goes with the snapshots that undo no longer reaches.
   const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  stopIfAlone(dir);
   mkdirSync(dirname(path), { recursive: true });
   try {
     vacuumInto(dir, path);
@@ -174,6 +176,7 @@ function keepCutOffHere(
     }
     // A link, since a rename would replace: a try that was killed may still have a child here, and
     // the one that comes second is refused.
+    stopIfAlone(dir);
     linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
     return newest + 1;
   } finally {
@@ -225,6 +228,7 @@ function sameCopy(one: string, other: string): boolean {
  */
 function tellCutOffHere(dir: string, id: string, copies: number[]): void {
   const now = new Date();
+  stopIfAlone(dir);
   for (const copy of copies)
     try {
       utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
@@ -243,6 +247,7 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
  * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
 function copyForTrialHere(dir: string, files: string[]): string {
+  stopIfAlone(dir);
   mkdirSync(trials(dir), { recursive: true });
   // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
   const folder = mkdtempSync(join(trials(dir), "trial-"));
@@ -807,6 +812,7 @@ function restoreDatabaseHere(
   // it goes with the snapshots that undo no longer reaches.
   const incoming = snapshotPath(dir, `incoming-${randomUUID()}`);
   const check = snapshotPath(dir, `compare-${randomUUID()}`);
+  stopIfAlone(dir);
   copyFileSync(source, incoming);
   try {
     // Where there is none, over an empty one: made only if there still is none, and the child then
@@ -956,6 +962,7 @@ function endSessionsHere(dir: string, users: string[]): number {
 function keepForPersonHere(dir: string, id: string): string {
   const name = `failed-${id}`;
   const [from, to] = [snapshotPath(dir, id), snapshotPath(dir, name)];
+  stopIfAlone(dir);
   try {
     if (existsSync(to)) return name;
     try {
@@ -989,9 +996,11 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
     .slice(0, TOLD_KEPT)
     .map(({ f }) => f);
   const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
-  // A later change may need what is there now.
-  stopIfAlone(folder);
-  for (const f of old) rmSync(join(folder, f), { force: true });
+  for (const f of old) {
+    // A later change may need what is there now.
+    stopIfAlone(folder);
+    rmSync(join(folder, f), { force: true });
+  }
   return old.length;
 }
 

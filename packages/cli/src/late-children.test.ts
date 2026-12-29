@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { validateAuth, validateSpec } from "@smithable/core";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { decode, encode } from "./as-project.js";
-import { databasePath, snapshotDatabase } from "./database.js";
+import { databasePath, pruneSnapshots, snapshotDatabase } from "./database.js";
 import { prepareImport } from "./import.js";
 import { tempDir } from "./test-dir.js";
 
@@ -17,6 +17,13 @@ const SPEC =
 const windows = process.platform === "win32";
 
 let dir: string;
+/** What a look for the starter does in this process, where none is a child. */
+const late = vi.hoisted(() => ({ look: undefined as (() => void) | undefined }));
+vi.mock("./as-project.js", async (original) => {
+  const real = await original<typeof import("./as-project.js")>();
+  return { ...real, stopIfAlone: (at: string) => (late.look ?? (() => real.stopIfAlone(at)))() };
+});
+
 beforeEach(() => {
   dir = tempDir("smithable-late-");
   writeFileSync(join(dir, "smithable.yml"), SPEC);
@@ -52,14 +59,27 @@ const files = () =>
   (readdirSync(dir, { recursive: true }) as string[])
     .filter((path) => !path.endsWith("late-children.log") && statSync(join(dir, path)).isFile())
     .sort();
+/**
+ * Every folder and when something was last made or removed in it, a file that is gone again too. Not
+ * the log's own, nor the database's: its lock is a file.
+ */
+const folders = () =>
+  ["", ...(readdirSync(dir, { recursive: true }) as string[])]
+    .filter((path) => statSync(join(dir, path)).isDirectory())
+    .map((path) =>
+      ["data/.smithable", "data/db"].includes(path)
+        ? path
+        : `${path} ${statSync(join(dir, path), { bigint: true }).mtimeNs}`,
+    )
+    .sort();
 
 /** Late, it changes nothing and says so; the same call with its starter there does its work. */
 function lateThenInTime(name: string, args: unknown[], look: () => unknown) {
   const before = look();
-  const there = files();
+  const there = [files(), folders()];
   expect(call("gone", name, ...args).error?.message, name).toContain("is gone");
   expect(look(), name).toEqual(before);
-  expect(files(), name).toEqual(there);
+  expect([files(), folders()], name).toEqual(there);
   expect(readFileSync(join(dir, "data/.smithable/late-children.log"), "utf8")).toContain(
     ` ${name} stopped: its command is gone\n`,
   );
@@ -99,7 +119,6 @@ test.skipIf(windows)("a late child writes, moves and removes no file of the proj
   lateThenInTime("dropImport", [dir, "one"], () => files().length);
   const picture = Buffer.from("picture");
   const hash = createHash("sha256").update(picture).digest("hex");
-  mkdirSync(join(dir, "public"));
   lateThenInTime(
     "placeMedia",
     [dir, `m_${"0".repeat(26)}`, "w640.webp", picture, hash],
@@ -119,9 +138,36 @@ test.skipIf(windows)("a late child replaces no app", () => {
 });
 
 test.skipIf(windows)("a late child puts no older snapshot in a newer one's place", () => {
-  expect(snapshotDatabase(dir, "op")).toBe(true);
+  lateThenInTime("snapshotDatabase", [dir, "op"], () => files().length);
   sql("INSERT INTO customers (name) VALUES ('Bo')");
   lateThenInTime("snapshotDatabase", [dir, "op"], () =>
     sql("SELECT name FROM customers", join(dir, "data/.smithable/snapshots/op.db")),
   );
+});
+
+test.skipIf(windows)("a late child restores, keeps and cleans up no snapshot", () => {
+  const inSnapshots = () => files().filter((path) => path.includes("snapshots"));
+  expect(snapshotDatabase(dir, "op")).toBe(true);
+  sql("INSERT INTO customers (name) VALUES ('Bo')");
+  lateThenInTime("keepCutOff", [dir, "op"], inSnapshots);
+  lateThenInTime("keepForPerson", [dir, "op"], inSnapshots);
+  for (const folder of ["drizzle", "node_modules"]) mkdirSync(join(dir, folder));
+  lateThenInTime("copyForTrial", [dir, []], () => files().length);
+  lateThenInTime("restoreDatabase", [dir, "op"], () => sql("SELECT name FROM customers"));
+  expect(snapshotDatabase(dir, "old")).toBe(true);
+  lateThenInTime("pruneSnapshots", [dir, new Set(["op"])], inSnapshots);
+});
+
+test("a cleaning whose command goes half way removes no more", () => {
+  for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
+  let looks = 0;
+  late.look = () => {
+    if (++looks > 1) throw new Error("gone");
+  };
+  try {
+    expect(() => pruneSnapshots(dir, new Set())).toThrow("gone");
+  } finally {
+    late.look = undefined;
+  }
+  expect(files().filter((path) => path.includes("snapshots"))).toHaveLength(2);
 });

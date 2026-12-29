@@ -421,6 +421,17 @@ test("only the theme's own commit is followed: another one leaves nothing to put
   expect(stillCutOff(dir)).toBe(false);
 });
 
+test("the theme's own files committed by hand after a kill: the change goes back from there too", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", "By hand"]).ok).toBe(true);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("paper");
+});
+
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {
   enter("Bo");
   failedTry();

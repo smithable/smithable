@@ -249,6 +249,7 @@ function placeMediaHere(
   if (!ASSET_ID.test(asset) || !VARIANT.test(variant)) throw new Error("Not a media name.");
   if (sha256(bytes) !== hash) throw new Error(`${asset}/${variant} is not the recorded file.`);
   const media = join(dir, "public", "media");
+  stopIfAlone(dir);
   for (const path of [join(dir, "public"), media, join(media, asset)]) folder(path);
   const temporary = join(media, asset, `.${variant}.${randomBytes(6).toString("hex")}`);
   writeFileSync(temporary, bytes, { flag: "wx", mode: 0o644 });
@@ -284,6 +285,7 @@ function keepMediaOutOfGitHere(dir: string): void {
   const repository = join(dir, ".git");
   if (!existsSync(repository) || !lstatSync(repository).isDirectory()) return;
   const info = join(repository, "info");
+  stopIfAlone(dir);
   folder(info);
   // One descriptor for the check, the read and the append: a link or a pipe put there is never
   // followed or waited on; the pictures are fetched all the same.

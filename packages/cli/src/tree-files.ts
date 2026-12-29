@@ -109,6 +109,7 @@ export const removeTree = asProject("removeTree", (path: string): void => {
 export const copyCoderPackages = asProject(
   "copyCoderPackages",
   (from: string, to: string): void => {
+    stopIfAlone(to);
     cpSync(realpathSync(from), to, {
       recursive: true,
       verbatimSymlinks: true,
@@ -122,6 +123,7 @@ export const copyCoderPackages = asProject(
  * a file's times is its owner's: a hosted Studio is only in the project's group (T1614).
  */
 export const markChanged = asProject("markChanged", (path: string): void => {
+  stopIfAlone(path);
   try {
     utimesSync(path, new Date(), new Date());
   } catch (error) {
