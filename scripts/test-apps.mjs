@@ -11903,17 +11903,15 @@ async function recordDocumentFlow(dir, base) {
     if ((await crowded()).length)
       throw new Error(`the document's columns run together on a phone: ${await crowded()}`);
     await page.emulateMedia({ media: "print", colorScheme: "dark" });
-    const pale = await page
-      .locator('[data-kit="document"]')
-      .evaluate((doc) =>
-        [doc, ...doc.querySelectorAll("*")]
-          .filter((e) => {
-            const { color, backgroundColor } = getComputedStyle(e);
-            const clear = e === doc ? "rgb(255, 255, 255)" : "rgba(0, 0, 0, 0)";
-            return e.checkVisibility() && (color !== "rgb(0, 0, 0)" || backgroundColor !== clear);
-          })
-          .map((e) => e.tagName),
-      );
+    const pale = await page.locator('[data-kit="document"]').evaluate((doc) =>
+      [doc, ...doc.querySelectorAll("*")]
+        .filter((e) => {
+          const { color, backgroundColor } = getComputedStyle(e);
+          const clear = e === doc ? "rgb(255, 255, 255)" : "rgba(0, 0, 0, 0)";
+          return e.checkVisibility() && (color !== "rgb(0, 0, 0)" || backgroundColor !== clear);
+        })
+        .map((e) => e.tagName),
+    );
     if (pale.length) throw new Error(`printed from dark mode, not black on white: ${pale}`);
     await page.emulateMedia({ media: null, colorScheme: null });
     await page.setViewportSize(size);
