@@ -46,7 +46,7 @@ export function placeHero(hero: HTMLElement) {
 }
 
 /** Keeps the words of the hero it is given to in their place, before each paint. */
-export function useHeroPlace(placed: boolean, layout: string) {
+export function useHeroPlace(placed: boolean, layout: string, shortcuts: boolean, arrow: boolean) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const hero = ref.current;
@@ -66,7 +66,7 @@ export function useHeroPlace(placed: boolean, layout: string) {
       hero.style.removeProperty("--hero-top");
       hero.style.removeProperty("--hero-height");
     };
-  }, [placed, layout]);
+  }, [placed, layout, shortcuts, arrow]);
   return ref;
 }
 

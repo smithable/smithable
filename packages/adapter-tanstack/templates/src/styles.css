@@ -343,8 +343,15 @@
       display: none;
     }
   }
-  [data-header="over"] [data-placed][data-above] {
-    padding-top: 4.5rem;
+  /* While the first hero's words stand above its picture, the header over it stands in the page's
+     flow, so that its own height is kept free, however high it is, also without scripts. Important,
+     over the header's utilities; not by data-over, which goes on scroll. */
+  [data-kit="landing"][data-header="over"]:has([data-above]:not([data-hero] ~ *))
+  [data-part="header"] {
+    position: sticky !important;
+    &[data-position="scrolling"] {
+      position: relative !important;
+    }
   }
   /* With no picture under it the header over the hero takes its own surface at once. */
   [data-kit="landing"]:has([data-above]:not([data-hero] ~ *)) [data-part="header"][data-over] {
@@ -381,7 +388,9 @@
   /* Up to a desktop's width, words over a picture start below a header standing over it. */
   @media (width < 64rem) {
     [data-header="over"]
-      [data-hero]:is([data-layout="photo"], [data-layout="cover"], [data-layout="centered"]) {
+      [data-hero]:is([data-layout="photo"], [data-layout="cover"], [data-layout="centered"]):not(
+        [data-placed]
+      ) {
       padding-top: 4.5rem;
     }
   }

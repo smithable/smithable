@@ -1499,7 +1499,7 @@ function HeroView({
   const roomy = wash !== "dark";
   // A photo or cover hero whose height the look leaves to the kit (HeroPlace.tsx).
   const placed = !!image && !height && (layout === "photo" || layout === "cover");
-  const place = useHeroPlace(placed, layout);
+  const place = useHeroPlace(placed, layout, shortcuts.length > 0, !!more);
   const room = roomy && !placed;
   const crop = [focal && MEDIA_FOCAL[focal], phoneFocal && PHONE_FOCAL[phoneFocal]];
   const after = useId();

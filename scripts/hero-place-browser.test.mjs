@@ -20,6 +20,7 @@ const base = `http://localhost:${port}`;
 // window.show is given.
 const page = `
 import { createFileRoute } from "@tanstack/react-router";
+import { Star } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Film } from "#/kit/Film";
 import { Hero, LandingLayout } from "#/kit/Landing";
@@ -34,8 +35,11 @@ function Case() {
   const layout = (["photo", "cover", "centered"] as const).find(has) ?? "photo";
   const overlay = (["brand", "dark", "paper"] as const).find(has);
   const over = overlay ?? (layout === "cover" ? "brand" : "dark");
+  const position = has("scrolling") ? ("scrolling" as const) : undefined;
+  const appName = has("wordy") ? Array(6).fill("Northbay Bookkeeping and Annual Accounts").join(" ") : "Northbay";
+  const shortcuts = [{ to: "/" as const, label: "Rooms", icon: Star }, { to: "/sign-in" as const, label: "People", icon: Star }];
   return (
-    <LandingLayout appName="Northbay" link={{ to: "/sign-in", label: "Sign in" }} {...(has("over") ? { header: { over } } : {})}>
+    <LandingLayout appName={appName} link={{ to: "/sign-in", label: "Sign in" }} {...(has("over") ? { header: { over, position } } : {})}>
       <Hero
         layout={layout}
         overlay={overlay}
@@ -49,7 +53,8 @@ function Case() {
         link={{ to: "/", hash: "a", label: "Contact us" }}
         secondLink={{ to: "/", hash: "b", label: "Our people" }}
         image={has("none") ? undefined : has("missing") ? { ...image, src: "/images/missing.webp" } : image}
-        more
+        more={!has("still")}
+        shortcuts={has("icons") ? shortcuts : undefined}
       />
       <div style={{ height: 900 }} />
     </LandingLayout>
@@ -244,6 +249,64 @@ test("without scripts the words stand above a picture within its bounds, at ever
       assert.equal(header.bar[0], header.card[0], name);
       if (name.includes("over")) assert.equal(header.bar[1], header.card[1], name);
     }
+});
+
+test("a header of many lines never covers the words, and scrolling moves nothing", async (t) => {
+  for (const name of ["photo-over-wordy", "cover-over-wordy", "photo-over-wordy-scrolling"])
+    for (const width of [390, 1024])
+      for (const javaScriptEnabled of [true, false]) {
+        const tab = await open(t, name, width, 768, { javaScriptEnabled });
+        if (javaScriptEnabled) await tab.waitForLoadState("networkidle");
+        const at = `${name} at ${width}, ${javaScriptEnabled ? "with" : "without"} scripts`;
+        const before = await tab.evaluate(read);
+        const lines = await tab.locator("[data-part='wordmark']").evaluate((e) => {
+          return e.offsetHeight / Number.parseFloat(getComputedStyle(e).lineHeight);
+        });
+        assert.ok(lines >= 2, `${at}: the name takes ${lines} lines`);
+        assert.ok(
+          before.words.y >= before.bar,
+          `${at}: words at ${before.words.y}, under ${before.bar}`,
+        );
+        // A little, past the whole hero, and back.
+        for (const top of [200, 100_000, 0]) {
+          await tab.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+          // The header changes its colors once the hero has gone under it, never its place.
+          if (javaScriptEnabled)
+            await tab.waitForFunction(
+              () =>
+                document.querySelector("[data-part='header']").hasAttribute("data-over") ===
+                document.querySelector("[data-hero]").getBoundingClientRect().bottom > 72,
+            );
+          const now = await tab.evaluate(read);
+          assert.deepEqual([now.words, now.hero], [before.words, before.hero], `${at}, at ${top}`);
+        }
+        await tab.close();
+      }
+});
+
+test("shortcuts or the arrow added and taken away place the words as on a new page", async (t) => {
+  const tab = await open(t, "photo-over", 1440, 900);
+  await tab.waitForLoadState("networkidle");
+  await tab.evaluate(() => {
+    window.first = document.querySelector("[data-hero]");
+  });
+  const placed = () => {
+    const hero = document.querySelector("[data-hero]");
+    return [hero.hasAttribute("data-above"), hero.style.getPropertyValue("--hero-top")];
+  };
+  // Shortcuts alone, then the arrow alone, each added or taken away.
+  for (const name of ["photo-over-icons", "photo-over", "photo-over-still", "photo-over"]) {
+    await tab.evaluate((c) => window.show(c), name);
+    await tab.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    assert.ok(await tab.evaluate(() => window.first === document.querySelector("[data-hero]")));
+    const fresh = await open(t, name, 1440, 900);
+    await fresh.waitForLoadState("networkidle");
+    const [changed, made] = await Promise.all([tab.evaluate(placed), fresh.evaluate(placed)]);
+    assert.deepEqual(changed, made, name);
+    await fresh.close();
+  }
 });
 
 test("a logo for a title has its room before it loads, so nothing moves when it does", async (t) => {
