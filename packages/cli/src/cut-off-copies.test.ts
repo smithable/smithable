@@ -30,6 +30,7 @@ import type { Outcome } from "./op-flags.js";
 import {
   beginOp,
   cutOffFollows,
+  cutOffLeftFiles,
   cutOffQuestion,
   goBack,
   keptForCutOff,
@@ -433,6 +434,19 @@ test("the theme's own files committed by hand after a kill: the change goes back
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("paper");
 });
 
+test("a theme is not let through while Git cannot tell where the project is", () => {
+  failedTry();
+  const head = join(dir, ".git", "HEAD");
+  const was = readFileSync(head, "utf8");
+  // On a branch without a commit: HEAD itself cannot be read.
+  writeFileSync(head, "ref: refs/heads/none\n");
+  expect(cutOffFollows(dir)).toBe(false);
+  expect(cutOffLeftFiles(dir)).toBe(true);
+  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+  writeFileSync(head, was);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
 test("a last commit that cannot be read forgets nothing: the next change tries again", () => {
   failedTry();
   writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
@@ -444,6 +458,7 @@ test("a last commit that cannot be read forgets nothing: the next change tries a
   renameSync(commit, `${commit}.away`);
   expect(recoverCutOff(dir)).toContain("could not be read to put it back");
   expect(cutOffFollows(dir)).toBe(false);
+  expect(cutOffLeftFiles(dir)).toBe(true);
   expect(stillCutOff(dir)).toBe(true);
   renameSync(`${commit}.away`, commit);
   expect(recoverCutOff(dir)).toContain("went back to the snapshot op");

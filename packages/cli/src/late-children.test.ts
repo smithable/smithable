@@ -18,6 +18,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { decode, encode } from "./as-project.js";
 import { databasePath, pruneSnapshots, snapshotDatabase, tellCutOff } from "./database.js";
 import { prepareImport } from "./import.js";
+import { sync } from "./replace.js";
 import { tempDir } from "./test-dir.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
 
@@ -172,6 +173,13 @@ test.skipIf(windows)("a late child restores, keeps and cleans up no snapshot", (
   lateThenInTime("pruneSnapshots", [dir, new Set(["op"])], inSnapshots);
 });
 
+test.skipIf(windows)("a late child's line goes through no link", () => {
+  symlinkSync(databasePath(dir), join(dir, "data/.smithable/late-children.log"));
+  const before = readFileSync(databasePath(dir));
+  expect(call("gone", "removeTree", join(dir, "src")).error?.message).toContain("is gone");
+  expect(readFileSync(databasePath(dir)).equals(before)).toBe(true);
+});
+
 /** Runs `work` as a child whose command goes after so many looks. */
 function goneAfter(looks: number, work: () => void) {
   late.look = () => {
@@ -184,6 +192,21 @@ function goneAfter(looks: number, work: () => void) {
   }
 }
 
+test("a child whose command goes while it writes a file of the new app leaves the old one", () => {
+  const made = tempDir("smithable-late-made-");
+  for (const [folder, text] of [
+    [made, "new"],
+    [dir, "old"],
+  ] as const) {
+    mkdirSync(join(folder, "src"));
+    writeFileSync(join(folder, "src", "page.ts"), text);
+    writeFileSync(join(folder, "smithable.yml"), SPEC);
+  }
+  goneAfter(1, () => sync(made, dir));
+  expect(readFileSync(join(dir, "src", "page.ts"), "utf8")).toBe("old");
+  expect(readdirSync(join(dir, "src"))).toEqual(["page.ts"]);
+});
+
 test("a child whose command goes half way removes, copies and marks no more", () => {
   for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
   goneAfter(1, () => pruneSnapshots(dir, new Set()));
@@ -195,8 +218,12 @@ test("a child whose command goes half way removes, copies and marks no more", ()
   const under = (folder: string) => files().filter((path) => path.startsWith(`${folder}/`)).length;
   goneAfter(3, () => copyCoderPackages(from, join(dir, "to")));
   expect(under("to")).toBeLessThan(3);
-  goneAfter(2, () => removeTree(from));
-  expect(under("from")).toBe(2);
+  // Of three files in one folder, whatever their order: the look at the folder, then at each.
+  const flat = join(dir, "flat");
+  mkdirSync(flat);
+  for (const name of ["a", "b", "c"]) writeFileSync(join(flat, name), name);
+  goneAfter(2, () => removeTree(flat));
+  expect(under("flat")).toBe(2);
   // With its command there, all of it, a link itself and not what it leads to.
   symlinkSync(join(dir, "smithable.yml"), join(from, "link"));
   late.look = () => {};

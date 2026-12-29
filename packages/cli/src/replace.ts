@@ -3,6 +3,7 @@
 // preview starts again. Every app of a stack profile has the same packages, so what is installed
 // stays. Studio allows it once, and only when it was started as replaceable.
 
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -216,8 +217,14 @@ function syncHere(from: string, dir: string): string[] {
     // replacement rewrote answered 404 until a restart (a demo's mark, 2026-10-11). A rename
     // over a file is one change to the watcher, and atomic. Only a folder in the way goes first.
     if (existsSync(target) && !statSync(target).isFile()) removeWhole(target);
-    writeFileSync(`${target}.incoming`, source, { mode: statSync(join(from, path)).mode });
-    renameSync(`${target}.incoming`, target);
+    const incoming = `${target}.${randomUUID()}.incoming`;
+    try {
+      writeFileSync(incoming, source, { mode: statSync(join(from, path)).mode });
+      stopIfAlone(target);
+      renameSync(incoming, target);
+    } finally {
+      rmSync(incoming, { force: true });
+    }
     changed.push(path);
   }
   for (const path of before) {

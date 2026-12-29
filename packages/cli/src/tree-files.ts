@@ -111,7 +111,7 @@ export function removeWhole(path: string): void {
     for (const name of readdirSync(path)) removeWhole(join(path, name));
     stopIfAlone(path);
     rmdirSync(path);
-  } else rmSync(path, { recursive: true, force: true });
+  } else rmSync(path, { recursive: !asChild(), force: true });
 }
 
 /** Removes a file or folder and all in it; nothing when it is not there. */

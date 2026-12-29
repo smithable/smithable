@@ -76,12 +76,17 @@ export function beginOp(
 ): boolean {
   if (!ownRepository(dir) || uncommitted(dir).length > 0) return false;
   const path = markerPath(dir);
-  const base = git(dir, ["rev-parse", "HEAD"]);
-  if (!path || !base.ok) return false;
+  let at: ReturnType<typeof placeOf>;
+  try {
+    at = placeOf(dir);
+  } catch {
+    return false;
+  }
+  if (!path) return false;
   writeMarker(path, {
     ...marker,
-    base: base.out,
-    branch: branchOf(dir),
+    base: at.head,
+    branch: at.branch,
     clean: true,
     wrote: false,
   });
@@ -110,25 +115,35 @@ function followed(dir: string, marker: OpMarker | undefined): OpMarker | undefin
     : marker;
 }
 
+/** The commit and branch the project is at. Throws when Git could not tell. */
+function placeOf(dir: string): { head: string; branch: string } {
+  const head = git(dir, ["rev-parse", "HEAD"]);
+  const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
+  // On no branch it says nothing; one that failed says why.
+  if (!head.ok || (!ref.ok && ref.out)) throw new Error("The project's commit could not be read.");
+  return { head: head.out, branch: ref.ok ? ref.out : "" };
+}
+
+/** The change that was cut off, and whether the project is still where it would go back. Throws when Git could not tell. */
+function cutOffAt(dir: string, path: string) {
+  const { head, branch } = placeOf(dir);
+  const marker = followed(dir, readMarker(path));
+  return { marker, head, branch, here: head === marker?.base && branch === marker.branch };
+}
+
 /**
  * Whether a change that waits to go back left files that are not committed. A theme Apply commits
  * the source files as they are, so it would take those in with it.
  */
 export function cutOffLeftFiles(dir: string): boolean {
   const path = markerPath(dir);
-  let marker: OpMarker | undefined;
+  if (!path || !existsSync(path)) return false;
   try {
-    marker = path && existsSync(path) ? followed(dir, readMarker(path)) : undefined;
+    const { marker, here } = cutOffAt(dir, path);
+    return here && !marker?.runtime && uncommittedRefusal(dir) !== undefined;
   } catch {
     return true;
   }
-  return (
-    !!marker &&
-    !marker.runtime &&
-    git(dir, ["rev-parse", "HEAD"]).out === marker.base &&
-    branchOf(dir) === marker.branch &&
-    uncommittedRefusal(dir) !== undefined
-  );
 }
 
 /**
@@ -138,19 +153,12 @@ export function cutOffLeftFiles(dir: string): boolean {
 export function cutOffFollows(dir: string): boolean {
   const path = markerPath(dir);
   if (!path || !existsSync(path)) return true;
-  let marker: OpMarker | undefined;
   try {
-    marker = followed(dir, readMarker(path));
-  } catch {
-    return false;
-  }
-  // None of a change that would go back: the next change takes it away.
-  if (!marker || marker.runtime) return true;
-  if (git(dir, ["rev-parse", "HEAD"]).out !== marker.base || branchOf(dir) !== marker.branch)
-    return true;
-  const tree = git(dir, ["write-tree"]);
-  if (!tree.ok) return false;
-  try {
+    const { marker, here } = cutOffAt(dir, path);
+    // None of a change that would go back: the next change takes it away.
+    if (!marker || !here || marker.runtime) return true;
+    const tree = git(dir, ["write-tree"]);
+    if (!tree.ok) return false;
     writeMarker(path, { ...marker, next: tree.out });
     return true;
   } catch {
@@ -248,11 +256,6 @@ export function recoverRuntime(dir: string, io: Io): boolean {
     );
     return false;
   }
-}
-
-function branchOf(dir: string): string {
-  const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
-  return ref.ok ? ref.out : "";
 }
 
 function readMarker(path: string): OpMarker | undefined {
@@ -357,22 +360,19 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   if (!path || !existsSync(path)) return undefined;
-  let marker: OpMarker | undefined;
-  const head = git(dir, ["rev-parse", "HEAD"]);
-  // A detached HEAD says nothing; a Git that could not tell says why.
-  const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
+  let at: ReturnType<typeof cutOffAt>;
   try {
-    if (!head.ok || (!ref.ok && ref.out)) throw new Error("not read");
-    marker = followed(dir, readMarker(path));
+    at = cutOffAt(dir, path);
   } catch {
     // The marker stays: whether the change was committed is not known.
     return "A change was cut off before it finished, and the project's history could not be read to put it back. Nothing was changed. The next change tries again.\n";
   }
-  if (marker?.runtime && (head.out !== marker.base || branchOf(dir) !== marker.branch)) {
+  const { marker, branch, here } = at;
+  if (marker?.runtime && !here) {
     const parent = git(dir, ["rev-parse", "HEAD^"]);
     const message = git(dir, ["log", "-1", "--format=%B"]);
     if (
-      branchOf(dir) !== marker.branch ||
+      branch !== marker.branch ||
       parent.out !== marker.base ||
       (marker.runtimeUndo
         ? trailer(message.out, "Smithable-Runtime-Undo") !== marker.id
@@ -390,7 +390,7 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
   }
   // Not a marker this code wrote, or the change's commit landed before it could remove it:
   // nothing to put back.
-  if (!marker || head.out !== marker.base || branchOf(dir) !== marker.branch) {
+  if (!marker || !here) {
     rmSync(path, { force: true });
     return undefined;
   }
@@ -512,15 +512,16 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
 export function cutOffQuestion(dir: string, made = 0): CutOffQuestion | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
-  let marker: OpMarker | undefined;
+  if (!path || !existsSync(path)) return undefined;
+  let at: ReturnType<typeof cutOffAt>;
   try {
-    marker = path && existsSync(path) ? followed(dir, readMarker(path)) : undefined;
+    at = cutOffAt(dir, path);
   } catch {
     // The recovery says so.
     return undefined;
   }
-  if (!marker?.snapshot || marker.runtime || !existsSync(databasePath(dir))) return undefined;
-  if (git(dir, ["rev-parse", "HEAD"]).out !== marker.base || branchOf(dir) !== marker.branch)
+  const { marker } = at;
+  if (!at.here || !marker?.snapshot || marker.runtime || !existsSync(databasePath(dir)))
     return undefined;
   if (!hasSnapshot(dir, marker.id)) return undefined;
   let since = "anything added or changed in the app since goes";
