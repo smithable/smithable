@@ -166,12 +166,13 @@ export function WordShade({ film }: { film?: boolean }) {
     const setShade = (next: number) =>
       set((was) => (was.shade === next ? was : { shade: next, darker: next > was.shade }));
     const words = ref.current?.parentElement;
-    const picture = words
-      ?.closest("[data-hero]")
-      ?.querySelector<HTMLImageElement>("img.object-cover");
+    const hero = words?.closest("[data-hero]");
+    const picture = hero?.querySelector<HTMLImageElement>("img.object-cover");
     if (film || !words || !picture) return setShade(FULL);
     let here = true;
     const measure = async () => {
+      // Not seen above the picture: whole, for when the words are over it again.
+      if (hero?.hasAttribute("data-above")) return setShade(FULL);
       // Another one on its way may be painted bit by bit.
       if (!picture.complete) return setShade(FULL);
       const src = picture.currentSrc;
@@ -192,6 +193,7 @@ export function WordShade({ film }: { film?: boolean }) {
       await Promise.allSettled(settling);
       // Another picture has come meanwhile, or the hero is drawn anew: that one is measured itself.
       if (!here || !picture.complete || picture.currentSrc !== src) return;
+      if (hero?.hasAttribute("data-above")) return;
       if (!still) return setShade(FULL);
       try {
         setShade(needed(words, picture, still));
@@ -213,7 +215,6 @@ export function WordShade({ film }: { film?: boolean }) {
     mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
     mode.observe(picture, { attributeFilter: ["src", "srcset"] });
     // The words have been given another place over it (HeroPlace.tsx).
-    const hero = words.closest("[data-hero]");
     if (hero) mode.observe(hero, { attributeFilter: ["style", "data-above"] });
     return () => {
       here = false;

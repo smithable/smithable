@@ -68,5 +68,6 @@ export function useHeroPlace(placed: boolean) {
 
 /** The hero's last child: places its words as the page's HTML is read. */
 export function PlaceFirst() {
-  return <ScriptOnce>{`(${placeHero})(document.currentScript.parentElement)`}</ScriptOnce>;
+  const script = `(${placeHero})(document.currentScript.parentElement)`;
+  return <ScriptOnce>{script}</ScriptOnce>;
 }

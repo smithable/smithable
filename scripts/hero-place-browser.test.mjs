@@ -9,6 +9,11 @@ import { newApp, serveDev } from "./dev-app.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 
 const port = Number(process.env.HERO_PLACE_PORT ?? 9320);
+/** One black picture of 16 by 8. */
+const BLACK = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAACXBIWXMAAAABAAAAAQBPJcTWAAAADklEQVR4nGNgGAWDAQAAAYgAAfJhrFEAAAAASUVORK5CYII=",
+  "base64",
+);
 const base = `http://localhost:${port}`;
 
 // The start page draws the hero its address asks for: /?c=photo-over-long.
@@ -238,6 +243,33 @@ test("a window made another size gives what a new page of that size has, there a
     const [moved, made] = await Promise.all([tab.evaluate(read), fresh.evaluate(read)]);
     assert.deepEqual(moved, made, `${width}x${height}`);
   }
+});
+
+test("the shade is whole when the words come back over the picture", async (t) => {
+  const tab = await open(t, "photo-over", 1440, 900);
+  await tab.waitForLoadState("networkidle");
+  // Where a picture needs none: words back over it could stand a moment on a lighter one bare.
+  await tab.route("**/images/dark/*", (route) =>
+    route.fulfill({ contentType: "image/png", body: BLACK }),
+  );
+  await tab.evaluate(async () => {
+    const picture = document.querySelector("[data-hero] img.object-cover");
+    picture.removeAttribute("srcset");
+    picture.src = "/images/dark/black.png?v=0123456789abcdef";
+    await picture.decode();
+  });
+  const shade = tab.locator("[data-part='word-shade']");
+  const dark = (value) =>
+    tab.waitForFunction(
+      (v) => document.querySelector("[data-part='word-shade']").style.opacity === v,
+      value,
+    );
+  await dark("0");
+  await tab.setViewportSize({ width: 900, height: 900 });
+  await dark("0.58");
+  assert.equal(await shade.isVisible(), false);
+  await tab.setViewportSize({ width: 1440, height: 900 });
+  await dark("0");
 });
 
 test("a height the look gives is kept, and so are the other layouts", async (t) => {
