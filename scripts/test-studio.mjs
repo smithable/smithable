@@ -641,8 +641,11 @@ try {
       if (!(await help.evaluate((button) => document.activeElement === button)))
         throw new Error("Help did not return focus");
       const smith = page.getByRole("button", { name: "Smith", exact: true });
-      await smith.press("Enter");
       await page.getByRole("button", { name: "Close Smith", exact: true }).press("Enter");
+      if (!(await smith.evaluate((button) => document.activeElement === button)))
+        throw new Error("Smith did not return focus");
+      await smith.press("Enter");
+      await page.getByRole("button", { name: "Close Smith", exact: true }).waitFor();
       if ((await draft.inputValue()) !== "Unsubmitted customer")
         throw new Error("the preview lost the unsubmitted form");
       const encodedPath = "/customers?label=two%20words&kind=member#results";
