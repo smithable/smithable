@@ -72,7 +72,9 @@ export function git(
     ...(input ? { input } : {}),
     ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, extraEnv),
   });
-  return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
+  // A Git that did not run has no output, only why.
+  const out = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim() || result.error?.message || "";
+  return { ok: result.status === 0, out };
 }
 
 /**
@@ -131,6 +133,20 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/**
+ * Why Git cannot be used in `dir`, in Git's own words, or undefined: it answers for the folder's
+ * own repository or says that there is none. Git missing or refusing the folder is neither, and
+ * `ownRepository`'s no would be taken for "none".
+ */
+export function gitUnusable(dir: string): string | undefined {
+  // Untranslated, so that "no repository" can be told from the rest.
+  const { ok, out } = git(dir, ["rev-parse", "--show-prefix"], { LC_ALL: "C" });
+  if (ok || /not a git repository \(or any/.test(out)) return undefined;
+  // Someone else's repository above a folder without one: the folder still gets its own.
+  if (!existsSync(join(dir, ".git")) && /dubious ownership/.test(out)) return undefined;
+  return `Git cannot be used here, so nothing was changed. It said:\n${out}\n`;
+}
+
 /** Where a project's own history stands: whether it has one, and its newest commit. */
 export interface Standing {
   own: boolean;
@@ -165,19 +181,26 @@ export function asMade(dir: string, own = ownRepository(dir)): boolean {
   );
 }
 
-/** Makes `dir` a Git repository of its own with a first commit, if it is not one yet. */
-export function ensureRepository(dir: string): void {
-  if (ownRepository(dir)) return;
+/**
+ * Makes `dir` a Git repository of its own with a first commit, if it is not one yet. Returns why
+ * Git cannot be used there, before or after, and then nothing of the app's may be written.
+ */
+export function ensureRepository(dir: string): string | undefined {
+  if (ownRepository(dir)) return undefined;
+  const why = gitUnusable(dir);
+  if (why) return why;
   git(dir, ["init", "-q"]);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
+  return gitUnusable(dir);
 }
 
 export const ROUTE_TREE = "src/routeTree.gen.ts";
 
-/** Uncommitted changes, as `git status --short` lines. */
+/** Uncommitted changes, as `git status --short` lines, new files too whatever settings hide. */
 export function uncommitted(dir: string): string[] {
-  return git(dir, ["status", "--porcelain"]).out.split("\n").filter(Boolean);
+  const status = git(dir, ["status", "--porcelain", "--untracked-files=normal"]);
+  return status.out.split("\n").filter(Boolean);
 }
 
 /** Names Git's lock on the project's index when there is one, and what to do about it; else "". */
@@ -277,8 +300,9 @@ export function indexRefusal(dir: string): string | undefined {
 export function uncommittedRefusal(dir: string, why = ""): string | undefined {
   let dirty = uncommitted(dir);
   if (dirty.length) {
-    const behind = indexRefusal(dir);
-    if (behind) return behind;
+    // A status that failed is its error's lines, not edits of anyone's.
+    const stopped = gitUnusable(dir) ?? indexRefusal(dir);
+    if (stopped) return stopped;
     dirty = uncommitted(dir);
   }
   // The route tree alone, rewritten by the preview's own router generator while an undo's or a
