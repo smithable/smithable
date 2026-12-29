@@ -190,6 +190,27 @@ test("what a paid record in the trash adds up stays as it was paid", async () =>
   await done(() => lineData.update(admin, its, { price: 1 }));
 });
 
+test("what comes back with a record does not come back into another that is paid", async () => {
+  const parcel = db.insert(parcels).values({ name: "Parcel", ownerId }).returning().get().id;
+  const id = order("Open");
+  const its = line(id);
+  db.update(lines).set({ parcelId: parcel, freight: 100 }).where(eq(lines.id, its)).run();
+  await done(() => orderData.remove(payer, id, true));
+  pay("parcelPaid", parcel);
+  await refused(() => orderData.restore(payer, [id]));
+  await done(() => orderData.restore(admin, [id]));
+});
+
+test("a merge undone leaves a line the payer may not change with the paid record", async () => {
+  const [kept, other] = [order("Same"), order("Same")];
+  const theirs = line(other);
+  db.update(lines).set({ ownerId: admin.id }).where(eq(lines.id, theirs)).run();
+  await runJoinOrders(admin, [kept, other]);
+  pay("orderPaid", kept);
+  await done(() => orderData.restore(payer, [other]));
+  expect(db.select().from(lines).where(eq(lines.id, theirs)).get()?.orderId).toBe(kept);
+});
+
 test("a merge is not undone by the payer once the kept record is paid, but by staff", async () => {
   const [kept, other] = [order("Same"), order("Same")];
   line(kept);
@@ -208,6 +229,13 @@ test("a paid record in the trash is not removed for good by its payer, and may c
   expect(await said(() => orderData.erase(payer, [id]))).toBe(w.paidKept);
   await done(() => orderData.restore(payer, [id]));
   await done(() => orderData.remove(admin, id, true));
+  // One with no lines, which would refuse for it.
+  const bare = order("Bare");
+  pay("orderPaid", bare);
+  await done(() => orderData.remove(admin, bare));
+  await refused(() => orderData.erase(payer, [bare]));
   // The daily emptying is the app's own.
+  await done(() => orderData.erase(null, [bare], true));
+  expect(db.select().from(orders).where(eq(orders.id, bare)).get()).toBeUndefined();
   await done(() => orderData.erase(null, [id], true));
 });

@@ -890,10 +890,11 @@ ${
   paying
     ? `  // Nor does it change what a paid record adds up, for whoever may not change it then (payments.md §4.8).
   keepPaidMoves(tx, viewer, {
-    back: merged.trashed,
+    // Only what the viewer may change goes back: the rest stays where it is.
+    back: merged.trashed.filter((d) => mayChange(d.model, d.id)),
     moved: [
-      ...merged.moved.filter((m) => still(m.model, m.id, m.key, merged.into)).map((m) => ({ ...m, to: id })),
-      ...merged.cleared.filter((c) => still(c.model, c.id, c.key, null)).map((c) => ({ ...c, to: c.from ?? id })),
+      ...merged.moved.filter((m) => mayChange(m.model, m.id) && still(m.model, m.id, m.key, merged.into)).map((m) => ({ ...m, to: id })),
+      ...merged.cleared.filter((c) => mayChange(c.model, c.id) && still(c.model, c.id, c.key, null)).map((c) => ({ ...c, to: c.from ?? id })),
     ],
   });
 `

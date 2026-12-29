@@ -107,12 +107,17 @@ export function paidModule(ir: SpecIR, auth: AuthIR): string {
     return `  ${m.name}: {
     rows: (tx, ids) => tx.query.${tableNames(m).table}.findMany({ where: inArray(${tableRef(m)}.id, ids)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync(),
     worked: (row) => ${worked.includes(m) ? `${withFormulasName(m)}(row)` : "row"},
-    trash: ${Boolean(m.trash)},
+    trash: ${Boolean(m.trash)},${
+      m.trash
+        ? `
+    along: (tx, tag) => tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(eq(${tableRef(m)}.deletedWith, tag)).all().map((r) => r.id),`
+        : ""
+    }
   },`;
   });
   return `${HEADER}// Once a record is paid, only a role that changes everyone's, or the app itself, changes its amount
 // or deletes it (docs/design/payments.md §4.8). Asked in the change's own transaction.
-import { and, inArray } from "drizzle-orm";
+import { and, ${kinds.some((m) => m.trash) ? "eq, " : ""}inArray } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import type { Viewer } from "#/kit/access";
@@ -151,7 +156,7 @@ const COUNTED: Counted[] = [${counted
     .map((line) => `\n${line}`)
     .join("")}${counted.length ? "\n" : ""}];
 
-const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; worked(row: Row): Row; trash: boolean }> = {
+const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; worked(row: Row): Row; trash: boolean; along?(tx: Tx, tag: string): number[] }> = {
 ${rows.join("\n")}
 };
 
@@ -221,6 +226,22 @@ export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: numb
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */
 export function keepPaidBack(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
   if (inPaid(tx, viewer, rowsOf(tx, model, ids), listsOf(model))) throw new BadInput(w.paidKept);
+}
+
+/**
+ * The same for what comes back with a record, asked before any of it does: a list whose own record
+ * comes back too is as it was, and a record that comes back into another's is refused.
+ */
+export function keepPaidGroup(tx: Tx, viewer: Viewer | null, model: string, id: number): void {
+  const tag = \`\${model}:\${id}\`;
+  const along = Object.fromEntries(Object.entries(KINDS).map(([kind, k]) => [kind, new Set(k.along?.(tx, tag))]));
+  for (const c of COUNTED) {
+    const rows = rowsOf(tx, c.child, [...(along[c.child] ?? [])]).filter((row) => {
+      const parent = row[c.key] as number;
+      return !(c.parent === model && parent === id) && !along[c.parent]?.has(parent);
+    });
+    if (inPaid(tx, viewer, rows, [c])) throw new BadInput(w.paidKept);
+  }
 }
 
 /** Refuses a merge, a split or their undo that takes a paid record away, or changes which records its amount adds up. */

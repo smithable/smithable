@@ -1441,7 +1441,9 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, byName: hasListPage && listsByName(model, ir, ux) })}
+  const groupPaid =
+    trashing && together && group.some((e) => paidFor(ir, modelNamed(ir, e.model)).listed);
+  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, groupPaid, byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ, comesBack(ir, model), n.access) : ""}
@@ -1472,6 +1474,7 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
   trashing
     ? trashFunctions({
         paid: paidFor(ir, model),
+        groupPaid,
         places: placeKeys(model, ir).length > 0,
         closes,
         keeps,
@@ -4200,6 +4203,7 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
 
 /** What the data module's imports read of the model: what the rest of the module uses. */
 interface ImportsBlock extends DataBlock {
+  groupPaid: boolean;
   ir: SpecIR;
   t: Texts;
   sending: string[];
@@ -4332,6 +4336,7 @@ function importsFunction(c: ImportsBlock): string {
   const keeping = [
     ...(paid.self || paid.listed ? ["keepPaid", "keepPaidAmount"] : []),
     ...(paid.listed && trashing ? ["keepPaidBack"] : []),
+    ...(c.groupPaid ? ["keepPaidGroup"] : []),
     ...(unmerge.includes("keepPaidMoves(") ? ["keepPaidMoves"] : []),
     ...(paid.listed ? ["keepPaidNew"] : []),
   ];
@@ -4436,6 +4441,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 interface TrashBlock extends DataBlock {
   /** Whether its records are paid for, or in a list that a paid record's amount adds up (data/paid.ts). */
   paid: ReturnType<typeof paidFor>;
+  /** Whether what comes back with a record may be in such a list. */
+  groupPaid: boolean;
   /** Whether its records take a place or a time, which one that comes back has to find free. */
   places: boolean;
   ownedAuto: boolean;
@@ -4609,7 +4616,7 @@ ${members
       }
     // A unique value a live record has taken since refuses it, as it refuses a new record.${unmerge ? "\n    let stayed = 0;" : ""}
     try {
-      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${paid.listed ? `\n        // Nor into one that a paid record's amount adds up.\n        keepPaidBack(tx, viewer, "${model.name}", rows.map((row) => row.id));` : ""}
+      db.transaction((tx) => {${c.inList ? `\n        // None comes back into a closed list (closed-lines.md).\n        keepListed(tx, "${model.name}", rows.map((row) => row.id));` : ""}${paid.listed ? `\n        // Nor into one that a paid record's amount adds up.\n        keepPaidBack(tx, viewer, "${model.name}", rows.map((row) => row.id));` : ""}${c.groupPaid ? `\n        // Nor does what went with one, into another's.\n        for (const row of rows) keepPaidGroup(tx, viewer, "${model.name}", row.id);` : ""}
         for (const row of rows) {${unmerge ? "\n          // What a merge moved goes back first, so a value it gave the kept record is free again.\n          stayed += unmerge(tx, viewer, row.id, row.deletedAt);" : ""}${
           sends
             ? `
