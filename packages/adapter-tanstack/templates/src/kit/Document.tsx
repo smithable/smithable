@@ -136,46 +136,54 @@ export function RecordDocument({
       {lines && (
         <section>
           {words.lines && <h2 className="mb-2 font-semibold">{words.lines}</h2>}
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b">
-                {columns.map((c) => (
-                  <th
-                    key={c.name}
-                    scope="col"
-                    className={cn(
-                      "py-2 pe-3 font-medium last:pe-0",
-                      NUMERIC.has(c.kind) ? "text-right" : "text-left",
-                    )}
-                  >
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {lines.rows.map((row) => (
-                <tr key={row.id} className="border-b">
-                  {columns.map((c) => {
-                    const value = c.get(row);
-                    return (
-                      <td
-                        key={c.name}
-                        className={cn(
-                          "py-2 pe-3 align-top last:pe-0",
-                          NUMERIC.has(c.kind) ? "text-right tabular-nums" : "text-left",
-                        )}
-                      >
-                        {value === null || value === undefined || value === ""
-                          ? ""
-                          : formatValue(c, value, app)}
-                      </td>
-                    );
-                  })}
+          {/* A table wider than the screen scrolls here, not the page (T6570). */}
+          <section
+            aria-label={words.lines || title}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the keyboard.
+            tabIndex={0}
+            className="overflow-x-auto print:overflow-visible"
+          >
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b">
+                  {columns.map((c) => (
+                    <th
+                      key={c.name}
+                      scope="col"
+                      className={cn(
+                        "py-2 pe-3 font-medium last:pe-0",
+                        NUMERIC.has(c.kind) ? "text-right" : "text-left",
+                      )}
+                    >
+                      {c.label}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {lines.rows.map((row) => (
+                  <tr key={row.id} className="border-b">
+                    {columns.map((c) => {
+                      const value = c.get(row);
+                      return (
+                        <td
+                          key={c.name}
+                          className={cn(
+                            "py-2 pe-3 align-top last:pe-0",
+                            NUMERIC.has(c.kind) ? "text-right tabular-nums" : "text-left",
+                          )}
+                        >
+                          {value === null || value === undefined || value === ""
+                            ? ""
+                            : formatValue(c, value, app)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         </section>
       )}
       {totals.length > 0 && (
