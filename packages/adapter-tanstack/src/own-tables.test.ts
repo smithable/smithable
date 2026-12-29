@@ -8,7 +8,7 @@ function refusal(models: string[], { order = "", rest = "" } = {}): string | und
   const { ir, diagnostics } = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
-app: { name: Shop }
+app: { name: Shop, currency: EUR }
 models:
   Order: { ${order || "fields: { name: string!, dueAt: datetime }"} }
 ${models.map((m) => `  ${m}: { fields: { title: string!, order: Order } }\n`).join("")}pages:
@@ -65,6 +65,14 @@ test("a model named as what the schema imports is refused, and two models with o
   expect(refusal(["Box", "Boxe"])).toBe(
     "The models Box and Boxe would both make the table boxes: give one another name.",
   );
+});
+
+test("an app that takes payments may have a model named Paid", () => {
+  const rest = `payments:
+  orderPaid: { on: Order, amount: total, when: { state: open }, paid: { set: { state: paid } } }
+`;
+  const order = "fields: { name: string!, total: money!, state: open | paid }";
+  expect(refusal(["Paid"], { order, rest })).toBeUndefined();
 });
 
 test("a table with the name of another in the database alone is a clash too", () => {

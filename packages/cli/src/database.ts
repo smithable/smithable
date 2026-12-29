@@ -12,6 +12,7 @@ import {
   openSync,
   readdirSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -974,6 +975,28 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   return old.length;
 }
 
+/**
+ * Whether a migration ran on the dev database since the snapshot of a change that was not kept; if
+ * none did and the snapshot is `unused`, it is deleted. Under the lock an app's start migrates with
+ * (src/db/index.ts), so none runs in between; one at work is waited for, as long as another start
+ * waits. Undefined, and nothing deleted, when the lock could not be had.
+ */
+function settleSnapshotHere(dir: string, id: string, unused: boolean): boolean | undefined {
+  let turn: DatabaseSync | undefined;
+  try {
+    const beside = dirname(realpathSync(databasePath(dir)));
+    turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: 60_000 });
+    turn.exec("BEGIN EXCLUSIVE");
+    const migrated = migratedSinceHere(dir, id);
+    if (unused && !migrated) rmSync(snapshotPath(dir, id), { force: true });
+    return migrated;
+  } catch {
+    return undefined;
+  } finally {
+    turn?.close();
+  }
+}
+
 /** How many rows of a table have a value (or no value) in a column; undefined without a database. */
 /** How many records hold one value in a column; undefined without a database. */
 function countValueHere(
@@ -1123,6 +1146,7 @@ export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const keepForPerson = asProject("keepForPerson", keepForPersonHere);
+export const settleSnapshot = asProject("settleSnapshot", settleSnapshotHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

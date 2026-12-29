@@ -55,6 +55,11 @@ export class ProjectWrites {
     return [...this.files.values()].some(({ before, after }) => !same(before, after));
   }
 
+  /** Whether every file it wrote is as it was before, looked at now; one that cannot be read is not. */
+  get undone(): boolean {
+    return [...this.files].every(([path, { before }]) => holds(path, before));
+  }
+
   changedPaths(): string[] {
     return [...this.files].flatMap(([path, { before, after }]) =>
       same(before, after) ? [] : [this.relativePath(path)],

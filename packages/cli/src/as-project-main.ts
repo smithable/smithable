@@ -23,6 +23,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   countInSnapshot: () => import("./database.js"),
   endSessions: () => import("./database.js"),
   keepForPerson: () => import("./database.js"),
+  settleSnapshot: () => import("./database.js"),
   pruneSnapshots: () => import("./database.js"),
   countValue: () => import("./database.js"),
   countValues: () => import("./database.js"),

@@ -18,7 +18,7 @@ import { childOptions } from "./secrets.js";
 import {
   applyToRecords,
   beginRecords,
-  sayAhead,
+  endRecords,
   tryOnCopy,
   type UpgradeRecords,
 } from "./upgrade-records.js";
@@ -45,8 +45,12 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   const records = beginRecords(dir);
-  const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  if (code !== 0) sayAhead(dir, io, records);
+  let writes: ProjectWrites | undefined;
+  const code = await withProjectWrites(dir, io, (own) => {
+    writes = own;
+    return upgradeFiles(dir, io, own, records);
+  });
+  endRecords(dir, io, records, { kept: code === 0, undone: writes?.undone === true });
   return code;
 }
 
@@ -134,6 +138,7 @@ async function upgradeFiles(
     .map((line) => `${line}\n`)
     .join("");
   const said = `${rulesSaid(rules)}${behind}`;
+  records.named = migration !== "none";
   const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
   );

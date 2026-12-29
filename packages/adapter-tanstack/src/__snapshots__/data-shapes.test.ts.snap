@@ -506,6 +506,7 @@ import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { type BookingSettable } from "./booking";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -591,6 +592,7 @@ export const bookingData = {
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
     checkReferences(viewer, updated, before);
+    keepPaidAmount(tx, viewer, "Booking", id, updated);
     const values = updated;
       {
         const counted = (r: Record<string, unknown>) => r.status === "confirmed";
@@ -843,6 +845,7 @@ export const bookingData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(bookingAccess.delete, viewer, current.ownerId);
+        keepPaid(tx, viewer, "Booking", [id]);
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Booking", record: id, title: gone.id });
@@ -871,6 +874,7 @@ export const bookingData = {
       .all()
       .filter((row) => allows(bookingAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepPaid(tx, viewer, "Booking", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -906,6 +910,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { bookingAccess, bookingData } from "./booking.server";
 import { sessionData } from "./session.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
 import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -978,10 +983,13 @@ export const getBooking = createServerFn()
     const viewer = await currentViewer();
     const row = await bookingData.get(viewer, id);
     if (!row) return null;
+    // Whether it is paid, and the viewer one who may not change its amount or delete it then (payments.md §4.8).
+    const paid = paidAndKept(viewer, "Booking", id);
     return {
       row,
       canWrite: allows(bookingAccess.write, viewer, row.ownerId),
-      canDelete: allows(bookingAccess.delete, viewer, row.ownerId),
+      canDelete: allows(bookingAccess.delete, viewer, row.ownerId) && !paid,
+      paid,
       // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).
       payments: (await import("#/kit/payments.server")).paymentsOf(viewer, "Booking", id, row),
     };
@@ -8283,6 +8291,7 @@ import { askPayment } from "#/kit/payments.server";
 import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type OrderSettable } from "./order";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -8330,8 +8339,9 @@ export const orderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    keepPaidAmount(tx, viewer, "Order", id, updated);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -8561,6 +8571,7 @@ export const orderData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(orderAccess.delete, viewer, current.ownerId);
+        keepPaid(tx, viewer, "Order", [id]);
         const gone = tx.delete(schema.orders).where(eq(schema.orders.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Order", record: id, title: gone.name });
@@ -8589,6 +8600,7 @@ export const orderData = {
       .all()
       .filter((row) => allows(orderAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepPaid(tx, viewer, "Order", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -8623,6 +8635,7 @@ import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { orderAccess, orderData } from "./order.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
 import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -8693,10 +8706,13 @@ export const getOrder = createServerFn()
     const viewer = await currentViewer();
     const row = await orderData.get(viewer, id);
     if (!row) return null;
+    // Whether it is paid, and the viewer one who may not change its amount or delete it then (payments.md §4.8).
+    const paid = paidAndKept(viewer, "Order", id);
     return {
       row,
       canWrite: allows(orderAccess.write, viewer, row.ownerId),
-      canDelete: allows(orderAccess.delete, viewer, row.ownerId),
+      canDelete: allows(orderAccess.delete, viewer, row.ownerId) && !paid,
+      paid,
       // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).
       payments: (await import("#/kit/payments.server")).paymentsOf(viewer, "Order", id, row),
     };

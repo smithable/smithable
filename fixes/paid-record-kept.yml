@@ -1,0 +1,8 @@
+id: paid-record-kept
+title: Once a record is paid, only a role that changes everyone's changes its amount or deletes it.
+severity: security
+exposure: In an app that takes payments, a paid record followed the same rules as an unpaid one for the person it belongs to. The payment itself was always kept.
+introduced: unknown
+affects:
+  features: [section:payments]
+migration: none
