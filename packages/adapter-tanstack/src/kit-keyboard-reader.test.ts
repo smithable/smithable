@@ -646,6 +646,8 @@ test("a refused Markdown field in Preview turns to its writing side and gets the
     );
   };
   vi.stubGlobal("document", {
+    activeElement: null,
+    hasFocus: () => true,
     getElementById: (id: string) => found((e) => e.props.id === id) ?? null,
     querySelector: (asked: string) =>
       found((e) => asked === `[data-writes="${e.props["data-writes"]}"]`) ?? null,
@@ -666,6 +668,50 @@ test("a refused Markdown field in Preview turns to its writing side and gets the
   focusField("f-other");
   settle();
   expect(focused).toEqual(["textarea", "textarea"]);
+});
+
+/** A Markdown field in Preview that focusField has turned to writing, its frame not yet run. */
+async function turned() {
+  const file = "focus";
+  const { focusField } = await import(`../templates/src/kit/${file}.ts`);
+  const focus = vi.fn();
+  let writing = false;
+  const document = {
+    body: {},
+    activeElement: {} as unknown,
+    hasFocus: () => true,
+    getElementById: () => (writing ? { focus } : null),
+    querySelector: () => ({ click: () => (writing = true) }),
+  };
+  vi.stubGlobal("document", document);
+  focusField("f-body");
+  expect(writing).toBe(true);
+  expect(frames).toHaveLength(1);
+  return { document, focus, frame: () => frames.splice(0)[0]?.() };
+}
+
+test("the focus moved on before a Markdown field's frame stays where it is", async () => {
+  const page = await turned();
+  page.document.activeElement = {};
+  page.frame();
+  expect(page.focus).not.toHaveBeenCalled();
+});
+
+test.each(["where it was", "on the body"])(
+  "a Markdown field gets the focus in its frame when the focus is %s",
+  async (where) => {
+    const page = await turned();
+    if (where === "on the body") page.document.activeElement = page.document.body;
+    page.frame();
+    expect(page.focus).toHaveBeenCalledOnce();
+  },
+);
+
+test("a Markdown field's frame moves no focus in an app the person is not in", async () => {
+  const page = await turned();
+  page.document.hasFocus = () => false;
+  page.frame();
+  expect(page.focus).not.toHaveBeenCalled();
 });
 
 test.each(["ModelForm", "InlineRows"])(

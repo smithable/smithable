@@ -581,6 +581,7 @@ async function notePage() {
   const document = {
     body: {},
     activeElement: {} as unknown,
+    hasFocus: () => true,
     getElementById: (id: string) =>
       found((d) => d.props.id === id && d.type !== "label")
         ? { matches: () => true, focus: () => focus(id) }
@@ -640,6 +641,19 @@ test("a refusal after the person has moved on leaves the focus where it is", asy
   await vi.waitFor(() => expect(page.alerts()).toHaveLength(1));
   expect(page.focus).not.toHaveBeenCalled();
   expect(page.writes()).toEqual([]);
+});
+
+test("the focus moved on before the refused field's frame stays where it is", async () => {
+  const page = await notePage();
+  const frames: (() => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => frames.push(run));
+  page.update.mockRejectedValueOnce(page.refusal);
+  page.document.activeElement = page.enter();
+  await vi.waitFor(() => expect(frames).toHaveLength(1));
+  page.document.activeElement = {};
+  frames[0]?.();
+  expect(page.writes()).toHaveLength(1);
+  expect(page.focus).not.toHaveBeenCalled();
 });
 
 test("a save that goes through on Enter moves no focus", async () => {

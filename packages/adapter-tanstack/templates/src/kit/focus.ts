@@ -56,8 +56,13 @@ export function focusField(id: string) {
     // A Markdown field in Preview has no control: it turns to its writing side first.
     const write = document.querySelector<HTMLElement>(`[data-writes="${id}"]`);
     if (!write) return;
+    const before = document.activeElement;
     write.click();
-    requestAnimationFrame(() => document.getElementById(id)?.focus());
+    requestAnimationFrame(() => {
+      // Someone who has tabbed on by now keeps their place.
+      const active = document.activeElement;
+      if (active === before || active === document.body) focusTarget(document.getElementById(id));
+    });
     return;
   }
   const control = "a[href], button, input, select, textarea";
