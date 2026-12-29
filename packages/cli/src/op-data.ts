@@ -328,6 +328,12 @@ export const rolesGone = (before?: AuthIR, after?: AuthIR): string[] =>
     .map((role) => role.name)
     .filter((name) => !after?.roles.some((role) => role.name === name));
 
+/** Every record of the app, and who has which role, as queries for heldDigest: no sessions and no logs. */
+export const everyRecord = (ir: SpecIR): string[] => [
+  ...ir.models.map((m) => `SELECT * FROM "${columnOf(m.name, "id").table}" ORDER BY "id"`),
+  'SELECT "id", "role" FROM "user" ORDER BY "id"',
+];
+
 /**
  * The roles a change takes away while people hold them, each in a sentence with how many: they keep
  * signing in, without what the role let them do. When the people cannot be read, it says that.

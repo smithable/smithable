@@ -190,8 +190,8 @@ test("a brand or paper hero fades both the picture and film below lg", () => {
   );
   for (const layout of ["cover", "photo"]) {
     const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0];
-    expect(hero?.split("<img")[0]).toContain("roomy && ROOM_FOOT");
-    expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{across\}/);
+    expect(hero?.split("<img")[0]).toContain("room && ROOM_FOOT");
+    expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{!placed && across\}/);
   }
 });
 
@@ -203,7 +203,7 @@ test("a washed hero's picture and film take their box from one rule", () => {
   for (const rule of media) expect(rule).toContain("[&>:is(img,video)]:");
   for (const layout of ["cover", "photo"]) {
     const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0];
-    expect(hero?.split("<img")[0]).toContain("roomy && WASH_ROOM.media");
+    expect(hero?.split("<img")[0]).toContain("room && WASH_ROOM.media");
     // Nothing sizes the picture alone.
     expect(hero?.match(/<img[\s\S]*?\/>/)?.[0]).not.toContain("WASH_ROOM");
   }

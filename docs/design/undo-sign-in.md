@@ -60,6 +60,13 @@ It is taken up if people find the second sign-in a nuisance.
 
 When both happened, the question counts only the first two. The sign-in is in the answer (§3), not in the question.
 
+**A yes holds for the records, not for their number.** The question carries one short text of what the
+counted rows hold, read at the same moment as the counts, and it is read again when the yes arrives.
+Two times the app writes again and again by itself are left out of that text, or no yes would last: the
+clock's last tick (`timer_runs.ran_at`) and when a key was last used (`api_key.last_used_at`). The
+rows still count as they did; a run's outcome and a key's role are in the text. The adapter names both
+beside the sign-in's rows (`OWN_TIMES`), and a test holds them to the tables it makes.
+
 ## 5. Where it shows
 
 The count is made in one place, so all who ask from it follow without a change of their own: `smithable undo`, an assistant's undo, Studio's Undo and Changes, and Look's own undo, which today stops with "undo them from Changes to confirm" for a sign-in alone.
@@ -83,6 +90,7 @@ The count is made in one place, so all who ask from it follow without a change o
 - A copy put back because an operation failed, or when a held fix is let go: that is a return to a moment, whole.
 - Rows the app writes by itself for other reasons, such as a timer's runs. They are counted as today. If they turn out to ask needlessly too, the description of §2 is where they would be added.
 - Counting deleted records as such. It would let the audit log go uncounted altogether, and is worth a task of its own.
+- An imported record that was edited past the app, with SQL or in custom code that writes the table itself, when the edit left both `created_at` and `updated_at` at the time of the import. The comparison knows an untouched import by those two times, and every edit the app makes moves `updated_at`. Such an edit is not counted, so when nothing else is, the undo takes it back without asking. Accepted: to see it, the import would have to keep what every row held, or a fingerprint of it, and carry that through each later change of the table's columns, for an edit that the app itself never makes. The undo's own copy of today's rows in `data/` still holds the edit.
 
 ## 8. The build
 

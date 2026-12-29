@@ -23,7 +23,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import type { SignInRows } from "@smithable/adapter-tanstack";
+import type { OwnTimes, SignInRows } from "@smithable/adapter-tanstack";
 import { asChild, asProject, stopIfAlone } from "./as-project.js";
 import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
@@ -287,6 +287,8 @@ export interface SnapshotRows {
   unknown: string[];
   /** A table whose columns changed since, with rows in it: its edits are undone too, uncounted. */
   reshaped: string[];
+  /** Asked for with a question: those rows and what they hold, as one short text (heldDigest). */
+  held?: string;
 }
 
 /** The migrations a database lists as applied, in their order. */
@@ -478,7 +480,8 @@ export interface ImportedRows {
  * values, without returning any row values. What the change's own migration wrote and the
  * `imported` rows are the change's, not someone's work since: they are not counted, unless edited
  * after it. Nor is what a sign-in to the preview wrote by itself (`signIn`, docs/design/undo-sign-in.md).
- * With `of`, those of that copy of the database, not of the live one.
+ * With `of`, those of that copy of the database, not of the live one. With `times`, for a question,
+ * what the rows hold is told in `held`, read at the same moment, but for those times.
  */
 function snapshotRowsHere(
   dir: string,
@@ -486,6 +489,7 @@ function snapshotRowsHere(
   imported?: ImportedRows,
   signIn?: SignInRows,
   of?: string,
+  times?: OwnTimes,
 ): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
   const path = of ? snapshotPath(dir, of) : databasePath(dir);
@@ -495,6 +499,9 @@ function snapshotRowsHere(
   const migrated = migratedCopy(dir, id);
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  // The same rows in the same order each time.
+  const inOrder = (columns: string[]) =>
+    columns.length ? ` ORDER BY ${columns.map(quote).join(", ")}` : "";
   try {
     db.exec("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF");
     // VACUUM INTO creates a self-contained snapshot. Never create or modify one during a check.
@@ -525,39 +532,65 @@ function snapshotRowsHere(
         }[]
       ).map(({ name }) => name);
     const past = new Map(tableList("past").map(({ name, type }) => [name, type]));
+    const goes: string[] = [];
     for (const { name: table, type } of tableList("main")) {
       const current = `main.${quote(table)}`;
       const before = past.get(table);
       if (type !== "table" || (before && before !== "table")) {
         result.unknown.push(table);
+        if (type === "table") goes.push(`SELECT * FROM ${current}`);
         continue;
       }
       const own = signInTable(signIn, table, columns("main", table));
       if (own === "session" || own === "account" || own === "verification") continue;
       const lines = own === "audit_log" ? (signIn?.audit_log.lines ?? []) : [];
       // A line that is somebody's work, as a condition on the live rows; the sign-in's own are not.
-      const work = lines.length ? `live.action NOT IN (${lines.map(() => "?").join(", ")})` : "1";
+      const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
+      const work = lines.length ? `live.action NOT IN (${lines.map(text).join(", ")})` : "1";
+      const names = columns("main", table);
+      const told: readonly string[] = own === "user" ? (signIn?.user.told ?? []) : [];
+      const again = timesIn(times, table, names);
+      const holds = names
+        .filter((name) => !told.includes(name) && !again.includes(name))
+        .map(quote)
+        .join(", ");
       let added: number;
       let changed = 0;
       if (!before) {
-        added = count(`SELECT count(*) AS n FROM ${current} AS live WHERE ${work}`, ...lines);
+        added = count(`SELECT count(*) AS n FROM ${current} AS live WHERE ${work}`);
+        if (own !== "user")
+          goes.push(
+            `SELECT ${holds} FROM ${current} AS live WHERE ${work}${inOrder(keys("main", table))}`,
+          );
       } else {
         const primary = keys("main", table);
         const oldPrimary = keys("past", table);
         if (!primary.length || JSON.stringify(primary) !== JSON.stringify(oldPrimary)) {
           if (count(`SELECT count(*) AS n FROM ${current}`)) result.unknown.push(table);
+          goes.push(`SELECT ${holds} FROM ${current} AS live WHERE ${work}`);
           continue;
         }
         const same = primary.map((key) => `old.${quote(key)} IS live.${quote(key)}`).join(" AND ");
         const isNew = `SELECT count(*) AS n FROM ${current} AS live
            WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
         const allAdded = count(isNew);
-        added = lines.length ? count(`${isNew} AND ${work}`, ...lines) : allAdded;
+        added = lines.length ? count(`${isNew} AND ${work}`) : allAdded;
+        const isThere = `EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
+        // A new user is a sign-in's own. An import's rows are here though they are not counted: they
+        // go as well, and only an edit changes them.
+        if (own !== "user")
+          goes.push(
+            `SELECT ${holds} FROM ${current} AS live WHERE NOT ${isThere} AND ${work}${inOrder(primary)}`,
+          );
         // The same columns in the same order: a row there before whose values differ now is an
         // edit the undo takes back. Otherwise those edits cannot be told apart, only said.
-        const names = columns("main", table);
-        if (JSON.stringify(names) === JSON.stringify(columns("past", table))) {
-          const told: readonly string[] = own === "user" ? (signIn?.user.told ?? []) : [];
+        const alike = JSON.stringify(names) === JSON.stringify(columns("past", table));
+        goes.push(
+          `SELECT ${holds} FROM ${current} AS live WHERE ${isThere}${
+            alike ? ` EXCEPT SELECT ${holds} FROM past.${quote(table)}` : ""
+          }${inOrder(primary)}`,
+        );
+        if (alike) {
           const list = names
             .filter((name) => !told.includes(name))
             .map(quote)
@@ -582,6 +615,8 @@ function snapshotRowsHere(
       if (own === "user") added = 0;
       if (added || changed) result.tables.push({ table, added, changed });
     }
+    if (times && (result.tables.length || result.unknown.length || result.reshaped.length))
+      result.held = heldDigest(goes, rowsOf(db), true);
     return result;
   } finally {
     db.close();
@@ -612,6 +647,13 @@ function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boole
   } catch {
     return false;
   }
+}
+
+/** The columns of a table that hold only the times the app writes by itself. */
+function timesIn(times: OwnTimes | undefined, table: string, columns: string[]): string[] {
+  if (!times || !Object.hasOwn(times, table)) return [];
+  const own = times[table as keyof OwnTimes];
+  return own.columns.every((c) => columns.includes(c)) ? own.times : [];
 }
 
 /** The table of `signIn` that a table is, by its name and its columns. */
@@ -1071,25 +1113,29 @@ function countValuesHere(
   }
 }
 
+/**
+ * What a query finds, for heldDigest. JSON has no whole number this large and no infinity: such a one
+ * is told by its text, apart from a text that says the same.
+ */
+const rowsOf = (db: DatabaseSync) =>
+  function* (query: string) {
+    const found = db.prepare(query);
+    found.setReadBigInts(true);
+    for (const row of found.iterate())
+      yield Object.values(row).map((v) => {
+        if (typeof v === "bigint")
+          return Number.isSafeInteger(Number(v)) ? Number(v) : { n: `${v}` };
+        return typeof v === "number" && !Number.isFinite(v) ? { n: `${v}` } : v;
+      });
+  };
+
 /** The records a change takes a value from (heldDigest), all read at one moment. */
 function heldRecordsHere(dir: string, queries: string[], strict = false): string {
   if (!queries.length || !existsSync(databasePath(dir))) return heldDigest([], () => []);
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     db.exec("BEGIN");
-    // JSON has no whole number this large and no infinity: such a one is told by its text, apart from
-    // a text that says the same.
-    const rows = function* (query: string) {
-      const found = db.prepare(query);
-      found.setReadBigInts(true);
-      for (const row of found.iterate())
-        yield Object.values(row).map((v) => {
-          if (typeof v === "bigint")
-            return Number.isSafeInteger(Number(v)) ? Number(v) : { n: `${v}` };
-          return typeof v === "number" && !Number.isFinite(v) ? { n: `${v}` } : v;
-        });
-    };
-    return heldDigest(queries, rows, strict);
+    return heldDigest(queries, rowsOf(db), strict);
   } finally {
     db.close();
   }

@@ -13,7 +13,7 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import type { GoBack, Outcome } from "./op-flags.js";
-import { beginOp, goBack, stillCutOff } from "./op-recovery.js";
+import { beginOp, cutOffQuestion, goBack, stillCutOff } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { restore } from "./restore.js";
@@ -331,6 +331,87 @@ test("a yes typed to one count is none to another", async () => {
     if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
     else Reflect.deleteProperty(process.stdin, "isTTY");
   }
+});
+
+test("a yes typed to one record is none to another in its place", async () => {
+  cutOff();
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    typed.answer = () => {
+      sql("UPDATE customers SET name = 'Cy' WHERE name = 'Bo'");
+      return "y";
+    };
+    const io = captureIo();
+    expect(await ask.goBackFirst(dir, io)).toBe(1);
+    expect(io.stdout + io.stderr).toContain("1 record added or changed");
+    expect(names()).toEqual(["Ada", "Cy"]);
+    expect(stillCutOff(dir)).toBe(true);
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+  }
+});
+
+test("Studio's yes to going back is none once a record's value is another", async () => {
+  cutOff();
+  const asked = cutOffQuestion(dir);
+  expect(cutOffQuestion(dir)).toEqual(asked);
+  sql("UPDATE customers SET name = 'Cy' WHERE name = 'Bo'");
+  expect(cutOffQuestion(dir)?.question).toBe(asked?.question);
+  expect(await goBack(dir, captureIo(), asked?.digest ?? "", {})).toBe(1);
+  expect(names()).toEqual(["Ada", "Cy"]);
+  expect(await goBack(dir, captureIo(), cutOffQuestion(dir)?.digest ?? "", {})).toBe(0);
+  expect(names()).toEqual(["Ada"]);
+});
+
+test("an agent's plan to go back is none once a record's value is another", async () => {
+  const store = await versionBefore();
+  cutOff();
+  const apply = async (plan?: string) => {
+    const outcome: Outcome = {};
+    const flags = { mcp: true, outcome, yes: plan !== undefined, ...(plan ? { plan } : {}) };
+    return { code: await restore(dir, captureIo(), store, flags), plan: outcome.cutOff?.digest };
+  };
+  const { plan } = await apply();
+  sql("UPDATE customers SET name = 'Cy' WHERE name = 'Bo'");
+  const again = await apply(plan);
+  expect(again.code).toBe(1);
+  expect(again.plan).not.toBe(plan);
+  expect(names()).toEqual(["Ada", "Cy"]);
+});
+
+test("a new person's sign-in changes no question, also when the change brought sign-in", () => {
+  cutOff();
+  sql(
+    "CREATE TABLE user (id TEXT PRIMARY KEY, name, email, email_verified, image, role, updated_at)",
+  );
+  const asked = cutOffQuestion(dir);
+  expect(asked?.question).toContain(QUESTION);
+  sql("INSERT INTO user VALUES ('1', 'Di', 'di@example.com', 1, NULL, 'sales', 1)");
+  expect(cutOffQuestion(dir)).toEqual(asked);
+});
+
+test("the clock's tick and a key's last use change no question; a run and a new key do", () => {
+  sql(
+    "CREATE TABLE timer_runs (id INTEGER PRIMARY KEY, timer, record, due, ran_at, outcome, tries)",
+  );
+  sql("CREATE TABLE api_key (id INTEGER PRIMARY KEY, role, hash, prefix, last_used_at)");
+  sql("INSERT INTO timer_runs VALUES (1, '', 0, 'tick', 1, 'tick', 0)");
+  sql("INSERT INTO api_key VALUES (1, 'sales', 'h', 'p', NULL)");
+  cutOff();
+  sql("UPDATE timer_runs SET ran_at = 2");
+  sql("UPDATE api_key SET last_used_at = 2");
+  const asked = cutOffQuestion(dir)?.digest;
+  expect(asked).toBeDefined();
+  sql("UPDATE timer_runs SET ran_at = 3");
+  sql("UPDATE api_key SET last_used_at = 3");
+  expect(cutOffQuestion(dir)?.digest).toBe(asked);
+  sql("UPDATE timer_runs SET outcome = 'done'");
+  const ran = cutOffQuestion(dir)?.digest;
+  expect(ran).not.toBe(asked);
+  sql("UPDATE api_key SET role = 'support'");
+  expect(cutOffQuestion(dir)?.digest).not.toBe(ran);
 });
 
 test("a picture and samples made again in Studio ask first", async () => {

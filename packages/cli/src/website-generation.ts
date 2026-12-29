@@ -1,13 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
 import {
+  type GenerateOptions,
   generateApp,
   kitSources,
   starterSources,
   withoutReplyTo,
 } from "@smithable/adapter-tanstack";
+import { type AuthIR, hasErrors, readProject, type SpecIR } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { engineRecord } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
@@ -72,20 +73,12 @@ function isTimeZone(zone: string): boolean {
  * `app.timezone`. The same text from anywhere else is in both passes, and is checked.
  */
 function compilerIdentity(
-  dir: string,
+  ir: SpecIR,
+  options: GenerateOptions,
   context: WebsiteContext,
-  library: LibraryProof | undefined,
-): {
-  files: Map<string, { actual: string; neutral: string }>;
-  inputs: string;
-  probe: () => Probe | undefined;
-} {
-  const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
-    out: () => {},
-    err: () => {},
-  });
-  if (!ir || !auth)
-    throw new Error("The website source could not be checked for identity provenance.");
+  neutralExtras?: (name: string) => Pick<GenerateOptions, "content" | "samples">,
+) {
+  const { auth } = options;
   const first = ["Q", "Z", "K", "V", "J", "X"].find(
     (letter) => replaceSitePersonalText(letter, context.personalMap) === letter,
   );
@@ -93,21 +86,6 @@ function compilerIdentity(
   const neutralName = `${first}${digest(context.personalMap.entries.map((entry) => entry.id).join(":"))}`;
   if (replaceSitePersonalText(neutralName, context.personalMap) !== neutralName)
     throw new Error("A neutral website identity could not be chosen.");
-  // create() admits only the four drafting DSL files and optional content translations.
-  // There are no context packages/analytics or pre-existing custom pages at this first build.
-  const options = {
-    ...engineRecord,
-    auth,
-    // The same spec files generate() passes, so the app card's facts match the written ones.
-    cardFiles: cardFiles(dir, content ?? {}),
-    // With each picture's version in its address, as generate() compiles it.
-    ...(content ? { content: taggedContent(dir, content) } : {}),
-    ...(ux ? { ux } : {}),
-    ...(themes ? { themes } : {}),
-    ...(plugins?.length ? { plugins } : {}),
-    ...(samples ? { samples } : {}),
-    ...(people?.length ? { people } : {}),
-  };
   const neutralAdmin = `${neutralName.toLowerCase()}@example.com`;
   if (replaceSitePersonalText(neutralAdmin, context.personalMap) !== neutralAdmin)
     throw new Error("A neutral administrator identity could not be chosen.");
@@ -126,23 +104,7 @@ function compilerIdentity(
     replaceSitePersonalText(neutralZone, context.personalMap) === neutralZone
       ? { timezone: neutralZone }
       : {};
-  // Nor are the image library's words about its picture anyone's, where this build placed them.
-  const neutralContent =
-    content && taggedContent(dir, withoutLibraryWords(content, library, neutralName));
-  // Nor is a service's name that the samples' own check keeps, where it came from its record.
-  const neutralSamples =
-    samples &&
-    withoutHeldServices(
-      samples,
-      treeText(join(dir, "smithable.yml")),
-      context.personalMap,
-      neutralName,
-    );
-  const neutralOptions = {
-    ...options,
-    ...(neutralContent ? { content: neutralContent } : {}),
-    ...(neutralSamples ? { samples: neutralSamples } : {}),
-  };
+  const neutralOptions = { ...options, ...neutralExtras?.(neutralName) };
   const actual = generateApp(ir, options);
   const neutralArgs = [
     { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
@@ -175,7 +137,7 @@ function compilerIdentity(
     probed ??= { value: probeCompile(context.personalMap, neutralArgs) };
     return probed.value;
   };
-  return { files, inputs: folded(serialized([ir, neutralOptions])), probe };
+  return { actual, files, inputs: folded(serialized([ir, neutralOptions])), probe };
 }
 
 const personalWords = (map: WebsiteContext["personalMap"]) =>
@@ -535,7 +497,7 @@ export function programHasPersonalText(
 /**
  * The final check's proof, run as soon as a website's app is drafted (T3679): before the paid steps
  * that follow (example records, pictures, copy repair), which a draft it would stop anyway need not
- * pay for. It compiles the drafted spec and auth alone in a scratch folder and checks the result as
+ * pay for. It compiles the drafted spec and auth alone in memory and checks the result as
  * the build does. What a later step writes or rewrites (content, presentation, example records, the
  * app's name and administrators, which the proof makes neutral itself) is not there: only what the
  * compiler takes from the draft's own names of models, fields, choices, pages, roles and actions,
@@ -547,29 +509,40 @@ export function draftedIdentityProblem(
   context: WebsiteContext,
 ): string | undefined {
   if (context.contentMode === "full") return undefined;
-  let dir: string | undefined;
   try {
-    dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
-    return identityProblemIn(dir, files, context);
-  } catch {
-    // Making or writing the scratch app failed: the build's last check reads the app instead, and
-    // no path (which may be made of the draft's names) is said here.
-    return undefined;
-  } finally {
+    const spec = files["smithable.yml"];
+    const authText = files["smithable.auth.yml"];
+    if (!spec || !authText) return undefined;
+    const project = readProject({ spec, auth: authText });
+    const { ir, auth } = project;
+    if (!ir || !auth || project.files.some((file) => hasErrors(file.diagnostics))) return undefined;
+    const inputs = [
+      { name: "smithable.yml", text: spec },
+      { name: "smithable.auth.yml", text: authText },
+    ];
+    const compiler = compilerIdentity(ir, { ...engineRecord, auth, cardFiles: inputs }, context);
+    if (compiler.actual.length + inputs.length > 10_000) return undefined;
+    const check = artifactChecker(
+      context,
+      compiler,
+      undefined,
+      spec,
+      () => files["smithable.website.json"],
+    );
     try {
-      if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
-    } catch {
-      // A folder left behind is the temporary directory's to clear; its path is not said either.
+      for (const { name, text } of inputs) check(name, text);
+      for (const { path, content } of compiler.actual) if (checkedFile(path)) check(path, content);
+    } catch (error) {
+      if (error instanceof WebsiteIdentityError) return draftMessage(error, ir, auth, context);
     }
+  } catch {
+    // Invalid drafts and inconclusive proofs are left to validation and the final build check.
   }
+  return undefined;
 }
 
 /** Whether a name the draft chose has a word of a held name or detail in it: which place to say. */
-function draftedNamesHold(
-  ir: NonNullable<ReturnType<typeof loadSpec>["ir"]>,
-  auth: NonNullable<ReturnType<typeof loadSpec>["auth"]>,
-  map: WebsiteContext["personalMap"],
-): boolean {
+function draftedNamesHold(ir: SpecIR, auth: AuthIR, map: WebsiteContext["personalMap"]): boolean {
   const held = new Set(personalWords(map).map(folded));
   const names = [
     ...ir.models.flatMap((model) => [
@@ -588,43 +561,72 @@ function draftedNamesHold(
   );
 }
 
-/** The scratch app of draftedIdentityProblem, written in `dir` and checked there. */
-function identityProblemIn(
-  dir: string,
-  files: Record<string, string>,
+class WebsiteIdentityError extends Error {
+  constructor(
+    message: string,
+    readonly file = "",
+  ) {
+    super(message);
+  }
+}
+
+function draftMessage(
+  error: WebsiteIdentityError,
+  ir: SpecIR,
+  auth: AuthIR,
   context: WebsiteContext,
-): string | undefined {
-  for (const file of ["smithable.yml", "smithable.auth.yml"])
-    if (files[file] !== undefined) writeFileSync(join(dir, file), files[file]);
-  mkdirSync(join(dir, "public"));
-  const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
-  // A draft that does not load is the other checks' to say.
-  if (!ir || !auth) return undefined;
-  for (const file of generateApp(ir, {
+) {
+  const early = "it stopped before example records, pictures and copy were made.";
+  if (draftedNamesHold(ir, auth, context.personalMap))
+    return `The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: ${early}`;
+  const { file } = error;
+  // A path is made of the draft's words too: it is said only where nothing in it is held.
+  const words = file.replace(/[^\p{L}\p{N}]+/gu, " ");
+  const clear = file && personalReplacer(context.personalMap)(words, "text") === words;
+  const place = clear ? `a generated file (${file})` : "a generated file";
+  return `Words in ${place} read like a person or a contact detail of the site, though none of the names the draft chose does: ${early}`;
+}
+
+function diskIdentity(dir: string, context: WebsiteContext, library: LibraryProof | undefined) {
+  const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
+    out: () => {},
+    err: () => {},
+  });
+  if (!ir || !auth)
+    throw new Error("The website source could not be checked for identity provenance.");
+  // create() admits only the four drafting DSL files and optional content translations.
+  // There are no context packages/analytics or pre-existing custom pages at this first build.
+  const options = {
     ...engineRecord,
     auth,
-    cardFiles: cardFiles(dir, {}),
-  })) {
-    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-    writeFileSync(join(dir, file.path), file.content);
-  }
-  try {
-    replaceWebsitePersonalArtifacts(dir, context, true);
-  } catch (error) {
-    // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
-    if (!(error instanceof Error) || !error.message.includes("source contact details"))
-      return undefined;
-    const early = "it stopped before example records, pictures and copy were made.";
-    if (draftedNamesHold(ir, auth, context.personalMap))
-      return `The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: ${early}`;
-    const file = /\(([^()]+)\)/.exec(error.message)?.[1] ?? "";
-    // A path is made of the draft's words too: it is said only where nothing in it is held.
-    const words = file.replace(/[^\p{L}\p{N}]+/gu, " ");
-    const clear = file && personalReplacer(context.personalMap)(words, "text") === words;
-    const place = clear ? `a generated file (${file})` : "a generated file";
-    return `Words in ${place} read like a person or a contact detail of the site, though none of the names the draft chose does: ${early}`;
-  }
-  return undefined;
+    // The same spec files generate() passes, so the app card's facts match the written ones.
+    cardFiles: cardFiles(dir, content ?? {}),
+    // With each picture's version in its address, as generate() compiles it.
+    ...(content ? { content: taggedContent(dir, content) } : {}),
+    ...(ux ? { ux } : {}),
+    ...(themes ? { themes } : {}),
+    ...(plugins?.length ? { plugins } : {}),
+    ...(samples ? { samples } : {}),
+    ...(people?.length ? { people } : {}),
+  };
+  return compilerIdentity(ir, options, context, (neutralName) => {
+    // Nor are the image library's words about its picture anyone's, where this build placed them.
+    const neutralContent =
+      content && taggedContent(dir, withoutLibraryWords(content, library, neutralName));
+    // Nor is a service's name that the samples' own check keeps, where it came from its record.
+    const neutralSamples =
+      samples &&
+      withoutHeldServices(
+        samples,
+        treeText(join(dir, "smithable.yml")),
+        context.personalMap,
+        neutralName,
+      );
+    return {
+      ...(neutralContent ? { content: neutralContent } : {}),
+      ...(neutralSamples ? { samples: neutralSamples } : {}),
+    };
+  });
 }
 
 /** Generated source can repeat content through templates: check the final written artifacts too. */
@@ -635,11 +637,13 @@ export function replaceWebsitePersonalArtifacts(
 ): void {
   if (context.contentMode === "full") return;
   const library = trustedCompilerOutput ? proofOnDisk(dir, context) : undefined;
-  const compiler = trustedCompilerOutput ? compilerIdentity(dir, context, library) : undefined;
-  const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
-  const replacePersonal = personalReplacer(context.personalMap);
+  const compiler = trustedCompilerOutput ? diskIdentity(dir, context, library) : undefined;
   const specFile = join(dir, "smithable.yml");
   const spec = existsSync(specFile) ? treeText(specFile) : undefined;
+  const metadata = join(dir, "smithable.website.json");
+  const check = artifactChecker(context, compiler, library, spec, () =>
+    existsSync(metadata) ? treeText(metadata) : undefined,
+  );
   let count = 0;
   const visit = (path: string, relative: string) => {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
@@ -652,82 +656,102 @@ export function replaceWebsitePersonalArtifacts(
       const name = relative ? `${relative}/${entry.name}` : entry.name;
       const target = join(path, entry.name);
       if (entry.isDirectory()) visit(target, name);
-      else if (
-        entry.isFile() &&
-        /\.(?:[cm]?[jt]sx?|json|ya?ml|html|css|md|txt|xml|svg|webmanifest|toml|csv|vue|astro|env(?:\.[a-z0-9_-]+)?)$/i.test(
-          entry.name,
-        )
-      ) {
+      else if (entry.isFile() && checkedFile(entry.name)) {
         if (++count > 10_000) throw new Error("Too many generated website files to check.");
         const source = treeText(target);
-        if (Buffer.byteLength(source) > 8 * 1024 * 1024)
-          throw new Error("A generated website file is too large to check.");
-        const primary =
-          ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"].includes(name) ||
-          /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(name) ||
-          /^samples\/.*\.(?:ya?ml|json)$/.test(name);
-        if (primary) {
-          const metadata = join(dir, "smithable.website.json");
-          const checked = replaceWebsitePersonalFiles(
-            {
-              [name]: source,
-              ...(existsSync(metadata) ? { "smithable.website.json": treeText(metadata) } : {}),
-            },
-            context,
-            library ?? NO_LIBRARY,
-            spec,
-          );
+        const checked = check(name, source);
+        if (!trustedCompilerOutput && checked) {
           const next = checked[name];
-          if (trustedCompilerOutput && next !== undefined && next !== source)
-            throw new Error(
-              "Generated website content still contains source contact details or changed after compiling; rebuild required.",
-            );
-          if (!trustedCompilerOutput && next !== source && next !== undefined)
-            writeFileSync(target, next);
-          if (!trustedCompilerOutput && checked["smithable.website.json"])
+          if (next !== undefined && next !== source) writeFileSync(target, next);
+          if (checked["smithable.website.json"])
             writeFileSync(metadata, checked["smithable.website.json"]);
-        } else if (
-          !["smithable.assets.json", "smithable.website.json"].includes(name) &&
-          // A kit file written exactly as the engine ships it is the engine's own text, never the
-          // source's: its fixed words are not people (T2561, server.mjs).
-          (kitSources as Record<string, string>)[name] !== source &&
-          withoutReplyTo((kitSources as Record<string, string>)[name] ?? "") !== source &&
-          // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
-          starterSources()[name] !== source
-        ) {
-          const expected = compiler?.files.get(name);
-          const checkedSource =
-            expected?.actual === source
-              ? expected.neutral
-              : besideLibraryRecords(name, source, library);
-          const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
-          const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
-            ? programHasPersonalText(
-                checkedSource,
-                name,
-                replacePersonal,
-                expected?.actual === source ? withoutFixed : undefined,
-              ) &&
-              !(
-                expected?.actual === source &&
-                provenEngineText(name, expected.neutral, compiler?.probe(), replacePersonal)
-              ) &&
-              !(
-                name === ROUTE_TREE &&
-                compiler &&
-                provenRouteTree(source, compiler.probe(), replacePersonal)
-              )
-            : replacePersonal(checkedSource, matchContext) !== checkedSource;
-          if (
-            personal ||
-            (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
-          )
-            throw new Error(
-              `Generated website code still contains source contact details (${name}); generation stopped.`,
-            );
         }
       }
     }
   };
   visit(dir, "");
+}
+
+function checkedFile(name: string) {
+  return /\.(?:[cm]?[jt]sx?|json|ya?ml|html|css|md|txt|xml|svg|webmanifest|toml|csv|vue|astro|env(?:\.[a-z0-9_-]+)?)$/i.test(
+    name,
+  );
+}
+
+function artifactChecker(
+  context: WebsiteContext,
+  compiler: ReturnType<typeof compilerIdentity> | undefined,
+  library: LibraryProof | undefined,
+  spec: string | undefined,
+  readMetadata: () => string | undefined,
+) {
+  const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
+  const replacePersonal = personalReplacer(context.personalMap);
+  return (name: string, source: string) => {
+    if (Buffer.byteLength(source) > 8 * 1024 * 1024)
+      throw new Error("A generated website file is too large to check.");
+    const primary =
+      ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"].includes(name) ||
+      /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(name) ||
+      /^samples\/.*\.(?:ya?ml|json)$/.test(name);
+    if (primary) {
+      const metadata = readMetadata();
+      const checked = replaceWebsitePersonalFiles(
+        {
+          [name]: source,
+          ...(metadata !== undefined ? { "smithable.website.json": metadata } : {}),
+        },
+        context,
+        library ?? NO_LIBRARY,
+        spec,
+      );
+      const next = checked[name];
+      if (compiler && next !== undefined && next !== source)
+        throw new WebsiteIdentityError(
+          "Generated website content still contains source contact details or changed after compiling; rebuild required.",
+        );
+      return checked;
+    } else if (
+      !["smithable.assets.json", "smithable.website.json"].includes(name) &&
+      // A kit file written exactly as the engine ships it is the engine's own text, never the
+      // source's: its fixed words are not people (T2561, server.mjs).
+      (kitSources as Record<string, string>)[name] !== source &&
+      withoutReplyTo((kitSources as Record<string, string>)[name] ?? "") !== source &&
+      // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
+      starterSources()[name] !== source
+    ) {
+      const expected = compiler?.files.get(name);
+      const checkedSource =
+        expected?.actual === source
+          ? expected.neutral
+          : besideLibraryRecords(name, source, library);
+      const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
+      const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
+        ? programHasPersonalText(
+            checkedSource,
+            name,
+            replacePersonal,
+            expected?.actual === source ? withoutFixed : undefined,
+          ) &&
+          !(
+            expected?.actual === source &&
+            provenEngineText(name, expected.neutral, compiler?.probe(), replacePersonal)
+          ) &&
+          !(
+            name === ROUTE_TREE &&
+            compiler &&
+            provenRouteTree(source, compiler.probe(), replacePersonal)
+          )
+        : replacePersonal(checkedSource, matchContext) !== checkedSource;
+      if (
+        personal ||
+        (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
+      )
+        throw new WebsiteIdentityError(
+          `Generated website code still contains source contact details (${name}); generation stopped.`,
+          name,
+        );
+    }
+    return undefined;
+  };
 }

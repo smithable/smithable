@@ -122,6 +122,11 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="open-side"",
     "data-part="saved-tabs"",
   ],
+  "src/kit/HeroPlace.tsx": [
+    "data-part="hero-text"",
+    "data-part="header"",
+    "data-part="cue"",
+  ],
   "src/kit/ImportDialog.tsx": [
     "data-kit="import-columns"",
     "data-kit="import-stopped"",
@@ -163,7 +168,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="second-button"",
     "data-part="hero-text"",
     "data-part="facts"",
+    "data-part="hero-words"",
     "data-part="tile"",
+    "data-part="cue"",
     "data-part="stage"",
     "data-part="day"",
     "data-part="door"",

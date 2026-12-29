@@ -96,7 +96,8 @@ function FilmPlayer({
       onError={() => setFailed(true)}
       className={cn(
         "absolute inset-0 size-full object-cover transition-opacity duration-(--motion-slow) print:hidden",
-        framed ? "rounded-[inherit]" : "-z-10",
+        // Over the picture and under the wash, also where it comes after the words (Landing.tsx).
+        framed ? "rounded-[inherit]" : "-z-10 [[data-placed]_&]:-z-15",
         playing ? "opacity-100" : "opacity-0",
       )}
     />

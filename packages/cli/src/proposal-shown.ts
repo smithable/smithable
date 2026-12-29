@@ -1,4 +1,3 @@
-import { columnOf } from "@smithable/adapter-tanstack";
 import {
   applyOperations,
   type Consequence,
@@ -13,6 +12,7 @@ import { heldRecords } from "./database.js";
 import { projectFiles } from "./op.js";
 import {
   choicesJoined,
+  everyRecord,
   namesIn,
   requiredButEmpty,
   requiredElsewhere,
@@ -47,12 +47,6 @@ export interface ProposalShown {
 
 const AUTH = "smithable.auth.yml";
 
-/** Every record of the app, and who has which role: no sessions and no logs. */
-const everything = (ir: SpecIR) => [
-  ...ir.models.map((m) => `SELECT * FROM "${columnOf(m.name, "id").table}" ORDER BY "id"`),
-  'SELECT "id", "role" FROM "user" ORDER BY "id"',
-];
-
 /** Throws when it cannot be worked out. */
 export function proposalShown(
   dir: string,
@@ -73,7 +67,7 @@ export function proposalShown(
   });
   const before = specOf(files);
   const after = result.ok && specOf({ ...result.files, plugins });
-  const read = (ir: SpecIR) => ({ held: heldRecords(dir, everything(ir)) });
+  const read = (ir: SpecIR) => ({ held: heldRecords(dir, everyRecord(ir)) });
   if (result.ok && !before && result.destructive) {
     // The first step mends a spec that has errors: the app is then what that step leaves.
     const first = applyOperations(files, steps.slice(0, 1));
