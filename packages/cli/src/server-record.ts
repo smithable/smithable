@@ -79,10 +79,21 @@ export function readRecord(dir: string, kind: Kind): ServerRecord | undefined {
   }
 }
 
+/** Whether it works in the folder. Another user's working folder may not be ours to read. */
+function worksIn(pid: number, folder: string): boolean {
+  try {
+    return realpathSync(`/proc/${pid}/cwd`) === folder;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // Where the project's processes are another user's, the rest says which process this is.
+    return projectUser() !== undefined && (code === "EACCES" || code === "EPERM");
+  }
+}
+
 /**
  * Whether the process is certainly the dev server started for this project: it still is the one
  * recorded, leads a group of its own, runs as the user the project's processes run as and works in
- * the project's folder. Where any of this cannot be read (no /proc), it is not certain.
+ * the project's folder (as far as that can be seen). Without /proc it is not certain.
  */
 function ours(folder: string, server: Identity): boolean {
   if (server.pid <= 1 || server.pid === process.pid) return false;
@@ -92,7 +103,7 @@ function ours(folder: string, server: Identity): boolean {
     return (
       stat(server.pid).group === server.pid &&
       Number(uid) === user &&
-      realpathSync(`/proc/${server.pid}/cwd`) === folder &&
+      worksIn(server.pid, folder) &&
       running(server)
     );
   } catch {

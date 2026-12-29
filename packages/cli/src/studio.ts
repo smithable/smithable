@@ -1459,6 +1459,16 @@ export async function studio(
   record = keepRecord(folder, "studio", port, log);
   // Where this process ends with no stop asked for (a crash), its preview does not outlive it.
   process.once("exit", previewServer.drop);
+  // Heard from before the preview starts: a signal in between would end Studio and leave it
+  // running. A closed terminal sends SIGHUP.
+  const stopAsked = new Promise<void>((resolve) => {
+    const asked = () => {
+      for (const signal of SHUTDOWN_SIGNALS) process.off(signal, asked);
+      stopping = true;
+      resolve();
+    };
+    for (const signal of SHUTDOWN_SIGNALS) process.on(signal, asked);
+  });
   startApp();
   // The first operation then finds its tools loaded.
   void warmTools(dir);
@@ -1522,15 +1532,7 @@ export async function studio(
       log(String(error));
     });
   }, 3_000).unref();
-  // A closed terminal sends SIGHUP.
-  await new Promise<void>((resolve) => {
-    const asked = () => {
-      for (const signal of SHUTDOWN_SIGNALS) process.off(signal, asked);
-      stopping = true;
-      resolve();
-    };
-    for (const signal of SHUTDOWN_SIGNALS) process.on(signal, asked);
-  });
+  await stopAsked;
   clearInterval(revisionTimer);
   // Asked to stop once more: nothing is waited for any longer.
   const hurry = () => {

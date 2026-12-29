@@ -1,5 +1,5 @@
 // What a Studio or `smithable preview` leaves running when its terminal closes or it is killed, what
-// the next start ends and leaves alone, and what a second Studio says (host side read, F2 and F10).
+// the next start ends and leaves alone, and what a second Studio says.
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync,
@@ -45,7 +45,7 @@ require("node:http").createServer((req, res) => res.end("{}"))
 
 beforeEach(() => {
   // Off the gates' port ranges, and new each time.
-  port = 32000 + Math.floor(Math.random() * 4000) * 2;
+  port = 20000 + Math.floor(Math.random() * 6000) * 2;
   dir = realpathSync(tempDir("server-record-"));
   cpSync(join(root, "examples/booking/samples"), join(dir, "samples"), { recursive: true });
   for (const name of ["", "auth.", "ux.", "content."])
@@ -179,17 +179,26 @@ test("`smithable preview` ends what an earlier one left, and ends its own on a c
   expect(readRecord(dir, "preview")).toBeUndefined();
 }, 40_000);
 
-test("`smithable preview` leaves no server that does not stop when asked to", async () => {
-  writeFileSync(join(dir, "node_modules/.bin/vite"), `${vite}process.on("SIGTERM", () => {});\n`);
-  const before = process.listeners("SIGHUP");
-  const io = captureIo();
-  const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
-  await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
-  const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
-  mine?.("SIGHUP");
-  expect(await run).toBe(0);
-  expect(alive(servers()[0] ?? 0)).toBe(false);
-}, 40_000);
+test.each([
+  ["told once", 1, 10_000],
+  ["told twice", 2, 4000],
+])(
+  "`smithable preview` %s leaves no server that does not stop when asked to",
+  async (_, times, within) => {
+    writeFileSync(join(dir, "node_modules/.bin/vite"), `${vite}process.on("SIGTERM", () => {});\n`);
+    const before = process.listeners("SIGHUP");
+    const io = captureIo();
+    const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
+    await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
+    const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
+    const asked = Date.now();
+    for (let i = 0; i < times; i++) mine?.("SIGHUP");
+    expect(await run).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(within);
+    await vi.waitFor(() => expect(alive(servers()[0] ?? 0)).toBe(false));
+  },
+  40_000,
+);
 
 /** `smithable studio` in a process of its own, as a terminal runs it. */
 function studio(on: number, ...extra: string[]) {
@@ -198,7 +207,8 @@ function studio(on: number, ...extra: string[]) {
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   child.stderr.on("data", (chunk) => (output += chunk));
-  const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
+  // The exit status, or the signal that ended it.
+  const exited = new Promise((resolve) => child.on("close", (code, by) => resolve(code ?? by)));
   const answers = (at: number) =>
     fetch(`http://127.0.0.1:${at}/`).then(
       () => true,

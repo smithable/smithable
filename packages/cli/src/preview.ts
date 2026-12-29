@@ -64,6 +64,34 @@ export async function preview(
     io.err(portTaken(options.port));
     return 1;
   }
+  // Whether the server ends because this command stops it, or by itself.
+  let stopping = false;
+  const signalServer = (signal: NodeJS.Signals) => {
+    try {
+      if (server.pid) process.kill(-server.pid, signal);
+    } catch {}
+  };
+  const drop = () => signalServer("SIGKILL");
+  // A stuck server never gets to a request to stop: after a grace it is made to.
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  const stopServer = () => {
+    stopping = true;
+    signalServer("SIGTERM");
+    hard ??= setTimeout(drop, 5000).unref();
+  };
+  // The server is in a process group of its own: Ctrl+C or a closed terminal stops it from here,
+  // whenever it comes, and so does a crash of this command. Heard from before the server starts:
+  // a signal in between would end this command and leave it running.
+  process.once("exit", drop);
+  let interrupted = () => {};
+  // Every one is heard: a closed terminal often says it twice, and one that is not heard would end
+  // this command and leave the server. Asked again, the server goes at once.
+  const interrupt = () => {
+    if (stopping) return drop();
+    stopServer();
+    interrupted();
+  };
+  for (const signal of SHUTDOWN_SIGNALS) process.on(signal, interrupt);
   const server = spawn(...devServer(dir, options.port), {
     cwd: dir,
     ...childOptions({
@@ -80,35 +108,10 @@ export async function preview(
   void sayAsApp(server.stdout, io.out);
   const record = keepRecord(dir, "preview", options.port, io.err);
   record.server(server.pid);
-  // Whether the server ends because this command stops it, or by itself.
-  let stopping = false;
   const exited = new Promise<number>((resolve) =>
     // No status: a signal ended it, which is well only when the signal was ours.
     server.on("exit", (status) => resolve(status ?? (stopping ? 0 : 1))),
   );
-  const stopServer = () => {
-    stopping = true;
-    try {
-      if (server.pid) process.kill(-server.pid);
-    } catch {}
-  };
-  // The server is in a process group of its own: Ctrl+C or a closed terminal stops it from here,
-  // whenever it comes, and so does a crash of this command.
-  const drop = () => {
-    try {
-      if (server.pid) process.kill(-server.pid, "SIGKILL");
-    } catch {}
-  };
-  process.once("exit", drop);
-  // A stuck server never gets to a request to stop: after a grace it is made to.
-  let hard: ReturnType<typeof setTimeout> | undefined;
-  let interrupted = () => {};
-  const interrupt = () => {
-    stopServer();
-    hard = setTimeout(drop, 5000);
-    interrupted();
-  };
-  for (const signal of SHUTDOWN_SIGNALS) process.once(signal, interrupt);
   void exited.then(() => {
     for (const signal of SHUTDOWN_SIGNALS) process.removeListener(signal, interrupt);
     process.removeListener("exit", drop);
