@@ -1153,9 +1153,9 @@ const asked = (name: string) =>
   /^(how|our|your|their|my|about|where|when|who|what|why|with|for|works)\b|^days? to\b/.test(name);
 /** "a delivery date"; a label that is no thing is quoted, "“How it is priced”". */
 const labelled = (name: string) =>
-    asked(name) || name.startsWith("“") || /\b(at|on|by|from|to|until|since|in)$/.test(name)
-      ? `“${capitalize(name.replace(/^“|”$/g, ""))}”`
-      : article(name);
+  asked(name) || name.startsWith("“") || /\b(at|on|by|from|to|until|since|in)$/.test(name)
+    ? `“${capitalize(name.replace(/^“|”$/g, ""))}”`
+    : article(name);
 
 /** A field's rules on the record (record-rules.md) in words: who fills it, when it is fixed or required. */
 function ruleNotes(f: FieldIR, condition: (where: Where) => string): string[] {

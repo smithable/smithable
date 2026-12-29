@@ -169,9 +169,7 @@ models:
   expect(said("Session!", ", closesChanges: true")).toMatch(
     /Whoever booked can cancel until .*, and from then on cannot move it to another session either\./,
   );
-  expect(said("Session!", "")).toContain(
-    ", but can still move it to another session after that.",
-  );
+  expect(said("Session!", "")).toContain(", but can still move it to another session after that.");
   expect(said("{ type: Session!, locked: true }", "")).not.toContain("another session");
 });
 
