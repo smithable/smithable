@@ -90,6 +90,7 @@ The count is made in one place, so all who ask from it follow without a change o
 - A copy put back because an operation failed, or when a held fix is let go: that is a return to a moment, whole.
 - Rows the app writes by itself for other reasons, such as a timer's runs. They are counted as today. If they turn out to ask needlessly too, the description of §2 is where they would be added.
 - Counting deleted records as such. It would let the audit log go uncounted altogether, and is worth a task of its own.
+- An imported record that was edited past the app, with SQL or in custom code that writes the table itself, when the edit left both `created_at` and `updated_at` at the time of the import. The comparison knows an untouched import by those two times, and every edit the app makes moves `updated_at`. Such an edit is not counted, so when nothing else is, the undo takes it back without asking. Accepted: to see it, every imported row would need a fingerprint, and each later change of the table's columns would make untouched rows look edited. The undo's own copy of today's rows in `data/` still holds the edit.
 
 ## 8. The build
 
