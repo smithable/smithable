@@ -98,7 +98,7 @@ test("a timer says itself in one sentence", () => {
   const words = Object.fromEntries(timers.map((t) => [t.name, timerText(t)]));
   expect(words).toEqual({
     remind:
-      "A day before a booking's session's starts at, where status is confirmed: raises its event, for outgoing to tell someone.",
+      "A day before a booking's session starts, where status is confirmed: a moment that messages or custom code can act on.",
     markOverdue: "7 days after an invoice's due on, where status is sent: runs “Mark overdue”.",
     publish: "When a post's publish at comes: runs “Publish”.",
     weeklyDigest: "Every Monday at 08:00: runs “Send digest”.",

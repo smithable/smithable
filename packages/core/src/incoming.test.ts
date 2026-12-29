@@ -52,10 +52,10 @@ test("an incoming call: a record per call with literals, formulas and {path} tex
   ]);
   const named = (m: string) => m.toLowerCase();
   expect(incomingText(ir?.incoming[0] as never, named)).toBe(
-    "When monitor down is called: adds an incident, as staff.",
+    "When another service calls “Monitor down”: adds an incident. It counts as done by staff.",
   );
   expect(incomingText(ir?.incoming[1] as never, named)).toBe(
-    "When payment received is called: its code decides what happens, as admin; the call is signed.",
+    "When another service calls “Payment received”: its code decides what happens. It counts as done by admin. The call must be signed.",
   );
 });
 
@@ -127,7 +127,7 @@ test("a mail becomes a record: its parts go to fields of the right kind, none al
   expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   expect(ir?.incoming[0]?.mail).toEqual({ subject: "title", body: "summary" });
   expect(incomingText(ir?.incoming[0] as never, (m) => m.toLowerCase())).toBe(
-    "When support is called: a mail becomes an incident, as admin.",
+    "When a mail comes in on “Support”: it becomes an incident. It counts as done by admin.",
   );
   expect(codes("  x: { mail: true, custom: true }\n")).toContain("invalid-incoming");
   expect(codes("  x: { mail: true, create: Incident, fields: { sender: title } }\n")).toContain(
@@ -183,7 +183,7 @@ test("a reply to a mail's record becomes a record of a model that refers to it o
     update: [{ field: "status", value: "identified" }],
   });
   expect(incomingText(ir?.incoming[0] as never, (m) => m.toLowerCase())).toBe(
-    "When support is called: a mail becomes an incident; a reply to one of them is added to it as an incidentupdate and sets its status, as admin.",
+    "When a mail comes in on “Support”: it becomes an incident; a reply to one of them is added to it as an incidentupdate and sets its status. It counts as done by admin.",
   );
   const entry = (reply: string) =>
     `  x:\n    mail: true\n    create: Incident\n    fields: { subject: title }\n    reply: ${reply}\n`;
@@ -329,7 +329,7 @@ test("a service's own signing: what is signed, the prefix, the header its time c
     challenge: "challenge",
   });
   expect(incomingText(ir?.incoming[0] as never, (m) => m.toLowerCase())).toBe(
-    "When chat command is called: adds an incident, as staff; the call is signed with its time.",
+    "When another service calls “Chat command”: adds an incident. It counts as done by staff. The call must be signed and say its time.",
   );
   // The map's defaults are the plain form.
   expect(read("  x: { custom: true, signed: { prefix: v0= } }\n").ir?.incoming[0]?.signed).toEqual({

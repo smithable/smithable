@@ -63,6 +63,7 @@ export { defaultColumns } from "./columns.js";
 export { COMPANION_SCHEMAS } from "./companion-schemas.js";
 export { completeSpec, type EditedFile, hoverSpec, type Known } from "./complete.js";
 export { conceptsWithRules, ruleId } from "./concepts.js";
+export type { Said } from "./condition.js";
 export { conditionText } from "./condition.js";
 export type {
   AssistantTexts,
@@ -285,6 +286,7 @@ export {
   lowerLabel,
   pascal,
   plural,
+  several,
   snake,
   words,
 } from "./naming.js";

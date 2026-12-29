@@ -100,7 +100,7 @@ const SIGN_IN = "signIn: { providers: [email] }\ndefaultAccess: shared\n";
 /** A companion example as a whole file: a fragment gets the version line and the page it sits in. */
 function whole(header: string, text: string, needed = ""): string {
   const fragment = /^ {4}\S/.test(text) ? `pages:\n  home:\n${text}` : text;
-  const hasHeader = new RegExp(`^${header}:`, "m").test(fragment);
+  const hasHeader = new RegExp(`^(["']?)${header}\\1[ \\t]*:`, "m").test(fragment);
   return hasHeader ? fragment : `${header}: 0.1\n${needed}${fragment}`;
 }
 
@@ -108,6 +108,15 @@ test("only the version line itself counts as one, not a comment that names it", 
   const fragment = "# Beside smithableAuth: 0.1 in the same file.\nroles: [admin]\n";
   const file = whole("smithableAuth", fragment, SIGN_IN);
   expect(file).toBe(`smithableAuth: 0.1\n${SIGN_IN}${fragment}`);
+  expect(whole("smithableAuth", file, SIGN_IN)).toBe(file);
+});
+
+test.each([
+  ["a quoted key", '"smithableAuth": 0.1'],
+  ["a single-quoted key", "'smithableAuth': 0.1"],
+  ["a space before the colon", "smithableAuth : 0.1"],
+])("the version line with %s counts as one", (_, line) => {
+  const file = `${line}\nroles: [admin]\n`;
   expect(whole("smithableAuth", file, SIGN_IN)).toBe(file);
 });
 

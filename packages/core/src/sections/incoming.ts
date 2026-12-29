@@ -1,6 +1,6 @@
 import type { ParsedNode } from "yaml";
 import { isMap, isScalar } from "yaml";
-import { followRenamed, lostValues } from "../condition.js";
+import { followRenamed, lostValues, PLAIN_SAID, type Said } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
 import {
@@ -10,7 +10,7 @@ import {
   isUpload,
   type ModelIR,
 } from "../ir.js";
-import { article, humanize } from "../naming.js";
+import { article, humanize, listed } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -815,14 +815,22 @@ const removeIncoming: Operation<{ name: string }> = {
  * The summary's words for one: "When monitor down is called: adds an incident, as staff." The
  * model's name in the app's words comes from the caller.
  */
-export function incomingText(incoming: IncomingIR, one: (model: string) => string): string {
+export function incomingText(
+  incoming: IncomingIR,
+  one: (model: string) => string,
+  said: Said = PLAIN_SAID,
+): string {
   const thing = one(incoming.create ?? "");
   const what = incoming.custom
     ? "its code decides what happens"
     : incoming.mail
-      ? `a mail becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
+      ? `it becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${listed(incoming.reply.update.map((v) => said.field(incoming.create ?? "", [v.field])))}` : ""}` : ""}`
       : `adds ${article(thing)}`;
-  return `When ${humanize(incoming.name).toLowerCase()} is called: ${what}, as ${incoming.as}${incoming.signed ? `; the call is signed${incoming.signed.timestamp ? " with its time" : ""}` : ""}.`;
+  const signed = incoming.signed
+    ? ` The call must be signed${incoming.signed.timestamp ? " and say its time" : ""}.`
+    : "";
+  const from = incoming.mail ? "a mail comes in on" : "another service calls";
+  return `When ${from} “${humanize(incoming.name)}”: ${what}. It counts as done by ${incoming.as}.${signed}`;
 }
 
 export const incomingOperations: AnyOperation[] = [addIncoming, setIncomingReply, removeIncoming];
