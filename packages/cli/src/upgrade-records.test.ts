@@ -223,14 +223,19 @@ test.each([
     "ALTER TABLE `dishes` DROP COLUMN `allergens`;",
     "asks first: it deletes",
     true,
+    [
+      { id: 1, name: "Soup" },
+      { id: 2, name: "Soup" },
+    ],
   ],
   [
     "changes rows beside what it adds",
     `${ADDS}--> statement-breakpoint\nUPDATE \`dishes\` SET \`note\` = 'x';`,
     "next starts",
     false,
+    BEFORE.map((dish) => ({ ...dish, note: "x" })),
   ],
-])("one that %s is tried and left to the app's next start", async (_, text, says, asks) => {
+])("one that %s is tried and left to the app's next start", async (_, text, says, asks, after) => {
   const dir = app();
   writes = text;
   const io = captureIo();
@@ -246,7 +251,7 @@ test.each([
     expect(dishes(dir)).toEqual(BEFORE);
     expect(startApp(dir, ran.word)).toBe(true);
   }
-  expect(dishes(dir)).not.toEqual(BEFORE);
+  expect(dishes(dir)).toEqual(after);
   // Undone after the start: what it deleted or changed is back from the snapshot.
   const undone = captureIo();
   expect(await undoLatest(dir, undone, { yes: true }), undone.stderr).toBe(0);

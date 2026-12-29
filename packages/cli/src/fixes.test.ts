@@ -219,6 +219,19 @@ test("a migration only adds, or the build before it may not run on it", () => {
   );
   expect(migrationKind(["ALTER TABLE `customer` DROP COLUMN `notes`;"])).toBe("destructive");
   expect(migrationKind(["CREATE TABLE `copied` AS SELECT * FROM `customer`;"])).toBe("destructive");
+  // A table with all the migrator writes in one: texts with any sign, checks, references, keys.
+  const table =
+    "CREATE TABLE `a` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`kind` text DEFAULT 'it''s; -- /* $x ?' NOT NULL,\n\t`by` text,\n\tPRIMARY KEY(`id`, `by`),\n\tFOREIGN KEY (`by`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null,\n\tCONSTRAINT \"kinds\" CHECK(\"a\".\"kind\" in ('x', 'y'))\n);";
+  expect(migrationKind([table])).toBe("additive");
+  // SQLite reads $p(/*) as one parameter, and in a table that is there already takes it.
+  for (const hides of [
+    "CREATE TABLE IF NOT EXISTS `t` (`v` CHECK($p(/*))); UPDATE `t` SET `v`=2; -- */",
+    "CREATE TABLE IF NOT EXISTS `t` (`v` CHECK(@p(--))); UPDATE `t` SET `v`=2;\n);",
+    "CREATE TABLE `t` (`v` text); UPDATE `u` SET `v` = (2);",
+    "CREATE TABLE `t` (`v` text) /* `); UPDATE `u` SET `v` = (2);",
+    "CREATE TABLE `t` ([a'] text); UPDATE `u` SET `v` = ('');",
+  ])
+    expect(migrationKind([hides]), hides).toBe("destructive");
   expect(migrationKind(['ALTER TABLE `t` ADD "default" text NOT NULL;'])).toBe("destructive");
   expect(migrationKind(['ALTER TABLE `t` ADD COLUMN "default" text NOT NULL;'])).toBe(
     "destructive",

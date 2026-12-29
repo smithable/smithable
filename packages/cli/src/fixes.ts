@@ -289,6 +289,10 @@ const COLUMN =
 // where one is empty or is not.
 const INDEX =
   /^CREATE INDEX `[^`]+` ON `[^`]+` \(`[^`]+`(?:,`[^`]+`)*\)(?: WHERE (?:"[^"]+"\."[^"]+"|`[^`]+`\.`[^`]+`) is (?:not )?null)?;?$/i;
+// A table as the migrator writes one, with columns of its own: whole texts and quoted names, and
+// between them no second statement, no comment and no parameter, which SQLite reads its own way.
+const TABLE =
+  /^CREATE TABLE (?:IF NOT EXISTS )?`[^`]+` \((?:'[^']*'|"[^"]*"|`[^`]*`|(?!--|\/\*)[^'"`;$@#:?[\]])*\);?$/i;
 
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
@@ -308,12 +312,8 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
   const adds = (piece: string) =>
     COLUMN.test(piece.trim()) ||
     INDEX.test(piece.trim()) ||
-    statements(piece).every(
-      (s) =>
-        names.has(s) ||
-        // Its own columns: one made "as select" copies records.
-        /^create table (?:if not exists )?\S+ \(/.test(s),
-    );
+    TABLE.test(piece.trim()) ||
+    statements(piece).every((s) => names.has(s));
   return pieces.every(adds) ? "additive" : "destructive";
 }
 
