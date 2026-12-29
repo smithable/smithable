@@ -12,7 +12,7 @@ import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
-import { heldOther } from "./proposal-shown.js";
+import { heldOther, saysUnfit } from "./proposal-shown.js";
 import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -324,6 +324,10 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         output:
           "What this takes away could not be worked out, so nothing was changed. Try again in a moment.",
       });
+    }
+    if (now.unfit) {
+      proposalOutcome(dir, confirmed.id, "failed");
+      return json({ ok: false, output: saysUnfit(now.unfit) });
     }
     const moved =
       !!confirmed.base &&
