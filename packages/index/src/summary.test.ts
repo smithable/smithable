@@ -806,3 +806,31 @@ models:
     ]),
   );
 });
+
+test("a list mail by a date that is no deadline names the field as a name", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Classes }
+models:
+  Session: { fields: { name: string!, startsAt: datetime! } }
+  Booking: { fields: { session: Session! } }
+timers:
+  morning: { every: day, at: "06:30" }
+outgoing:
+  coming: { when: morning, to: mail, recipient: admin, list: { model: Booking, when: session.startsAt, within: 2 weeks, columns: [session] } }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const { content } = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: "smithableContent: 0.1\nmodels: { Session: { fields: { startsAt: { label: Begins } } } }\n",
+    },
+    ir,
+  );
+  const said = summarize(ir, undefined, content).find((s) => s.concept === "outgoing:coming");
+  expect(said?.sentences[0]).toContain(
+    "the bookings whose session's “Begins” falls within 13 days from now, or earlier, with session.",
+  );
+});
