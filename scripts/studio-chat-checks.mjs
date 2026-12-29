@@ -121,3 +121,42 @@ export async function checkStudioSmithKeyboard(browser, base) {
     await page.close();
   }
 }
+
+/**
+ * Studio's docked Smith and Escape (App.tsx, T6442): the voice settings inside take the key first
+ * and close alone; Escape again closes the panel, and the focus is on the toolbar's Smith.
+ */
+export async function checkStudioSmithDockedEscape(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("smithable:smith", "docked");
+      } catch {}
+    });
+    await page.goto(`${base}/?guide=off`);
+    const title = page.getByRole("heading", { name: "Ask Smith", exact: true });
+    await title.waitFor();
+    const settings = page.getByRole("button", { name: "Voice settings", exact: true });
+    const expanded = (open) =>
+      page.locator(`button[aria-label="Voice settings"][aria-expanded="${open}"]`).waitFor();
+    await settings.click();
+    await expanded(true);
+    await page.keyboard.press("Escape");
+    await expanded(false);
+    assert.ok(await title.isVisible(), "Escape closed the docked Smith with the voice settings");
+    assert.equal(
+      await settings.evaluate((el) => el === document.activeElement),
+      true,
+      "the focus did not go back to Voice settings",
+    );
+    await page.keyboard.press("Escape");
+    await title.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('button[aria-pressed="false"][aria-label^="Smith"]'),
+    );
+    console.log("  ✓ Docked Smith: Escape closes the voice settings first, then the panel");
+  } finally {
+    await page.close();
+  }
+}
