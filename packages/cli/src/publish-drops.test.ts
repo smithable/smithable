@@ -10,7 +10,9 @@ import { specOf } from "./spec-of.js";
 const dir = mkdtempSync(join(tmpdir(), "smithable-says-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const spec = (fields: string) =>
-  specOf({ spec: `smithable: 0.1\napp:\n  name: Shop\nmodels:\n  Customer:\n    fields:\n${fields}` });
+  specOf({
+    spec: `smithable: 0.1\napp:\n  name: Shop\nmodels:\n  Customer:\n    fields:\n${fields}`,
+  });
 const says = (fields: string, columns: string[]) =>
   sayDrops(
     dir,
@@ -31,8 +33,7 @@ test("what the app keeps beside the fields is said in words, each thing once (T6
 });
 
 test("a field that has such a name is said as the field it is", () => {
-  expect(says("      payHeldAt: datetime\n      name: string!\n", ["pay_held_at", "name"])).toEqual([
-    "the pay held at values on customers",
-    "the name values on customers",
-  ]);
+  expect(says("      payHeldAt: datetime\n      name: string!\n", ["pay_held_at", "name"])).toEqual(
+    ["the pay held at values on customers", "the name values on customers"],
+  );
 });
