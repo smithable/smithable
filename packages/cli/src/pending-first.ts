@@ -8,14 +8,14 @@ import type { MigrationPlan } from "./generate.js";
 import { execSaid, tool } from "./io.js";
 import { statements } from "./publish-drops.js";
 
-/** What a start deletes: in words with counts, and the setting that agrees to it. */
+/** What a start deletes or changes: in words with counts, and the setting that agrees to it. */
 interface Loss {
   says: string;
   word: string;
 }
 
 const ASKS =
-  /This version deletes ([\s\S]+?), and they do not come back\.[\s\S]*MIGRATION_DELETES=(\S+)/;
+  /This version ((?:deletes|clears) [^\n]+?)\. Nothing has changed yet\.[^\n]*MIGRATION_DELETES=(\S+)/;
 
 /** The app's own start: what it deletes when that is not agreed to, or what it said when it failed. */
 export function startApp(
@@ -70,5 +70,5 @@ export function pendingStops(dir: string): string | undefined {
   if (ran === true) return undefined;
   return typeof ran === "string"
     ? `${ran}\nThe development database has yet to run migrations of this project, and they failed. Nothing was changed.`
-    : `This project has changes from somebody else that your development database has yet to take in, and they delete ${ran.says}, which does not come back. Nothing was changed. To delete them, start the app once with MIGRATION_DELETES=${ran.word}, then make this change again.`;
+    : `This project has changes from somebody else that your development database has yet to take in. Running them ${ran.says}. Nothing was changed. To agree to that, start the app once with MIGRATION_DELETES=${ran.word}, then make this change again.`;
 }

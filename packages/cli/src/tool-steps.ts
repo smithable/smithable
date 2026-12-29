@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  changeLines,
   choiceValueSql,
   convertColumns,
   copyKeptColumns,
@@ -34,6 +35,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import { addedByHandHere } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
+import { heldDigest, RECORDS_CHANGED } from "./held-records.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { refusedAtStart } from "./publish-drops.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
@@ -158,7 +160,8 @@ export async function createMigration(
       ): Promise<Snapshot>;
       generateSQLiteMigration(prev: Snapshot, cur: Snapshot): Promise<string[]>;
     };
-    const journal = JSON.parse(readFileSync(join(meta, "_journal.json"), "utf8")) as {
+    const listed = readFileSync(join(meta, "_journal.json"), "utf8");
+    const journal = JSON.parse(listed) as {
       entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[];
     };
     const last = journal.entries.at(-1);
@@ -226,6 +229,7 @@ export async function createMigration(
     const line = takesBackLine(root, known, migration.takesBack, current.tables);
     if (statements.length === 0 && line) statements.push(...nothingSql(current.tables));
     if (statements.length === 0) return true;
+    const changes = changeLines(migration.converts, migration.fill, migration.values);
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;
     // Keys in the order the command line writes them.
@@ -254,19 +258,30 @@ export async function createMigration(
       tag,
       breakpoints: true,
     });
-    try {
-      writeFileSync(sql, line + statements.join("--> statement-breakpoint\n"));
-      writeFileSync(shape, JSON.stringify(snapshot, null, 2));
-      writeFileSync(beside, JSON.stringify(journal, null, 2));
-      renameSync(beside, join(meta, "_journal.json"));
-    } catch (error) {
-      for (const path of [sql, shape, beside]) rmSync(path, { force: true });
-      throw error;
+    const list = () => {
+      try {
+        writeFileSync(sql, line + changes + statements.join("--> statement-breakpoint\n"));
+        writeFileSync(shape, JSON.stringify(snapshot, null, 2));
+        writeFileSync(beside, JSON.stringify(journal, null, 2));
+        renameSync(beside, join(meta, "_journal.json"));
+      } catch (error) {
+        for (const path of [sql, shape, beside]) rmSync(path, { force: true });
+        throw error;
+      }
+    };
+    if (migration.agreed) {
+      const unlist = () => {
+        writeFileSync(beside, listed);
+        renameSync(beside, join(meta, "_journal.json"));
+        for (const path of [sql, shape]) rmSync(path, { force: true });
+      };
+      return applyMigrations(dir, say, migration, { list, unlist });
     }
+    list();
     return true;
   } catch (error) {
     say.err(
-      `The migration could not be made here (${reason(error)}); drizzle-kit's own command is run instead.\n`,
+      `The migration could not be made here (${reason(error)})${migration.agreed ? "" : "; drizzle-kit's own command is run instead"}.\n`,
     );
     return undefined;
   }
@@ -345,12 +360,16 @@ interface Snapshot {
  * (foreign keys off around it, every reference checked after). Starting a process for it
  * costs about 2 s in a sandboxed hosted workspace. False if a migration left broken
  * references; undefined if this didn't work here, so the caller falls back to that process.
+ * One that is still to be listed is so while the app's server cannot start on it, and no longer is
+ * when it was not applied.
  */
 export function applyMigrations(
   dir: string,
   io: Say,
   migration?: MigrationPlan,
+  own?: { list(): void; unlist(): void },
 ): boolean | undefined {
+  let undo: (() => void) | undefined;
   let sqlite: (Ledger & { pragma(s: string): unknown; close(): void }) | undefined;
   let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
@@ -365,14 +384,17 @@ export function applyMigrations(
     const { readMigrationFiles } = load("drizzle-orm/migrator") as {
       readMigrationFiles(c: { migrationsFolder: string }): MigrationFile[];
     };
-    const tags = journalTags(folder);
     const files = () => readMigrationFiles({ migrationsFolder: folder });
     const check = (complete: boolean) =>
-      checkLedger(sqlite as unknown as Ledger, files(), tags, complete);
+      checkLedger(sqlite as unknown as Ledger, files(), journalTags(folder), complete);
     // The app's server may start in this moment and migrate too: one at a time, as it does itself.
     const beside = dirname(realpathSync(join(data, "db", "app.db")));
     turn = new Database(join(beside, "migrating.lock"), { timeout: 60_000 });
     turn?.exec("BEGIN EXCLUSIVE");
+    if (own) {
+      own.list();
+      undo = own.unlist;
+    }
     // A start that was cut short left the earlier copy under another name: the app's own start puts it
     // back. It also refuses a migration that opens another database or ends its transaction.
     const db = sqlite as unknown as Ledger;
@@ -384,25 +406,46 @@ export function applyMigrations(
     )
       return undefined;
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
+    const applied = appliedRows(db).length;
     const before = check(false);
     if (before) {
       io.err(`${before}\n`);
       return false;
     }
-    const start = () => {
-      // Again under the lock: it may have come while this waited, and only the app's own start looks.
-      if (addedByHandHere(dir)) throw new ByHand();
-    };
     const read = files();
+    const start = () => {
+      if (migration?.agreed) {
+        if (appliedRows(db).length !== applied)
+          throw new Error("the app migrated in the same moment");
+        // createMigration already checked the agreed records when it applied the listed migration.
+        if (applied === read.length) return;
+      }
+      // Again under the lock: it may have come while this waited, and only the app's own start looks.
+      const hand = addedByHandHere(dir);
+      if (hand) {
+        if (migration?.agreed)
+          throw new Refused(
+            `Something was added by hand to the development database (${hand.what}). The agreed change was stopped before applying it. Take that out of the database, or make it part of the app, and try again.`,
+          );
+        throw new ByHand();
+      }
+      if (migration?.agreed) {
+        const { queries, held: expected, strict } = migration.agreed;
+        const held = heldDigest(queries, (query) => db.prepare(query).iterate(), strict);
+        if (held !== expected)
+          throw new Error(`other records would lose a value now (${RECORDS_CHANGED})`);
+      }
+    };
     const changed = migration?.listed && notAsListed(migration.listed, read);
     if (changed) throw new Refused(changed);
-    applyAll(db, read, tags, migration, start, () => {
+    applyAll(db, read, journalTags(folder), migration, start, () => {
       const after = check(true);
       if (after) throw new Refused(after);
       const broken = sqlite?.pragma("foreign_key_check") as unknown[];
       if (broken.length > 0)
         throw new Refused(`A migration left ${broken.length} broken references.`);
     });
+    undo = undefined;
     return true;
   } catch (error) {
     if (error instanceof ByHand) return undefined;
@@ -417,6 +460,11 @@ export function applyMigrations(
       );
     return undefined;
   } finally {
+    try {
+      undo?.();
+    } catch {
+      // The change that failed puts its files back as well.
+    }
     sqlite?.pragma("foreign_keys = ON");
     sqlite?.close();
     turn?.close();
@@ -429,6 +477,7 @@ interface Ledger {
     all(): { hash: string; created_at: number }[];
     get(): unknown;
     run(...values: unknown[]): unknown;
+    iterate(): Iterable<object>;
   };
   transaction(run: () => void): { immediate(): void };
 }

@@ -42,9 +42,12 @@ test("the whole history is scanned unless there is a commit to start from, befor
     script.includes(`WHOLE="${steps[WHOLE].name}"`),
     "main's proof is the step by its name",
   );
-  // The job runs nothing of the change's: its checkout, and these three.
-  assert.deepEqual([PROOF, SHORT, WHOLE], [1, 2, 3]);
-  assert.equal(steps.length, 4);
+  // The job runs nothing of the change's: its checkout, one more try of the same (T6295), and these three.
+  assert.deepEqual([PROOF, SHORT, WHOLE], [2, 3, 4]);
+  assert.equal(steps.length, 5);
+  for (const step of [steps[0], steps[1]])
+    assert.match(step.uses, /^actions\/checkout@[0-9a-f]{40}$/);
+  assert.deepEqual(steps[1].with, steps[0].with);
 });
 
 const RULES = "[extend]\nuseDefault = true\n";

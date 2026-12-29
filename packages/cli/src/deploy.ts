@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
-import { agreesTo, listed } from "./publish-drops.js";
+import { listed } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
@@ -101,14 +101,9 @@ export async function deploy(
   const deleted = deletedByPublish(dir);
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
-    const says = `This deletes ${what} in the published app; they do not come back.`;
-    if (!agreesTo(process.env.MIGRATION_DELETES, dir)) {
-      io.err(
-        `${says}\nNot deployed: nothing was changed. To deploy it anyway, run again with MIGRATION_DELETES=${deleted.agree} before the command.\n`,
-      );
-      return 1;
-    }
-    io.out(`${says}\n`);
+    io.out(
+      `This deletes ${what} in the published app; they do not come back. The new version asks first where there are any.\n`,
+    );
   }
   io.out("Release checks first:\n");
   if ((await security(dir, io, "release")) !== 0) {
@@ -197,7 +192,7 @@ export async function deploy(
     );
     return 1;
   }
-  const putBack = (why: string) => {
+  const putBack = (why: string, asked = false) => {
     const failed = namedContainer(docker, name);
     if (
       failed === undefined ||
@@ -218,8 +213,8 @@ export async function deploy(
     }
     // The new version copied the database before migrating it (src/db/index.ts); the copy goes
     // back, so the previous version never runs on a schema it does not know: when that fails, it
-    // is not started.
-    const restored = restoreBeforeMigration(docker, name, volume, earlier);
+    // is not started. A version stopped by the migration preflight has not changed the data.
+    const restored = asked ? "kept" : restoreBeforeMigration(docker, name, volume, earlier);
     const back = restored && bringBack();
     io.err(
       back
@@ -253,6 +248,10 @@ export async function deploy(
     name,
   ]);
   if (started.status !== 0) return putBack(`${started.stderr}\nThe container did not start.`);
+  const logs = (lines: number) => {
+    const { stdout, stderr } = docker(["logs", "--tail", `${lines}`, name]);
+    return `${stdout}${stderr}`;
+  };
   for (let i = 0; i < 120; i++) {
     try {
       if ((await fetch(`${url}/health`)).ok) {
@@ -267,12 +266,24 @@ export async function deploy(
         io.out(`Deployed: ${url} (data in the Docker volume ${name}-data).\n`);
         return 0;
       }
+      // One that stopped to ask still answers, and only that it failed.
+      const asks = askedBy(logs(200));
+      if (asks) return putBack(asks, true);
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
-  const logs = docker(["logs", "--tail", "20", name]);
-  return putBack(
-    `${logs.stdout}${logs.stderr}\nThe container started but ${url}/health did not answer.`,
+  const asks = askedBy(logs(200));
+  if (asks) return putBack(asks, true);
+  return putBack(`${logs(20)}\nThe container started but ${url}/health did not answer.`);
+}
+
+/** What a version that stopped to ask about the app's records says, and how it is answered here. */
+export function askedBy(logs: string): string | undefined {
+  const said = /(?:This|What this) version [^\n]*Nothing has changed yet\.[^\n]*/.exec(logs)?.[0];
+  const word = /start it with (MIGRATION_DELETES=\S+)/.exec(said ?? "")?.[1];
+  return (
+    said &&
+    `${said}\nNot deployed: nothing in the app was changed.${word ? ` To deploy it anyway, run the command again with ${word} before it.` : ""}`
   );
 }
 

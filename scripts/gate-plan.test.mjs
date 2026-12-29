@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   changeEnds,
+  GENERATED_SNAPSHOTS,
   patchId,
   plan,
   SNAPSHOT,
@@ -218,6 +219,49 @@ test("a branch that merged main has the same patch id locally and on the merged 
     git("switch", "-qc", "merged");
     git("merge", "-q", "--no-ff", "--no-edit", head);
     assert.equal(id({ GATE_BASE: "HEAD^1", GATE_HEAD: head }), local);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CI selection follows added, edited, and removed split snapshots", () => {
+  const { dir, git, write, commit } = repository();
+  const script = fileURLToPath(new URL("gate-plan.mjs", import.meta.url));
+  const snapshot = (path, examples) =>
+    write(`${GENERATED_SNAPSHOTS}/${path}.snap`, `${JSON.stringify({ path, examples })}\n`);
+  try {
+    for (const example of ["booking", "invoicing", "kiosk", "support"])
+      write(`examples/${example}/smithable.yml`, "x\n");
+    snapshot(
+      "package.json",
+      Object.fromEntries(
+        ["booking", "crm", "invoicing", "kiosk", "support"].map((name) => [
+          name,
+          { zone: "generated", hash: "package" },
+        ]),
+      ),
+    );
+    snapshot("edit.ts", { booking: { zone: "generated", hash: "old" } });
+    snapshot("remove.ts", { invoicing: { zone: "generated", hash: "remove" } });
+    commit("reviewed outputs");
+    const base = git("rev-parse", "HEAD");
+    snapshot("edit.ts", { booking: { zone: "generated", hash: "new" } });
+    rmSync(join(dir, GENERATED_SNAPSHOTS, "remove.ts.snap"));
+    snapshot("add.ts", { crm: { zone: "generated", hash: "new" } });
+    commit("change three outputs");
+    const out = execFileSync("node", [script, "apps=none studio=no visual=no why=none"], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        GATE_CHANGED: "packages/adapter-tanstack/src/generate.ts",
+        GATE_BASE: base,
+        GATE_HEAD: git("rev-parse", "HEAD"),
+        GATE_ALL_APPS: "",
+        GATE_FAILED_FILE: "",
+      },
+      encoding: "utf8",
+    });
+    assert.match(out, /^apps=booking crm invoicing /);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

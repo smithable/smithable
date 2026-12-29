@@ -41,7 +41,7 @@ import { lostFields } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
 import { projectRevision } from "./project-revision.js";
-import { agreement, type Dropped, journalOf, publishDrops, sayDrops } from "./publish-drops.js";
+import { type Dropped, journalOf, publishLosses, sayDrops } from "./publish-drops.js";
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
@@ -332,18 +332,20 @@ export function publishedMigrations(dir: string): number | undefined {
   const record = deploymentRecord(dir);
   return record && journal.filter((e) => e.when <= Date.parse(record.at)).length;
 }
-/** What an app that has run the first `published` migrations loses at this version, and the word that agrees to it. */
+/**
+ * What an app that has run the first `published` migrations may lose at this version. What agrees to
+ * it is given by the app itself, whose start looks at its own records (src/db/index.ts).
+ */
 export interface PublishDeletes {
   deletes: (Dropped & { says: string })[];
-  /** MIGRATION_DELETES for the app's start; undefined when nothing goes. */
-  agree?: string;
 }
 export function deletesSince(dir: string, published: number, was: Files): PublishDeletes {
-  const lost = publishDrops(dir, published);
+  const lost = publishLosses(dir, published);
   if (!lost.length) return { deletes: [] };
   const ir = specOf({ spec: was.spec, auth: was.auth, plugins: loadPlugins(dir) });
-  const deletes = lost.map((d) => ({ ...d, says: sayDrops(dir, "HEAD", ir, [d])[0] ?? d.table }));
-  return { deletes, agree: agreement(dir, published, lost) };
+  return {
+    deletes: lost.map((d) => ({ ...d, says: sayDrops(dir, "HEAD", ir, [d])[0] ?? d.table })),
+  };
 }
 /** The same since the last deploy recorded here; undefined when it is not known which version that was. */
 export function deletedByPublish(dir: string): PublishDeletes | undefined {
@@ -396,9 +398,9 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
   }
   if (!json)
     io.out(
-      found.agree
-        ? `This version deletes:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}Start it with MIGRATION_DELETES=${found.agree}\n`
-        : "This version deletes nothing.\n",
+      found.deletes.length
+        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first.\n`
+        : "Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. The app's start compares the records itself, and asks before any is lost.\n",
     );
   return 0;
 }

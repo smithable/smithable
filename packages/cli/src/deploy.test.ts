@@ -442,8 +442,8 @@ test("a deploy puts back only a copy the new version wrote, whatever the clock s
   expect(copyThere(() => ({ status: 1, stdout: "" }), "i", "v")).toBeUndefined();
 });
 
-test.each(["stop", "remove", "neither"])(
-  "Docker deploy checks quiescence if %s fails",
+test.each(["stop", "remove", "neither", "preflight"])(
+  "Docker deploy checks quiescence during %s recovery",
   async (failure) => {
     const dir = tempDir("deploy-switch-");
     writeFileSync(join(dir, "package.json"), '{"name":"app"}');
@@ -474,7 +474,10 @@ test.each(["stop", "remove", "neither"])(
       }
       if (command === "run" && args.includes("-d")) {
         started = true;
-        return reply(1);
+        return reply(failure === "preflight" ? 0 : 1);
+      }
+      if (command === "logs" && failure === "preflight") {
+        return reply(0, "This version clears a saved value. Nothing has changed yet.");
       }
       if (command === "rm" && args.includes(next)) {
         if (failure === "remove") return reply(1);
@@ -494,9 +497,13 @@ test.each(["stop", "remove", "neither"])(
         messages += s;
       },
     } as Io;
+    const health = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 503 }));
     try {
       expect(await deploy(dir, io, { target: "docker", port: 1 })).toBe(1);
     } finally {
+      health.mockRestore();
       fakeDocker.run = undefined;
     }
     const reads = calls.filter((args) => args.includes("--entrypoint"));
@@ -505,12 +512,16 @@ test.each(["stop", "remove", "neither"])(
       expect(calls.some((args) => args.includes("-d"))).toBe(false);
       expect(messages).toContain("could not confirm that the previous container stopped");
     } else {
-      expect(reads).toHaveLength(failure === "remove" ? 1 : 2);
+      expect(reads).toHaveLength(failure === "neither" ? 2 : 1);
       expect(calls.findIndex((args) => args.includes("--entrypoint"))).toBeGreaterThan(
         calls.findIndex(([cmd]) => cmd === "stop"),
       );
       if (failure === "remove") expect(messages).toContain("No data was restored");
-      else {
+      else if (failure === "preflight") {
+        expect(calls).toContainEqual(["rm", "-f", next]);
+        expect(calls).toContainEqual(["start", old]);
+        expect(messages).toContain("The previous version runs again");
+      } else {
         expect(reads[1]?.at(-1)).toContain(`1.${"c".repeat(64)}`);
         expect(calls).toContainEqual(["start", old]);
       }

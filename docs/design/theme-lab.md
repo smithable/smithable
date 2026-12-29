@@ -70,7 +70,7 @@ headings:
 surfaces:
   cards: flat | bordered | raised   # a card: the background alone, a border, or a shadow
   sections: open | boxed            # a page's sections: rules between them, or each in a box
-  dividers: light | strong | none   # the lines between rows and sections
+  dividers: light | strong | none   # the lines between the items of a list and a table's lined rows
 buttons:
   shape: rounded | pill | square
   weight: regular | bold
@@ -78,7 +78,7 @@ pictures:
   corners: theme | square | round   # the theme's radius, none, or a circle for marks
   frame: none | border
 tables:
-  numbers: tabular | normal
+  numbers: tabular | normal         # dates and text in cells; figures are always tabular
   rows: lined | zebra | plain
 radius: 12px
 shadow: soft
