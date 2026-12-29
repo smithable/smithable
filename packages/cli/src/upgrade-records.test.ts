@@ -393,6 +393,24 @@ test.each([
   30_000,
 );
 
+test("a migration that could not be put back may still run: the copy from before it is told of and kept", async () => {
+  const dir = app();
+  writes = ADDS;
+  written = () => {
+    // Someone saves the new file again, so the upgrade leaves it as it is.
+    writeFileSync(join(dir, "drizzle/0001_upgrade.sql"), `${ADDS}\n`);
+    writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+  };
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Some files could not be put back");
+  expect(io.stderr).toContain("may still take its database change");
+  expect(dishes(dir)).toEqual(BEFORE);
+  const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  pruneSnapshots(dir, new Set());
+  expect(snapshots(dir)).toEqual([`${name}.db`]);
+});
+
 test("an upgrade that fails without the lock to look under says so, and keeps the copy", async () => {
   const dir = app();
   writes = ADDS;

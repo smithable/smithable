@@ -157,7 +157,7 @@ export async function applyToRecords(
  *
  * When the upgrade was not kept, the running app may have started on its files and taken its
  * migration in. The database then stays as it is, since what people enter meanwhile is in no copy,
- * and the one from before the upgrade is named.
+ * and the one from before the upgrade is named; also where a file left behind may yet bring that on.
  */
 export function endRecords(
   dir: string,
@@ -167,13 +167,16 @@ export function endRecords(
 ): void {
   if (!snapshot || (kept && named)) return;
   const changed = git(dir, ["status", "--porcelain"]);
-  const migrated = settleSnapshot(dir, id, !named && changed.ok && !changed.out);
-  if (kept || migrated === false) return;
+  const clean = changed.ok && !changed.out;
+  const migrated = settleSnapshot(dir, id, !named && clean);
+  if (kept || (clean && migrated === false)) return;
   io.err(
     `${
       migrated
         ? "The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files."
-        : "It could not be told whether the running app took the upgrade's database change into your development database before the upgrade stopped. If it did, the database is ahead of the files."
+        : migrated === false
+          ? "The upgrade's files may not all be put back (see git status), so the running app may still take its database change into your development database."
+          : "It could not be told whether the running app took the upgrade's database change into your development database before the upgrade stopped. If it did, the database is ahead of the files."
     } Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
   );
 }
