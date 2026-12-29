@@ -138,7 +138,7 @@ export function RecordDocument({
           {words.lines && <h2 className="mb-2 font-semibold">{words.lines}</h2>}
           {/* A table wider than the screen scrolls here, not the page (T6570). */}
           <section
-            aria-label={words.lines ?? title}
+            aria-label={words.lines || title}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the keyboard.
             tabIndex={0}
             className="overflow-x-auto print:overflow-visible"
