@@ -261,28 +261,19 @@ test("one read of the project starts at most 8 git processes, also right after a
 }, 60_000);
 
 test("an open Studio hears about a project commit from another process", async () => {
-  const stream = (await get("/api/events")).body?.getReader();
-  if (!stream) throw new Error("Studio did not open an event stream");
+  // Studio may first tell of a commit made while no page was open, here the one of the test before:
+  // the first change heard is not always this one (T6297).
+  const pages = await told();
   try {
     writeFileSync(join(dir, "note.txt"), "changed outside Studio\n");
     commit("smithable: Changed a note from the terminal");
-    const revision = execFileSync("git", ["rev-parse", "HEAD"], {
+    const revision = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
       cwd: dir,
       encoding: "utf8",
     }).trim();
-    const decoder = new TextDecoder();
-    let text = "";
-    let change: RegExpExecArray | null = null;
-    while (!change) {
-      const part = await stream.read();
-      if (part.done) throw new Error("Studio closed the stream before reporting the commit");
-      text += decoder.decode(part.value, { stream: true });
-      change = /^event: changed\ndata: (.+)\n\n/m.exec(text);
-    }
-    const data = JSON.parse(change[1] ?? "{}") as { change?: string };
-    expect(data.change && revision.startsWith(data.change)).toBe(true);
+    await vi.waitFor(() => expect(pages.changes).toContain(revision), { timeout: 10_000 });
   } finally {
-    await stream.cancel().catch(() => {});
+    await pages.stop();
   }
 }, 12_000);
 
