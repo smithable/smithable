@@ -843,7 +843,7 @@
     background-color: transparent !important;
   }
   /* A printed list has no use for the buttons above it; another page's stay. */
-  body:has([data-kit="model-table"]) [data-part="header"] [data-part="actions"] {
+  [data-part="header"]:has(~ [data-kit="model-table"]) [data-part="actions"] {
     display: none !important;
   }
   [data-kit="document"] {

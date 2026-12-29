@@ -585,7 +585,7 @@ export function ModelTable<R extends Row>({
     target = "absolute inset-0 z-10 flex cursor-pointer items-center px-cell",
   ) =>
     selection && (
-      <label className={target}>
+      <label className={cn(target, "print:hidden")}>
         <input
           type="checkbox"
           data-part="select"

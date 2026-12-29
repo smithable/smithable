@@ -11997,6 +11997,13 @@ async function recordDocumentFlow(dir, base) {
       .locator('[data-kit="model-table"] table')
       .evaluate((table) => table.getBoundingClientRect().right - innerWidth);
     if (over > 0) throw new Error(`a printed list's last column is ${over}px off the paper`);
+    // Narrower than the table, the list prints as cards, with no tick boxes either.
+    await page.setViewportSize({ width: 390, height: 1100 });
+    const ticked = await page
+      .locator('input[data-part^="select"]')
+      .filter({ visible: true })
+      .count();
+    if (ticked) throw new Error(`a printed list of cards still shows ${ticked} tick boxes`);
     await page.emulateMedia({ media: null });
     await page.setViewportSize(size);
     console.log("  ✓ browser: a printed list leaves out its buttons and tick boxes");
