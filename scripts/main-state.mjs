@@ -107,11 +107,14 @@ export function runsOnPush(workflow) {
   return branches ? words(branches.value, branches.block)?.includes("main") : !filters.length;
 }
 
-/** The last commits of main itself, newest first, by their first parents; `commit` gives one that the list lacks. */
-export function firstParents(commits, commit, most = RECENT) {
+/**
+ * The last commits of main itself, newest first, from its `tip` by their first parents; `commit` gives one that the
+ * list lacks, which can be behind the branch.
+ */
+export function firstParents(tip, commits, commit, most = RECENT) {
   const known = new Map(commits.map((c) => [c.sha, c]));
   const line = [];
-  for (let at = commits[0]; at && line.length < most; ) {
+  for (let at = known.get(tip) ?? commit(tip); at && line.length < most; ) {
     line.push(at.sha);
     const parent = line.length < most ? at.parents[0]?.sha : undefined;
     at = parent && (known.get(parent) ?? commit(parent));
@@ -271,7 +274,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             [],
           ).filter((r) => r.event !== "pull_request"),
         recent: () =>
-          firstParents(api("commits?sha=main&per_page=100"), (sha) => api(`commits/${sha}`)),
+          firstParents(
+            api("git/ref/heads/main").object.sha,
+            api("commits?sha=main&per_page=100"),
+            (sha) => api(`commits/${sha}`),
+          ),
         workflow: () =>
           orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), undefined),
         runsOf: (sha) =>

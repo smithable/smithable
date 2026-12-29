@@ -218,9 +218,12 @@ test("whether a push to main starts a run is read from the workflow, and main's 
     asked.push(sha);
     return commit(sha);
   };
-  assert.deepEqual(firstParents(list, alone), ["m2", "m1", "m0", "l"]);
+  assert.deepEqual(firstParents("m2", list, alone), ["m2", "m1", "m0", "l"]);
   assert.deepEqual(asked, ["l"]);
-  assert.deepEqual(firstParents(list, alone, 2), ["m2", "m1"]);
+  // The branch is where main is, also when the page of commits is behind it.
+  const tip = (sha) => commit(sha, ...(sha === "m3" ? ["m2"] : []));
+  assert.deepEqual(firstParents("m3", list, tip, 3), ["m3", "m2", "m1"]);
+  assert.deepEqual(firstParents("m2", list, alone, 2), ["m2", "m1"]);
 });
 
 test("a scheduled report of the same full failure needs earlier green short checks on that head", () => {
