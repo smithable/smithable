@@ -113,12 +113,12 @@ test("to is a channel, a list of channels or a target; the IR keeps to and adds 
     via: "phone",
   });
   expect(ir.map((o) => outgoingText(o))).toEqual([
-    "When a sale is added: mails every staff.",
-    "When a sale is added: pushes to every staff.",
-    "When a sale is added: mails and pushes to every staff.",
+    "When a sale is added: mails all staff.",
+    "When a sale is added: pushes to all staff.",
+    "When a sale is added: mails and pushes to all staff.",
     "When a sale is added: mails, pushes to and texts its owner.",
-    "When “Ready” runs on a sale: texts phone.",
-    "When “Ready” runs on a sale: pushes to and texts taker.",
+    "When “Ready” runs on a sale: texts the number on the sale.",
+    "When “Ready” runs on a sale: pushes to and texts the taker.",
     "When a sale is added: tells kitchen.",
     "When “Import sales” runs: mails and pushes to every admin.",
   ]);

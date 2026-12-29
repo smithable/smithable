@@ -1,12 +1,14 @@
 import type { ParsedNode } from "yaml";
 import { runnerIn } from "../access.js";
 import {
+  belonging,
   conditionArgs,
-  conditionText,
   followRenamed,
   isNone,
   lostValues,
+  PLAIN_SAID,
   readCondition,
+  type Said,
 } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
@@ -19,7 +21,7 @@ import {
   type TimerIR,
   type TimerScheduleIR,
 } from "../ir.js";
-import { article, capitalize, humanize, listed, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, several } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { called, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -528,25 +530,49 @@ export function clockText(s: Exclude<TimerScheduleIR, { kind: "record" }>): stri
   return s.kind === "every" ? `${EVERY_WORDS[s.every]} at ${s.at}` : cronText(s.cron);
 }
 
-export function timerText(t: TimerIR, label?: (model: string) => string): string {
+export function timerText(
+  t: TimerIR,
+  label?: (model: string) => string,
+  said: Said = PLAIN_SAID,
+): string {
   const one = (label ?? ((m: string) => humanize(m).toLowerCase()))(t.on ?? "");
-  const many = t.on ? plural(one) : "";
+  const many = t.on ? several(one) : "";
   const s = t.schedule;
   let when: string;
-  if (s.kind === "record") {
-    const field = s.path.map((p) => humanize(p).toLowerCase()).join("'s ");
-    if (!s.offset) when = `When ${article(one)}'s ${field} comes`;
-    else {
-      const { amount, unit, direction } = s.offset;
-      const n = amount === 1 ? (unit === "hour" ? "An" : "A") : String(amount);
-      when = `${n} ${unit}${amount === 1 ? "" : "s"} ${direction} ${article(one)}'s ${field}`;
-    }
-  } else when = `${capitalize(clockText(s))}${t.on ? `, for every ${one}` : ""}`;
-  const only = t.where ? `, where ${conditionText(t.where)}` : "";
+  if (s.kind === "record") when = recordTime(t, label, said);
+  else when = `${capitalize(clockText(s))}${t.on ? `, for every ${one}` : ""}`;
+  const only = t.where ? `, where ${said.condition(t.on ?? "", t.where)}` : "";
   const does = t.run
     ? `runs “${humanize(t.run)}”${t.on && s.kind !== "record" ? ` on each of the ${many}` : ""}`
-    : "raises its event, for outgoing to tell someone";
+    : "a moment that messages or custom code can act on";
   return `${when}${only}: ${does}.`;
+}
+
+/** "A day before a booking's session starts": when a timer on a record's date comes. */
+export function recordTime(
+  t: TimerIR,
+  label?: (model: string) => string,
+  said: Said = PLAIN_SAID,
+): string {
+  const s = t.schedule;
+  if (s.kind !== "record") return "";
+  const one = (label ?? ((m: string) => humanize(m).toLowerCase()))(t.on ?? "");
+  const field = said.field(t.on ?? "", s.path);
+  // A field named by what happens then: "a session starts", not "a session's starts at".
+  const happens = /^(.*)'s (starts|ends|begins|opens|closes)( at| on)?$/.exec(field);
+  const own = /^(starts|ends|begins|opens|closes)( at| on)?$/.exec(field);
+  // A quoted label takes no "'s", so it is said as what belongs to what.
+  const quoted = `${one}${field}`.includes("“");
+  const time =
+    happens && !quoted
+      ? `${article(one)}'s ${happens[1]} ${happens[2]}`
+      : own
+        ? `${article(one)} ${own[1]}`
+        : belonging(one, field);
+  if (!s.offset) return (happens && !quoted) || own ? `When ${time}` : `When ${time} comes`;
+  const { amount, unit, direction } = s.offset;
+  const n = amount === 1 ? (unit === "hour" ? "An" : "A") : String(amount);
+  return `${n} ${unit}${amount === 1 ? "" : "s"} ${direction} ${time}`;
 }
 
 /** The YAML a timer's arguments write. */

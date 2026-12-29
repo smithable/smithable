@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openSmith } from "./studio-form-checks.mjs";
+import { focusReturned, openSmith } from "./studio-form-checks.mjs";
 
 export async function checkStudioSpeech(
   browser,
@@ -697,11 +697,7 @@ async function checkSmithCall(page) {
   await endHidden.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
-  assert.equal(
-    await face.evaluate((button) => document.activeElement === button),
-    true,
-    "Ending a hidden call should return focus to the Smith button.",
-  );
+  await focusReturned(face, "Ending a hidden call should return focus to the Smith button.");
 
   // Permission can be denied after pressing Start call, and the same controls can retry.
   await face.click();

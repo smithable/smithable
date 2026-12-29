@@ -145,16 +145,11 @@
     --landing-width: 72rem;
   }
 
-  /* A cover or photo hero's wash (Landing.tsx HERO_WASH): the color (--wash-color) at --wash-from
+  /* A cover or photo hero's wash, brand or paper (Landing.tsx HERO_WASH): the color (--wash-color) at --wash-from
      under the text, easing off to --wash-to past it along a smooth curve, with no flat stretch
      and no bend where it starts to clear: a kink in the fade shows as a line across the picture.
      It runs from the start side (to the end of the text's measure, --wash-x0) on a desktop and
      from the foot up on a phone. */
-  [data-wash="dark"] {
-    --wash-color: black;
-    --wash-from: 0.72;
-    --wash-to: 0;
-  }
   /* The brand's: the primary moved 60% away from the text's color (the page's text color in dark
      mode, on the primary tinted into the background), as strong as the theme's text needs on a
      white or a black picture (--wash-strength, core's brandWashStrength, in the theme's css); where relative colors are not understood, the primary itself, solid. */
@@ -178,9 +173,6 @@
       inset: auto 0 0;
       height: 10rem;
       background: linear-gradient(to top, var(--background), transparent);
-    }
-    [data-wash="dark"] {
-      --wash-to: 0.04;
     }
     [data-wash="brand"] {
       --wash-to: 0.05;
@@ -1079,7 +1071,8 @@
 /* The hero leaving (--hero-leave, --hero-recede, --field-travel). */
 @keyframes kit-leave {
   to {
-    opacity: 0.15;
+    /* Words on a picture do not fade: the shade under them would go with them (Landing.tsx). */
+    opacity: var(--leave-fade, 0.15);
     translate: 0 -6rem;
   }
 }
