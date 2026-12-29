@@ -81,7 +81,11 @@ function roleHoldersHere(dir: string): Map<string, number> | undefined {
 /** Saves a consistent copy of the dev database (if there is one). Returns whether it did. */
 function snapshotDatabaseHere(dir: string, id: string): boolean {
   if (!existsSync(databasePath(dir))) return false;
-  const target = snapshotPath(dir, id);
+  copyTo(dir, snapshotPath(dir, id));
+  return true;
+}
+
+function copyTo(dir: string, target: string): void {
   mkdirSync(join(target, ".."), { recursive: true });
   rmSync(target, { force: true });
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
@@ -90,7 +94,20 @@ function snapshotDatabaseHere(dir: string, id: string): boolean {
   } finally {
     db.close();
   }
-  return true;
+}
+
+/** Beside the snapshots: data folders with a copy of the dev database, to try a migration on. */
+const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
+
+/** A data folder of its own with a copy of the dev database as it is now. */
+function copyForTrialHere(dir: string, id: string): string {
+  const folder = join(trials(dir), id);
+  copyTo(dir, join(folder, "db", "app.db"));
+  return folder;
+}
+
+function dropTrialsHere(dir: string): void {
+  rmSync(trials(dir), { recursive: true, force: true });
 }
 
 export interface SnapshotRows {
@@ -800,6 +817,8 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
+export const dropTrials = asProject("dropTrials", dropTrialsHere);
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);

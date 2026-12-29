@@ -15,6 +15,12 @@ import type { GoBack } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
+import {
+  beginRecords,
+  endRecords,
+  migrateRecords,
+  type UpgradeRecords,
+} from "./upgrade-records.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 
@@ -37,10 +43,20 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
     io.err(refused);
     return 1;
   }
-  return withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes));
+  const records = beginRecords(dir);
+  try {
+    return await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
+  } finally {
+    endRecords(dir, io, records);
+  }
 }
 
-async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise<number> {
+async function upgradeFiles(
+  dir: string,
+  io: Io,
+  writes: ProjectWrites,
+  records: UpgradeRecords,
+): Promise<number> {
   const from = projectProfile(dir) ?? "unknown";
   const specPath = join(dir, "smithable.yml");
   let migrated: ReturnType<typeof migrateSpec>;
@@ -105,12 +121,16 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
   }
-  const migration = migrationKind(
-    sqlFiles()
-      .filter((f) => !before.has(f))
-      .map((f) => readFileSync(join(drizzle, f), "utf8")),
-    carried,
-  );
+  const written = sqlFiles()
+    .filter((f) => !before.has(f))
+    .map((f) => readFileSync(join(drizzle, f), "utf8"));
+  const migration = migrationKind(written, carried);
+  // Rows it changes, such as those that go by an earlier name, are more than an addition here.
+  const database =
+    migration === "none"
+      ? { applied: false, says: "" }
+      : await migrateRecords(dir, io, records, migrationKind(written) === "additive");
+  if (!database) return 1;
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const behind = copiesBehind(dir, record, readRecord(dir))
@@ -118,12 +138,13 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     .join("");
   const said = `${rulesSaid(rules)}${behind}`;
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${database.applied ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
+  records.committed = true;
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length
@@ -135,7 +156,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
         : migration === "additive"
           ? "The database change only adds: the build before this one still runs on it.\n"
           : "The database change is not only additive: the build before this one may not run on it.\n"
-    }`,
+    }${database.says}`,
   );
   return 0;
 }

@@ -1,0 +1,240 @@
+// An upgrade's migration against the records in development: tried on a copy, kept only when it
+// runs there, applied with a snapshot when it only adds, and left to the app's next start when it
+// may delete. The app's own src/db/index.ts runs each time; the database packages are stubs
+// (node:sqlite, the migrator's own reading of the files), and so are pnpm and the app's generator.
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { STACK_PROFILE } from "@smithable/adapter-tanstack";
+import { afterEach, expect, test, vi } from "vitest";
+import { databasePath } from "./database.js";
+import { ensureRepository, git } from "./git.js";
+import { startApp } from "./pending-first.js";
+import { stopWorkers } from "./project-worker.js";
+import { STUBS } from "./test-app-packages.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { undoLatest } from "./undo.js";
+import { upgrade } from "./upgrade.js";
+
+/** The migration the upgrade writes. */
+let writes = "";
+/** What a test does once it is written, before the type check. */
+let written: ((dir: string) => void) | undefined;
+vi.mock(import("./generate.js"), async (original) => ({
+  ...(await original()),
+  generate: async (dir, _io, flags) => {
+    const journal = join(dir, "drizzle/meta/_journal.json");
+    const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
+    const more = { idx: 1, version: "6", when: 200, tag: "0001_upgrade", breakpoints: true };
+    flags.writes?.change([
+      { path: join(dir, "drizzle/0001_upgrade.sql"), data: writes },
+      { path: journal, data: JSON.stringify({ ...rest, entries: [...entries, more] }) },
+      {
+        path: join(dir, "drizzle/meta/0001_snapshot.json"),
+        data: snapshot("id1", "allergens", "note"),
+      },
+      { path: join(dir, "src/db/schema.ts"), data: schema("allergens", "note") },
+    ]);
+    written?.(dir);
+    return 0;
+  },
+}));
+
+afterEach(() => {
+  written = undefined;
+  stopWorkers();
+  vi.unstubAllEnvs();
+});
+
+/** The table as drizzle-kit keeps it and as the schema gives it. */
+const tables = (...columns: string[]) => ({
+  dishes: {
+    name: "dishes",
+    columns: Object.fromEntries(
+      ["id", "name", ...columns].map((name) => [
+        name,
+        { name, type: name === "id" ? "integer" : "text", notNull: name === "name" },
+      ]),
+    ),
+  },
+});
+const schema = (...columns: string[]) =>
+  `export const tables = ${JSON.stringify(tables(...columns))};\n`;
+const snapshot = (id: string, ...columns: string[]) =>
+  JSON.stringify({ id, tables: tables(...columns) });
+
+const template = (path: string) =>
+  readFileSync(new URL(`../../adapter-tanstack/templates/${path}`, import.meta.url), "utf8");
+
+/** An app from an older profile with two dishes in development, its packages in place. */
+function app(): string {
+  const root = tempDir("smithable-upgrade-records-");
+  const dir = join(root, "app");
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  const files = {
+    "smithable.yml":
+      "smithable: 0.1\napp: { name: Menu }\nmodels:\n  Dish:\n    fields: { name: string!, allergens: string }\npages:\n  dishes: { crud: Dish }\n",
+    "smithable.lock": JSON.stringify({ stackProfile: "2026-08" }),
+    ".gitignore": "node_modules/\ndata/\n",
+    "package.json": '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
+    "src/db/index.ts": template("src/db/index.ts").replace(
+      /"(\.\/(?:schema|changed-values))"/g,
+      '"$1.ts"',
+    ),
+    "src/db/changed-values.ts": template("src/db/changed-values.ts"),
+    "src/db/schema.ts": schema("allergens"),
+    "src/kit/visitor.ts":
+      'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
+    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
+    "drizzle/0000_start.sql":
+      "CREATE TABLE `dishes` (`id` integer PRIMARY KEY, `name` text NOT NULL, `allergens` text);",
+    "drizzle/meta/_journal.json": JSON.stringify({
+      version: "7",
+      dialect: "sqlite",
+      entries: [{ idx: 0, version: "6", when: 100, tag: "0000_start", breakpoints: true }],
+    }),
+    "drizzle/meta/0000_snapshot.json": snapshot("id0", "allergens"),
+  };
+  for (const [path, text] of Object.entries(files)) put(path, text);
+  for (const [path, text] of Object.entries(STUBS)) put(`node_modules/${path}`, text);
+  put("node_modules/.bin/tsx", `#!/bin/sh\nexec "${process.execPath}" "$@"\n`);
+  chmodSync(join(dir, "node_modules/.bin/tsx"), 0o755);
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/pnpm"), `#!${process.execPath}\n`, { mode: 0o755 });
+  vi.stubEnv("PATH", `${join(root, "bin")}${delimiter}${process.env.PATH}`);
+  ensureRepository(dir);
+  expect(startApp(dir)).toBe(true);
+  sql(dir, "INSERT INTO dishes VALUES (1, 'Soup', 'fish'), (2, 'Soup', NULL)");
+  return dir;
+}
+
+function sql(dir: string, text: string): unknown[] {
+  const db = new DatabaseSync(databasePath(dir));
+  try {
+    return db.prepare(text).all();
+  } finally {
+    db.close();
+  }
+}
+const dishes = (dir: string) => sql(dir, "SELECT * FROM dishes ORDER BY id");
+const head = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out;
+const message = (dir: string) => git(dir, ["log", "-1", "--format=%B"]).out;
+const BEFORE = [
+  { id: 1, name: "Soup", allergens: "fish" },
+  { id: 2, name: "Soup", allergens: null },
+];
+/** Nothing of a try stays: no copy to try on, and no marker of a change cut off. */
+function tidy(dir: string): void {
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(existsSync(join(dir, "data/.smithable/trials"))).toBe(false);
+  expect(existsSync(join(dir, ".git/smithable-op-in-progress.json"))).toBe(false);
+}
+
+const ADDS = "ALTER TABLE `dishes` ADD `note` text;";
+
+test("a migration that only adds is on the records after the upgrade, and undo takes both back", async () => {
+  const dir = app();
+  writes = ADDS;
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("your development database has it now");
+  expect(message(dir)).toContain(STACK_PROFILE.id);
+  expect(message(dir)).toMatch(/"migration":"additive"[^\n]*\}\nSmithable-Snapshot: [\w-]+$/m);
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+  const undone = captureIo();
+  expect(await undoLatest(dir, undone, { yes: true }), undone.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("a migration the records refuse stops the upgrade: files and records are as they were", async () => {
+  const dir = app();
+  writes = "CREATE UNIQUE INDEX `dishes_name` ON `dishes` (`name`);";
+  const before = head(dir);
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("fails on the records in your development database");
+  expect(io.stderr).toContain("they are as they were");
+  expect(head(dir)).toBe(before);
+  expect(existsSync(join(dir, "drizzle/0001_upgrade.sql"))).toBe(false);
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+});
+
+test.each([
+  ["deletes a column", "ALTER TABLE `dishes` DROP COLUMN `allergens`;", "asks first: it deletes"],
+  [
+    "changes rows beside what it adds",
+    `${ADDS}--> statement-breakpoint\nUPDATE \`dishes\` SET \`note\` = 'x';`,
+    "next starts",
+  ],
+])("one that %s is tried and left to the app's next start", async (_, text, says) => {
+  const dir = app();
+  writes = text;
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain(says);
+  expect(message(dir)).not.toContain("Smithable-Snapshot");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("an upgrade that fails after the running app took the migration in puts the records back", async () => {
+  const dir = app();
+  writes = ADDS;
+  written = () => {
+    // The preview's server started again on the new files; then the type check fails.
+    expect(startApp(dir)).toBe(true);
+    sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', NULL, 'new')");
+    writeFileSync(join(dir, "../bin/pnpm"), "#!/bin/sh\nexit 1\n");
+  };
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("as it was before the upgrade");
+  expect(dishes(dir)).toEqual(BEFORE);
+  // What was entered meanwhile is in the copy that is named.
+  const copy = /kept in the copy (failed-[\w-]+)\./.exec(io.stderr)?.[1];
+  const kept = new DatabaseSync(join(dir, `data/.smithable/snapshots/${copy}.db`));
+  expect(kept.prepare("SELECT count(*) AS n FROM dishes").get()).toEqual({ n: 3 });
+  kept.close();
+  tidy(dir);
+});
+
+test("a failure on the records themselves leaves them and the files as they were", async () => {
+  const dir = app();
+  writes = ADDS;
+  // The copy takes it; the database itself does not, as with a disk that is full by then.
+  const index = join(dir, "src/db/index.ts");
+  const started = readFileSync(index, "utf8");
+  writeFileSync(index, `if (!process.env.DATA_DIR) throw new Error("no room");\n${started}`);
+  // Something made by hand: the app's own start applies it, not this process.
+  sql(dir, "CREATE TRIGGER mine AFTER DELETE ON dishes BEGIN SELECT 1; END");
+  git(dir, ["commit", "-qam", "An app that cannot start"]);
+  const before = head(dir);
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Migrating the development database failed");
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("a clone without a development database is upgraded as before, and gets none", async () => {
+  const dir = app();
+  writes = ADDS;
+  const clone = join(dir, "../clone");
+  expect(git(dir, ["clone", "-q", dir, clone]).ok).toBe(true);
+  cpSync(join(dir, "node_modules"), join(clone, "node_modules"), { recursive: true });
+  const io = captureIo();
+  expect(await upgrade(clone, io), io.stderr).toBe(0);
+  expect(message(clone)).toMatch(/Smithable-Upgrade: \{.*"migration":"additive".*\}$/m);
+  expect(message(clone)).not.toContain("Smithable-Snapshot");
+  expect(existsSync(join(clone, "data"))).toBe(false);
+  tidy(clone);
+});
