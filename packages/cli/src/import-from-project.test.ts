@@ -192,11 +192,15 @@ test("imported records belong to the first admin who has signed in, or to the us
     expect((await dry()).said).toContain("They will belong to bo@shop.example.");
     signIn("u-ann", "ann@shop.example");
     expect((await dry()).said).toContain("They will belong to ann@shop.example.");
-    vi.stubEnv("SMITHABLE_IMPORT_OWNER", "Bo@Shop.example");
-    expect((await dry()).said).toContain("They will belong to bo@shop.example.");
     expect((await smithable(dir, "import", "Order", "data/orders.csv")).code).toBe(0);
-    expect(db.prepare("SELECT DISTINCT seller_id AS id FROM orders").all()).toEqual([
-      { id: "u-bo" },
+    writeFileSync(join(dir, "data", "more.csv"), CSV.replaceAll("A-1", "B-1"));
+    vi.stubEnv("SMITHABLE_IMPORT_OWNER", "Bo@Shop.example");
+    expect((await smithable(dir, "import", "Order", "data/more.csv")).code).toBe(0);
+    expect(db.prepare("SELECT number, seller_id AS seller FROM orders ORDER BY id").all()).toEqual([
+      { number: "A-1001", seller: "u-ann" },
+      { number: "A-1002", seller: "u-ann" },
+      { number: "B-1001", seller: "u-bo" },
+      { number: "B-1002", seller: "u-bo" },
     ]);
   } finally {
     vi.unstubAllEnvs();
