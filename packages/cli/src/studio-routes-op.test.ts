@@ -107,6 +107,33 @@ test("only what sets a project up may be asked for so", async () => {
   expect(git1("rev-parse", "HEAD")).toBe(start);
 });
 
+test("the footer's line may be turned on as a setup change, and undo passes over it", async () => {
+  const start = git1("rev-parse", "HEAD");
+  const { answer } = await op(
+    { setup: { name: "setBuiltWith", args: { value: "on" } }, confirm: true },
+    PROOF,
+  );
+  expect(answer, String(answer.output)).toMatchObject({ ok: true, setup: true });
+  expect(git1("rev-parse", "HEAD^")).toBe(start);
+  expect(git1("show", "HEAD:smithable.ux.yml")).toContain("builtWith: true");
+  expect(git1("log", "-1", "--format=%B")).toMatch(/^Smithable-Setup: /m);
+  const made = git1("rev-parse", "HEAD");
+  await undoLatest(dir, captureIo());
+  expect(git1("rev-parse", "HEAD")).toBe(made);
+});
+
+test("a setup change never takes the footer's line off, nor brings anything beside it", async () => {
+  const start = git1("rev-parse", "HEAD");
+  for (const args of [{ value: "off" }, undefined, {}, { value: "on", more: 1 }, { value: true }])
+    expect(
+      (await op({ setup: { name: "setBuiltWith", args } }, PROOF)).status,
+      JSON.stringify(args),
+    ).toBe(400);
+  const beside = { setup: { name: "setBuiltWith", args: { value: "on" } }, args: {} };
+  expect((await op(beside, PROOF)).status).toBe(400);
+  expect(git1("rev-parse", "HEAD")).toBe(start);
+});
+
 test("a setup request names its change inside the word, and holds nothing beside it", async () => {
   const start = git1("rev-parse", "HEAD");
   const picture = { path: "public/a.png", data: "" };

@@ -47,8 +47,11 @@ export const SETUP_TOKEN_HEADER = "x-smithable-setup-token";
 export const setupTokenFor = (studioToken: string): string =>
   createHmac("sha256", studioToken).update("smithable-setup").digest("hex");
 
-/** What the hosted service sets up for an app's owner: its administrators, its name and zone. */
-const SETUP_OPS = ["setAdmins", "setApp"];
+/**
+ * What the hosted service sets up for an app's owner: its administrators, its name and zone, and
+ * the footer's line about Smithable, which it may only turn on: taking it off is the owner's.
+ */
+const SETUP_OPS = ["setAdmins", "setApp", "setBuiltWith"];
 
 /**
  * A change that sets the project up for its owner (OpFlags.setup) stays out of the owner's history,
@@ -74,10 +77,12 @@ export function setupRefusal(
   const beside = Object.keys(asks).find((key) => key !== "setup" && key !== "confirm");
   if (beside !== undefined)
     return { status: 400, output: `A change that sets the project up takes no "${beside}".` };
-  const { name } = (asks.setup ?? {}) as { name?: unknown };
-  return typeof name === "string" && SETUP_OPS.includes(name)
+  const { name, args } = (asks.setup ?? {}) as { name?: unknown; args?: unknown };
+  if (typeof name !== "string" || !SETUP_OPS.includes(name))
+    return { status: 400, output: "Only setAdmins, setApp and setBuiltWith set a project up." };
+  return name !== "setBuiltWith" || JSON.stringify(args) === '{"value":"on"}'
     ? undefined
-    : { status: 400, output: "Only setAdmins and setApp set a project up." };
+    : { status: 400, output: "Setting a project up only turns the footer's line on." };
 }
 
 /**
