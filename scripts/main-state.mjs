@@ -59,41 +59,105 @@ function repeatsFullFailure(run, jobs) {
   );
 }
 
-/** Whether a workflow runs on every push to main: `on` names push, and leaves no paths out. */
+/**
+ * Whether a workflow runs on every push to main, from its `on`. Undefined for a form that is not read here, so that
+ * nothing is guessed: no package reads YAML where this runs. With paths, or for tags alone, it does not.
+ */
 export function runsOnPush(workflow) {
-  const on = /^on:.*(?:\n(?:[ #].*)?)*/m.exec(workflow)?.[0] ?? "";
-  if (/^on:.*\bpush\b/.test(on)) return true;
-  const push = /^ {2}push:.*(?:\n(?: {3,}.*| *#.*| *$))*/m.exec(on)?.[0];
-  return !!push && !/^ +paths(-ignore)?:/m.test(push);
+  const lines = workflow.split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, "").trimEnd());
+  const plain = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
+  /** The entries of the block at `from`: each key or "- item", what stands beside it, and its own lines. */
+  const entries = (block) => {
+    const inside = block.filter(Boolean);
+    const depth = inside[0]?.search(/\S/);
+    const found = [];
+    for (const line of inside) {
+      if (line.search(/\S/) > depth) found.at(-1).block.push(line);
+      else {
+        const [, item, key, value] = /^\s*(?:- *(.+)|([^:]+):(?:\s+(.*))?)$/.exec(line) ?? [];
+        found.push({ key: plain(item ?? key ?? ""), item: !!item, value: value ?? "", block: [] });
+      }
+    }
+    return found;
+  };
+  /** The words of "a", "[a, b]" or a block of "- a"; undefined for anything else. */
+  const words = (value, block) => {
+    const list = value
+      ? (/^\[(.*)\]$/.exec(value)?.[1] ?? value).split(",").map(plain).filter(Boolean)
+      : entries(block).map((e) => (e.item ? e.key : ""));
+    return list.length && list.every((w) => /^[\w./-]+$/.test(w)) ? list : undefined;
+  };
+  const start = lines.findIndex((l) => /^(["']?)on\1:/.test(l));
+  if (start < 0) return undefined;
+  const beside = lines[start].replace(/^[^:]*:/, "").trim();
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^\S/.test(l));
+  const block = end < 0 ? rest : rest.slice(0, end);
+  const events = beside ? [] : entries(block);
+  if (beside || events.some((e) => e.item)) return words(beside, block)?.includes("push");
+  if (!events.length || events.some((e) => !/^\w+$/.test(e.key))) return undefined;
+  const push = events.find((e) => e.key === "push");
+  if (!push) return false;
+  if (push.value) return undefined;
+  const filters = entries(push.block);
+  const has = (key) => filters.find((f) => f.key === key);
+  if (filters.some((f) => !/^(branches|tags|tags-ignore|paths|paths-ignore)$/.test(f.key)))
+    return undefined;
+  if (has("paths") || has("paths-ignore")) return false;
+  const branches = has("branches");
+  return branches ? words(branches.value, branches.block)?.includes("main") : !filters.length;
 }
 
-/** The last commits of main itself, newest first: the first parents, from GitHub's list of commits. */
-export function firstParents(commits, most = RECENT) {
-  const parent = new Map(commits.map((c) => [c.sha, c.parents[0]?.sha]));
+/** The last commits of main itself, newest first, by their first parents; `commit` gives one that the list lacks. */
+export function firstParents(commits, commit, most = RECENT) {
+  const known = new Map(commits.map((c) => [c.sha, c]));
   const line = [];
-  for (let sha = commits[0]?.sha; parent.has(sha) && line.length < most; sha = parent.get(sha))
-    line.push(sha);
+  for (let at = commits[0]; at && line.length < most; ) {
+    line.push(at.sha);
+    const parent = line.length < most ? at.parents[0]?.sha : undefined;
+    at = parent && (known.get(parent) ?? commit(parent));
+  }
   return line;
 }
 
 /**
- * Main's runs, newest first, and whether they are `cut`: the list held none of main's last commits, so that only the
- * runs asked for by commit are given, and nothing is known of those before.
+ * Main's runs, newest first. `cut`: the list held none of main's last commits, so only the runs asked for by commit are
+ * given, and nothing is known of those before. `unknown`: those of the last commits, but the newest, that no run was
+ * found of; `why`: the list cannot be judged at all.
  */
 function runsOfMain(ask) {
-  const recent = ask.recent();
-  let runs = ask.mainRuns();
-  const listed = () => recent.findIndex((sha) => runs.some((r) => r.head_sha === sha));
-  let at = listed();
-  // A workflow that does not run on each push to main has no run to miss.
-  if (at === 0 || !recent.length || !runsOnPush(ask.workflow())) return { runs, cut: false };
-  for (let i = 0; at < 0 && i < AGAIN; i++) {
+  // The commits after the list, so that a merge between the two is a commit without a run, and never the reverse.
+  const look = () => {
+    const runs = ask.mainRuns();
+    const recent = ask.recent();
+    return { runs, recent, lacks: recent.filter((sha) => !runs.some((r) => r.head_sha === sha)) };
+  };
+  let now = look();
+  if (!now.lacks.length) return { runs: now.runs };
+  const each = runsOnPush(ask.workflow());
+  if (each === undefined)
+    return {
+      why: "GitHub's list of main's runs lacks some, and whether each push to main starts one could not be read from ci.yml (runsOnPush in scripts/main-state.mjs)",
+    };
+  // Such a workflow has no run to miss.
+  if (!each) return { runs: now.runs };
+  for (let i = 0; now.lacks.length === now.recent.length && i < AGAIN; i++) {
     ask.wait();
-    runs = ask.mainRuns();
-    at = listed();
+    now = look();
   }
-  const newer = (at < 0 ? recent : recent.slice(0, at)).flatMap((sha) => ask.runsOf(sha));
-  return at < 0 ? { runs: newer, cut: true } : { runs: [...newer, ...runs], cut: false };
+  const { runs, recent, lacks } = now;
+  const cut = lacks.length === recent.length;
+  // In main's own order: a run found by commit stands where its commit does.
+  const of = recent.map((sha) =>
+    lacks.includes(sha) ? ask.runsOf(sha) : runs.filter((r) => r.head_sha === sha),
+  );
+  const older = cut ? [] : runs.filter((r) => !recent.includes(r.head_sha));
+  return {
+    runs: [...of.flat(), ...older],
+    cut,
+    recent,
+    unknown: recent.filter((_, i) => i && !of[i].length),
+  };
 }
 
 /** The files both have changed, a renamed one under both its names. */
@@ -117,8 +181,16 @@ export function mainState(ask, { pr, head, docs = false }) {
   if (!mend) {
     let repeated;
     let green = false;
-    const { runs, cut } = runsOfMain(ask);
+    const { runs, cut, recent = [], unknown = [], why } = runsOfMain(ask);
+    if (why) return refuse(why);
     for (const run of runs) {
+      // A run speaks for main only when each commit after its own has one too.
+      const place = recent.indexOf(run.head_sha);
+      const missed = unknown.find((sha) => place < 0 || recent.indexOf(sha) < place);
+      if (missed)
+        return refuse(
+          `GitHub names no run of ${missed.slice(0, 9)} on main, which has one: nothing is known of main until a later one has finished. Try again in a few minutes`,
+        );
       const jobs = ask.jobs(run.id);
       const said = shortChecks(jobs);
       if (said?.failed === "scope" && repeatsFullFailure(run, jobs)) {
@@ -202,7 +274,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             () => api(`actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS}`).workflow_runs,
             [],
           ).filter((r) => r.event !== "pull_request"),
-        recent: () => firstParents(api("commits?sha=main&per_page=100")),
+        recent: () =>
+          firstParents(api("commits?sha=main&per_page=100"), (sha) => api(`commits/${sha}`)),
         workflow: () =>
           orNone(() => gh("-H", RAW, `repos/${repo}/contents/${WORKFLOW}?ref=main`), ""),
         runsOf: (sha) =>
