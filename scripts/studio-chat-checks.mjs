@@ -137,8 +137,13 @@ export async function checkStudioSmithDockedEscape(browser, base) {
       window.speechSynthesis.getVoices = () => [
         { name: "Daniel", lang: "en-GB", localService: true },
       ];
-      // The browser's own utterance takes no stand-in voice.
-      window.SpeechSynthesisUtterance = class {};
+      // The browser's own take no stand-in voice, and Smith speaks as the page opens.
+      window.speechSynthesis.speak = (utterance) => queueMicrotask(() => utterance.onend?.());
+      window.SpeechSynthesisUtterance = class {
+        constructor(text) {
+          this.text = text;
+        }
+      };
     });
     await page.goto(`${base}/?guide=off`);
     const title = page.getByRole("heading", { name: "Ask Smith", exact: true });
