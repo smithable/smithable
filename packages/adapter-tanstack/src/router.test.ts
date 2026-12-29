@@ -96,8 +96,7 @@ function linkedPage(options: { tabIndex?: number; found?: boolean } = {}) {
     heading,
     status,
     link,
-    press: (keys: object = {}) =>
-      clicked({ button: 0, target: { closest: () => link }, ...keys }),
+    press: (keys: object = {}) => clicked({ button: 0, target: { closest: () => link }, ...keys }),
     show: (pathname: string, hash = "more help") => rendered({ toLocation: { pathname, hash } }),
   };
 }
