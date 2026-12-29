@@ -118,10 +118,11 @@ function followed(dir: string, marker: OpMarker | undefined): OpMarker | undefin
 /** The commit and branch the project is at. Throws when Git could not tell. */
 function placeOf(dir: string): { head: string; branch: string } {
   const head = git(dir, ["rev-parse", "HEAD"]);
-  const ref = git(dir, ["symbolic-ref", "-q", "HEAD"]);
-  // On no branch it says nothing; one that failed says why.
-  if (!head.ok || (!ref.ok && ref.out)) throw new Error("The project's commit could not be read.");
-  return { head: head.out, branch: ref.ok ? ref.out : "" };
+  // On no branch it answers HEAD, so an empty answer or a failed one is never taken for that.
+  const ref = git(dir, ["rev-parse", "--symbolic-full-name", "HEAD"]);
+  if (!head.ok || !head.out || !ref.ok || !ref.out)
+    throw new Error("The project's commit could not be read.");
+  return { head: head.out, branch: ref.out === "HEAD" ? "" : ref.out };
 }
 
 /** The change that was cut off, and whether the project is still where it would go back. Throws when Git could not tell. */
@@ -152,7 +153,8 @@ export function cutOffLeftFiles(dir: string): boolean {
  */
 export function cutOffFollows(dir: string): boolean {
   const path = markerPath(dir);
-  if (!path || !existsSync(path)) return true;
+  if (!path) return false;
+  if (!existsSync(path)) return true;
   try {
     const { marker, here } = cutOffAt(dir, path);
     // None of a change that would go back: the next change takes it away.
@@ -193,11 +195,17 @@ export function stillCutOff(dir: string): boolean {
 /**
  * What the cleaning leaves of the database while a cut-off change is not put back: the snapshot it
  * goes back to, which no commit names, and of the copies the first, as it was found, and the newest,
- * whatever their number and age.
+ * whatever their number and age. Undefined when it cannot be told: then nothing is cleaned.
  */
-export function keptForCutOff(dir: string): string[] {
+export function keptForCutOff(dir: string): string[] | undefined {
   const path = markerPath(dir);
-  const marker = path && existsSync(path) ? readMarker(path) : undefined;
+  if (!path) return undefined;
+  let marker: OpMarker | undefined;
+  try {
+    marker = readMarker(path);
+  } catch {
+    return undefined;
+  }
   if (!marker?.snapshot) return [];
   const newest = newestCutOff(dir, marker.id);
   const copies = newest ? [...new Set([1, newest])] : [];
@@ -241,9 +249,10 @@ export function finishRuntimeDependencies(
 /** Recover a runtime publication before any subsequent writer touches its files or packages. */
 export function recoverRuntime(dir: string, io: Io): boolean {
   const path = markerPath(dir);
-  const marker = path ? readMarker(path) : undefined;
-  if (!path || !marker?.runtime) return true;
+  if (!path) return true;
   try {
+    const marker = readMarker(path);
+    if (!marker?.runtime) return true;
     const finishedUndo = marker.runtimeUndo && git(dir, ["rev-parse", "HEAD"]).out !== marker.base;
     const recovered = recoverCutOff(dir);
     if (recovered) io.err(recovered);
@@ -258,9 +267,17 @@ export function recoverRuntime(dir: string, io: Io): boolean {
   }
 }
 
+/** The marker, or undefined when there is none or it is not one of ours. Throws when it could not be read. */
 function readMarker(path: string): OpMarker | undefined {
+  let text: string;
   try {
-    const m = JSON.parse(readFileSync(path, "utf8")) as Partial<OpMarker>;
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error("The note of an interrupted change could not be read.");
+  }
+  try {
+    const m = JSON.parse(text) as Partial<OpMarker>;
     const ok =
       typeof m.id === "string" &&
       /^[0-9A-Za-z-]{1,40}$/.test(m.id) &&

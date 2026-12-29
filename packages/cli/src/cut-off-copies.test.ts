@@ -36,6 +36,7 @@ import {
   keptForCutOff,
   markWrite,
   recoverCutOff,
+  recoverRuntime,
   stillCutOff,
 } from "./op-recovery.js";
 import { tempDir } from "./test-dir.js";
@@ -447,6 +448,32 @@ test("a theme is not let through while Git cannot tell where the project is", ()
   expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
 });
 
+test("a marker that cannot be read is kept, and nothing is let through or cleaned beside it", () => {
+  failedTry();
+  const text = readFileSync(marker(), "utf8");
+  // In its place something that is there and cannot be read as a file, for any user.
+  rmSync(marker());
+  mkdirSync(marker());
+  expect(cutOffFollows(dir)).toBe(false);
+  expect(cutOffLeftFiles(dir)).toBe(true);
+  expect(keptForCutOff(dir)).toBeUndefined();
+  expect(recoverRuntime(dir, captureIo())).toBe(false);
+  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+  expect(stillCutOff(dir)).toBe(true);
+  rmSync(marker(), { recursive: true });
+  writeFileSync(marker(), text);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
+test("on no branch the change goes back as well", () => {
+  rmSync(marker());
+  expect(git(dir, ["checkout", "-q", "--detach"]).ok).toBe(true);
+  expect(beginOp(dir, { id: "op", snapshot: true, importing: false })).toBe(true);
+  markWrite(dir);
+  failedTry();
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
+});
+
 test("a last commit that cannot be read forgets nothing: the next change tries again", () => {
   failedTry();
   writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
@@ -707,7 +734,7 @@ test("more than five tries: the cleaning leaves the first and the newest, whatev
   expect(copies()).toHaveLength(7);
   for (const file of copies()) utimesSync(join(snapshots(), file), 1000, 1000);
   expect(keptForCutOff(dir)).toEqual(["op", "cut-off-op", "cut-off-op-7"]);
-  pruneSnapshots(dir, new Set(keptForCutOff(dir)));
+  pruneSnapshots(dir, new Set(keptForCutOff(dir) ?? []));
   expect(copies()).toEqual(["cut-off-op-7.db", "cut-off-op.db"]);
 
   // The next goes on from the newest number, and what is then named outlives the next cleaning.

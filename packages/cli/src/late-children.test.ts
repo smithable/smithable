@@ -2,9 +2,11 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -174,10 +176,22 @@ test.skipIf(windows)("a late child restores, keeps and cleans up no snapshot", (
 });
 
 test.skipIf(windows)("a late child's line goes through no link", () => {
-  symlinkSync(databasePath(dir), join(dir, "data/.smithable/late-children.log"));
+  const log = join(dir, "data/.smithable/late-children.log");
   const before = readFileSync(databasePath(dir));
-  expect(call("gone", "removeTree", join(dir, "src")).error?.message).toContain("is gone");
-  expect(readFileSync(databasePath(dir)).equals(before)).toBe(true);
+  const stops = () =>
+    expect(call("gone", "removeTree", join(dir, "src")).error?.message).toContain("is gone");
+  for (const link of [symlinkSync, linkSync]) {
+    link(databasePath(dir), log);
+    stops();
+    expect(readFileSync(databasePath(dir)).equals(before)).toBe(true);
+    rmSync(log);
+  }
+  // Its folder leads elsewhere.
+  const elsewhere = tempDir("smithable-late-elsewhere-");
+  rmSync(join(dir, "data/.smithable"), { recursive: true });
+  symlinkSync(elsewhere, join(dir, "data/.smithable"));
+  stops();
+  expect(readdirSync(elsewhere)).toEqual([]);
 });
 
 /** Runs `work` as a child whose command goes after so many looks. */
@@ -192,60 +206,67 @@ function goneAfter(looks: number, work: () => void) {
   }
 }
 
-test("a child whose command goes while it writes a file of the new app leaves the old one", () => {
-  const made = tempDir("smithable-late-made-");
-  for (const [folder, text] of [
-    [made, "new"],
-    [dir, "old"],
-  ] as const) {
-    mkdirSync(join(folder, "src"));
-    writeFileSync(join(folder, "src", "page.ts"), text);
-    writeFileSync(join(folder, "smithable.yml"), SPEC);
-  }
-  goneAfter(1, () => sync(made, dir));
-  expect(readFileSync(join(dir, "src", "page.ts"), "utf8")).toBe("old");
-  expect(readdirSync(join(dir, "src"))).toEqual(["page.ts"]);
-});
+test.skipIf(windows)(
+  "a child whose command goes while it writes a file of the new app leaves the old one",
+  () => {
+    const made = tempDir("smithable-late-made-");
+    for (const [folder, text] of [
+      [made, "new"],
+      [dir, "old"],
+    ] as const) {
+      mkdirSync(join(folder, "src"));
+      writeFileSync(join(folder, "src", "page.ts"), text);
+      writeFileSync(join(folder, "smithable.yml"), SPEC);
+    }
+    goneAfter(1, () => sync(made, dir));
+    expect(readFileSync(join(dir, "src", "page.ts"), "utf8")).toBe("old");
+    expect(readdirSync(join(dir, "src"))).toEqual(["page.ts"]);
+  },
+);
 
-test("a child whose command goes half way removes, copies and marks no more", () => {
-  for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
-  goneAfter(1, () => pruneSnapshots(dir, new Set()));
-  expect(files().filter((path) => path.includes("snapshots"))).toHaveLength(2);
+test.skipIf(windows)(
+  "a child whose command goes half way removes, copies and marks no more",
+  () => {
+    for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
+    goneAfter(1, () => pruneSnapshots(dir, new Set()));
+    expect(files().filter((path) => path.includes("snapshots"))).toHaveLength(2);
 
-  const from = join(dir, "from");
-  mkdirSync(join(from, "deep"), { recursive: true });
-  for (const name of ["a", "b", "deep/c"]) writeFileSync(join(from, name), name);
-  const under = (folder: string) => files().filter((path) => path.startsWith(`${folder}/`)).length;
-  goneAfter(3, () => copyCoderPackages(from, join(dir, "to")));
-  expect(under("to")).toBeLessThan(3);
-  // Of three files in one folder, whatever their order: the look at the folder, then at each.
-  const flat = join(dir, "flat");
-  mkdirSync(flat);
-  for (const name of ["a", "b", "c"]) writeFileSync(join(flat, name), name);
-  goneAfter(2, () => removeTree(flat));
-  expect(under("flat")).toBe(2);
-  // With its command there, all of it, a link itself and not what it leads to.
-  symlinkSync(join(dir, "smithable.yml"), join(from, "link"));
-  late.look = () => {};
-  try {
-    removeTree(from);
-  } finally {
-    late.look = undefined;
-  }
-  expect(existsSync(from)).toBe(false);
-  expect(existsSync(join(dir, "smithable.yml"))).toBe(true);
+    const from = join(dir, "from");
+    mkdirSync(join(from, "deep"), { recursive: true });
+    for (const name of ["a", "b", "deep/c"]) writeFileSync(join(from, name), name);
+    const under = (folder: string) =>
+      files().filter((path) => path.startsWith(`${folder}/`)).length;
+    goneAfter(3, () => copyCoderPackages(from, join(dir, "to")));
+    expect(under("to")).toBeLessThan(3);
+    // Of three files in one folder, whatever their order: the look at the folder, then at each.
+    const flat = join(dir, "flat");
+    mkdirSync(flat);
+    for (const name of ["a", "b", "c"]) writeFileSync(join(flat, name), name);
+    goneAfter(2, () => removeTree(flat));
+    expect(under("flat")).toBe(2);
+    // With its command there, all of it, a link itself and not what it leads to.
+    symlinkSync(join(dir, "smithable.yml"), join(from, "link"));
+    late.look = () => {};
+    try {
+      removeTree(from);
+    } finally {
+      late.look = undefined;
+    }
+    expect(existsSync(from)).toBe(false);
+    expect(existsSync(join(dir, "smithable.yml"))).toBe(true);
 
-  const old = new Date(2020, 0, 1);
-  const copies = [1, 2].map((copy) => {
-    const path = join(
-      dir,
-      "data/.smithable/snapshots",
-      `cut-off-op${copy > 1 ? `-${copy}` : ""}.db`,
-    );
-    writeFileSync(path, "");
-    utimesSync(path, old, old);
-    return path;
-  });
-  goneAfter(1, () => tellCutOff(dir, "op", [1, 2]));
-  expect(copies.map((path) => statSync(path).mtimeMs === old.getTime())).toEqual([false, true]);
-});
+    const old = new Date(2020, 0, 1);
+    const copies = [1, 2].map((copy) => {
+      const path = join(
+        dir,
+        "data/.smithable/snapshots",
+        `cut-off-op${copy > 1 ? `-${copy}` : ""}.db`,
+      );
+      writeFileSync(path, "");
+      utimesSync(path, old, old);
+      return path;
+    });
+    goneAfter(1, () => tellCutOff(dir, "op", [1, 2]));
+    expect(copies.map((path) => statSync(path).mtimeMs === old.getTime())).toEqual([false, true]);
+  },
+);

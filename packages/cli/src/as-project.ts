@@ -10,7 +10,15 @@
 // opens, reads or writes itself. keepImport's answer, for one, only goes into the operation log's
 // recorded arguments, which the child then appends to (op.ts).
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, openSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { childOptions, projectUser } from "./secrets.js";
@@ -141,8 +149,9 @@ export function stopIfAlone(at: string): void {
   try {
     let root = at;
     while (!existsSync(join(root, "smithable.yml")) && dirname(root) !== root) root = dirname(root);
-    if (existsSync(join(root, "smithable.yml")) && existsSync(join(root, "data", ".smithable"))) {
-      // Never through a link, nor into anything but a file.
+    const real = (...path: string[]) => lstatSync(join(root, ...path)).isDirectory();
+    if (existsSync(join(root, "smithable.yml")) && real("data") && real("data", ".smithable")) {
+      // Never through a link, nor into anything but a file with this one name.
       const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants;
       const log = openSync(
         join(root, LATE),
@@ -150,7 +159,8 @@ export function stopIfAlone(at: string): void {
         0o644,
       );
       try {
-        if (fstatSync(log).isFile())
+        const file = fstatSync(log);
+        if (file.isFile() && file.nlink === 1)
           writeSync(log, `${new Date().toISOString()} ${running} stopped: its command is gone\n`);
       } finally {
         closeSync(log);

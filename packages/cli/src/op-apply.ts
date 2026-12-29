@@ -1258,17 +1258,14 @@ export async function applyAndCheckpoint(
       "-50",
       "--format=%(trailers:key=Smithable-Snapshot,valueonly)",
     ]);
-    pruneSnapshots(
-      dir,
-      new Set([
-        ...recent.out
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean),
-        // A theme Apply may commit while a cut-off change still waits to go back.
-        ...keptForCutOff(dir),
-      ]),
-    );
+    // A theme Apply may commit while a cut-off change still waits to go back.
+    const waiting = keptForCutOff(dir);
+    const named = recent.out
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    // Not known which ones are needed: the next change cleans.
+    if (recent.ok && waiting) pruneSnapshots(dir, new Set([...named, ...waiting]));
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
       if (depth !== "change") runDeeper(dir, v, false);
