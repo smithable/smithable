@@ -73,8 +73,10 @@ export interface StudioContext {
         request: string;
         proposal: Proposal;
         base?: string;
-        /** What it takes away as it was shown: a yes holds for this only (proposal-shown.ts). */
-        takes?: string;
+        /** What each step takes away as it was shown: a yes holds for this only (proposal-shown.ts). */
+        takes?: (string | undefined)[];
+        /** Names the question asked again: a yes to the one before it does not answer this one. */
+        again?: string;
         /** The plan this change is a part of: what is left of it is offered once the part is in. */
         plan?: Extract<Proposal, { kind: "plan" }>;
         /** A style rule's: the page and section the preview showed, asked about (T3060). */

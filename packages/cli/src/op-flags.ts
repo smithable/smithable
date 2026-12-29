@@ -88,6 +88,11 @@ export interface OpFlags {
     /** Only the question, or that there is none: offered in any case, and nothing is written. */
     only?: true;
   };
+  /**
+   * A step of a proposal: the name of what it was shown to take away (taken-away.ts), if anything.
+   * Compared once the project is held and as its migration runs: something else is not taken.
+   */
+  proposed?: { takes: string | undefined };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
   /** The host puts the question about a cut-off change itself (Studio): `yes` never answers it. */

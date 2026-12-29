@@ -583,7 +583,14 @@ export async function studio(
   const pending: Partial<
     Record<
       "standard" | "referenceHelp",
-      { id: string; request: string; proposal: Proposal; base?: string; takes?: string }
+      {
+        id: string;
+        request: string;
+        proposal: Proposal;
+        base?: string;
+        takes?: (string | undefined)[];
+        again?: string;
+      }
     >
   > = {};
   // An undo of the newest change (a revert and the snapshot put back) runs none of a change's
@@ -623,7 +630,7 @@ export async function studio(
       return proposalShown(dir, steps, "studio");
     } catch (error) {
       log(`Could not work out what the proposal will do: ${(error as Error).message}\n`);
-      return { base: projectRevision(dir) };
+      return { base: projectRevision(dir), failed: true };
     }
   };
   /**

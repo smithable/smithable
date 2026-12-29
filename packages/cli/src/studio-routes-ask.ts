@@ -12,7 +12,7 @@ import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
-import { takesOther } from "./proposal-shown.js";
+import { type ProposalShown, takesOther } from "./proposal-shown.js";
 import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -298,7 +298,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   }
   if (req.method === "POST" && url.pathname === "/api/ask/apply") {
     // The id must still be the latest proposal for the requesting surface.
-    const { id, scope } = await body();
+    const { id, scope, again } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const current = pending[slot];
     const confirmed = current?.id === id ? current : undefined;
@@ -311,27 +311,43 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const proposal = confirmed.proposal;
     // A plan is not applied as it was shown (change-verified.md §4.1) when its base moved, or when
     // the records did and it takes away something else: worked out again on the app as it is now,
-    // and asked again.
-    const now = proposalVerification(proposal.operations);
-    const moved =
-      !!confirmed.base &&
-      confirmed.base !== projectRevision(dir) &&
-      !runtimeContinues(dir, confirmed.base);
-    if (moved || takesOther(confirmed.takes, now)) {
+    // and asked again. Each question has a name of its own, so a second press on the one before it
+    // answers nothing.
+    const askAgain = (now: ProposalShown, what: string, done = 0) => {
+      const operations = proposal.operations.slice(done);
+      const next = randomUUID();
       const { takes: _shown, ...rest } = confirmed;
       pending[slot] = {
         ...rest,
-        ...(moved ? { base: now.base } : {}),
+        proposal: {
+          ...proposal,
+          operations,
+          // What the model used is in the history with the first step.
+          ...(done
+            ? {
+                usage: proposal.usage.map((u) => ({
+                  ...u,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  ...(u.cost === undefined ? {} : { cost: 0 }),
+                })),
+              }
+            : {}),
+        },
+        ...(confirmed.base ? { base: now.base } : {}),
         ...(now.takes ? { takes: now.takes } : {}),
+        again: next,
       };
       return json({
         ok: false,
         stale: true,
-        output: `${moved ? "The app" : "What this takes away"} changed since this was proposed. Here is what it does now; apply again if you still want it.`,
+        again: next,
+        output: `${what} changed since this was proposed. ${done ? "A part of it is in. Here is what the rest" : "Here is what it"} does now; apply again if you still want it.`,
+        ...(done ? { operations } : {}),
         ...(now.verification ? { verification: now.verification } : {}),
       });
-    }
-    if (!now.verification && (confirmed.takes || proposal.operations.some((o) => o.destructive))) {
+    };
+    const couldNot = () => {
       pending[slot] = confirmed;
       return json({
         ok: false,
@@ -339,15 +355,29 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         output:
           "What this takes away could not be worked out, so nothing was changed. Try again in a moment.",
       });
-    }
+    };
+    const now = proposalVerification(proposal.operations);
+    if (now.failed) return couldNot();
+    const moved =
+      !!confirmed.base &&
+      confirmed.base !== projectRevision(dir) &&
+      !runtimeContinues(dir, confirmed.base);
+    if (moved) return askAgain(now, "The app");
+    if (takesOther(confirmed.takes, now.takes) || confirmed.again !== again)
+      return askAgain(now, "What this takes away");
     const packages = ctx.installed();
     const outcome: Outcome = {};
     let after: string | undefined;
+    let done = 0;
     const result = await capture((io) =>
       applyProposal(dir, io, confirmed.request, proposal, confirmed.base, {
         onApplied: (revision) => {
           after = revision;
         },
+        onStep: () => {
+          done++;
+        },
+        ...(confirmed.takes ? { takes: confirmed.takes } : {}),
         outcome,
         cutOffApart: true,
         runtimeChecking: ctx.runtimeChecking,
@@ -360,9 +390,20 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       asks ||
       (!result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir)));
     if (retry && !pending[slot]) pending[slot] = confirmed;
-    if (!asks) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
+    // What was entered while it was applied is never taken unseen: the operation stopped, and what
+    // is left of the change is asked about.
+    const left =
+      !result.ok && !retry && !pending[slot]
+        ? proposalVerification(proposal.operations.slice(done))
+        : undefined;
+    const other =
+      left && !left.failed && takesOther(confirmed.takes?.slice(done), left.takes)
+        ? left
+        : undefined;
+    if (!asks && !other) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
-    else if (result.ok) changed({ description: result.output });
+    else if (result.ok || (other && done)) changed({ description: result.output });
+    if (other) return askAgain(other, "What this takes away", done);
     // The part is in: what is left of its plan can be built now, on the app the part left. One that
     // something else has changed since then ends the plan.
     let rest: Record<string, unknown> | undefined;

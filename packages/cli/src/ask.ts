@@ -489,10 +489,16 @@ export async function applyProposal(
   base = projectRevision(dir),
   {
     onApplied,
+    onStep,
+    takes,
     ...status
   }: Pick<OpFlags, "outcome" | "cutOffApart" | "runtimeChecking" | "runtimeProgress"> & {
     /** Told the revision it left, read before anything else could change the app. */
     onApplied?: (revision: string) => void;
+    /** Told after each step that is in. */
+    onStep?: () => void;
+    /** What each step was shown to take away; one that takes something else is not applied. */
+    takes?: ProposalShown["takes"];
   } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
@@ -515,6 +521,7 @@ export async function applyProposal(
       from: "model",
       trailer,
       expectedRevision: revision,
+      proposed: { takes: takes?.[i] },
       ...status,
       onSuccessRevision: (after) => {
         revision = after;
@@ -525,6 +532,7 @@ export async function applyProposal(
         io.err(`The first ${i} operation(s) were applied; undo them with smithable undo.\n`);
       return code;
     }
+    onStep?.();
   }
   if (revision !== base) onApplied?.(revision);
   return 0;
@@ -632,7 +640,7 @@ export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Prom
   return code === 0 || code;
 }
 
-/** What a change does now; nothing, and why, when one that loses data cannot be worked out. */
+/** What a change does now; nothing, and why, when it cannot be worked out. */
 function shownNow(
   dir: string,
   io: Io,
@@ -641,7 +649,6 @@ function shownNow(
   try {
     return proposalShown(dir, operations);
   } catch (error) {
-    if (!operations.some((o) => o.destructive)) return { base: projectRevision(dir) };
     io.err(
       `What this takes away could not be worked out, so nothing was changed: ${(error as Error).message}\n`,
     );
@@ -673,7 +680,7 @@ async function applyShown(
     proposalOutcome(dir, id, "failed");
     return 1;
   }
-  if (shown.takes)
+  if (shown.takes?.some(Boolean) || proposal.operations.some((o) => o.destructive))
     for (const { says } of shown.verification?.consequences ?? [])
       if (!warnings.includes(says)) io.out(`${says}\n`);
   const agreed = await confirm(io, "Apply it?", yes);
@@ -684,7 +691,7 @@ async function applyShown(
   }
   // The yes was to the records counted then; more may have been entered while it was thought over.
   const now = shownNow(dir, io, proposal);
-  if (!now || takesOther(shown.takes, now)) {
+  if (!now || takesOther(shown.takes, now.takes)) {
     if (now) io.err("What this takes away changed meanwhile. Nothing was changed: run it again.\n");
     proposalOutcome(dir, id, "failed");
     return 1;
@@ -694,7 +701,10 @@ async function applyShown(
     left = revision;
     onApplied?.(revision);
   };
-  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied: leaves });
+  const applied = await applyProposal(dir, io, request, proposal, base, {
+    onApplied: leaves,
+    takes: shown.takes,
+  });
   proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
   if (applied !== 0) return applied;
   // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).

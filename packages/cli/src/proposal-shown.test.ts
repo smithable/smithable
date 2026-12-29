@@ -9,6 +9,7 @@ import type { OperationArgs } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { ask } from "./ask.js";
 import { databasePath } from "./database.js";
+import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { projectRevision } from "./project-revision.js";
 import { type ProposalShown, proposalShown } from "./proposal-shown.js";
@@ -19,10 +20,13 @@ import { captureIo } from "./test-io.js";
 
 vi.mock("./generate.js", async (actual) => ({
   ...(await actual<typeof import("./generate.js")>()),
-  generate: vi.fn(async () => 0),
+  generate: vi.fn(async () => {
+    meanwhile.generating();
+    return 0;
+  }),
 }));
-/** What a person does in the running app before the answer to "Apply it?". */
-const meanwhile = vi.hoisted(() => ({ run: () => {} }));
+/** What a person does in the running app before the answer to "Apply it?", and as a step is made. */
+const meanwhile = vi.hoisted(() => ({ run: () => {}, generating: () => {} }));
 vi.mock("node:readline/promises", () => ({
   createInterface: () => ({
     question: async () => {
@@ -34,6 +38,7 @@ vi.mock("node:readline/promises", () => ({
 }));
 afterEach(() => {
   meanwhile.run = () => {};
+  meanwhile.generating = () => {};
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -97,11 +102,17 @@ const ONLY_SALES: Step = {
 };
 
 /** Smith's proposal as Studio holds it once shown, and its Apply. */
-function studio(dir: string, step: Step, works: () => ProposalShown | undefined = () => undefined) {
+function studio(
+  dir: string,
+  steps: Step | Step[],
+  works: () => ProposalShown | undefined = () => undefined,
+) {
   const proposal: Extract<Proposal, { kind: "change" }> = {
     kind: "change",
     files: { spec: "" },
-    operations: [{ destructive: false, ...step, description: step.op }],
+    operations: [steps]
+      .flat()
+      .map((step) => ({ destructive: false, ...step, description: step.op })),
     usage: [],
   };
   const shown = proposalShown(dir, proposal.operations, "studio");
@@ -128,7 +139,9 @@ function studio(dir: string, step: Step, works: () => ProposalShown | undefined 
     proposalVerification: (steps: Step[]) => works() ?? proposalShown(dir, steps, "studio"),
   } as unknown as StudioContext;
   const says = (v: ProposalShown["verification"]) => (v?.consequences ?? []).map((c) => c.says);
-  const apply = async () => {
+  let again: unknown;
+  /** Presses Apply, on the question shown last or on the one named. */
+  const apply = async (question = again) => {
     let answer: Record<string, unknown> = {};
     const x = {
       req: { method: "POST" },
@@ -137,9 +150,10 @@ function studio(dir: string, step: Step, works: () => ProposalShown | undefined 
         answer = value;
         return true;
       },
-      body: async () => ({ id: "p1" }),
+      body: async () => ({ id: "p1", again: question }),
     } as unknown as Exchange;
     expect(await askRoutes(ctx, x)).toBe(true);
+    again = answer.again;
     return { ...answer, says: says(answer.verification as ProposalShown["verification"]) };
   };
   return { apply, shown: says(shown.verification) };
@@ -230,7 +244,7 @@ test("what cannot be worked out takes nothing away, and the proposal stays", asy
   const at = head(dir);
   let broken = true;
   const { apply } = studio(dir, REMOVE, () =>
-    broken ? { base: projectRevision(dir) } : undefined,
+    broken ? { base: projectRevision(dir), failed: true } : undefined,
   );
   expect(await apply()).toMatchObject({
     ok: false,
@@ -244,10 +258,86 @@ test("what cannot be worked out takes nothing away, and the proposal stays", asy
 
 test("a role people hold does not go unseen when it cannot be worked out", async () => {
   const dir = project([], ["support"]);
-  const { apply } = studio(dir, ONLY_SALES, () => ({ base: projectRevision(dir) }));
+  const { apply } = studio(dir, ONLY_SALES, () => ({
+    base: projectRevision(dir),
+    failed: true,
+  }));
   const at = head(dir);
   expect(await apply()).toMatchObject({ ok: false, retry: true });
   expect(head(dir)).toBe(at);
+});
+
+test("a second press on the first question does not answer the one asked again", async () => {
+  const dir = project(["1"]);
+  const { apply } = studio(dir, REMOVE);
+  customer(dir, "2");
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true });
+  // A page that never saw the second question does not send its name.
+  const late = await apply("");
+  expect(late).toMatchObject({ ok: false, stale: true });
+  expect(spec(dir)).toContain("phone");
+  // Nor does the name of a question that another has followed.
+  expect(await apply((again as { again?: string }).again)).toMatchObject({ stale: true });
+  expect(spec(dir)).toContain("phone");
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("records that lose nothing are no reason to ask again", async () => {
+  const dir = project(["1"]);
+  const { apply } = studio(dir, REMOVE);
+  customer(dir, "");
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("a value entered while the first step is made is asked about before the second takes it", async () => {
+  const dir = project(["1"]);
+  const { apply } = studio(dir, [
+    { op: "addField", args: { model: "Customer", field: "city", type: "string" } },
+    REMOVE,
+  ]);
+  meanwhile.generating = () => {
+    meanwhile.generating = () => {};
+    customer(dir, "2");
+  };
+  const again = await apply();
+  expect(again).toMatchObject({
+    ok: false,
+    stale: true,
+    output: expect.stringContaining("A part of it is in."),
+    operations: [{ op: "removeField" }],
+  });
+  expect(again.says).toContainEqual(expect.stringContaining("2 of 2 customers have a value."));
+  expect(spec(dir)).toContain("city");
+  expect(spec(dir)).toContain("phone");
+  expect(await apply()).toMatchObject({ ok: true });
+  expect(spec(dir)).not.toContain("phone");
+});
+
+test("what is taken goes to the migration, which compares it once more in its own step", async () => {
+  const dir = project(["1"]);
+  expect(await studio(dir, REMOVE).apply()).toMatchObject({ ok: true });
+  expect(vi.mocked(generate).mock.lastCall?.[2]?.migration?.agreed).toMatchObject({
+    queries: [expect.stringContaining('"phone" IS NOT NULL')],
+    held: expect.any(String),
+  });
+});
+
+test("a step's loss is said and compared also where a later step hides it", async () => {
+  const dir = project(["12", "x"]);
+  const to = (type: string): Step => ({
+    op: "changeField",
+    args: { model: "Customer", field: "phone", type },
+    destructive: true,
+  });
+  const { apply, shown } = studio(dir, [to("int"), to("string")]);
+  expect(shown).toContainEqual(
+    expect.stringContaining("1 of the 2 values in it does not fit and is cleared"),
+  );
+  customer(dir, "y");
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true });
+  expect(again.says).toContainEqual(expect.stringContaining("2 of the 3 values in it do not fit"));
 });
 
 test("the terminal says what goes before its question, and stops when that is no longer true", async () => {

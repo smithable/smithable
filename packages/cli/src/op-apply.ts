@@ -111,6 +111,7 @@ import {
   writtenByUpdate,
 } from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
+import { type TakenAway, takenAway } from "./taken-away.js";
 import { migrationsOf, projectMigrations } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
@@ -682,7 +683,8 @@ export async function applyAndCheckpoint(
   // The records the yes is given for, looked at once more in the transaction that migrates.
   let agreed: Agreed | undefined;
   const forwardRecords = plan ? [] : [...conversionRecords(before, after, names), ...choiceRecords];
-  const hadDatabase = forwardRecords.length > 0 && existsSync(databasePath(dir));
+  const hadDatabase =
+    (forwardRecords.length > 0 || flags.proposed !== undefined) && existsSync(databasePath(dir));
   const readHeld = (queries: string[], strict: boolean) => {
     try {
       return heldRecords(dir, queries, strict);
@@ -695,6 +697,22 @@ export async function applyAndCheckpoint(
     const held = readHeld(forwardRecords, true);
     if (held === undefined) return 1;
     agreed = { queries: forwardRecords, held, strict: true };
+  }
+  if (flags.proposed && !plan) {
+    let away: TakenAway;
+    try {
+      away = takenAway(dir, files, result, before, after);
+    } catch {
+      io.err("What this takes away could not be worked out. Nothing was changed.\n");
+      return 1;
+    }
+    if (away.takes !== undefined && away.takes !== flags.proposed.takes) {
+      io.err("What this takes away changed since it was shown. Nothing was changed.\n");
+      return 1;
+    }
+    const { queries, held } = away;
+    if (queries.length)
+      agreed = { queries, held, ...(forwardRecords.length > 0 ? { strict: true } : {}) };
   }
   const choices = joined.map((say) => say());
   for (const says of choices)
