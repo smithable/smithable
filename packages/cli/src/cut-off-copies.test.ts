@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -430,6 +431,22 @@ test("the theme's own files committed by hand after a kill: the change goes back
   expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
   expect(stillCutOff(dir)).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("paper");
+});
+
+test("a last commit that cannot be read forgets nothing: the next change tries again", () => {
+  failedTry();
+  writeFileSync(join(dir, "smithable.ux.yml"), "theme: { preset: paper }\n");
+  git(dir, ["add", "smithable.ux.yml"]);
+  expect(cutOffFollows(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "-m", "The theme"]).ok).toBe(true);
+  const id = git(dir, ["rev-parse", "HEAD"]).out;
+  const commit = join(dir, ".git", "objects", id.slice(0, 2), id.slice(2));
+  renameSync(commit, `${commit}.away`);
+  expect(recoverCutOff(dir)).toContain("could not be read to put it back");
+  expect(cutOffFollows(dir)).toBe(false);
+  expect(stillCutOff(dir)).toBe(true);
+  renameSync(`${commit}.away`, commit);
+  expect(recoverCutOff(dir)).toContain("went back to the snapshot op");
 });
 
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {

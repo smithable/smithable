@@ -228,13 +228,14 @@ function sameCopy(one: string, other: string): boolean {
  */
 function tellCutOffHere(dir: string, id: string, copies: number[]): void {
   const now = new Date();
-  stopIfAlone(dir);
-  for (const copy of copies)
+  for (const copy of copies) {
+    stopIfAlone(dir);
     try {
       utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
     } catch {
       // It keeps the time it has.
     }
+  }
 }
 
 /** Beside the snapshots: folders to try a migration in. */

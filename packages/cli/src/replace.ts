@@ -42,7 +42,7 @@ import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { scratchPrefix } from "./stale-work.js";
-import { removeTree, writeTreeFile } from "./tree-files.js";
+import { removeTree, removeWhole, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -215,8 +215,7 @@ function syncHere(from: string, dir: string): string[] {
     // path can leave it dropped (the two events are handled out of order), so a picture the
     // replacement rewrote answered 404 until a restart (a demo's mark, 2026-10-11). A rename
     // over a file is one change to the watcher, and atomic. Only a folder in the way goes first.
-    if (existsSync(target) && !statSync(target).isFile())
-      rmSync(target, { recursive: true, force: true });
+    if (existsSync(target) && !statSync(target).isFile()) removeWhole(target);
     writeFileSync(`${target}.incoming`, source, { mode: statSync(join(from, path)).mode });
     renameSync(`${target}.incoming`, target);
     changed.push(path);
@@ -239,7 +238,7 @@ function syncHere(from: string, dir: string): string[] {
     }
     if (empty && under) {
       stopIfAlone(join(dir, under));
-      rmSync(join(dir, under), { recursive: true, force: true });
+      removeWhole(join(dir, under));
     }
     return empty;
   };

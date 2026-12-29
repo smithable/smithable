@@ -1,15 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { validateAuth, validateSpec } from "@smithable/core";
 import { beforeEach, expect, test, vi } from "vitest";
 import { decode, encode } from "./as-project.js";
-import { databasePath, pruneSnapshots, snapshotDatabase } from "./database.js";
+import { databasePath, pruneSnapshots, snapshotDatabase, tellCutOff } from "./database.js";
 import { prepareImport } from "./import.js";
 import { tempDir } from "./test-dir.js";
+import { copyCoderPackages, removeTree } from "./tree-files.js";
 
 const MAIN = fileURLToPath(new URL("../dist/as-project-main.js", import.meta.url));
 const SPEC =
@@ -21,7 +31,11 @@ let dir: string;
 const late = vi.hoisted(() => ({ look: undefined as (() => void) | undefined }));
 vi.mock("./as-project.js", async (original) => {
   const real = await original<typeof import("./as-project.js")>();
-  return { ...real, stopIfAlone: (at: string) => (late.look ?? (() => real.stopIfAlone(at)))() };
+  return {
+    ...real,
+    asChild: () => late.look !== undefined || real.asChild(),
+    stopIfAlone: (at: string) => (late.look ?? (() => real.stopIfAlone(at)))(),
+  };
 });
 
 beforeEach(() => {
@@ -158,16 +172,53 @@ test.skipIf(windows)("a late child restores, keeps and cleans up no snapshot", (
   lateThenInTime("pruneSnapshots", [dir, new Set(["op"])], inSnapshots);
 });
 
-test("a cleaning whose command goes half way removes no more", () => {
-  for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
-  let looks = 0;
+/** Runs `work` as a child whose command goes after so many looks. */
+function goneAfter(looks: number, work: () => void) {
   late.look = () => {
-    if (++looks > 1) throw new Error("gone");
+    if (looks-- <= 0) throw new Error("gone");
   };
   try {
-    expect(() => pruneSnapshots(dir, new Set())).toThrow("gone");
+    expect(work).toThrow("gone");
   } finally {
     late.look = undefined;
   }
+}
+
+test("a child whose command goes half way removes, copies and marks no more", () => {
+  for (const id of ["one", "two", "three"]) expect(snapshotDatabase(dir, id)).toBe(true);
+  goneAfter(1, () => pruneSnapshots(dir, new Set()));
   expect(files().filter((path) => path.includes("snapshots"))).toHaveLength(2);
+
+  const from = join(dir, "from");
+  mkdirSync(join(from, "deep"), { recursive: true });
+  for (const name of ["a", "b", "deep/c"]) writeFileSync(join(from, name), name);
+  const under = (folder: string) => files().filter((path) => path.startsWith(`${folder}/`)).length;
+  goneAfter(3, () => copyCoderPackages(from, join(dir, "to")));
+  expect(under("to")).toBeLessThan(3);
+  goneAfter(2, () => removeTree(from));
+  expect(under("from")).toBe(2);
+  // With its command there, all of it, a link itself and not what it leads to.
+  symlinkSync(join(dir, "smithable.yml"), join(from, "link"));
+  late.look = () => {};
+  try {
+    removeTree(from);
+  } finally {
+    late.look = undefined;
+  }
+  expect(existsSync(from)).toBe(false);
+  expect(existsSync(join(dir, "smithable.yml"))).toBe(true);
+
+  const old = new Date(2020, 0, 1);
+  const copies = [1, 2].map((copy) => {
+    const path = join(
+      dir,
+      "data/.smithable/snapshots",
+      `cut-off-op${copy > 1 ? `-${copy}` : ""}.db`,
+    );
+    writeFileSync(path, "");
+    utimesSync(path, old, old);
+    return path;
+  });
+  goneAfter(1, () => tellCutOff(dir, "op", [1, 2]));
+  expect(copies.map((path) => statSync(path).mtimeMs === old.getTime())).toEqual([false, true]);
 });

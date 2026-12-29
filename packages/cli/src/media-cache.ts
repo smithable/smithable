@@ -34,6 +34,7 @@ import {
 import { asProject, stopIfAlone } from "./as-project.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
+import { removeWhole } from "./tree-files.js";
 
 /** The rendition names a stored file has (§4 and §7); no other name is fetched or written. */
 export const VARIANT = /^(w[1-9][0-9]{1,3}\.webp|(720|1080)\.mp4|poster\.webp)$/;
@@ -271,7 +272,7 @@ function dropMediaHere(dir: string, asset: string, variant?: string): void {
   const folder = join(media, asset);
   if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return;
   stopIfAlone(dir);
-  if (variant === undefined) rmSync(folder, { recursive: true, force: true });
+  if (variant === undefined) removeWhole(folder);
   else if (existsSync(join(folder, variant))) unlinkSync(join(folder, variant));
 }
 

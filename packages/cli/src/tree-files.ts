@@ -11,15 +11,17 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { asProject, stopIfAlone } from "./as-project.js";
+import { asChild, asProject, stopIfAlone } from "./as-project.js";
 
 /**
  * A file to write (making its folders) or append to; with `data: null`, one file to remove; with
@@ -99,18 +101,34 @@ export function writeTreeFile(path: string, data: string | Uint8Array, mode?: nu
   changeTree([{ path, data, mode }]);
 }
 
+/**
+ * Removes a file or folder and all in it, within a child or not. A child looks before each file: what
+ * a later change makes again in a part it has not reached stays.
+ */
+export function removeWhole(path: string): void {
+  if (asChild()) stopIfAlone(path);
+  if (asChild() && lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const name of readdirSync(path)) removeWhole(join(path, name));
+    stopIfAlone(path);
+    rmdirSync(path);
+  } else rmSync(path, { recursive: true, force: true });
+}
+
 /** Removes a file or folder and all in it; nothing when it is not there. */
-export const removeTree = asProject("removeTree", (path: string): void => {
-  stopIfAlone(path);
-  rmSync(path, { recursive: true, force: true });
-});
+export const removeTree = asProject("removeTree", removeWhole);
 
 /** Copies installed packages into a coder's own directory, preserving relative package links. */
 export const copyCoderPackages = asProject(
   "copyCoderPackages",
   (from: string, to: string): void => {
-    stopIfAlone(to);
+    const look = () => {
+      stopIfAlone(to);
+      return true;
+    };
+    look();
     cpSync(realpathSync(from), to, {
+      // Asked for each file and folder. Without it Node copies faster.
+      ...(asChild() ? { filter: look } : {}),
       recursive: true,
       verbatimSymlinks: true,
       mode: constants.COPYFILE_FICLONE,
