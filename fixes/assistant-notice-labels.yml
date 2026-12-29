@@ -1,0 +1,9 @@
+id: assistant-notice-labels
+title: Ask and the privacy page use short public names for the model provider and region.
+severity: security
+exposure: A setting intended as a public name could display an unintended value.
+owner_action: Check both public names and replace any credentials previously displayed.
+introduced: unknown
+affects:
+  kit: [src/kit/assistant.server.ts]
+migration: none
