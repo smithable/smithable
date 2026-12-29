@@ -7,8 +7,8 @@
 // pull request changes too, since the commit of main its green run was built with, main is brought in and checked
 // first. Markdown and the embedded *.gen.ts are left out. A snapshot counts (T5778): git merges two changes of one
 // without a clash, and it can then hold neither's output. With --docs (plain documents) only the first is asked.
-// GitHub's list of main's runs can be hours old (T6697): it is held against main's own commits, and what it lacks is
-// asked by commit. A list that is older than main says neither that main is red nor that it is green.
+// GitHub's list of main's runs can be hours old (T6697): the runs of main's last commits are asked for by commit too. A
+// list that is older than main says neither that main is red nor that it is green.
 // Exit 0: it may. 1: it may not, with the reason; also whenever GitHub's answer cannot be read.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -20,9 +20,8 @@ const BUILT = /^Built with main ([0-9a-f]{40})$/;
 const LEFT_OUT = /(\.md|\.gen\.ts)$/;
 /** How many of main's runs are looked through for one with finished short checks. */
 const RUNS = 40;
-/** How many of main's last commits are looked for in that list, and how often it is asked for again. */
+/** How many of main's last commits are asked for their runs one by one. */
 const RECENT = 5;
-const AGAIN = 3;
 
 /** Whether the mark names this pull request as the mend: "mend #1", "mend #1, #2". */
 export function mends(mark, pr) {
@@ -121,45 +120,35 @@ export function firstParents(commits, commit, most = RECENT) {
 }
 
 /**
- * Main's runs, newest first. `cut`: the list held none of main's last commits, so only the runs asked for by commit are
- * given, and nothing is known of those before. `unknown`: those of the last commits, but the newest, that no run was
- * found of; `why`: the list cannot be judged at all.
+ * Main's runs, newest first. Those of its last commits are always asked for by commit too, since the list can lack any
+ * of them. `cut`: the list holds none of those commits, or nothing before them, so what stands there says nothing.
+ * `unknown`: those of the last commits, but the newest, that no run was found of; `why`: it cannot be judged at all.
  */
 function runsOfMain(ask) {
-  // The commits after the list, so that a merge between the two is a commit without a run, and never the reverse.
-  const look = () => {
-    const runs = ask.mainRuns();
-    const recent = ask.recent();
-    return { runs, recent, lacks: recent.filter((sha) => !runs.some((r) => r.head_sha === sha)) };
-  };
-  let now = look();
-  if (!now.lacks.length) return { runs: now.runs };
+  const runs = ask.mainRuns();
   // A repository without the workflow has no runs to miss.
   const workflow = ask.workflow();
   const each = workflow === undefined ? false : runsOnPush(workflow);
   if (each === undefined)
     return {
-      why: "GitHub's list of main's runs lacks some, and whether each push to main starts one could not be read from ci.yml (runsOnPush in scripts/main-state.mjs)",
+      why: "whether each push to main starts a run could not be read from ci.yml (runsOnPush in scripts/main-state.mjs)",
     };
-  // Such a workflow has no run to miss.
-  if (!each) return { runs: now.runs };
-  for (let i = 0; now.lacks.length === now.recent.length && i < AGAIN; i++) {
-    ask.wait();
-    now = look();
-  }
-  const { runs, recent, lacks } = now;
-  const cut = lacks.length === recent.length;
-  // In main's own order: a run found by commit stands where its commit does.
-  const of = recent.map((sha) =>
-    lacks.includes(sha) ? ask.runsOf(sha) : runs.filter((r) => r.head_sha === sha),
-  );
+  // Nor has one whose workflow a push to main does not start.
+  if (!each) return { runs };
+  // After the list, so that a merge between the two is a commit without a run, and never the reverse.
+  const recent = ask.recent();
+  // In main's own order, and of one commit the newest run first.
+  const of = recent.map((sha) => {
+    const own = [...ask.runsOf(sha), ...runs.filter((r) => r.head_sha === sha)];
+    return [...new Map(own.map((r) => [r.id, r])).values()].sort((a, b) => b.id - a.id);
+  });
   // What stands before them in the list is newer still, when it is the commits that are behind.
-  const first = cut ? runs.length : runs.findIndex((r) => recent.includes(r.head_sha));
-  const newer = cut ? [] : runs.slice(0, first);
-  const older = runs.slice(first).filter((r) => !recent.includes(r.head_sha));
+  const first = runs.findIndex((r) => recent.includes(r.head_sha));
+  const newer = first < 0 ? [] : runs.slice(0, first);
+  const older = first < 0 ? [] : runs.slice(first).filter((r) => !recent.includes(r.head_sha));
   return {
     runs: [...newer, ...of.flat(), ...older],
-    cut,
+    cut: first < 0 || (!older.length && recent.length === RECENT),
     recent,
     unknown: recent.filter((_, i) => i && !of[i].length),
   };
@@ -174,7 +163,7 @@ export function shared(own, main) {
 
 /**
  * The verdict. `ask` holds GitHub's answers, each asked for when it is needed: mark(), mainRuns(), recent(),
- * workflow(), runsOf(commit), wait(), jobs(run id), pull(), headRuns(), files(), forked(), since(commit).
+ * workflow(), runsOf(commit), jobs(run id), pull(), headRuns(), files(), forked(), since(commit).
  */
 export function mainState(ask, { pr, head, docs = false }) {
   const refuse = (why) => ({ ok: false, why });
@@ -212,9 +201,9 @@ export function mainState(ask, { pr, head, docs = false }) {
         break;
       }
     }
-    if (cut && !green)
+    if (!green && (cut || unknown.length))
       return refuse(
-        "GitHub's list of main's runs is older than main, and no finished run was found by its last commits: that says nothing about main. Try again in a few minutes",
+        "GitHub's list of main's runs is older than main or lacks some, and no finished run was found by its last commits: that says nothing about main. Try again in a few minutes",
       );
     if (repeated) return refuse(`no green short checks found for ${repeated.slice(0, 9)}`);
   }
@@ -287,7 +276,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           api(`actions/runs?head_sha=${sha}&per_page=100`).workflow_runs.filter(
             (r) => r.path === WORKFLOW && r.head_branch === "main" && r.event !== "pull_request",
           ),
-        wait: () => execFileSync("sleep", ["5"]),
         // Every page: a full run has more than a hundred jobs.
         jobs: (id) => pages(`actions/runs/${id}/jobs?per_page=100`).flatMap((p) => p.jobs),
         pull: () => api(`pulls/${pr}`),
