@@ -53,7 +53,8 @@ function backFromFixLocked(dir: string, warn?: (line: string) => void): boolean 
   const kept = keptFor(dir);
   if (!kept) return false;
   const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
-  if (now === kept.branch) return false;
+  // On no branch, as in the middle of a rebase of the fix's own: it has not been left for another.
+  if (now === kept.branch || now === "HEAD") return false;
   let restored: boolean;
   try {
     restored = restoreDatabase(dir, kept.snapshot, undefined, warn);

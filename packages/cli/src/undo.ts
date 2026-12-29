@@ -24,6 +24,7 @@ import {
 } from "./database.js";
 import { applyPending, type MigrationPlan, runTools } from "./generate.js";
 import {
+  detachedNote,
   discardChanges,
   git,
   gitRead,
@@ -912,6 +913,8 @@ async function undoLocked(
     });
   const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
   io.out(`Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n`);
+  const left = detachedNote(dir);
+  if (left) io.out(left);
   return 0;
 }
 

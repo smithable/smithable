@@ -8,7 +8,7 @@ import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { copiesBehind } from "./copies.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile, readRecord } from "./generate.js";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
@@ -39,7 +39,7 @@ export async function upgrade(dir: string, io: Io, goBack?: GoBack): Promise<num
 
 async function upgradeLocked(dir: string, io: Io): Promise<number> {
   ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "so the upgrade can be undone on its own");
+  const refused = changeRefusal(dir, "so the upgrade can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;

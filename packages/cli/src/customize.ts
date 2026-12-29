@@ -8,7 +8,7 @@ import {
 import { goBackFirst } from "./ask.js";
 import { withoutGone } from "./custom-code.js";
 import { generate, hashFile, readRecord } from "./generate.js";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
 import type { GoBack } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
@@ -67,7 +67,7 @@ async function customizeLocked(
     return 1;
   }
   ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "so this can be undone on its own");
+  const refused = changeRefusal(dir, "so this can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;

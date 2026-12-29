@@ -1002,14 +1002,21 @@ function recordQuery(
   const targetTable = self ? "referenced" : tableRef(target);
   const date = field.type.kind === "scalar" && field.type.name === "date";
   const column = `${targetTable}.${dataKey(field)}`;
-  // A date-time is read only where it falls due in the window: due = its time plus the offset.
+  // A record is read only where it may fall due in the window: due = its time plus the offset.
+  // A date is text and its midnight is the app's zone's, so its bounds are days, wider than the
+  // window: one above for the zone, four below as 31 February is read as 3 March. The loop decides.
+  // The upper one stops at 9999: a later year is written "+010000", which sorts before every date.
+  const day = (at: string) => `new Date(${at}).toISOString().slice(0, 10)`;
   const bounds = date
-    ? []
+    ? [
+        `gte(${column}, ${day(`from - (${shiftMs}) - ${4 * UNIT_MS.day}`)})`,
+        `lte(${column}, ${day(`Math.min(now.getTime() - (${shiftMs}) + ${UNIT_MS.day}, Date.parse("9999-12-31"))`)})`,
+      ]
     : [
         `gt(${column}, new Date(from - (${shiftMs})))`,
         `lte(${column}, new Date(now.getTime() - (${shiftMs})))`,
       ];
-  if (bounds.length) drizzle.add("gt").add("lte");
+  if (!date) drizzle.add("gt");
   const conditions = [
     `only === undefined ? undefined : eq(${table}.id, only)`,
     // One that waits for its payment is not claimed: its run comes once it is paid (payments.md §3.2).
