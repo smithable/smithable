@@ -12,6 +12,7 @@ import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
+import { heldOther } from "./proposal-shown.js";
 import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -142,7 +143,14 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // A kept plan was made when the question was asked: its base is that one's.
     const base = steps || proposal?.kind === "plan" ? asked : undefined;
     pending[slot] = proposal
-      ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
+      ? {
+          id,
+          request: String(request),
+          proposal,
+          ...(base ? { base } : {}),
+          ...(before?.held ? { held: before.held } : {}),
+          ...(before?.failed ? { unseen: true as const } : {}),
+        }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
     if (proposal.kind === "style") {
@@ -197,13 +205,15 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         id,
       });
     const usage = current.proposal.usage;
+    const { verification, held, failed: unseen } = proposalVerification(part.operations);
     // The plan's own base stays: an app that changed since is found at Apply, and asked again.
     pending[slot] = {
       ...current,
+      ...(held ? { held } : {}),
+      ...(unseen ? { unseen } : {}),
       proposal: { ...part, usage },
       ...(current.proposal.kind === "plan" ? { plan: current.proposal } : {}),
     };
-    const { verification } = proposalVerification(part.operations);
     return json({
       ...part,
       files: undefined,
@@ -290,7 +300,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   }
   if (req.method === "POST" && url.pathname === "/api/ask/apply") {
     // The id must still be the latest proposal for the requesting surface.
-    const { id, scope } = await body();
+    const { id, scope, again } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const current = pending[slot];
     const confirmed = current?.id === id ? current : undefined;
@@ -301,20 +311,48 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         output: "That proposal is no longer the latest one; describe the change again.",
       });
     const proposal = confirmed.proposal;
-    // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
-    // its consequences are worked out again on the app as it is now, and asked again.
-    if (
-      confirmed.base &&
+    // A plan is not applied as it was shown (change-verified.md §4.1) when its base moved, or when it
+    // takes something away and the records changed: worked out again on the app as it is now, and
+    // asked again. Each question has a name of its own, so a second press on the one before it
+    // answers nothing.
+    const now = proposalVerification(proposal.operations);
+    if (now.failed) {
+      pending[slot] = confirmed;
+      return json({
+        ok: false,
+        retry: true,
+        output:
+          "What this takes away could not be worked out, so nothing was changed. Try again in a moment.",
+      });
+    }
+    const moved =
+      !!confirmed.base &&
       confirmed.base !== projectRevision(dir) &&
-      !runtimeContinues(dir, confirmed.base)
-    ) {
-      const now = proposalVerification(proposal.operations);
-      pending[slot] = { ...confirmed, base: now.base };
+      !runtimeContinues(dir, confirmed.base);
+    const what = moved
+      ? "The app changed since this was proposed."
+      : confirmed.unseen
+        ? "What this does could not be worked out when it was proposed."
+        : heldOther(confirmed.held, now)
+          ? "Records in the app changed since this was proposed."
+          : confirmed.again !== again
+            ? "This was asked again meanwhile."
+            : undefined;
+    if (what) {
+      const next = randomUUID();
+      const { held: _held, unseen: _unseen, ...rest } = confirmed;
+      pending[slot] = {
+        ...rest,
+        ...(confirmed.base ? { base: now.base } : {}),
+        ...(now.held ? { held: now.held } : {}),
+        again: next,
+      };
       return json({
         ok: false,
         stale: true,
-        output:
-          "The app changed since this was proposed. Here is what it does now; apply again if you still want it.",
+        again: next,
+        why: what,
+        output: `${what} Here is what it does now; apply again if you still want it.`,
         ...(now.verification ? { verification: now.verification } : {}),
       });
     }

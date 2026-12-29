@@ -118,6 +118,10 @@ test("an app that moved: what it does now is shown, nothing is made, and the nex
 
 test("a moved app with no new answer shows none of the old one", async () => {
   const w = await wizard(proposed(records("4 visits so far.")));
+  const why = "Records in the app changed since this was proposed.";
+  w.apply.mockResolvedValueOnce({ ok: false, stale: true, output: "apply again", why });
+  await w.press("Create");
+  expect(w.container.textContent).toContain(`${why} Press Create again if you still want it.`);
   w.apply.mockResolvedValueOnce({ ok: false, stale: true, output: "apply again" });
   await w.press("Create");
   expect(w.container.textContent).toContain(

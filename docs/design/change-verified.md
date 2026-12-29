@@ -172,9 +172,23 @@ applied by its id, never sent back by the page. When another change has landed s
 refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
 app changed since this plan was made; this is what it will do now." The person confirms the
 refreshed plan with one click. A change from a form that loses something is agreed to by a digest
-of what was shown. The counts are
-made again at Apply in any case (records change without a commit); when a destructive count
-grew, the confirmation is asked again. This is A 232.
+of what was shown. Records change without a commit, so a proposal that takes something away is held
+to them as well, whether it has one step or several: when it is shown, the host reads one short text
+of every record of the app and of who has which role, at one moment and before it counts anything,
+and reads it again at Apply, just before the first step. When the two differ, the consequences are
+worked out anew and the confirmation is asked again, in the terminal too. A question asked again has
+a name of its own, and only an Apply that carries it answers it. When the records cannot be read,
+nothing is applied. A proposal that takes nothing away reads no records for this.
+
+A proposal of one step says what the same change says in a form. One of several steps says what the
+whole of it does to the app as it is now: how many have a value in what goes or changes, who holds a
+role that goes, and where a published app may not start. What a later step does to the values an
+earlier one leaves is not said, because nothing can count it yet.
+
+Two things are accepted. It asks again also when the record that changed is one the proposal does
+not touch. And what is entered between the comparison at Apply and the migration, or between two
+steps, some seconds, goes with the change though nobody was asked; undo brings it back.
+This is A 232.
 
 ## 5. Where it shows
 

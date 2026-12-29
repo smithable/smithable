@@ -612,13 +612,18 @@ export function Ask({
     onApplyingChange?.(true);
     setBusy(true);
     try {
-      const result = await api.applyProposal(proposal.id, scope);
+      const result = await api.applyProposal(
+        proposal.id,
+        scope,
+        proposal.kind === "change" ? proposal.again : undefined,
+      );
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
         const { verification: _old, warnings: _said, ...rest } = proposal;
         setProposal({
           ...rest,
+          ...(result.again ? { again: result.again } : {}),
           ...(result.verification ? { verification: result.verification } : {}),
         });
         setOutput(result.output);

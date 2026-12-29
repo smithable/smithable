@@ -1048,7 +1048,19 @@ function heldRecordsHere(dir: string, queries: string[], strict = false): string
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     db.exec("BEGIN");
-    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>, strict);
+    // JSON has no whole number this large and no infinity: such a one is told by its text, apart from
+    // a text that says the same.
+    const rows = function* (query: string) {
+      const found = db.prepare(query);
+      found.setReadBigInts(true);
+      for (const row of found.iterate())
+        yield Object.values(row).map((v) => {
+          if (typeof v === "bigint")
+            return Number.isSafeInteger(Number(v)) ? Number(v) : { n: `${v}` };
+          return typeof v === "number" && !Number.isFinite(v) ? { n: `${v}` } : v;
+        });
+    };
+    return heldDigest(queries, rows, strict);
   } finally {
     db.close();
   }

@@ -191,17 +191,24 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
     )[0];
     const old = before.models.find((m) => m.name === (was ?? model.name));
     if (!old) return [];
-    const renamed = effects.flatMap((e) =>
+    const renames = effects.flatMap((e) =>
       e.kind === "rename-field" && e.storage !== "none" && [model.name, old.name].includes(e.model)
-        ? [e.to]
+        ? [e]
         : [],
     );
+    // One that is added and then renamed in the same go was not there either.
+    const named = (name: string) => renames.some((e) => e.to === name);
+    const renamed = (name: string) =>
+      named(name) &&
+      old.fields.some(
+        (f) => f.name === renames.reduceRight((n, e) => (e.to === n ? e.from : n), name),
+      );
     return model.fields
       .filter((field) => {
         if (!field.required || field.default !== undefined || storageOf(field) === "none")
           return false;
-        const same = old.fields.find((f) => f.name === field.name);
-        return !renamed.includes(field.name) && (!same || storageOf(same) !== storageOf(field));
+        const same = named(field.name) ? undefined : old.fields.find((f) => f.name === field.name);
+        return !renamed(field.name) && (!same || storageOf(same) !== storageOf(field));
       })
       .map(({ name, defaultFormula, defaultMe }) => {
         const late = defaultFormula || defaultMe;
@@ -281,14 +288,18 @@ export function samplesWithout(
   return undefined;
 }
 
+/** The roles a change takes away. */
+export const rolesGone = (before?: AuthIR, after?: AuthIR): string[] =>
+  (before?.roles ?? [])
+    .map((role) => role.name)
+    .filter((name) => !after?.roles.some((role) => role.name === name));
+
 /**
  * The roles a change takes away while people hold them, each in a sentence with how many: they keep
  * signing in, without what the role let them do. When the people cannot be read, it says that.
  */
 export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string[] {
-  const gone = (before?.roles ?? [])
-    .map((role) => role.name)
-    .filter((name) => !after?.roles.some((role) => role.name === name));
+  const gone = rolesGone(before, after);
   if (!gone.length) return [];
   const holders = roleHolders(dir);
   if (!holders)
