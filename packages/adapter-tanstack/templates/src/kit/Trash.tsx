@@ -2,13 +2,14 @@
 // stays there for thirty days: its list's Trash page restores it or removes it for good, its
 // own page says so with Restore, and right after "Move to trash" the list offers Undo.
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { focusAfter } from "./focus";
 import { formatValue } from "./format";
 import { ModelTable } from "./ModelTable";
 import type { AppUi, ModelUi, RecordUi, Row } from "./model";
+import { RowName } from "./Overflow";
 import { refusalText } from "./refusal";
 import { SelectionBar } from "./SelectionBar";
 import { w } from "./words";
@@ -169,6 +170,16 @@ export function TrashedBanner({
   );
 }
 
+/** A row's Restore, named with the record's title as its row shows it. */
+function RestoreButton({ onClick }: { onClick: () => void }) {
+  const title = useContext(RowName);
+  return (
+    <Button variant="outline" size="sm" aria-label={w.restoreNamed(title)} onClick={onClick}>
+      {w.restore}
+    </Button>
+  );
+}
+
 type Trashed = Row & {
   deletedAt?: Date | string | null;
   deletedByName?: string | null;
@@ -307,9 +318,7 @@ export function TrashTable<R extends Trashed>({
         rowActions={(row) =>
           row.withTitle ? null : (
             <>
-              <Button
-                variant="outline"
-                size="sm"
+              <RestoreButton
                 onClick={async () => {
                   try {
                     await restore([row.id]);
@@ -319,9 +328,7 @@ export function TrashTable<R extends Trashed>({
                     setRefused(refusalText(error, w.tryAgain, ui));
                   }
                 }}
-              >
-                {w.restore}
-              </Button>
+              />
               {/* A phone's card has no room for the column. */}
               {row.trashHeldBy && (
                 <span className="ml-3 text-sm text-muted-foreground md:hidden">
