@@ -698,11 +698,12 @@ models:
       mail: email
       keeper: User
       due: date
+      urgent: bool
       total: money!
       status: { type: waiting | ready | paid, by: app }
     ownedBy: keeper
 actions:
-  finish: { on: Order, set: { status: ready }, when: { status: waiting } }
+  finish: { on: Order, set: { status: ready, urgent: false }, when: { status: waiting } }
 payments:
   pay: { on: Order, amount: total, when: { status: ready }, paid: { set: { status: paid } } }
 timers:
@@ -733,6 +734,7 @@ models:
     pluralLabel: Beställningar
     fields:
       due: { label: Klar senast }
+      urgent: { label: Bråttom }
       status: { label: Läge, values: { waiting: Väntar, ready: Klar, paid: Betald } }
 actions:
   finish: { label: Färdig }
@@ -747,9 +749,9 @@ actions:
     "A “Beställning” can be paid while it is “Klar”; once paid, its “Läge” becomes “Betald”.",
     "(a day before the “Klar senast” of a “Beställning”, where “Läge” is “Klar”): mails its owner.",
     "mails the administrators the newest “Beställningar” where “Läge” is “Klar”, with title and “Klar senast”. With nothing to send, no mail goes.",
-    "Changes the “Läge” to “Klar”. Possible for a “Beställning” that is “Väntar”.",
+    "Changes the “Läge” to “Klar” and “Bråttom” to no. Possible for a “Beställning” that is “Väntar”.",
     "A “Beställning” belongs to its keeper.",
   ])
     expect(text).toContain(line);
-  expect(text).not.toMatch(/”s\b|”'s|\bwaiting\b|\bready\b|becomes paid/);
+  expect(text).not.toMatch(/““|””|”s\b|”'s|\bwaiting\b|\bready\b|becomes paid/);
 });

@@ -133,7 +133,7 @@ function bodyText(o: OutgoingIR, model: string, said: Said): string {
       : o.show?.length
         ? ` showing its ${o.show.map((f) => said.field(model, [f])).join(", ")}`
         : "";
-  return `${shown}${o.previous ? ", and what was there before" : ""}`;
+  return `${shown}${o.previous ? ", and what the changed fields were before" : ""}`;
 }
 
 const VERBS: Record<Channel, string> = { mail: "mails", push: "pushes to", sms: "texts" };

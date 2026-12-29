@@ -412,7 +412,7 @@ test("show and previous: the fields the mail lists, none, and what changed; refu
   if (!entry) throw new Error("entry");
   expect(entry).toMatchObject({ show: ["title", "status"], previous: true });
   expect(outgoingText(entry)).toBe(
-    "When a booking is changed: mails its owner showing its title, status, and what was there before.",
+    "When a booking is changed: mails its owner showing its title, status, and what the changed fields were before.",
   );
   const none = read(
     "  made:\n    when: Booking created\n    to: mail\n    recipient: owner\n    show: none\n",

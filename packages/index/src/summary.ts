@@ -156,9 +156,9 @@ export function summarize(
         searched.length ? `search by ${listed(searched, "or")}` : "",
         filtered.length ? `filter by ${listed(filtered, "or")}` : "",
         sorted.length ? `sort by ${listed(sorted, "or")}` : "",
-        p.mine ? "each person sees their own" : "",
+        p.mine ? "each person sees only their own" : "",
         p.favorites === "only"
-          ? "each person sees what they have saved"
+          ? "each person sees only what they have saved"
           : p.favorites
             ? "records can be saved as favorites"
             : "",
@@ -305,13 +305,16 @@ export function summarize(
       const untilWords = (deadline: NonNullable<CapacityIR["closes"]>) => {
         const name = deadline.field.split(".")[1] ?? "";
         const field = targetModel?.fields.find((f) => f.name === name);
-        const label =
-          field && targetModel
-            ? fieldLabel(targetModel, field).toLowerCase()
-            : humanize(name).toLowerCase();
+        const own = field && targetModel ? fieldLabel(targetModel, field) : humanize(name);
+        // A quoted label keeps its letters.
+        const label = own.startsWith("“") ? own : own.toLowerCase();
         // "until the session starts", where the field is named by what happens then.
         const happens = /^(starts|ends|begins|opens|closes)( at| on)?$/.exec(label)?.[1];
-        const when = `the ${whole}${happens ? ` ${happens}` : `'s ${label}`}`;
+        const when = happens
+          ? `the ${whole} ${happens}`
+          : `${label}${whole}`.includes("“")
+            ? `the ${label} of the ${whole}`
+            : `the ${whole}'s ${label}`;
         if (!deadline.before) return when;
         const { amount, unit } = deadline.before;
         return `${amount} ${amount === 1 ? unit.slice(0, -1) : unit} before ${when}`;
@@ -457,7 +460,9 @@ export function summarize(
                 : "no"
               : String(v.value);
       const what =
-        f?.type.kind === "scalar" && f.type.name === "bool" ? `“${capitalize(name)}”` : "";
+        f?.type.kind === "scalar" && f.type.name === "bool"
+          ? `“${capitalize(name.replace(/^“|”$/g, ""))}”`
+          : "";
       return { set: `${what || changed(name)} to ${value}`, pair: `${name} ${value}` };
     };
     const own = action.set.map((v) => valueWords(model, v));
@@ -882,14 +887,16 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
     },
     field: (name, path) => {
       let model = modelNamed(name);
-      return path
-        .map((part) => {
-          const f = model?.fields.find((x) => x.name === part);
-          const word = model && f ? fieldLabel(model, f) : humanize(part).toLowerCase();
-          model = f?.type.kind === "relation" ? modelNamed(f.type.model) : undefined;
-          return word;
-        })
-        .join("'s ");
+      const words = path.map((part) => {
+        const f = model?.fields.find((x) => x.name === part);
+        const word = model && f ? fieldLabel(model, f) : humanize(part).toLowerCase();
+        model = f?.type.kind === "relation" ? modelNamed(f.type.model) : undefined;
+        return word;
+      });
+      // A quoted label takes no "'s": "“Datum” of the “Pass”".
+      return words.some((w) => w.startsWith("“"))
+        ? words.reverse().join(" of the ")
+        : words.join("'s ");
     },
     value: (name, field, value) => {
       const model = modelNamed(name);
