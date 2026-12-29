@@ -18,11 +18,12 @@ const boxes = (node: unknown): unknown[] => {
   const { type, props } = node as Element;
   if (typeof type === "function") return boxes(type(props));
   const children = [props.children].flat() as Element[];
-  const own = children.some((child) => child?.type === "table") ? [props.className] : [];
+  const holds = children.some((child) => child?.type === "table");
+  const own = holds ? [[props.className, props.tabIndex, props["aria-label"]]] : [];
   return [...own, ...boxes(props.children)];
 };
 
-test("a document's lines table stands in a box that scrolls on screen and not on paper", async () => {
+test("a document's lines table stands in a box that scrolls on screen, by keyboard too", async () => {
   const path: string = "../templates/src/kit/Document.tsx";
   const { RecordDocument } = (await import(path)) as {
     RecordDocument: (props: Props) => unknown;
@@ -34,5 +35,5 @@ test("a document's lines table stands in a box that scrolls on screen and not on
     record: { ui: { ...ui, fields: [] }, row: {}, show: [] },
     lines: { ui, rows: [], show: ["text"] },
   });
-  expect(boxes(drawn)).toEqual(["overflow-x-auto print:overflow-visible"]);
+  expect(boxes(drawn)).toEqual([["overflow-x-auto print:overflow-visible", 0, "Invoice"]]);
 });
