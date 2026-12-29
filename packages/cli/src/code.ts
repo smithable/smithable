@@ -21,7 +21,7 @@ import {
   withoutGone,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
-import { changeRefusal, ensureRepository, git, gitRead } from "./git.js";
+import { changeRefusal, git, gitRead, historyReady } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { sayLongWork } from "./project-mutation.js";
@@ -258,7 +258,7 @@ export async function runCoderLocked(
     io.err(`${kept}\n`);
     return 1;
   }
-  ensureRepository(dir);
+  if (!historyReady(dir, io)) return 1;
   const refused = changeRefusal(dir);
   if (refused) {
     io.err(refused);
