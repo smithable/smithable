@@ -288,7 +288,11 @@ test("a second press on the first question does not answer the one asked again",
   expect(again).toMatchObject({ ok: false, stale: true });
   // A page that never saw the second question does not send its name.
   const late = await apply("");
-  expect(late).toMatchObject({ ok: false, stale: true });
+  expect(late).toMatchObject({
+    ok: false,
+    stale: true,
+    output: expect.stringMatching(/^This was asked again meanwhile\./),
+  });
   expect(spec(dir)).toContain("phone");
   // Nor does the name of a question that another has followed.
   expect(await apply((again as { again?: string }).again)).toMatchObject({ stale: true });
@@ -514,6 +518,28 @@ test("records that cannot be read: nothing is applied, and the proposal stays", 
   expect(head(dir)).toBe(at);
   writeFileSync(databasePath(dir), saved);
   expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("a number too large for JavaScript stops no proposal, and is compared to its last digit", async () => {
+  const dir = project(["1"]);
+  const large = (n: string) => sql(dir, `UPDATE "${table}" SET id = ${n}`);
+  large("9223372036854775806");
+  const { apply } = studio(dir, REMOVE);
+  large("9223372036854775807");
+  expect(await apply()).toMatchObject({ ok: false, stale: true });
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("values that stop a change are said to stop it, not to be cleared", () => {
+  const { shown } = studio(project(["12", "x"]), {
+    op: "changeField",
+    args: { model: "Customer", field: "phone", type: "int!" },
+    destructive: true,
+  });
+  expect(shown).toContainEqual(
+    expect.stringMatching(/^1 customer has a value in phone that does not fit.*Correct it first/),
+  );
+  expect(shown.join(" ")).not.toContain("is cleared");
 });
 
 test("a choice given another name and then cleared: nothing untrue is said, and its records are compared", async () => {

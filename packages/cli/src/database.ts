@@ -1048,7 +1048,16 @@ function heldRecordsHere(dir: string, queries: string[], strict = false): string
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     db.exec("BEGIN");
-    return heldDigest(queries, (query) => db.prepare(query).iterate() as Iterable<object>, strict);
+    // A whole number too large for JavaScript is read too, as its digits.
+    const rows = function* (query: string) {
+      const found = db.prepare(query);
+      found.setReadBigInts(true);
+      for (const row of found.iterate())
+        yield Object.values(row).map((v) =>
+          typeof v !== "bigint" ? v : Number.isSafeInteger(Number(v)) ? Number(v) : `${v}`,
+        );
+    };
+    return heldDigest(queries, rows, strict);
   } finally {
     db.close();
   }

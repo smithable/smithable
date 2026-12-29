@@ -333,9 +333,11 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ? "The app changed since this was proposed."
       : confirmed.unseen
         ? "What this does could not be worked out when it was proposed."
-        : heldOther(confirmed.held, now) || confirmed.again !== again
+        : heldOther(confirmed.held, now)
           ? "Records in the app changed since this was proposed."
-          : undefined;
+          : confirmed.again !== again
+            ? "This was asked again meanwhile."
+            : undefined;
     if (what) {
       const next = randomUUID();
       const { held: _held, unseen: _unseen, ...rest } = confirmed;

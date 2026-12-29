@@ -8,7 +8,7 @@ import {
   validateAuth,
   verificationBefore,
 } from "@smithable/core";
-import { misfits, saysMisfits } from "./convert-fields.js";
+import { misfits, requiredMisfits, saysMisfits } from "./convert-fields.js";
 import { heldRecords } from "./database.js";
 import { projectFiles } from "./op.js";
 import { choicesJoined, namesIn, requiredElsewhere, rolesGone, rolesTaken } from "./op-data.js";
@@ -84,10 +84,14 @@ export function proposalShown(
   // What a form says of its one change. Of several, a later one finds what those before it left,
   // which nothing here can count.
   if (steps.length === 1) {
+    const names = namesIn(effects);
     const trash = trashImpact(dir, before, effects);
+    // Values that stop the change are not cleared by it.
+    const stops = requiredMisfits(dir, before, after, names);
+    if (stops) say("records", "full", [stops]);
     say("records", "data-snapshot", [
-      ...misfits(dir, before, after, namesIn(effects))
-        .filter((m) => m.lost > 0)
+      ...misfits(dir, before, after, names)
+        .filter((m) => m.lost > 0 && !stops)
         .map(saysMisfits),
       ...choicesJoined(dir, before, effects, []).map((says) => says()),
       ...(trash ? [trash] : []),
