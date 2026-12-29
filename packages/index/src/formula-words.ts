@@ -91,9 +91,11 @@ export function formulaInWords(
           return "now";
         case "DATEADD": {
           const unit = String(c).replace(/[“”]/g, "");
-          if (!/^\d+$/.test(b ?? "")) return `${a} plus ${b} ${unit}s`;
+          // "1 day after (the due date if late, otherwise the issued date)": after either of them.
+          const from = expr.args[0]?.kind === "field" ? a : `(${a})`;
+          if (!/^\d+$/.test(b ?? "")) return `${from} plus ${b} ${unit}s`;
           const span = `${b} ${unit}${b === "1" ? "" : "s"}`;
-          return a === "today" || a === "now" ? `${span} from ${a}` : `${span} after ${a}`;
+          return a === "today" || a === "now" ? `${span} from ${a}` : `${span} after ${from}`;
         }
         case "DAYS":
           return `the number of days from ${b} to ${a}`;

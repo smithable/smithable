@@ -298,7 +298,7 @@ export function summarize(
         // Closed by its record (closed-lines.md §6), in the words of validate's --explain.
         if (f.locked && f.locked !== true)
           sentences.push(
-            `While its ${condition(model, f.locked)}, nobody can add, change, move or delete its ${fieldLabel(model, f)}, except through an action made for it.`,
+            `While its ${condition(model, f.locked)}, nobody can add, change, move or delete its ${fieldLabel(model, f)}; only an action that says it does so may.`,
           );
       } else if (f.formula) {
         sentences.push(`${capitalize(fieldLabel(model, f))}: ${words(model, f.formula)}.`);
@@ -578,17 +578,17 @@ export function summarize(
         ...(action.intent ? [action.intent] : []),
       ];
     }
-    // A copy: "Copies an invoice and its lines (status: draft). You give the number."
+    // A copy: "Copies an invoice (status: draft) and its lines. Asks you for “Number”."
     if (action.copy) {
       const words = action.copy.map((v) => valueWords(model, v));
       const given = words.flatMap((w) => ("pair" in w && w.pair ? [w.pair] : []));
-      const askedOf = words.flatMap((w) => ("asked" in w && w.asked ? [`the ${w.asked}`] : []));
+      const askedOf = words.flatMap((w) => ("asked" in w && w.asked ? [`“${w.shown}”`] : []));
       const lists = (action.with ?? []).map((l) => {
         const f = field(l);
         return f ? fieldLabel(model, f) : l;
       });
       return [
-        `Copies ${article(item)}${lists.length ? ` and its ${listed(lists)}` : ""}${given.length ? ` (${given.join(", ")})` : ""}.${askedOf.length ? ` You give ${listed(askedOf)}.` : ""}${only ? ` Possible for ${article(item)} ${only}.` : ""}`,
+        `Copies ${article(item)}${given.length ? ` (${given.join(", ")})` : ""}${lists.length ? ` and its ${listed(lists)}` : ""}.${askedOf.length ? ` Asks you for ${listed(askedOf)}.` : ""}${only ? ` Possible for ${article(item)} ${only}.` : ""}`,
         ...(action.intent ? [action.intent] : []),
       ];
     }
@@ -1217,11 +1217,10 @@ function dateWord(name: string, f: FieldIR): string {
     return name;
   const said = /^(?:([^“]*) )?(at|on)$/.exec(name);
   if (!said) return name;
-  const noun = said[2] === "at" ? "time" : "date";
-  const first = { starts: "start", ends: "end", opens: "opening", closes: "closing" }[
-    said[1] ?? ""
-  ];
-  return said[1] ? `${first ?? said[1]} ${noun}` : noun;
+  // A date has no time of day, whatever its name ends in.
+  const noun = said[2] === "at" && f.type.name === "datetime" ? "time" : "date";
+  const first = said[1]?.replace(/^(start|end)s$/, "$1").replace(/^(open|clos)e?s$/, "$1ing");
+  return first ? `${first} ${noun}` : noun;
 }
 
 /** "a delivery date"; a label that is no thing is quoted as the app shows it, "“How it is priced”". */

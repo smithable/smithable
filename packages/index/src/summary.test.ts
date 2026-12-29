@@ -116,7 +116,7 @@ models:
       }).ir as never,
     ).find((s) => s.concept === "model:Invoice")?.sentences;
   const closed =
-    "While its status is sent or paid, nobody can add, change, move or delete its lines, except through an action made for it.";
+    "While its status is sent or paid, nobody can add, change, move or delete its lines; only an action that says it does so may.";
   expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
   expect(said("")?.join(" ")).not.toContain("nobody can");
 });
@@ -384,11 +384,11 @@ test("a field's own label keeps its letters, and only a date's name becomes a ti
 app: { name: Billing }
 models:
   Invoice:
-    fields: { number: string!, reference: string, basedOn: string, issuedOn: date!, dueOn: date }
+    fields: { number: string!, reference: string, basedOn: string, issuedOn: date!, dueAt: date }
 actions:
   fill:
     on: Invoice
-    set: { reference: , basedOn: Offer, dueOn: 'DATEADD(issuedOn, 30, "day")' }
+    set: { reference: , basedOn: Offer, dueAt: 'DATEADD(issuedOn, 30, "day")' }
 `,
   }).ir;
   if (!ir) throw new Error("invalid spec");
@@ -429,7 +429,7 @@ actions:
   const sentences = (name: string) =>
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === `action:${name}`)?.sentences;
   expect(sentences("duplicate")).toEqual([
-    "Copies an invoice and its lines (status: draft). You give the number.",
+    "Copies an invoice (status: draft) and its lines. Asks you for “Number”.",
   ]);
   expect(sentences("take")).toEqual(["Changes the handler to whoever presses it."]);
 });

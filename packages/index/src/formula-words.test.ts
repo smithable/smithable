@@ -21,6 +21,9 @@ test("formulas read as plain words", () => {
   );
   expect(words('DATEADD(TODAY(), 1, "day")')).toBe("1 day from today");
   expect(words('DATEADD(issued, 30, "day")')).toBe("30 days after the issued");
+  expect(words('DATEADD(IF(late, due, issued), 1, "day")')).toBe(
+    "1 day after (the due if the late, otherwise the issued)",
+  );
   expect(words("SUM(lines.amount)")).toBe("the total amount of its lines");
   expect(words("SUM(lines.total)")).toBe("the sum of the totals of its lines");
   expect(words("COUNT(orders)")).toBe("the number of its orders");
