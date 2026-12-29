@@ -359,14 +359,13 @@ export function Wizard({
             )}
           </fieldset>
           {/* What was worked out is of the change as proposed, not as edited here. */}
+          {/* Always there, so that what is put in it later is read out. */}
+          <p role="status" className={!edited && moved ? "text-sm text-muted" : "sr-only"}>
+            {!edited && moved}
+          </p>
           {!edited && (
             // On the panel's ground: the wizard's own is the one the lists have in Smith's thread.
             <div className="space-y-2 [&>section]:bg-panel">
-              {moved && (
-                <p role="status" className="text-sm text-muted">
-                  {moved}
-                </p>
-              )}
               <Consequences all={proposal.verification?.consequences ?? []} />
             </div>
           )}
