@@ -47,8 +47,7 @@ async function upgradeLocked(dir: string, io: Io): Promise<number> {
   }
   const records = beginRecords(dir);
   const code = await withProjectWrites(dir, io, (writes) => upgradeFiles(dir, io, writes, records));
-  if (code !== 0) sayAhead(dir, io, records);
-  dropUnused(dir, records);
+  if (code === 0 || !sayAhead(dir, io, records)) dropUnused(dir, records);
   return code;
 }
 
@@ -136,6 +135,7 @@ async function upgradeFiles(
     .map((line) => `${line}\n`)
     .join("");
   const said = `${rulesSaid(rules)}${behind}`;
+  records.named = migration !== "none";
   const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
   );

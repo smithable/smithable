@@ -30,6 +30,8 @@ export interface UpgradeRecords {
   id: string;
   /** A development database from before the upgrade, copied under `id`. */
   snapshot: boolean;
+  /** A commit that names it was tried, whether or not Git made it. */
+  named?: boolean;
   /** How many migrations the project had, and those of them the database had yet to run (undefined: not known). */
   from: number;
   waited: string[] | undefined;
@@ -151,21 +153,23 @@ export async function applyToRecords(
 /**
  * After an upgrade that was not kept: the running app may have started on its files and taken its
  * migration in. The database then stays as it is, since what people enter meanwhile is in no copy,
- * and the one from before the upgrade is named.
+ * and the one from before the upgrade is named. Whether that was so.
  */
-export function sayAhead(dir: string, io: Io, { id, snapshot }: UpgradeRecords): void {
-  if (snapshot && migratedSince(dir, id))
-    io.err(
-      `The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files. Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
-    );
+export function sayAhead(dir: string, io: Io, { id, snapshot }: UpgradeRecords): boolean {
+  if (!snapshot || !migratedSince(dir, id)) return false;
+  io.err(
+    `The running app took the upgrade's database change into your development database before the upgrade stopped, so the database is ahead of the files. Nothing in it was put back. As it was before the upgrade it is in the snapshot ${keepForPerson(dir, id)} (data/.smithable/snapshots).\n`,
+  );
+  return true;
 }
 
 /**
- * After the upgrade: its snapshot goes when no commit names it (nothing to upgrade, or not kept) and
- * no migration ran on the database since. When either cannot be told, it stays.
+ * After the upgrade: its snapshot goes when nothing can lead to it. No commit was to name it, the
+ * files are as they are committed (nothing to upgrade, or all put back), and the database is as it
+ * was. When one of these cannot be told, it stays.
  */
-export function dropUnused(dir: string, { id, snapshot }: UpgradeRecords): void {
-  if (!snapshot || migratedSince(dir, id)) return;
-  const named = git(dir, ["log", "-50", "--format=%(trailers:key=Smithable-Snapshot,valueonly)"]);
-  if (named.ok && !named.out.split("\n").some((line) => line.trim() === id)) dropSnapshot(dir, id);
+export function dropUnused(dir: string, { id, snapshot, named }: UpgradeRecords): void {
+  if (!snapshot || named) return;
+  const changed = git(dir, ["status", "--porcelain"]);
+  if (changed.ok && !changed.out) dropSnapshot(dir, id);
 }

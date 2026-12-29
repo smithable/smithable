@@ -2,6 +2,8 @@
 // runs there, applied with a snapshot when it only adds, and left to the app's next start when it
 // may delete. The app's own src/db/index.ts runs each time; the database packages are stubs
 // (node:sqlite, the migrator's own reading of the files), and so are pnpm and the app's generator.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   cpSync,
@@ -224,16 +226,45 @@ test("an upgrade with nothing to do leaves no snapshot, and the one a commit nam
   expect(dishes(dir)).toEqual(BEFORE);
 });
 
-test("a snapshot stays when Git cannot say which are named, or the database went on", async () => {
+test("the snapshot stays while anything may lead to it", async () => {
   const dir = app();
   const records = beginRecords(dir);
+  const kept = [`${records.id}.db`];
+  // Git does not answer.
   renameSync(join(dir, ".git"), join(dir, "../git"));
   dropUnused(dir, records);
-  expect(snapshots(dir)).toEqual([`${records.id}.db`]);
+  expect(snapshots(dir)).toEqual(kept);
   renameSync(join(dir, "../git"), join(dir, ".git"));
-  sql(dir, ADDS);
+  // A file was not put back.
+  writeFileSync(join(dir, "left.txt"), "");
   dropUnused(dir, records);
-  expect(snapshots(dir)).toEqual([`${records.id}.db`]);
+  expect(snapshots(dir)).toEqual(kept);
+  rmSync(join(dir, "left.txt"));
+  // A commit that names it was tried.
+  dropUnused(dir, { ...records, named: true });
+  expect(snapshots(dir)).toEqual(kept);
+  // An app's start is migrating at this moment, and changes the database before it is done.
+  const start = spawn(process.execPath, [
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+    const turn = new DatabaseSync(process.argv[1] + "/migrating.lock");
+    turn.exec("BEGIN EXCLUSIVE");
+    console.log("migrating");
+    setTimeout(() => {
+      new DatabaseSync(process.argv[1] + "/app.db").exec(process.argv[2]);
+      turn.close();
+    }, 500);`,
+    dirname(databasePath(dir)),
+    ADDS,
+  ]);
+  const ended = once(start, "exit");
+  await once(start.stdout, "data");
+  expect(dishes(dir)).toEqual(BEFORE);
+  dropUnused(dir, records);
+  expect(snapshots(dir)).toEqual(kept);
+  expect(await ended).toEqual([0, null]);
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  // As it was once more: nothing leads to it.
   sql(dir, "ALTER TABLE `dishes` DROP COLUMN `note`");
   dropUnused(dir, records);
   expect(snapshots(dir)).toEqual([]);
@@ -313,6 +344,7 @@ test("an upgrade that fails after the running app took the migration in leaves e
   expect(dishes(dir)).toHaveLength(3);
   // The one from before the upgrade is there under the name that is said.
   const name = /in the snapshot (failed-[\w-]+) /.exec(io.stderr)?.[1];
+  expect(snapshots(dir)).toContain(`${name}.db`);
   const before = new DatabaseSync(join(dir, `data/.smithable/snapshots/${name}.db`));
   expect(before.prepare("SELECT * FROM dishes ORDER BY id").all()).toEqual(BEFORE);
   before.close();
@@ -633,7 +665,8 @@ test("a commit that Git refuses leaves the records alone: they are changed after
   expect(io.stderr).toContain("Could not checkpoint the upgrade");
   rmSync(lock);
   expect(head(dir)).toBe(before);
-  expect(snapshots(dir)).toEqual([]);
+  // It was to be named: left to the next edit, which looks at what the commits name.
+  expect(snapshots(dir)).toHaveLength(1);
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
 });

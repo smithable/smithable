@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -732,11 +733,22 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   return old.length;
 }
 
-/** Deletes the snapshot of a change that was not made. One that will not go is left to pruneSnapshots. */
+/**
+ * Deletes the snapshot of a change that was not made, unless a migration ran on the dev database
+ * since. Under the lock an app's start migrates with (src/db/index.ts), so none runs between the look
+ * and the deletion. One that stays, as when a start holds the lock for long, is left to pruneSnapshots.
+ */
 function dropSnapshotHere(dir: string, id: string): void {
+  let turn: DatabaseSync | undefined;
   try {
-    rmSync(snapshotPath(dir, id), { force: true });
-  } catch {}
+    const beside = dirname(realpathSync(databasePath(dir)));
+    turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: BUSY_MS });
+    turn.exec("BEGIN EXCLUSIVE");
+    if (!migratedSinceHere(dir, id)) rmSync(snapshotPath(dir, id), { force: true });
+  } catch {
+  } finally {
+    turn?.close();
+  }
 }
 
 /** How many rows of a table have a value (or no value) in a column; undefined without a database. */
