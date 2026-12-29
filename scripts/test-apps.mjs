@@ -9118,6 +9118,80 @@ async function askPanelFlow(dir, base) {
   }
 }
 
+/** A linked tile's picture grows only for pointer and keyboard users who permit motion. */
+async function linkedCardMotionFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await open(page, `${base}/where`);
+    const card = page.locator("[data-hero] a[data-link-card]").first();
+    const image = card.locator("[data-link-card-image]");
+    await image.waitFor();
+    await image.scrollIntoViewIfNeeded();
+    const scale = () =>
+      image.evaluate((element) => Number.parseFloat(getComputedStyle(element).scale) || 1);
+    const grown = async (label) => {
+      await page.waitForFunction(
+        (element) => Number.parseFloat(getComputedStyle(element).scale) > 1.01,
+        await image.elementHandle(),
+        { timeout: 10000 * P },
+      );
+      const bounds = await card.evaluate((element) => {
+        const picture = element.querySelector("[data-link-card-image]").getBoundingClientRect();
+        const clip = element.getBoundingClientRect();
+        return {
+          overflow: getComputedStyle(element).overflow,
+          picture: picture.width,
+          clip: clip.width,
+        };
+      });
+      if (bounds.overflow !== "hidden" || bounds.picture <= bounds.clip)
+        throw new Error(
+          `${label}: the enlarged picture is not clipped to its card: ${JSON.stringify(bounds)}`,
+        );
+    };
+    await card.hover();
+    await grown("hover");
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(
+      (element) => (Number.parseFloat(getComputedStyle(element).scale) || 1) === 1,
+      await image.elementHandle(),
+      { timeout: 10000 * P },
+    );
+    await card.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    if (!(await card.evaluate((element) => element.matches(":focus-visible"))))
+      throw new Error("the card did not receive keyboard focus");
+    await grown("keyboard focus");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if ((await scale()) !== 1) throw new Error("the focused card grows with reduced motion");
+    await card.blur();
+    await card.hover();
+    if ((await scale()) !== 1) throw new Error("the hovered card grows with reduced motion");
+    if (
+      await image.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const properties = style.transitionProperty.split(", ");
+        const durations = style.transitionDuration.split(", ").map(Number.parseFloat);
+        return properties.some(
+          (property, i) =>
+            ["scale", "all"].includes(property) && durations[i % durations.length] > 0,
+        );
+      })
+    )
+      throw new Error("the hovered card transitions scale with reduced motion");
+    console.log(
+      "  ✓ linked card: hover and keyboard focus enlarge the clipped picture; reduced motion keeps it still",
+    );
+  } catch (error) {
+    console.log(`  ✗ linked card motion: ${error.message.split("\n")[0]}\n    at ${page.url()}`);
+    failures.push("linked card motion");
+  } finally {
+    await browser.close();
+  }
+}
+
 /**
  * Articles (docs/design/articles.md): visitors see the published ones, in the list, as the home
  * page's cards and on their own page with head tags; a draft is not found; an admin's new
@@ -15274,6 +15348,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "marketplace") await reviewFlow(dir, base);
       if (example === "support") await supportFlow(dir, base);
       if (example === "kiosk") {
+        await linkedCardMotionFlow(base);
         await kioskFlow(dir, base);
         await kioskScheduleFlow(dir, base);
         await kioskLandingFlow(dir, base);

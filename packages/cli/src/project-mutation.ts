@@ -178,6 +178,31 @@ export function withBuildSetup<T>(dir: string, work: () => T): T {
 }
 
 /**
+ * Held around the few lines that say who runs a project's dev server, so two that start at once do
+ * not both take it: a lock of its own, held for a moment, so another's turn is waited for.
+ */
+export function withStartClaim<T>(dir: string, work: () => T): T {
+  const name = createHash("sha256").update(realpathSync(dir)).digest("hex");
+  const path = join(privateFolder(), `start-${name}.db`);
+  const until = Date.now() + PATIENCE;
+  let item: Lock;
+  for (;;) {
+    try {
+      item = lockFile(path);
+      break;
+    } catch (error) {
+      if (!(error instanceof ProjectBusyError) || Date.now() >= until) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    free([item]);
+  }
+}
+
+/**
  * Takes the project's turn, or refuses at once. Every way the lock cannot be taken is a refusal of
  * this one change, said with its reason (an error the callers answer with), never an error that
  * would fail every operation the same way without saying why.

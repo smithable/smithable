@@ -1,24 +1,30 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
+  fsyncSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
+  readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
-import { asProject } from "./as-project.js";
+import { asChild, asProject, starterGone } from "./as-project.js";
 import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
@@ -103,6 +109,120 @@ function vacuumInto(dir: string, target: string): void {
   } finally {
     db.close();
   }
+}
+
+/**
+ * The name of a copy of the database as a cut-off change left it: the first as it was found, and
+ * the next ones, each from a later try at putting it back, by their number.
+ */
+export const cutOffName = (id: string, copy: number) =>
+  `cut-off-${id}${copy > 1 ? `-${copy}` : ""}`;
+
+/** The number of the newest copy of a cut-off change's database; 0 when there is none. */
+function newestCutOffHere(dir: string, id: string): number {
+  const folder = dirname(snapshotPath(dir, id));
+  if (!existsSync(folder)) return 0;
+  const first = cutOffName(id, 1);
+  const numbers = readdirSync(folder).map((f) => {
+    if (f === `${first}.db`) return 1;
+    const later = f.startsWith(`${first}-`)
+      ? /^([1-9]\d{0,8})\.db$/.exec(f.slice(first.length + 1))
+      : null;
+    return Number(later?.[1] ?? 0);
+  });
+  return Math.max(0, ...numbers);
+}
+
+/**
+ * Before a cut-off change's database goes back: a copy of it as it is now, beside the earlier ones,
+ * which are never written over. None is made when it is as the newest of them has it. Returns the
+ * number of the copy that has the database as it is now (0 where there is neither); with `look`, of
+ * the one that would. Undefined when the database went back already, with a snapshot that has one of
+ * these marks.
+ */
+function keepCutOffHere(
+  dir: string,
+  id: string,
+  look = false,
+  marks: number[] = [],
+): number | undefined {
+  const newest = newestCutOffHere(dir, id);
+  if (!existsSync(databasePath(dir))) return newest;
+  if (look && !newest) return 1;
+  // One left behind by a kill goes with the snapshots that undo no longer reaches.
+  const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    vacuumInto(dir, path);
+    if (marks.includes(markOf(path))) return undefined;
+    if (newest && sameCopy(path, snapshotPath(dir, cutOffName(id, newest)))) return newest;
+    if (look) return newest + 1;
+    // On the disk before it has the name: a copy half written never counts as one.
+    const file = openSync(path, "r+");
+    try {
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+    // A link, since a rename would replace: a try that was killed may still have a child here, and
+    // the one that comes second is refused.
+    linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
+    return newest + 1;
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+/**
+ * The mark the dev database got with the snapshot last put back with one; 0 for none. Opened as one
+ * that may write: a restore killed half way leaves a journal, which SQLite then takes back first.
+ * Whoever may only read is refused until that is done.
+ */
+function databaseMarkHere(dir: string): number {
+  return existsSync(databasePath(dir)) ? markOf(databasePath(dir)) : 0;
+}
+
+function markOf(path: string): number {
+  const db = openThere(path);
+  try {
+    return Number(db.prepare("PRAGMA application_id").get()?.application_id ?? 0);
+  } finally {
+    db.close();
+  }
+}
+
+/** Whether two copies made by `VACUUM INTO` are the same, byte for byte: those of an unchanged database are. */
+function sameCopy(one: string, other: string): boolean {
+  const size = statSync(one).size;
+  if (statSync(other, { throwIfNoEntry: false })?.size !== size) return false;
+  const files = [openSync(one, "r")];
+  try {
+    files.push(openSync(other, "r"));
+    const parts = files.map(() => Buffer.alloc(1 << 20));
+    for (let at = 0; at < size; ) {
+      const read = files.map((file, i) => readSync(file, parts[i] as Buffer, 0, 1 << 20, at));
+      const [a, b] = parts.map((part, i) => part.subarray(0, read[i])) as [Buffer, Buffer];
+      if (!a.length || !a.equals(b)) return false;
+      at += a.length;
+    }
+    return true;
+  } finally {
+    for (const file of files) closeSync(file);
+  }
+}
+
+/**
+ * These copies of a cut-off change's database are named to a person now: they count from today
+ * among those `pruneSnapshots` spares.
+ */
+function tellCutOffHere(dir: string, id: string, copies: number[]): void {
+  const now = new Date();
+  for (const copy of copies)
+    try {
+      utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
+    } catch {
+      // It keeps the time it has.
+    }
 }
 
 /** Beside the snapshots: folders to try a migration in. */
@@ -367,15 +487,17 @@ export interface ImportedRows {
  * values, without returning any row values. What the change's own migration wrote and the
  * `imported` rows are the change's, not someone's work since: they are not counted, unless edited
  * after it. Nor is what a sign-in to the preview wrote by itself (`signIn`, docs/design/undo-sign-in.md).
+ * With `of`, those of that copy of the database, not of the live one.
  */
 function snapshotRowsHere(
   dir: string,
   id: string,
   imported?: ImportedRows,
   signIn?: SignInRows,
+  of?: string,
 ): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
-  const path = databasePath(dir);
+  const path = of ? snapshotPath(dir, of) : databasePath(dir);
   const snapshot = snapshotPath(dir, id);
   if (!existsSync(path) || !existsSync(snapshot)) return result;
 
@@ -547,7 +669,7 @@ interface Today {
  * today's sessions to compare with, all of them. Throws when it cannot.
  */
 function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Today): void {
-  const db = new DatabaseSync(path);
+  const db = openThere(path);
   try {
     db.exec("PRAGMA trusted_schema = OFF");
     let known = false;
@@ -568,17 +690,101 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 
 /**
  * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
- * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child.
+ * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child, which may
+ * outlive a parent that was killed. It then writes nothing: `starters` are its ends of pipes to
+ * whoever holds the project, looked at before each attempt and after the backup's first pages, when
+ * it has the lock that keeps others from writing. While that one lives no other change can begin.
+ * With `guarded`, nothing goes over what is not in `kept`, the copy of `to` that was made before (or
+ * over anything at all, with none): it is compared (`check` is where `to` is copied to for that), and
+ * looked at with each look above. If it is not as that copy has it, it is left alone (3).
  */
-const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
-const [from, to, ms] = process.argv.slice(1);
+export const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
+const { createReadStream, fstatSync, openSync, readSync, statSync, writeSync } = require("node:fs");
+const { createHash } = require("node:crypto");
+const [from, to, ms, starters, guarded, kept, check] = process.argv.slice(1);
+// Whoever started this holds the project, and the other ends of these pipes, which the system closes
+// however it ends. Once it is gone the project is someone else's: nothing is written any more. What
+// cannot be told counts as gone.
+const started = () => {
+  try {
+    for (const fd of starters.split(",").map(Number)) {
+      const pipe = fstatSync(fd);
+      if (!pipe.isFIFO() && !pipe.isSocket()) process.exit(1);
+      writeSync(fd, " ");
+    }
+  } catch {
+    process.exit(1);
+  }
+};
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
-const copy = () => backup(source, to, { rate: 0x7fffffff }).then(
-  () => process.exit(0),
-  () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
-);
-copy();`;
+// Never closed: closing it here would let the backup's lock go.
+const file = guarded ? openSync(to, "r") : undefined;
+const live = guarded ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
+const read = (db, name) => db.prepare("PRAGMA " + name).get()[name];
+const hash = async (path) => {
+  const sum = createHash("sha256");
+  for await (const part of createReadStream(path)) sum.update(part);
+  return sum.digest("hex");
+};
+// The backup shuts every reader out where there is no WAL, so there it is the header's own count of
+// changes, read past SQLite.
+const wal = live && read(live, "journal_mode") === "wal";
+const changes = () => {
+  if (wal) return read(live, "data_version");
+  const header = Buffer.alloc(28);
+  readSync(file, header, 0, 28, 0);
+  // With a WAL since: what is written then does not show here, so the next try begins anew.
+  if (header[18] === 2) process.exit(3);
+  return header.readUInt32BE(24);
+};
+// Another file may have taken its place, which nothing here has looked at.
+const same = () => {
+  const [now, then] = [statSync(to, { bigint: true }), fstatSync(file, { bigint: true })];
+  return now.ino === then.ino && now.dev === then.dev;
+};
+let first;
+const look = () => {
+  try {
+    if (same() && changes() === first) return;
+  } catch {}
+  process.exit(3);
+};
+// In two steps or more: after the first the lock is held, and nothing is committed before the last.
+const rate = Math.min(100, Math.max(1, read(source, "page_count") - 1));
+const copy = () => {
+  started();
+  if (live) look();
+  let locked = false;
+  const progress = () => {
+    if (locked) return;
+    locked = true;
+    // From here to the commit nobody else can write, so one that ends in between changes nothing.
+    started();
+    if (live) look();
+  };
+  backup(source, to, { rate, progress }).then(
+    () => process.exit(0),
+    () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
+  );
+};
+(async () => {
+  if (live) {
+    first = changes();
+    if (kept) {
+      live.exec("VACUUM INTO '" + check.replaceAll("'", "''") + "'");
+      if ((await hash(check)) !== (await hash(kept))) process.exit(3);
+    } else if (read(live, "page_count") !== 0) process.exit(3);
+  }
+  copy();
+})().catch(() => process.exit(1));`;
+
+/** Opens a database that is there. SQLite would make an empty one of a file that is gone. */
+function openThere(path: string): DatabaseSync {
+  const url = pathToFileURL(path);
+  url.searchParams.set("mode", "rw");
+  return new DatabaseSync(url, { timeout: BUSY_MS });
+}
 
 /** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
 function isDatabase(path: string): boolean {
@@ -598,35 +804,74 @@ function isDatabase(path: string): boolean {
 /**
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
+ * `over` is for a cut-off change: `mark` comes into the database with the snapshot, in the same
+ * transaction, and stays through what is written after, so `databaseMark` tells that this snapshot
+ * was put back; and it goes over nothing that is not in the snapshot `kept`, nor over a database that
+ * was not there.
  */
 function restoreDatabaseHere(
   dir: string,
   id: string,
   today?: Today,
+  over?: { mark: number; kept: string },
 ): { restored: boolean; reopenNeeded?: boolean } {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return { restored: false };
   const target = databasePath(dir);
-  const incoming = `${target}.incoming`;
+  // Its own: a try that was killed may still have a child that reads what it was given. Left behind,
+  // it goes with the snapshots that undo no longer reaches.
+  const incoming = snapshotPath(dir, `incoming-${randomUUID()}`);
+  const check = snapshotPath(dir, `compare-${randomUUID()}`);
   copyFileSync(source, incoming);
   try {
+    // Where there is none, over an empty one: made only if there still is none, and the child then
+    // looks that it is still empty. SQLite itself drops what an earlier one left beside it.
+    const none = !existsSync(target);
+    if (none) {
+      mkdirSync(dirname(target), { recursive: true });
+      closeSync(openSync(target, "a"));
+    }
+    const readable = isDatabase(target);
+    // Replaced only by the process that holds the project itself: a child could outlive it, and then
+    // take away one that was mended since.
+    if ((over || asChild()) && !readable) throw new Error("it cannot be read");
     if (today) dropEndedSessions(dir, incoming, today);
-    if (existsSync(target) && isDatabase(target)) {
+    if (readable) {
+      const db = openThere(incoming);
+      try {
+        if (over) db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
+        // One page would go in with one step, past the look inside the lock: an empty database gets
+        // a second one, unused.
+        const pages = () => Number(db.prepare("PRAGMA page_count").get()?.page_count);
+        if (pages() < 2) db.exec("CREATE TABLE second_page (x); DROP TABLE second_page");
+        // One that gives free pages back at once (auto_vacuum) has lost it again.
+        if (pages() < 2) throw new Error("the snapshot is empty and cannot be put back safely");
+      } finally {
+        db.close();
+      }
       // Into the file that is there, in one transaction: an app that has it open reads the copy at
       // its next query, and what it writes from then on is in the file its next start opens.
       const run = spawnSync(
         process.execPath,
-        ["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
-        { ...childOptions(), stdio: "ignore" },
+        [
+          ...["-e", COPY_INTO, incoming, target, String(BUSY_MS), asChild() ? "1,2" : "1"],
+          ...(over ? ["guarded", none ? "" : snapshotPath(dir, over.kept), check] : []),
+        ],
+        // As the project's user this is a child itself: its own starter reads its standard error.
+        { ...childOptions(), stdio: ["ignore", "pipe", asChild() ? "inherit" : "ignore"] },
       );
       if (run.error) throw run.error;
+      if (run.status === 3) throw new Error("something in it changed meanwhile");
       if (run.status !== 0) throw new Error("database is locked");
     } else {
+      // Beside it first: the snapshots may be on another file system.
+      copyFileSync(incoming, `${target}.incoming`);
       for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
-      renameSync(incoming, target);
+      renameSync(`${target}.incoming`, target);
     }
   } finally {
     rmSync(incoming, { force: true });
+    rmSync(check, { force: true });
   }
   try {
     reopenDatabase(dir);
@@ -751,8 +996,32 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
     .slice(0, TOLD_KEPT)
     .map(({ f }) => f);
   const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
+  // A later change may need what is there now.
+  if (starterGone()) return 0;
   for (const f of old) rmSync(join(folder, f), { force: true });
   return old.length;
+}
+
+/**
+ * Whether a migration ran on the dev database since the snapshot of a change that was not kept; if
+ * none did and the snapshot is `unused`, it is deleted. Under the lock an app's start migrates with
+ * (src/db/index.ts), so none runs in between; one at work is waited for, as long as another start
+ * waits. Undefined, and nothing deleted, when the lock could not be had.
+ */
+function settleSnapshotHere(dir: string, id: string, unused: boolean): boolean | undefined {
+  let turn: DatabaseSync | undefined;
+  try {
+    const beside = dirname(realpathSync(databasePath(dir)));
+    turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: 60_000 });
+    turn.exec("BEGIN EXCLUSIVE");
+    const migrated = migratedSinceHere(dir, id);
+    if (unused && !migrated) rmSync(snapshotPath(dir, id), { force: true });
+    return migrated;
+  } catch {
+    return undefined;
+  } finally {
+    turn?.close();
+  }
 }
 
 /** How many rows of a table have a value (or no value) in a column; undefined without a database. */
@@ -881,6 +1150,10 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 // Run as the project's user where one is configured (as-project.ts).
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
+export const newestCutOff = asProject("newestCutOff", newestCutOffHere);
+export const keepCutOff = asProject("keepCutOff", keepCutOffHere);
+export const databaseMark = asProject("databaseMark", databaseMarkHere);
+export const tellCutOff = asProject("tellCutOff", tellCutOffHere);
 export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
 export const dropTrial = asProject("dropTrial", dropTrialHere);
 const copyForLook = asProject("copyForLook", copyForLookHere);
@@ -921,8 +1194,9 @@ export function restoreDatabase(
   id: string,
   today?: Today,
   warn: (line: string) => void = (line) => process.emitWarning(line),
+  over?: { mark: number; kept: string },
 ): boolean {
-  const { restored, reopenNeeded } = restoreAsProject(dir, id, today);
+  const { restored, reopenNeeded } = restoreAsProject(dir, id, today, over);
   if (reopenNeeded) warn(REOPEN_WARNING);
   return restored;
 }
@@ -930,6 +1204,7 @@ export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const keepForPerson = asProject("keepForPerson", keepForPersonHere);
+export const settleSnapshot = asProject("settleSnapshot", settleSnapshotHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

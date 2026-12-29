@@ -7,6 +7,10 @@ import { answerCall } from "./as-project.js";
 const HOME: Record<string, () => Promise<unknown>> = {
   snapshotRows: () => import("./database.js"),
   snapshotDatabase: () => import("./database.js"),
+  newestCutOff: () => import("./database.js"),
+  keepCutOff: () => import("./database.js"),
+  databaseMark: () => import("./database.js"),
+  tellCutOff: () => import("./database.js"),
   copyForTrial: () => import("./database.js"),
   dropTrial: () => import("./database.js"),
   copyForLook: () => import("./database.js"),
@@ -20,6 +24,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   countInSnapshot: () => import("./database.js"),
   endSessions: () => import("./database.js"),
   keepForPerson: () => import("./database.js"),
+  settleSnapshot: () => import("./database.js"),
   pruneSnapshots: () => import("./database.js"),
   countValue: () => import("./database.js"),
   countValues: () => import("./database.js"),
