@@ -574,7 +574,7 @@ test("a crud page's document is said with the fields it prints (record-documents
   if (!ir) throw new Error("invalid spec");
   const pages = summarize(ir, undefined, emptyContent()).find((s) => s.concept === "pages");
   expect(pages?.sentences.find((s) => s.startsWith("- Orders"))).toContain(
-    "An order can be printed or saved as PDF.",
+    "An order can be printed or saved as PDF, with its number, placed at and total.",
   );
 });
 

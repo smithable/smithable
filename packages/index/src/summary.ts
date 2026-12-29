@@ -169,7 +169,18 @@ export function summarize(
             })
           : "",
         // A record printed or saved as PDF (record-documents.md §4).
-        p.document && model ? `${article(one(model))} can be printed or saved as PDF` : "",
+        p.document && model
+          ? `${article(one(model))} can be printed or saved as PDF, with its ${listed(
+              [
+                ...p.document.show,
+                ...(p.document.lines ? [p.document.lines.list] : []),
+                ...(p.document.totals ?? []),
+              ].flatMap((name) => {
+                const f = model.fields.find((x) => x.name === name);
+                return f ? [fieldLabel(model, f)] : [];
+              }),
+            )}`
+          : "",
         // A list on the record page as a conversation (conversation.md §2).
         ...Object.entries(ux?.pages?.[p.id]?.lists ?? {}).flatMap(([name, look]) => {
           const field = model?.fields.find((f) => f.name === name);
@@ -1060,14 +1071,19 @@ export function grantWords(
     g === "all" ? every : g?.length ? listed(g.map(one)) : undefined;
   const { kinds } = said;
   // What is done to the same records is said once: "sees, changes and deletes everyone's bookings".
-  const done = new Map<string, string[]>();
-  for (const [verb, what] of [
-    ["sees", names(role.grants.read, kinds, "records")],
-    ["changes", names(role.grants.write, kinds, "records")],
-    ["deletes", names(role.grants.delete, kinds, "records")],
-  ] as const)
-    if (what) done.set(what, [...(done.get(what) ?? []), verb]);
-  const everyones = [...done].map(([what, verbs]) => `${listed(verbs)} everyone's ${what}`);
+  // Grouped by which records, not by their words: two kinds may share a label.
+  const done = new Map<string, { what: string; verbs: string[] }>();
+  for (const [verb, granted] of [
+    ["sees", role.grants.read],
+    ["changes", role.grants.write],
+    ["deletes", role.grants.delete],
+  ] as const) {
+    const what = names(granted, kinds, "records");
+    if (!what) continue;
+    const key = JSON.stringify(granted);
+    done.set(key, { what, verbs: [...(done.get(key)?.verbs ?? []), verb] });
+  }
+  const everyones = [...done.values()].map((d) => `${listed(d.verbs)} everyone's ${d.what}`);
   const opened = role.grants.pages;
   const parts = [
     ((p) => (p ? `opens ${p}` : undefined))(
