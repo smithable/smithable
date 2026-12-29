@@ -1,0 +1,8 @@
+id: hero-words-placed
+title: The words over a landing page's top picture (the photo and cover looks, with no height chosen) could fill it or stand low on it. They now stand high in it, and move above the picture on narrow screens or when there is no room.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

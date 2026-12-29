@@ -27,6 +27,7 @@ import { ConsentSettings } from "./Consent";
 import { contactHref } from "./contact-href";
 import { useDrawnPath } from "./drawn-path";
 import { dayText, numberText } from "./format";
+import { PlaceFirst, useHeroPlace } from "./HeroPlace";
 import { ModelTable, PicturePlaceholder } from "./ModelTable";
 import {
   type AppUi,
@@ -1157,12 +1158,13 @@ const ROOM_FOOT =
   "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 /** The arrow down over a picture: on a small dark disc of its own, like a film's pause button. */
 const CUE = "[&_a]:bg-black/60 [&_a]:text-white [&_a:hover]:bg-black/70 [&_a:hover]:text-white";
+/** The words' colors over the picture; above it (styles.css, over-picture) they are the page's. */
 const WASH_TEXT = {
-  dark: "text-white [&_p]:text-current",
+  dark: "over-picture:text-white over-picture:[&_p]:text-current",
   // The page's own text, buttons and links; the quiet lines take its full color.
-  paper: "text-foreground [&_p]:text-current",
+  paper: "text-foreground over-picture:[&_p]:text-current",
   brand:
-    "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-current dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover",
+    "over-picture:text-primary-foreground over-picture:[&_a]:bg-background over-picture:[&_a]:text-foreground over-picture:[&_a:hover]:bg-background/90 over-picture:[&_p]:text-current over-picture:dark:text-foreground over-picture:dark:[&_a]:bg-primary over-picture:dark:[&_a]:text-primary-foreground over-picture:dark:[&_a:hover]:bg-primary-hover",
 };
 
 /** The minimum veil keeps white type legible even over white pixels. */
@@ -1495,6 +1497,10 @@ function HeroView({
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
   // Up to lg the brand's and paper clear above the text only, and need room there.
   const roomy = wash !== "dark";
+  // A photo or cover hero whose height the look leaves to the kit (HeroPlace.tsx).
+  const placed = !!image && !height && (layout === "photo" || layout === "cover");
+  const place = useHeroPlace(placed, layout, shortcuts.length > 0, !!more);
+  const room = roomy && !placed;
   const crop = [focal && MEDIA_FOCAL[focal], phoneFocal && PHONE_FOCAL[phoneFocal]];
   const after = useId();
   // A link to where the next section starts, so it works by keyboard and without JavaScript.
@@ -1548,7 +1554,7 @@ function HeroView({
   const across = film?.(false);
   // Where the picture is shown clear, for its mark: with white text on it, at every width; the
   // others are whole, so above the text up to lg and beside it from there.
-  const clear = roomy && layout !== "tiles" && layout !== "centered" ? "top" : "always";
+  const clear = room && layout !== "tiles" && layout !== "centered" ? "top" : "always";
   // Over the wash; it gives way to the film's own while the film plays.
   const heroMark = image && (
     <HeroMark
@@ -1576,10 +1582,10 @@ function HeroView({
         buttonVariants({ variant: "outline" }),
         "h-12 px-6 text-base",
         onPicture &&
-          "border-white/70 bg-transparent text-white hover:bg-black/30 hover:text-white dark:hover:bg-black/30",
+          "over-picture:border-white/70 over-picture:bg-transparent over-picture:text-white over-picture:hover:bg-black/30 over-picture:hover:text-white",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
         onBrand &&
-          "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:border-primary-foreground! dark:border-foreground/70 dark:text-foreground! dark:hover:border-foreground!",
+          "over-picture:border-primary-foreground/70 over-picture:bg-transparent! over-picture:text-primary-foreground! over-picture:hover:border-primary-foreground! over-picture:dark:border-foreground/70 over-picture:dark:text-foreground! over-picture:dark:hover:border-foreground!",
       )}
     >
       <span {...mark(texts, "secondButton")}>{secondLink.label}</span>
@@ -1619,7 +1625,13 @@ function HeroView({
               src={logoMark}
               alt=""
               data-photo="plain"
-              className="h-auto max-h-40 max-w-full object-contain"
+              className={cn(
+                "max-w-full",
+                // Its room is there before it loads, so that the words are placed once.
+                placed
+                  ? "h-40 object-scale-down object-left rtl:object-right"
+                  : "h-auto max-h-40 object-contain",
+              )}
             />
             <span className="sr-only">{title}</span>
           </>
@@ -1710,12 +1722,16 @@ function HeroView({
           id={id}
           data-height={height}
           data-layout="cover"
+          ref={place}
+          data-placed={placed ? "" : undefined}
+          data-above={placed ? "" : undefined}
+          suppressHydrationWarning={placed}
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
           className={cn(
             "relative isolate overflow-hidden",
-            roomy && WASH_ROOM.media,
-            roomy && ROOM_FOOT,
+            room && WASH_ROOM.media,
+            room && ROOM_FOOT,
           )}
         >
           {/* Marked below: over its wash (HeroMark). */}
@@ -1728,11 +1744,15 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+            className={cn(
+              "absolute inset-0 -z-10 size-full object-cover",
+              placed && "-z-20",
+              ...crop,
+            )}
           />
-          {across}
+          {!placed && across}
           {heroMark}
-          <div className="max-lg:relative">
+          <div data-part="hero-words" className={placed ? undefined : "max-lg:relative"}>
             {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
             {roomy && (
               <div
@@ -1743,15 +1763,19 @@ function HeroView({
             )}
             <div
               className={cn(
-                "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
-                roomy && WASH_ROOM.text,
+                "mx-auto max-w-(--landing-width) px-5 [&>*]:max-w-2xl",
+                !placed && "py-24 sm:py-32",
+                room && WASH_ROOM.text,
                 WASH_TEXT[wash],
-                shortcutList && "pb-28 sm:pb-36",
+                !placed && shortcutList && "pb-28 sm:pb-36",
               )}
             >
               {text}
             </div>
           </div>
+          {/* Its button comes after the words' own, as it stands under them (HeroPlace.tsx). */}
+          {placed && across}
+          {placed && <PlaceFirst />}
         </section>
         {shortcutList}
         {cue && <div className="mt-8">{cue}</div>}
@@ -1880,12 +1904,18 @@ function HeroView({
         id={id}
         data-height={height}
         data-layout="photo"
+        ref={place}
+        data-placed={placed ? "" : undefined}
+        data-above={placed ? "" : undefined}
+        suppressHydrationWarning={placed}
         data-clear={clear}
         data-shortcuts={shortcutList ? "" : undefined}
         className={cn(
-          "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
-          roomy && WASH_ROOM.media,
-          roomy && ROOM_FOOT,
+          "relative isolate overflow-hidden",
+          !placed &&
+            "flex min-h-[26rem] items-end sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
+          room && WASH_ROOM.media,
+          room && ROOM_FOOT,
         )}
       >
         {/* Marked below: over its wash (HeroMark). */}
@@ -1898,31 +1928,51 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+          className={cn(
+            "absolute inset-0 -z-10 size-full object-cover",
+            placed && "-z-20",
+            ...crop,
+          )}
         />
-        {across}
+        {!placed && across}
         {heroMark}
-        <div className="w-full max-lg:relative">
+        <div data-part="hero-words" className={cn("w-full", !placed && "max-lg:relative")}>
           {roomy && <div aria-hidden data-wash={wash} className={cn(WASH_ROOM.wash, HERO_WASH)} />}
           <div
             className={cn(
-              "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
-              roomy && WASH_ROOM.text,
+              "mx-auto w-full max-w-(--landing-width) px-5 [&>*]:max-w-2xl",
+              !placed && "py-10 sm:py-24",
+              room && WASH_ROOM.text,
               WASH_TEXT[wash],
-              shortcutList && "pb-28 sm:pb-36",
+              !placed && shortcutList && "pb-28 sm:pb-36",
             )}
           >
             {text}
-            {!shortcutList && cue && (
+            {!placed && !shortcutList && cue && (
               <div
-                className={cn("mt-8 sm:mt-12", wash === "paper" ? "[&_a]:text-foreground" : CUE)}
+                className={cn(
+                  "mt-8 sm:mt-12",
+                  wash === "paper" ? "[&_a]:text-foreground" : CUE,
+                  // Over the brand's rule for its links; in dark mode the arrow wears that one.
+                  wash === "brand" &&
+                    "not-dark:[&_a]:bg-black/60! not-dark:[&_a]:text-white! not-dark:[&_a:hover]:bg-black/70!",
+                )}
               >
                 {cue}
               </div>
             )}
-            {!shortcutList && end}
+            {!placed && !shortcutList && end}
           </div>
         </div>
+        {placed && !shortcutList && more && (
+          <div data-part="cue" className={cn("absolute inset-x-0 bottom-3", CUE)}>
+            {cue}
+            {end}
+          </div>
+        )}
+        {/* Its button comes after the words' own, as it stands under them (HeroPlace.tsx). */}
+        {placed && across}
+        {placed && <PlaceFirst />}
       </section>,
     );
   // Over the picture, in its middle.
