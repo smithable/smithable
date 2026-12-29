@@ -299,21 +299,22 @@ const INDEX =
  */
 export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
   // Split as the migrator splits it, and each piece read as SQLite does: quotes, comments and all.
-  const split = (text: string) => text.split("--> statement-breakpoint").flatMap(statements);
-  const pieces = sql.flatMap((text) => text.split("--> statement-breakpoint"));
-  const all = pieces.flatMap(statements);
-  if (all.length === 0) return "none";
+  const split = (text: string) => text.split("--> statement-breakpoint");
+  const pieces = sql.flatMap(split).filter((piece) => statements(piece).length > 0);
+  if (pieces.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
-  const names = new Set(carried.flatMap(split));
-  const written = new Set(
-    pieces.filter((p) => COLUMN.test(p.trim()) || INDEX.test(p.trim())).flatMap(statements),
-  );
-  const adds = (s: string) =>
-    names.has(s) ||
-    // Its own columns: one made "as select" copies records.
-    /^create table (?:if not exists )?\S+ \(/.test(s) ||
-    written.has(s);
-  return all.every(adds) ? "additive" : "destructive";
+  const names = new Set(carried.flatMap(split).flatMap(statements));
+  // Each piece by its own text: two that differ only in their quotes are not the same statement.
+  const adds = (piece: string) =>
+    COLUMN.test(piece.trim()) ||
+    INDEX.test(piece.trim()) ||
+    statements(piece).every(
+      (s) =>
+        names.has(s) ||
+        // Its own columns: one made "as select" copies records.
+        /^create table (?:if not exists )?\S+ \(/.test(s),
+    );
+  return pieces.every(adds) ? "additive" : "destructive";
 }
 
 /** A schema as drizzle-kit keeps it after each migration (drizzle/meta/NNNN_snapshot.json). */
