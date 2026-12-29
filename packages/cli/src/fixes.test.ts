@@ -218,6 +218,66 @@ test("a migration only adds, or the build before it may not run on it", () => {
     "destructive",
   );
   expect(migrationKind(["ALTER TABLE `customer` DROP COLUMN `notes`;"])).toBe("destructive");
+  expect(migrationKind(["CREATE TABLE `copied` AS SELECT * FROM `customer`;"])).toBe("destructive");
+  // A table with all the migrator writes in one: texts with any sign, checks, references, keys.
+  const table =
+    "CREATE TABLE `a` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`kind` text DEFAULT 'it''s; -- /* $x ?' NOT NULL,\n\t`by` text,\n\tPRIMARY KEY(`id`, `by`),\n\tFOREIGN KEY (`by`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null,\n\tCONSTRAINT \"kinds\" CHECK(\"a\".\"kind\" in ('x', 'y'))\n);";
+  expect(migrationKind([table])).toBe("additive");
+  // SQLite reads $p(/*) as one parameter, and in a table that is there already takes it.
+  for (const hides of [
+    "CREATE TABLE IF NOT EXISTS `t` (`v` CHECK($p(/*))); UPDATE `t` SET `v`=2; -- */",
+    "CREATE TABLE IF NOT EXISTS `t` (`v` CHECK(@p(--))); UPDATE `t` SET `v`=2;\n);",
+    "CREATE TABLE `t` (`v` text); UPDATE `u` SET `v` = (2);",
+    "CREATE TABLE `t` (`v` text) /* `); UPDATE `u` SET `v` = (2);",
+    "CREATE TABLE `t` ([a'] text); UPDATE `u` SET `v` = ('');",
+  ])
+    expect(migrationKind([hides]), hides).toBe("destructive");
+  expect(migrationKind(['ALTER TABLE `t` ADD "default" text NOT NULL;'])).toBe("destructive");
+  expect(migrationKind(['ALTER TABLE `t` ADD COLUMN "default" text NOT NULL;'])).toBe(
+    "destructive",
+  );
+  expect(migrationKind(["ALTER TABLE `t` ADD `default` text DEFAULT '' NOT NULL;"])).toBe(
+    "additive",
+  );
+  expect(migrationKind(["ALTER TABLE t ADD a text DEFAULT (1/0) NOT NULL;"])).toBe("destructive");
+  for (const value of ["0", "-1", "''", "'a (b)'", "true"])
+    expect(migrationKind([`ALTER TABLE t ADD a text DEFAULT ${value} NOT NULL;`])).toBe("additive");
+  // A quoted word is part of the column's type, not the word itself.
+  for (const column of ['a "default" TEXT NOT NULL', 'a text "default" x NOT NULL'])
+    expect(migrationKind([`ALTER TABLE t ADD ${column};`]), column).toBe("destructive");
+  // What is worked out when a record is written can refuse one that the build before writes.
+  for (const statement of [
+    "CREATE INDEX magnitude ON t (abs(id))",
+    "CREATE INDEX `some` ON `t` (`id`) WHERE abs(id) > 1",
+    "CREATE INDEX `some` ON `t` (1)",
+    'CREATE INDEX `some` ON `t` ("no column")',
+    "ALTER TABLE t ADD a integer DEFAULT (abs(1))",
+    "ALTER TABLE t ADD a integer AS (abs(id))",
+  ])
+    expect(migrationKind([statement]), statement).toBe("destructive");
+  for (const where of ["", " WHERE `t`.`gone` is null", ' WHERE "t"."gone" is not null'])
+    expect(migrationKind([`CREATE INDEX \`some\` ON \`t\` (\`id\`,\`a\`)${where};`])).toBe(
+      "additive",
+    );
+  // One that only looks the same beside it says nothing of another.
+  const alike = ["CREATE INDEX `main.i` ON `t` (`1`);", "CREATE INDEX main.`i` ON `t` (1);"];
+  expect(migrationKind([alike[0] ?? ""])).toBe("additive");
+  expect(migrationKind([alike.join("--> statement-breakpoint\n")])).toBe("destructive");
+  // SQLite's own names for a row's number, and its words for 1 and 0.
+  for (const name of ["`true`", "`False`", "rowid", '"RowID"', "`_rowid_`", "COLUMN oid"])
+    expect(migrationKind([`ALTER TABLE t ADD ${name} text;`]), name).toBe("destructive");
+  expect(migrationKind(["ALTER TABLE t ADD rowid_note text;"])).toBe("additive");
+  expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT (NULL) NOT NULL;"])).toBe(
+    "destructive",
+  );
+  // A text is no comment, and what follows it is a statement of its own.
+  expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--';"])).toBe("additive");
+  expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--'; DELETE FROM `t`;"])).toBe(
+    "destructive",
+  );
+  expect(migrationKind(["CREATE TABLE `a` (`id` text DEFAULT '/*'); DROP TABLE `b`; -- */"])).toBe(
+    "destructive",
+  );
   expect(migrationKind(["CREATE TABLE `a` (`id` integer); -- new\nDROP TABLE `b`;"])).toBe(
     "destructive",
   );

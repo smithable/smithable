@@ -106,6 +106,7 @@ test("a timer says itself in one sentence", () => {
   });
   expect(cronText("30 7 * * 1")).toBe("at 07:30 on Mondays");
   expect(cronText("0 0 1 1 *")).toBe("at 00:00 on the 1st of January");
+  expect(cronText("0 8,16 * * *")).toBe("at 08:00 and 16:00 every day");
   expect(cronText("*/15 * * * *")).toBe('on the schedule "*/15 * * * *"');
 });
 

@@ -12684,7 +12684,11 @@ async function operationsFlow(dir, port) {
     write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
     before = sha();
     const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
-    if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
+    if (
+      unknown.code === 0 ||
+      !unknown.out.includes("is not what the database applied at its place in the journal") ||
+      /RepeatedMigrationsError|way out/.test(unknown.out)
+    )
       throw new Error(unknown.out);
     sameFile(before, "in the second refusal");
     write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);

@@ -12,6 +12,7 @@ import {
   withBusiness,
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
+import { paidModule } from "./data/paid.js";
 import "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
@@ -982,6 +983,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         : []),
       ...(neededModels(ir).length
         ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
+        : []),
+      ...(ir.payments.length
+        ? [generated("src/generated/paid.guard.server.ts", paidModule(ir, options.auth))]
         : []),
       ...(closedLists(ir).length
         ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]

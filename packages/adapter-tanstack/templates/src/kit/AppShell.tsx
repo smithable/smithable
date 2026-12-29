@@ -303,6 +303,7 @@ function AppName({
     >
       {/* Not marked: the logo, not a picture that could pass for a photograph. */}
       <img
+        data-photo="plain"
         src={logo}
         alt=""
         data-part="logo"

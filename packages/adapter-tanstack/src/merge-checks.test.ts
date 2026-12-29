@@ -169,3 +169,38 @@ pages:
   expect(joined("{ type: Case, required: { state: linked } }")).toContain(check);
   expect(joined("Case")).not.toContain(check);
 });
+
+test("a restore asks about paid records last, when a merge undone with it has moved what comes back", () => {
+  const paying = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Orders, currency: EUR }
+models:
+  Order: { trash: true, fields: { name: string!, state: { type: open | paid, default: open }, lines: "Line[]", total: { type: money, formula: SUM(lines.price) } } }
+  Line: { trash: true, fields: { name: string!, price: money!, order: Order! } }
+actions:
+  join: { merge: Order }
+payments:
+  orderPaid: { on: Order, amount: total, when: { state: open }, paid: { set: { state: paid } } }
+pages:
+  orders: { crud: Order, actions: [join] }
+  lines: { crud: Line }
+`,
+  }).ir as SpecIR;
+  const made = generateApp(paying, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  }).find((f) => f.path.endsWith("/order.server.ts"))?.content;
+  // What the merge itself put in the trash is asked about there too.
+  expect(made).toContain("  back.push(...mine);");
+  const text = made?.split("\n  restore(")[1]?.split("\n  },")[0];
+  const steps = [
+    'const cameBack = comesBack(tx, "Order"',
+    "unmerge(tx, viewer, row.id, row.deletedAt, asked, cameBack)",
+    "restoreWith(tx, viewer",
+    "keepAsked(tx, viewer, [...asked, ...paidBack(tx, viewer, cameBack)])",
+  ].map((step) => text?.indexOf(step) ?? -1);
+  expect(steps[0]).toBeGreaterThan(0);
+  expect(steps).toEqual([...steps].sort((a, b) => a - b));
+});
