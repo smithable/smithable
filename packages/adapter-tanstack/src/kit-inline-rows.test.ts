@@ -272,7 +272,10 @@ async function orderPage() {
   const { InlineRows } = await import(rowsPath);
   const { ModelForm } = await import(formPath);
   const focus = vi.fn();
-  vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: () => focus(id) }) });
+  // Every id asked for here is a control itself, so the focus goes to it and not into it.
+  vi.stubGlobal("document", {
+    getElementById: (id: string) => ({ matches: () => true, focus: () => focus(id) }),
+  });
   const problem = { expected: "number", code: "invalid_type", path: ["values", "quantity"] };
   const save = vi.fn(async (_id: number, values: Props) => {
     const received = values.quantity === null ? "null" : "NaN";
