@@ -418,7 +418,8 @@ unheld and unpaid, as today, and validation's warning (§3.6) says so.
   amount alone: two at 50 € is not the purchase that one at 100 € was. In a list it adds up, a record that comes, goes, moves or changes a
   field the amount reads is refused; a note on an order's line is not.
 - Someone with a record in the list of a paid one they may not read is refused as for anything they
-  may not change, without a word of a payment.
+  may not change, without a word of a payment. Another person's line that would come back from the
+  trash into the list of a record they may not read is refused so whether that one is paid or not.
 - A paid record in the trash may come back, and is not removed for good by its payer. The daily
   emptying of the trash and the removal of a person go on as before.
 - What a payment sets, and the release of a held record, are the app's own and are not asked.

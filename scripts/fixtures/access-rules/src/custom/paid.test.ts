@@ -277,6 +277,49 @@ test("what comes back with a record does not come back into another that is paid
   await done(() => orderData.erase(payer, [id]));
 });
 
+test("another person's line that comes back with a record does not tell whether theirs is paid", async () => {
+  const back = (whose: string, parcelOf: string, isPaid: boolean) => {
+    const parcel = db
+      .insert(parcels)
+      .values({ name: "Parcel", ownerId: parcelOf })
+      .returning()
+      .get().id;
+    const id = order("Mine");
+    const its = line(id);
+    db.update(lines)
+      .set({ parcelId: parcel, freight: 100, ownerId: whose })
+      .where(eq(lines.id, its))
+      .run();
+    orderData.remove(admin, id, true);
+    if (isPaid) pay("parcelPaid", parcel);
+    return id;
+  };
+  const trashed = (id: number) =>
+    !!db.select().from(orders).where(eq(orders.id, id)).get()?.deletedAt &&
+    db
+      .select()
+      .from(lines)
+      .where(eq(lines.orderId, id))
+      .all()
+      .every((row) => row.deletedAt);
+  for (const isPaid of [true, false]) {
+    const id = back(admin.id, admin.id, isPaid);
+    expect(await said(() => orderData.restore(payer, [id]))).toBe(w.notAllowed);
+    expect(trashed(id)).toBe(true);
+    // Beside a paid parcel they may read, in either order.
+    const known = back(ownerId, ownerId, true);
+    await refused(() => orderData.restore(payer, [id, known]));
+    await refused(() => orderData.restore(payer, [known, id]));
+    expect(trashed(id) && trashed(known)).toBe(true);
+    await done(() => orderData.restore(admin, [id]));
+    expect(trashed(id)).toBe(false);
+  }
+  // One they may read is as before, and so is a line of their own, whose own change tells as much.
+  await refused(() => orderData.restore(payer, [back(admin.id, ownerId, true)]));
+  await done(() => orderData.restore(payer, [back(admin.id, ownerId, false)]));
+  await done(() => orderData.restore(payer, [back(ownerId, admin.id, false)]));
+});
+
 test("a merge undone leaves a line the payer may not change with the paid record", async () => {
   const [kept, other] = [order("Same"), order("Same")];
   const theirs = line(other);

@@ -10,7 +10,9 @@ import {
   modelAccess,
   type SpecIR,
 } from "@smithable/core";
+import { hasSignIn } from "../auth.js";
 import { fieldsRead, listedModel, listsRead } from "../formulas.js";
+import { addressOwned, ownerKey } from "../owners.js";
 import { dataKey, HEADER, literal, SCHEMA_IMPORT, tableRef } from "../shared.js";
 
 /** A list that a paid record's amount adds up: the reference its records have, and what is read of them. */
@@ -82,13 +84,25 @@ export function paidModule(ir: SpecIR, auth: AuthIR): string {
   const counted = countedLists(ir);
   const paid = ir.models.filter((m) => amountsOf(ir, m).length);
   const kinds = [...new Set([...paid, ...counted.flatMap((c) => [c.parent, c.child])])];
+  const signedIn = hasSignIn(auth);
+  // The lists' own records that can go to the trash with another, and so come back with it.
+  const together = kinds.filter((m) => m.trash && counted.some((c) => c.child === m));
   const rows = kinds.map((m) => {
     const table = tableRef(m);
+    const owner = !signedIn
+      ? ""
+      : addressOwned(m)
+        ? `, addressOwner(row.${ownerKey(m)} as string | null, viewer)`
+        : `, row.${ownerKey(m)} as string | null`;
     return `  ${m.name}: {
     rows: (tx, ids) => tx.select().from(${table}).where(inArray(${table}.id, ids)).all(),
 ${
   m.trash
     ? `    along: (tx, tag) => tx.select({ id: ${table}.id }).from(${table}).where(eq(${table}.deletedWith, tag)).all().map((r) => r.id),\n`
+    : ""
+}${
+  together.includes(m)
+    ? `    may: (viewer${signedIn ? ", row" : ""}) => allows(${camel(m.name)}Access.delete, viewer${owner}),\n`
     : ""
 }  },`;
   });
@@ -97,10 +111,16 @@ ${
 import { and, ${kinds.some((m) => m.trash) ? "eq, " : ""}inArray } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import { AccessDenied, type Viewer } from "#/kit/access";
+import { AccessDenied${together.some((m) => signedIn && addressOwned(m)) ? ", addressOwner" : ""}${together.length ? ", allows" : ""}, type Viewer } from "#/kit/access";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
-${paid.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";\n`).join("")}
+${kinds
+  .filter((m) => paid.includes(m) || together.includes(m))
+  .map(
+    (m) =>
+      `import { ${[...(together.includes(m) ? [`${camel(m.name)}Access`] : []), ...(paid.includes(m) ? [`${camel(m.name)}Data`] : [])].join(", ")} } from "./${kebab(m.name)}.server";\n`,
+  )
+  .join("")}
 /** The database or a transaction in it. */
 type Tx = Pick<typeof db, "select">;
 type Row = Record<string, unknown>;
@@ -136,7 +156,7 @@ const COUNTED: Counted[] = [${counted
     .map((line) => `\n${line}`)
     .join("")}${counted.length ? "\n" : ""}];
 
-const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; along?(tx: Tx, tag: string): number[] }> = {
+const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; along?(tx: Tx, tag: string): number[]; may?(viewer: Viewer | null, row: Row): boolean }> = {
 ${rows.join("\n")}
 };
 
@@ -177,6 +197,8 @@ function counts(tx: Tx, c: Counted, row: Row): boolean {
 export interface PaidFor {
   model: string;
   id: number;
+  /** Asked for by a record that is not the viewer's to delete: refused when they may not read this one, paid or not. */
+  theirs?: boolean;
 }
 
 /** These records themselves, where they are paid for. */
@@ -194,14 +216,17 @@ function rootsOf(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): 
 /**
  * Refuses the change when one of these is paid. All that a change touches is asked about at once: it
  * is told of a payment only by a record the viewer may read, whatever else is in it, and a paid one
- * they may not read is refused as anything they may not change.
+ * they may not read is refused as anything they may not change. For another person's record in the
+ * list of one they may not read, that is the answer whether it is paid or not, which they could not
+ * find out in another way.
  */
 export function keepAsked(tx: Tx, viewer: Viewer | null, roots: PaidFor[]): void {
   let hidden = false;
   for (const model of new Set(roots.map((r) => r.model))) {
     const paid = paidOf(tx, model, roots.filter((r) => r.model === model).map((r) => r.id));
     if (inParts(paid, (part) => PAID[model]?.seen(tx, viewer, part) ?? []).length) throw new BadInput(w.paidKept);
-    hidden ||= paid.length > 0;
+    const theirs = [...new Set(roots.filter((r) => r.model === model && r.theirs).map((r) => r.id))];
+    hidden ||= paid.length > 0 || inParts(theirs, (part) => PAID[model]?.seen(tx, viewer, part) ?? []).length < theirs.length;
   }
   if (hidden) throw new AccessDenied(viewer !== null);
 }
@@ -254,7 +279,11 @@ export function paidBack(tx: Tx, viewer: Viewer | null, model: string, ids: numb
         const parent = row[c.key] as number;
         return !(c.parent === model && parent === id) && !back[c.parent]?.has(parent);
       });
-      return rootsOf(tx, viewer, rows, [c]);
+      const its = (row: Row) => KINDS[c.child]?.may?.(viewer, row) ?? true;
+      return [
+        ...rootsOf(tx, viewer, rows.filter(its), [c]),
+        ...rootsOf(tx, viewer, rows.filter((row) => !its(row)), [c]).map((root) => ({ ...root, theirs: true })),
+      ];
     });
   });
   return [...rootsOf(tx, viewer, rowsOf(tx, model, ids), listsOf(model)), ...along];
