@@ -54,14 +54,20 @@ async function held(who = "Close Show") {
   return context;
 }
 
-type Plain = Record<"field" | "choice" | "page" | "description", string>;
-const plain: Plain = { field: "note", choice: "open", page: "services", description: "A shop." };
+type Plain = Record<"app" | "field" | "choice" | "page" | "description", string>;
+const plain: Plain = {
+  app: "Shop",
+  field: "note",
+  choice: "open",
+  page: "services",
+  description: "A shop.",
+};
 
 function sources(change: Partial<Plain>): Record<string, string> {
   const v = { ...plain, ...change };
   return {
     "smithable.yml": `smithable: 0.1
-app: { name: Shop, description: ${v.description} }
+app: { name: ${v.app}, description: ${v.description} }
 models:
   Service:
     fields: { name: string!, ${v.field}: string, state: ${v.choice} | closed }
@@ -114,6 +120,32 @@ async function built(
   }
   return () => replaceWebsitePersonalArtifacts(dir, context, true);
 }
+
+test("the draft and build agree on the site name and website metadata (T4334)", async () => {
+  const context = await held("Torvald Lindgren");
+  const change = { app: "Jane Doe" };
+  const draft = replaceWebsitePersonalFiles(sources(change), context);
+  expect(draft["smithable.yml"]).toContain("name: Jane Doe");
+  expect(draft["smithable.website.json"]).toBeDefined();
+  expect(draftedIdentityProblem(draft, context)).toBeUndefined();
+  expect(await built(change, undefined, "Torvald Lindgren")).not.toThrow();
+
+  const named = { ...change, field: "torvald" };
+  const unsafe = replaceWebsitePersonalFiles(sources(named), context);
+  expect(draftedIdentityProblem(unsafe, context)).toMatch(/^The drafted app names/);
+  expect(await built(named, undefined, "Torvald Lindgren")).toThrow("source contact details");
+
+  // Unreadable metadata is a build error, never a diagnosis about the draft's names.
+  unsafe["smithable.website.json"] = '{"sampleFields":false}';
+  expect(draftedIdentityProblem(unsafe, context)).toBeUndefined();
+  expect(
+    await built(
+      change,
+      { file: "smithable.website.json", text: '"sampleFields": false', for: '"sampleFields": []' },
+      "Torvald Lindgren",
+    ),
+  ).toThrow("sample metadata");
+});
 
 test("the engine's own words pass where the app's copy holds one inside another word", async () => {
   expect(await built({})).not.toThrow();
