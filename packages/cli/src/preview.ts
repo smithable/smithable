@@ -64,6 +64,12 @@ export async function preview(
     io.err(portTaken(options.port));
     return 1;
   }
+  // Claimed before the server starts: of two previews on one port only one gets further.
+  const record = keepRecord(dir, `preview-${options.port}`, options.port, io.err);
+  if (record.other !== undefined) {
+    io.err(portTaken(options.port));
+    return 1;
+  }
   // Whether the server ends because this command stops it, or by itself.
   let stopping = false;
   const signalServer = (signal: NodeJS.Signals) => {
@@ -107,7 +113,6 @@ export async function preview(
     detached: true,
   });
   void sayAsApp(server.stdout, io.out);
-  const record = keepRecord(dir, `preview-${options.port}`, options.port, io.err);
   record.server(server.pid);
   const exited = new Promise<number>((resolve) =>
     // No status: a signal ended it, which is well only when the signal was ours.

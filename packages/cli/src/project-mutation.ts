@@ -184,13 +184,14 @@ export function withBuildSetup<T>(dir: string, work: () => T): T {
 export function withStartClaim<T>(dir: string, work: () => T): T {
   const name = createHash("sha256").update(realpathSync(dir)).digest("hex");
   const path = join(privateFolder(), `start-${name}.db`);
+  const until = Date.now() + PATIENCE;
   let item: Lock;
-  for (let tries = 1; ; tries++) {
+  for (;;) {
     try {
       item = lockFile(path);
       break;
     } catch (error) {
-      if (!(error instanceof ProjectBusyError) || tries === 100) throw error;
+      if (!(error instanceof ProjectBusyError) || Date.now() >= until) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { isDevServerCommand } from "./io.js";
-import { withStartClaim } from "./project-mutation.js";
+import { ProjectBusyError, withStartClaim } from "./project-mutation.js";
 import { childOptions, projectUser, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
@@ -212,7 +212,9 @@ export function keepRecord(dir: string, kind: Kind, port: number, say: (line: st
   try {
     other = withStartClaim(dir, claim);
   } catch (error) {
-    // Without the lock only a start at the very same moment goes unnoticed.
+    // Another start still has its turn: going ahead could give both the project.
+    if (error instanceof ProjectBusyError) throw error;
+    // Where no lock can be had, only a start at the very same moment goes unnoticed.
     say(`${(error as Error).message}\n`);
     other = claim();
   }

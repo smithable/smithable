@@ -11,8 +11,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { preview } from "./preview.js";
+import { withStartClaim } from "./project-mutation.js";
 import {
   endLeftovers,
   identify,
@@ -177,6 +178,24 @@ test("a record is not written over one whose process runs, and goes only with it
   mine.end();
   expect(readRecord(dir, "preview-8")).toBeUndefined();
 });
+
+test("a claim another start keeps busy is refused, never made without the lock", () => {
+  // Each look at the clock is a minute on, so any patience is over at the next one.
+  let at = 0;
+  vi.spyOn(Date, "now").mockImplementation(() => (at += 60_000));
+  onTestFinished(() => void vi.restoreAllMocks());
+  expect(() => withStartClaim(dir, () => keepRecord(dir, "preview-8", 8, () => {}))).toThrow(
+    "Retry",
+  );
+  expect(readRecord(dir, "preview-8")).toBeUndefined();
+});
+
+test("`smithable preview` starts no server on a port another one has claimed", async () => {
+  record(`preview-${port}`, { owner: { ...sleeper(), port } });
+  const run = preview(dir, captureIo(), { live: false, fast: true, minutes: 1, port });
+  expect(await run).toBe(1);
+  expect(servers()).toEqual([]);
+}, 40_000);
 
 test("a record that cannot be removed does not fail the end of a run", () => {
   const mine = keepRecord(dir, "preview-8", 8, () => {});
