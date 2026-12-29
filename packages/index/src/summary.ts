@@ -826,15 +826,19 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
     });
   // A formula's field in words: this model's own, or one of a related model's.
   const words = (model: ModelIR, expr: Parameters<typeof formulaInWords>[0]) =>
-    formulaInWords(expr, (name) => {
-      const own = model.fields.find((f) => f.name === name);
-      if (own) return thing(model, own);
-      for (const m of ir.models) {
-        const f = m.fields.find((x) => x.name === name);
-        if (f) return thing(m, f);
-      }
-      return humanize(name).toLowerCase();
-    });
+    formulaInWords(
+      expr,
+      (name) => {
+        const own = model.fields.find((f) => f.name === name);
+        if (own) return thing(model, own);
+        for (const m of ir.models) {
+          const f = m.fields.find((x) => x.name === name);
+          if (f) return thing(m, f);
+        }
+        return humanize(name).toLowerCase();
+      },
+      (name) => model.fields.find((f) => f.name === name)?.type,
+    );
   /** A field as one line of its model's list, e.g. "a phone (a phone number, required)". */
   const item = (model: ModelIR, f: FieldIR) => {
     const name = fieldLabel(model, f);
