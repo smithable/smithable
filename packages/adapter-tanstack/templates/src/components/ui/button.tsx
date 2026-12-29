@@ -2,15 +2,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "#/lib/utils";
 
+// A contrast theme takes a fill away: the edge then tells a filled button from plain text.
+const edge = "forced-colors:border forced-colors:border-[ButtonBorder]";
+
 const buttonVariants = cva(
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-(--button-radius) text-sm font-(--button-weight) transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:inset-ring-2 active:inset-ring-foreground/20 disabled:pointer-events-none disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive-hover",
+        default: `${edge} bg-primary text-primary-foreground hover:bg-primary-hover`,
+        destructive: `${edge} bg-destructive text-destructive-foreground hover:bg-destructive-hover`,
         outline: "border border-input bg-card hover:bg-hover",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        secondary: `${edge} bg-secondary text-secondary-foreground hover:bg-secondary/80`,
         ghost: "hover:bg-hover",
       },
       size: {

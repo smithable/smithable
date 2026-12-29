@@ -22,6 +22,8 @@ createRoot(document.getElementById("root")).render(
     <Button>Save</Button>
     <Input aria-label="Name" />
     <Checkbox aria-label="Done" />
+    <Button variant="destructive">Remove</Button>
+    <Button variant="secondary">Later</Button>
     <button type="button" aria-pressed="true">Chosen day</button>
     <button type="button" aria-pressed="false">Other day</button>
     <ul className="flex w-40 snap-x gap-2 overflow-x-auto">
@@ -112,6 +114,15 @@ test("the focus and what is chosen are seen in a contrast theme", {
       assert.equal((await look(locator)).outline, 0, `${name} without the focus`);
       await page.keyboard.press("Tab");
       assert.ok((await look(locator)).outline >= 2, `${name} with the focus`);
+    }
+
+    // A filled button has an edge: its fill is gone.
+    for (const name of ["Save", "Remove", "Later"]) {
+      const edge = await page.getByRole("button", { name }).evaluate((e) => {
+        const s = getComputedStyle(e);
+        return `${s.borderTopWidth} ${s.borderTopStyle}`;
+      });
+      assert.equal(edge, "1px solid", `the edge of ${name}`);
     }
 
     // What is chosen does not look like what is not.
