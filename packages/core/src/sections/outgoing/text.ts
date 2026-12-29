@@ -1,9 +1,9 @@
 // An outgoing entry in words (../outgoing.ts): "When a booking is added: mails its owner."
-import { conditionText } from "../../condition.js";
+import { PLAIN_SAID, type Said } from "../../condition.js";
 import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "../../ir.js";
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
 import { article, capitalize, humanize, listed, several } from "../../naming.js";
-import { clockText } from "../timers.js";
+import { clockText, recordTime } from "../timers.js";
 import { readTo, toArg } from "./recipients.js";
 
 const EVENT_WORDS = { created: "added", changed: "changed", deleted: "deleted" } as const;
@@ -16,33 +16,49 @@ export function outgoingText(
   o: OutgoingIR,
   label?: (model: string) => string,
   timers: TimerIR[] = [],
+  said: Said = PLAIN_SAID,
 ): string {
   const to = tellsText(o, label);
   if ("custom" in o.when) return `When “${humanize(o.when.custom)}” runs: ${to}.`;
   const name = (label ?? ((m: string) => humanize(m).toLowerCase()))(o.when.model);
-  if (o.list && "timer" in o.when) return listText(o, o.list, o.when.timer, name, timers);
+  if (o.list && "timer" in o.when) return listText(o, o.list, o.when.timer, name, timers, said);
+  const model = o.when.model;
+  const where = () => said.condition(model, o.where as Condition);
   const one = article(name);
   const changes = "event" in o.when && o.when.event === "changed" && o.where;
   const watched = o.fields?.length
-    ? o.fields.map((f) => humanize(f).toLowerCase()).join(" or ")
+    ? o.fields.map((f) => said.field(model, [f])).join(" or ")
     : undefined;
   const what = watched
-    ? `When ${one}'s ${watched} changes${o.where ? ` so that ${conditionText(o.where as Condition)}` : ""}`
+    ? `When ${one}'s ${watched} changes${o.where ? ` so that ${where()}` : ""}`
     : changes
-      ? `When ${one} changes so that ${conditionText(o.where as Condition)}`
+      ? `When ${one} changes so that ${where()}`
       : "event" in o.when
-        ? `When ${one} is ${EVENT_WORDS[o.when.event]}${o.where ? ` and ${conditionText(o.where)}` : ""}`
+        ? `When ${one} is ${EVENT_WORDS[o.when.event]}${o.where ? ` and ${where()}` : ""}`
         : "timer" in o.when
-          ? `When the timer “${humanize(o.when.timer)}” comes for ${one}${o.where ? ` and ${conditionText(o.where)}` : ""}`
+          ? `${reminder(o.when.timer, one, timers, label, said)}${o.where ? ` and ${where()}` : ""}`
           : "payment" in o.when
-            ? `When ${one} is paid (“${humanize(o.when.payment)}”)${o.where ? ` and ${conditionText(o.where)}` : ""}`
-            : `When “${humanize(o.when.action)}” runs on ${one}${o.where ? ` and ${conditionText(o.where)}` : ""}`;
-  return `${what}: ${to}${bodyText(o)}.`;
+            ? `When ${one} is paid (“${humanize(o.when.payment)}”)${o.where ? ` and ${where()}` : ""}`
+            : `When “${humanize(o.when.action)}” runs on ${one}${o.where ? ` and ${where()}` : ""}`;
+  return `${what}: ${to}${bodyText(o, model, said)}.`;
+}
+
+/** "When the timer “Remind” comes for a booking (a day before the booking's session starts)". */
+function reminder(
+  name: string,
+  one: string,
+  timers: TimerIR[],
+  label: ((model: string) => string) | undefined,
+  said: Said,
+): string {
+  const timer = timers.find((t) => t.name === name);
+  const at = timer?.schedule.kind === "record" ? recordTime(timer, label, said) : undefined;
+  const when = at ? ` (${at.charAt(0).toLowerCase()}${at.slice(1)})` : "";
+  return `When the timer “${humanize(name)}” comes for ${one}${when}`;
 }
 
 /**
- * "Every day at 06:30: the day's bookings (session, attendee, status) to the administrators by
- * mail; nothing to send is skipped."
+ * "Every day at 06:30, mails the administrators the day's bookings, with session, attendee and status. With nothing to send, no mail goes."
  */
 function listText(
   o: OutgoingIR,
@@ -50,6 +66,7 @@ function listText(
   timer: string,
   one: string,
   timers: TimerIR[],
+  said: Said,
 ): string {
   const schedule = timers.find((t) => t.name === timer)?.schedule;
   const clock =
@@ -68,20 +85,28 @@ function listText(
         ? `the day's ${many}`
         : within === "tomorrow"
           ? `tomorrow's ${many}`
-          : dueText(many, list.when.path, within);
-  const only = list.where ? `${span ? "," : ""} where ${conditionText(list.where)}` : "";
+          : dueText(many, said.field(list.model, list.when.path), list.when.path, within);
+  const only = list.where
+    ? `${span ? "," : ""} where ${said.condition(list.model, list.where)}`
+    : "";
   const first = list.limit ? `, the first ${list.limit}` : "";
-  const columns = list.columns.map((c) => humanize(c).toLowerCase()).join(", ");
+  const columns = listed(list.columns.map((c) => said.field(list.model, [c])));
   const role = o.recipient?.kind === "role" ? o.recipient.role : "";
   const to = role === "admin" ? "the administrators" : everyOf(role);
   const empty =
-    o.empty === "send" ? "with nothing to send, a mail says so" : "nothing to send is skipped";
-  return `${clock}: ${what}${only}${first} (${columns}) to ${to} by mail; ${empty}.`;
+    o.empty === "send"
+      ? "With nothing to send, a mail says so."
+      : "With nothing to send, no mail goes.";
+  return `${clock}, mails ${to} ${what}${only}${first}, with ${columns}. ${empty}`;
 }
 
 /** "the follow ups due no later than 1 week from now"; past dates are among them. */
-function dueText(many: string, path: string[], within: { amount: number; unit: string }): string {
-  const field = path.map((p) => humanize(p).toLowerCase()).join("'s ");
+function dueText(
+  many: string,
+  field: string,
+  path: string[],
+  within: { amount: number; unit: string },
+): string {
   // The timer's own day is the first of the span (withinRange), so the last one is a day short of it.
   const last = within.amount * (within.unit === "week" ? 7 : 1) - 1;
   const until = last === 0 ? "today" : last === 1 ? "tomorrow" : `${last} days from now`;
@@ -97,14 +122,14 @@ function dueText(many: string, path: string[], within: { amount: number; unit: s
 const everyOf = (role: string) => `${several(role) === role ? "all" : "every"} ${role}`;
 
 /** What the mail or call carries beyond its text, in words: " with its number and date". */
-function bodyText(o: OutgoingIR): string {
+function bodyText(o: OutgoingIR, model: string, said: Said): string {
   const shown =
     o.show === "none"
       ? " with the text alone"
       : o.show?.length
-        ? ` with its ${o.show.map((f) => humanize(f).toLowerCase()).join(", ")}`
+        ? ` showing its ${o.show.map((f) => said.field(model, [f])).join(", ")}`
         : "";
-  return `${shown}${o.previous ? " and what the changed fields were" : ""}`;
+  return `${shown}${o.previous ? ", and what was there before" : ""}`;
 }
 
 const VERBS: Record<Channel, string> = { mail: "mails", push: "pushes to", sms: "texts" };

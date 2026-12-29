@@ -1,12 +1,5 @@
 import { isScalar, type ParsedNode } from "yaml";
-import {
-  conditionArgs,
-  conditionText,
-  followRenamed,
-  isNone,
-  lostValues,
-  readCondition,
-} from "../condition.js";
+import { conditionArgs, followRenamed, isNone, lostValues, readCondition, PLAIN_SAID, type Said } from "../condition.js";
 import { placeholderProblem } from "../content.js";
 import {
   checkKeys,
@@ -345,14 +338,14 @@ function readPayment(
 }
 
 /** A condition's choice values as one word list ("sent or overdue"), when it is one choice field. */
-function choiceWords(c: Condition, model: ModelIR | undefined): string | undefined {
+function choiceWords(c: Condition, model: ModelIR | undefined, said: Said): string | undefined {
   const [only, ...more] = Object.entries(c);
   if (!only || more.length) return undefined;
   const [key, wanted] = only;
   const f = model?.fields.find((x) => x.name === key);
   if (f?.type.kind !== "choice" || typeof wanted === "boolean") return undefined;
   return (Array.isArray(wanted) ? wanted : [wanted])
-    .map((v) => humanize(v).toLowerCase())
+    .map((v) => said.value(model?.name ?? "", key, v))
     .join(" or ");
 }
 
@@ -365,6 +358,7 @@ export function paymentText(
   p: PaymentIR,
   models: ModelIR[],
   label?: (model: string) => string,
+  said: Said = PLAIN_SAID,
 ): string {
   const one = (label ?? ((m: string) => humanize(m).toLowerCase()))(p.on);
   const model = models.find((m) => m.name === p.on);
@@ -373,18 +367,21 @@ export function paymentText(
     p.when === "created"
       ? `${capitalize(article(one))} is paid when it is added, on the payment provider's page`
       : `${capitalize(article(one))} can be paid while ${
-          choiceWords(p.when, model) ? `it is ${choiceWords(p.when, model)}` : conditionText(p.when)
+          choiceWords(p.when, model, said)
+            ? `it is ${choiceWords(p.when, model, said)}`
+            : said.condition(p.on, p.when)
         }`;
   const becomes = (p.paid?.set ?? []).map((v) => {
-    const word = humanize(v.field).toLowerCase();
+    const word = said.field(p.on, [v.field]);
     const f = model?.fields.find((x) => x.name === v.field);
-    if ("formula" in v) return `${word}: ${v.text}`;
-    if (!("value" in v)) return word;
-    if (f?.type.kind === "choice") return humanize(String(v.value)).toLowerCase();
-    if (typeof v.value === "boolean") return `${word}: ${v.value ? "yes" : "no"}`;
-    return `${word}: ${v.value}`;
+    if ("formula" in v) return `its ${word} is set to ${v.text}`;
+    if (!("value" in v)) return `its ${word} is set`;
+    if (f?.type.kind === "choice")
+      return `its ${word} becomes ${said.value(p.on, v.field, String(v.value))}`;
+    if (typeof v.value === "boolean") return `it is marked ${v.value ? word : `not ${word}`}`;
+    return `its ${word} becomes ${v.value}`;
   });
-  const paid = becomes.length ? `; a paid ${one} becomes ${becomes.join(", ")}` : "";
+  const paid = becomes.length ? `; once paid, ${listed(becomes)}` : "";
   let refund = "";
   if (p.refund) {
     const roles = [...new Set(["admin", ...p.refund.by])].map((r) =>
@@ -393,9 +390,9 @@ export function paymentText(
     const who = capitalize(listed(roles));
     const which = !p.refund.when
       ? `a paid ${one}`
-      : choiceWords(p.refund.when, model)
-        ? article(`${choiceWords(p.refund.when, model)} ${one}`)
-        : `${article(one)} where ${conditionText(p.refund.when)}`;
+      : choiceWords(p.refund.when, model, said)
+        ? article(`${choiceWords(p.refund.when, model, said)} ${one}`)
+        : `${article(one)} where ${said.condition(p.on, p.refund.when)}`;
     refund = ` ${who} may refund ${which}.`;
   }
   return `${when}${paid}.${refund}`;

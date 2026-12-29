@@ -820,9 +820,13 @@ export function incomingText(incoming: IncomingIR, one: (model: string) => strin
   const what = incoming.custom
     ? "its code decides what happens"
     : incoming.mail
-      ? `a mail becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
+      ? `it becomes ${article(thing)}${incoming.mail.attachments ? ", its attachments with it" : ""}${incoming.reply ? `; a reply to one of them is added to it as ${article(one(incoming.reply.create))}${incoming.reply.update.length ? ` and sets its ${incoming.reply.update.map((v) => v.field).join(" and ")}` : ""}` : ""}`
       : `adds ${article(thing)}`;
-  return `When ${humanize(incoming.name).toLowerCase()} is called: ${what}, as ${incoming.as}${incoming.signed ? `; the call is signed${incoming.signed.timestamp ? " with its time" : ""}` : ""}.`;
+  const signed = incoming.signed
+    ? ` The call must be signed${incoming.signed.timestamp ? " and say its time" : ""}.`
+    : "";
+  const from = incoming.mail ? "a mail comes in on" : "another service calls";
+  return `When ${from} “${humanize(incoming.name)}”: ${what}. It counts as done by ${incoming.as}.${signed}`;
 }
 
 export const incomingOperations: AnyOperation[] = [addIncoming, setIncomingReply, removeIncoming];
