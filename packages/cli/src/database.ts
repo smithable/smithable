@@ -24,7 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
-import { asChild, asProject, starterGone } from "./as-project.js";
+import { asChild, asProject, stopIfAlone } from "./as-project.js";
 import { heldDigest } from "./held-records.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 import { childOptions } from "./secrets.js";
@@ -96,9 +96,18 @@ function snapshotDatabaseHere(dir: string, id: string): boolean {
 }
 
 function copyTo(dir: string, target: string): void {
+  stopIfAlone(dir);
   mkdirSync(join(target, ".."), { recursive: true });
-  rmSync(target, { force: true });
-  vacuumInto(dir, target);
+  // Under a name of its own until it is whole: one that comes late replaces no newer copy. Left by a
+  // kill, it goes with the snapshots that undo no longer reaches.
+  const making = join(dirname(target), `making-${randomUUID()}.db`);
+  try {
+    vacuumInto(dir, making);
+    stopIfAlone(dir);
+    renameSync(making, target);
+  } finally {
+    rmSync(making, { force: true });
+  }
 }
 
 /** The dev database written to `target`, where nothing may be. */
@@ -151,6 +160,7 @@ function keepCutOffHere(
   if (look && !newest) return 1;
   // One left behind by a kill goes with the snapshots that undo no longer reaches.
   const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  stopIfAlone(dir);
   mkdirSync(dirname(path), { recursive: true });
   try {
     vacuumInto(dir, path);
@@ -166,6 +176,7 @@ function keepCutOffHere(
     }
     // A link, since a rename would replace: a try that was killed may still have a child here, and
     // the one that comes second is refused.
+    stopIfAlone(dir);
     linkSync(path, snapshotPath(dir, cutOffName(id, newest + 1)));
     return newest + 1;
   } finally {
@@ -217,12 +228,14 @@ function sameCopy(one: string, other: string): boolean {
  */
 function tellCutOffHere(dir: string, id: string, copies: number[]): void {
   const now = new Date();
-  for (const copy of copies)
+  for (const copy of copies) {
+    stopIfAlone(dir);
     try {
       utimesSync(snapshotPath(dir, cutOffName(id, copy)), now, now);
     } catch {
       // It keeps the time it has.
     }
+  }
 }
 
 /** Beside the snapshots: folders to try a migration in. */
@@ -235,6 +248,7 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
  * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
 function copyForTrialHere(dir: string, files: string[]): string {
+  stopIfAlone(dir);
   mkdirSync(trials(dir), { recursive: true });
   // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
   const folder = mkdtempSync(join(trials(dir), "trial-"));
@@ -799,6 +813,7 @@ function restoreDatabaseHere(
   // it goes with the snapshots that undo no longer reaches.
   const incoming = snapshotPath(dir, `incoming-${randomUUID()}`);
   const check = snapshotPath(dir, `compare-${randomUUID()}`);
+  stopIfAlone(dir);
   copyFileSync(source, incoming);
   try {
     // Where there is none, over an empty one: made only if there still is none, and the child then
@@ -839,7 +854,10 @@ function restoreDatabaseHere(
       );
       if (run.error) throw run.error;
       if (run.status === 3) throw new Error("something in it changed meanwhile");
-      if (run.status !== 0) throw new Error("database is locked");
+      if (run.status !== 0) {
+        stopIfAlone(dir);
+        throw new Error("database is locked");
+      }
     } else {
       // Beside it first: the snapshots may be on another file system.
       copyFileSync(incoming, `${target}.incoming`);
@@ -923,11 +941,16 @@ function endSessionsHere(dir: string, users: string[]): number {
     // An app without sign-in has no such table.
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session'").get())
       return 0;
-    return Number(
+    db.exec("BEGIN IMMEDIATE");
+    const ended = Number(
       db
         .prepare(`DELETE FROM session WHERE user_id IN (${users.map(() => "?").join(", ")})`)
         .run(...users).changes,
     );
+    // Thrown out of here, the transaction is taken back as the database closes.
+    stopIfAlone(dir);
+    db.exec("COMMIT");
+    return ended;
   } finally {
     db.close();
   }
@@ -940,6 +963,7 @@ function endSessionsHere(dir: string, users: string[]): number {
 function keepForPersonHere(dir: string, id: string): string {
   const name = `failed-${id}`;
   const [from, to] = [snapshotPath(dir, id), snapshotPath(dir, name)];
+  stopIfAlone(dir);
   try {
     if (existsSync(to)) return name;
     try {
@@ -973,9 +997,11 @@ function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
     .slice(0, TOLD_KEPT)
     .map(({ f }) => f);
   const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
-  // A later change may need what is there now.
-  if (starterGone()) return 0;
-  for (const f of old) rmSync(join(folder, f), { force: true });
+  for (const f of old) {
+    // A later change may need what is there now.
+    stopIfAlone(folder);
+    rmSync(join(folder, f), { force: true });
+  }
   return old.length;
 }
 
@@ -992,7 +1018,10 @@ function settleSnapshotHere(dir: string, id: string, unused: boolean): boolean |
     turn = new DatabaseSync(join(beside, "migrating.lock"), { timeout: 60_000 });
     turn.exec("BEGIN EXCLUSIVE");
     const migrated = migratedSinceHere(dir, id);
-    if (unused && !migrated) rmSync(snapshotPath(dir, id), { force: true });
+    if (unused && !migrated) {
+      stopIfAlone(dir);
+      rmSync(snapshotPath(dir, id), { force: true });
+    }
     return migrated;
   } catch {
     return undefined;

@@ -31,9 +31,10 @@ import {
   findOperation,
   mediaInUse,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
+import { removeWhole } from "./tree-files.js";
 
 /** The rendition names a stored file has (§4 and §7); no other name is fetched or written. */
 export const VARIANT = /^(w[1-9][0-9]{1,3}\.webp|(720|1080)\.mp4|poster\.webp)$/;
@@ -249,10 +250,17 @@ function placeMediaHere(
   if (!ASSET_ID.test(asset) || !VARIANT.test(variant)) throw new Error("Not a media name.");
   if (sha256(bytes) !== hash) throw new Error(`${asset}/${variant} is not the recorded file.`);
   const media = join(dir, "public", "media");
+  stopIfAlone(dir);
   for (const path of [join(dir, "public"), media, join(media, asset)]) folder(path);
   const temporary = join(media, asset, `.${variant}.${randomBytes(6).toString("hex")}`);
   writeFileSync(temporary, bytes, { flag: "wx", mode: 0o644 });
-  renameSync(temporary, join(media, asset, variant));
+  try {
+    stopIfAlone(dir);
+    renameSync(temporary, join(media, asset, variant));
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
 }
 
 /** Takes one stored file's renditions, or one rendition, out of the cache, through no link. */
@@ -263,7 +271,8 @@ function dropMediaHere(dir: string, asset: string, variant?: string): void {
   if (!media) return;
   const folder = join(media, asset);
   if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return;
-  if (variant === undefined) rmSync(folder, { recursive: true, force: true });
+  stopIfAlone(dir);
+  if (variant === undefined) removeWhole(folder);
   else if (existsSync(join(folder, variant))) unlinkSync(join(folder, variant));
 }
 
@@ -277,6 +286,7 @@ function keepMediaOutOfGitHere(dir: string): void {
   const repository = join(dir, ".git");
   if (!existsSync(repository) || !lstatSync(repository).isDirectory()) return;
   const info = join(repository, "info");
+  stopIfAlone(dir);
   folder(info);
   // One descriptor for the check, the read and the append: a link or a pipe put there is never
   // followed or waited on; the pictures are fetched all the same.
