@@ -767,9 +767,14 @@
     html:has([data-kit="selection-bar"]) {
       --clear-selection: 0px;
     }
-    /* Its own controls then pass under the header and the notice, as the page's do. */
+    /* Its own controls then pass under the top bars and above the bottom bars, as the page's do. */
     [data-kit="selection-bar"] * {
       scroll-margin-top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
+      scroll-margin-bottom: calc(
+        var(--clear-consent, 0px) +
+        var(--clear-order, 0px) +
+        var(--clear-form, 0px)
+      );
     }
   }
   /* The question about cookies: the page ends that much later, so its last links can be scrolled
