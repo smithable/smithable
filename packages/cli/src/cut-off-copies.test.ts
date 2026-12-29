@@ -41,6 +41,7 @@ const inTheWay = vi.hoisted(() => ({
   restore: false,
   after: false,
   beforeCopy: undefined as (() => void) | undefined,
+  afterCopy: undefined as (() => void) | undefined,
   beforeName: undefined as (() => void) | undefined,
   beforeMaking: undefined as (() => void) | undefined,
   beforeRestore: undefined as (() => void) | undefined,
@@ -75,7 +76,9 @@ vi.mock("./database.js", async (actual) => {
     },
     keepCutOff: (...args: Parameters<typeof real.keepCutOff>) => {
       if (!args[2]) inTheWay.beforeCopy?.();
-      return real.keepCutOff(...args);
+      const made = real.keepCutOff(...args);
+      if (!args[2]) inTheWay.afterCopy?.();
+      return made;
     },
   };
 });
@@ -122,6 +125,7 @@ beforeEach(() => {
   inTheWay.restore = false;
   inTheWay.after = false;
   inTheWay.beforeCopy = undefined;
+  inTheWay.afterCopy = undefined;
   inTheWay.beforeName = undefined;
   inTheWay.beforeMaking = undefined;
   inTheWay.beforeRestore = undefined;
@@ -214,6 +218,16 @@ test("nothing to ask, and a record entered before the copy is made: then it asks
   expect(await goBack(dir, captureIo(), "", outcome)).toBe(1);
   expect(names()).toEqual(["Ada", "Bo"]);
   expect(outcome.cutOff?.question).toMatch(/A copy is kept: cut-off-op\.$/);
+});
+
+test("a record entered before the copy and taken back before the question: it asks about the copy", async () => {
+  expect(cutOffQuestion(dir)).toBeUndefined();
+  inTheWay.beforeCopy = () => enter("Bo");
+  inTheWay.afterCopy = () => sql(databasePath(dir), "DELETE FROM customers WHERE name = 'Bo'");
+  const outcome: Outcome = {};
+  expect(await goBack(dir, captureIo(), "", outcome)).toBe(1);
+  expect(outcome.cutOff?.question).toMatch(/A copy is kept: cut-off-op\.$/);
+  expect(names(copy("cut-off-op"))).toEqual(["Ada", "Bo"]);
 });
 
 test("a restore that comes late, after another try put the database back, leaves it alone", () => {

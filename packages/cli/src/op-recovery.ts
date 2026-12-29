@@ -361,7 +361,8 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
         // A try that was killed may still finish, and one did just now.
         if (number === undefined) back = wentBack(dir, marker);
         else {
-          const asks = agreed === undefined ? undefined : cutOffQuestion(dir);
+          // Of the copy, so that what is agreed to is what goes, whatever is entered or taken back now.
+          const asks = agreed === undefined ? undefined : cutOffQuestion(dir, number);
           if (agreed !== undefined && (asks?.digest ?? "") !== agreed) {
             if (outcome) outcome.cutOff = asks;
             return left(`${step} (something in it changed after the question)`);
@@ -410,9 +411,10 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
 
 /**
  * What a person is asked before a cut-off change goes back: records entered since go with the
- * database. Nothing to ask when none were, or when the database stays as it is.
+ * database. Nothing to ask when none were, or when the database stays as it is. With `made`, about
+ * the database as that copy of it has it.
  */
-export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
+export function cutOffQuestion(dir: string, made = 0): CutOffQuestion | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   const marker = path && existsSync(path) ? readMarker(path) : undefined;
@@ -423,9 +425,10 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
   let since = "anything added or changed in the app since goes";
   let counted: unknown;
   try {
-    if (wentBack(dir, marker)) return undefined;
-    if (marker.wrote === false && !migratedSince(dir, marker.id)) return undefined;
-    const rows = snapshotRows(dir, marker.id, undefined, SIGN_IN_ROWS);
+    if (!made && wentBack(dir, marker)) return undefined;
+    if (!made && marker.wrote === false && !migratedSince(dir, marker.id)) return undefined;
+    const of = made ? cutOffName(marker.id, made) : undefined;
+    const rows = snapshotRows(dir, marker.id, undefined, SIGN_IN_ROWS, of);
     counted = rows;
     const n = rows.tables.reduce((sum, t) => sum + t.added + t.changed, 0);
     const unsure = rows.unknown.length > 0 || rows.reshaped.length > 0;
@@ -437,9 +440,9 @@ export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
     // Not to be told: said as something that may be.
   }
   // The copy that will have the records as they are now; not named when it cannot be told.
-  let copy = 0;
+  let copy = made;
   try {
-    const would = keepCutOff(dir, marker.id, true, marksOf(marker));
+    const would = made || keepCutOff(dir, marker.id, true, marksOf(marker));
     if (would === undefined) return undefined;
     copy = would;
   } catch {}

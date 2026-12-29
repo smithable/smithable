@@ -459,15 +459,17 @@ export interface ImportedRows {
  * values, without returning any row values. What the change's own migration wrote and the
  * `imported` rows are the change's, not someone's work since: they are not counted, unless edited
  * after it. Nor is what a sign-in to the preview wrote by itself (`signIn`, docs/design/undo-sign-in.md).
+ * With `of`, those of that copy of the database, not of the live one.
  */
 function snapshotRowsHere(
   dir: string,
   id: string,
   imported?: ImportedRows,
   signIn?: SignInRows,
+  of?: string,
 ): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
-  const path = databasePath(dir);
+  const path = of ? snapshotPath(dir, of) : databasePath(dir);
   const snapshot = snapshotPath(dir, id);
   if (!existsSync(path) || !existsSync(snapshot)) return result;
 
@@ -668,11 +670,13 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
  * pages, when it holds the lock that keeps others from writing.
  */
 const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
-const { createReadStream, openSync, readSync } = require("node:fs");
+const { createReadStream, fstatSync, openSync, readSync, statSync } = require("node:fs");
 const { createHash } = require("node:crypto");
 const [from, to, ms, mark, kept, check] = process.argv.slice(1);
 const source = new DatabaseSync(from, { readOnly: true });
 const end = Date.now() + Number(ms);
+// Never closed: closing it here would let the backup's lock go.
+const file = mark ? openSync(to, "r") : undefined;
 const live = mark ? new DatabaseSync(to, { readOnly: true, timeout: Number(ms) }) : undefined;
 const read = (db, name) => db.prepare("PRAGMA " + name).get()[name];
 const hash = async (path) => {
@@ -681,19 +685,27 @@ const hash = async (path) => {
   return sum.digest("hex");
 };
 // The backup shuts every reader out where there is no WAL, so there it is the header's own count of
-// changes, read past SQLite. Never closed: closing the file here would let the backup's lock go.
-const file = live && read(live, "journal_mode") !== "wal" ? openSync(to, "r") : undefined;
+// changes, read past SQLite.
+const wal = live && read(live, "journal_mode") === "wal";
 const changes = () => {
-  if (file === undefined) return read(live, "data_version");
+  if (wal) return read(live, "data_version");
   const header = Buffer.alloc(28);
   readSync(file, header, 0, 28, 0);
   // With a WAL since: what is written then does not show here, so the next try begins anew.
   if (header[18] === 2) process.exit(3);
   return header.readUInt32BE(24);
 };
+// Another file may have taken its place, which nothing here has looked at.
+const same = () => {
+  const [now, then] = [statSync(to, { bigint: true }), fstatSync(file, { bigint: true })];
+  return now.ino === then.ino && now.dev === then.dev;
+};
 let first;
 const look = () => {
-  if (changes() !== first) process.exit(3);
+  try {
+    if (same() && changes() === first) return;
+  } catch {}
+  process.exit(3);
 };
 const rate = live ? Math.min(100, Math.max(1, read(source, "page_count") - 1)) : 0x7fffffff;
 const copy = () => {
