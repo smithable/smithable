@@ -47,7 +47,7 @@ The app has no dependency on Smithable: it builds and runs with the ordinary too
   // reader's own: a value written here would be known to everyone who reads a README.
   const signsIn = auth !== undefined && hasSignIn(auth);
   const secret = signsIn
-    ? 'BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:?first set it to at least 32 random characters}" '
+    ? `BETTER_AUTH_SECRET="\${BETTER_AUTH_SECRET:?first set it to at least 32 random characters}" `
     : "";
   const env = signsIn ? " --env BETTER_AUTH_SECRET -e BETTER_AUTH_URL=http://localhost:3000" : "";
   const secretNote = signsIn
