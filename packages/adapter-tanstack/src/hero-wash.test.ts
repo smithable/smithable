@@ -99,6 +99,32 @@ test("the shade is what white words need over the lightest of the picture behind
     expect(ratio(color, shadeFor([...color, 255]) * 0.97)).toBeGreaterThanOrEqual(4.5);
 });
 
+test("only a picture whose file says it is one still frame is measured", async () => {
+  const { isStill } = (await import(`${"../templates/src/kit"}/WordShade.tsx`)) as {
+    isStill(bytes: Uint8Array): boolean;
+  };
+  const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+  const png = (...chunks: string[]) =>
+    `\x89PNG\r\n\x1a\n${chunks.map((type) => `\0\0\0\x04${type}datacrc.`).join("")}`;
+  for (const [name, file, still] of [
+    ["jpeg", "\xff\xd8\xff\xe0", true],
+    ["webp", "RIFF....WEBPVP8 ", true],
+    ["lossless webp", "RIFF....WEBPVP8L", true],
+    ["webp with a clear part", "RIFF....WEBPVP8X....\x10", true],
+    ["animated webp", "RIFF....WEBPVP8X....\x12", false],
+    ["webp cut short", "RIFF....WEBPVP8X", false],
+    ["png", png("IHDR", "iCCP", "IDAT"), true],
+    ["animated png", png("IHDR", "iCCP", "acTL", "IDAT"), false],
+    ["png cut short", png("IHDR"), false],
+    ["avif", "\0\0\0\x18ftypavif\0\0\0\0mif1miaf", true],
+    ["avif sequence", "\0\0\0\x18ftypavis\0\0\0\0avifmsf1", false],
+    ["gif", "GIF89a", false],
+    ["svg", "<svg xmlns=", false],
+    ["nothing", "", false],
+  ] as const)
+    expect(isStill(bytes(file)), name).toBe(still);
+});
+
 test("a brand or paper hero fades both the picture and film below lg", () => {
   const landing = kit("src/kit/Landing.tsx");
   expect(landing.match(/const ROOM_FOOT =\s*"([^"]+)"/)?.[1]).toBe(

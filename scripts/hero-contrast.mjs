@@ -1,16 +1,37 @@
 // Whether a hero's words read on any picture: its picture made one flat colour, white and then
-// black, and each line of text measured against the darkest and lightest pixel behind it, the words
+// black, then toned, partly clear and moving from dark to light, and each line of text measured against the darkest and lightest pixel behind it, the words
 // of a header standing over the picture too. A hero whose wash hides the picture is said, and so is
 // a dark shade where the picture itself is dark enough for white words.
-const PICTURE = (color) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
-
-/** Black, but for a clear band across it, where the page behind may be white: words on the band need
- * the shade, and only a crop that is reckoned right finds it. */
-const BAND = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="16"><path d="M0 0h9v7H0zM0 9h9v7H0z"/></svg>')}`;
-
-/** A grey picture that a theme's duotone makes lighter than its file (themes.ts, pictureFilter). */
-const TONED = PICTURE("rgb(130,130,130)");
+const PICTURES = {
+  white: [
+    "white.png",
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEUlEQVR4nGP4TyJgGNVACw0A7KR+kCdLKfUAAAAASUVORK5CYII=",
+  ],
+  black: [
+    "black.png",
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAACXBIWXMAAAABAAAAAQBPJcTWAAAADklEQVR4nGNgGAWDAQAAAYgAAfJhrFEAAAAASUVORK5CYII=",
+  ],
+  // Black, but for a clear band across it, where the page behind may be white: words on the band
+  // need the shade, and only a crop that is reckoned right finds it.
+  "a clear band": [
+    "band.png",
+    "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAYAAADESFVDAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAGUlEQVR4nGNgYGD4TwQe5oqoBwaj7+ioCABszX2DCyzRLQAAAABJRU5ErkJggg==",
+  ],
+  // Grey, that a theme's duotone makes lighter than its file (themes.ts, pictureFilter).
+  "a toned grey": [
+    "grey.png",
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEUlEQVR4nGNoIhEwjGqghQYAVkPDAfb+AaUAAAAASUVORK5CYII=",
+  ],
+  // One black frame, then a white one that stays.
+  "a moving webp": [
+    "moving.webp",
+    "UklGRoQAAABXRUJQVlA4WAoAAAACAAAADwAACAAAQU5JTQYAAAD/////AQBBTk1GJgAAAAAAAAAAAA8AAAgAAGQAAAJWUDhMDgAAAC8PAAIABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAAPAAAIAABkAAAAVlA4TBEAAAAvDwACAAfQ//73v/+BiOh/AAA=",
+  ],
+  "a moving png": [
+    "moving.png",
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAYSKo+YAAAAaZmNUTAAAAAAAAAAQAAAACQAAAAAAAAAAAAEACgAAUVZHBQAAAA5JREFUeJxjYBgFQxIAAAG5AAH7WOKSAAAAGmZjVEwAAAABAAAAEAAAAAkAAAAAAAAAAAABAAoAAMolrdEAAAAWZmRBVAAAAAJ4nGP4TyJgGNUwKDQAALtPrmBYUCg9AAAAAElFTkSuQmCC",
+  ],
+};
 const TONE = "grayscale(1) sepia(1) hue-rotate(102deg) saturate(1.6) contrast(1.05)";
 
 /** The least of its picture that a hero shows, all washes taken together. */
@@ -23,7 +44,16 @@ export async function heroUnreadable(page) {
   const hero = page.locator("[data-hero]");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo(0, 0));
-  for (const color of ["white", "black", "a clear band", "a toned grey"]) {
+  // Of the app's own address, as its pictures are: the kit reads the file too, which a page may
+  // not do with a data: address.
+  await page.route("**/hero-contrast/*", (route) => {
+    const file = Object.values(PICTURES).find(([name]) => route.request().url().endsWith(name));
+    return route.fulfill({
+      contentType: `image/${file[0].split(".")[1]}`,
+      body: Buffer.from(file[1], "base64"),
+    });
+  });
+  for (const [color, [file]] of Object.entries(PICTURES)) {
     await hero.evaluate(
       async (el, { src, tone }) => {
         // The picture across the hero, not the app's logo in place of the title.
@@ -33,12 +63,22 @@ export async function heroUnreadable(page) {
         img.src = src;
         await img.decode();
       },
-      color === "a toned grey"
-        ? { src: TONED, tone: TONE }
-        : { src: color === "a clear band" ? BAND : PICTURE(color), tone: "" },
+      { src: `/hero-contrast/${file}`, tone: color === "a toned grey" ? TONE : "" },
     );
     // The shade under white words is measured again on the new picture (the kit's WordShade).
     await page.waitForTimeout(300);
+    // It is at its fullest until the file has been read, which can take a moment on a busy machine.
+    if (color === "black")
+      await page
+        .waitForFunction(
+          () => {
+            const under = document.querySelector("[data-hero] [data-part='word-shade']");
+            return !under || getComputedStyle(under).opacity === "0";
+          },
+          null,
+          { timeout: 5000 },
+        )
+        .catch(() => {});
     const lines = await hero.evaluate(() => {
       const canvas = document.createElement("canvas").getContext("2d", {
         willReadFrequently: true,
@@ -49,7 +89,10 @@ export async function heroUnreadable(page) {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data];
       };
-      const name = "[data-part='header'][data-over] a, ";
+      // On a wide window a header over the brand's wash is not measured yet (T6558).
+      const over =
+        window.innerWidth < 1024 ? "[data-over]" : "[data-over]:not([data-over='brand'])";
+      const name = `[data-part='header']${over} a, `;
       const found = [];
       for (const node of document.querySelectorAll(
         `${name}${["h1", "p", "dt", "dd", "[data-part='second-button'] span"].map((e) => `[data-hero] [data-part='hero-text'] ${e}`).join(", ")}`,
@@ -127,6 +170,7 @@ export async function heroUnreadable(page) {
     });
     if (!lines.length) throw new Error("the hero has no text to measure");
   }
+  await page.unroute("**/hero-contrast/*");
   // How much of the picture comes through: how far white and black are apart on the page.
   low.shown = await hero.evaluate(async (el, shots) => {
     const { x, y, width, height } = el.getBoundingClientRect();

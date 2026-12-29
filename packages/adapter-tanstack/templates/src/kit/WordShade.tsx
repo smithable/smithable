@@ -30,6 +30,37 @@ export function shadeFor(pixels: ArrayLike<number>): number {
   return FULL;
 }
 
+/**
+ * Whether a picture's file says in its own header that it is one still frame: a jpeg, and a webp,
+ * png or avif with no mark of an animation. What may move (a gif, an svg) or is not known is not.
+ */
+export function isStill(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = (at: number, end = at + 4) => String.fromCharCode(...bytes.subarray(at, end));
+  if (text(0, 3) === "\xff\xd8\xff") return true;
+  if (text(0) === "RIFF" && text(8) === "WEBP")
+    return /^VP8[ L]$/.test(text(12)) || (text(12) === "VP8X" && ((bytes[20] ?? 2) & 2) === 0);
+  if (text(1) === "PNG\r")
+    for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at)) {
+      if (text(at + 4) === "acTL") return false;
+      if (text(at + 4) === "IDAT") return true;
+    }
+  if (text(4) !== "ftyp") return false;
+  const brands = text(8, Math.min(view.getUint32(0), 256));
+  return brands.includes("avif") && !brands.includes("avis");
+}
+
+/** The answer for each picture's address, from the file the browser has already loaded. */
+const STILL = new Map<string, Promise<boolean>>();
+async function readStill(src: string): Promise<boolean> {
+  try {
+    const file = await fetch(src, { cache: "force-cache" });
+    return file.ok && isStill(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    return false;
+  }
+}
+
 /** How dark the shade must be for the words of an element, as the picture is cropped to its place. */
 function needed(words: Element, picture: HTMLImageElement): number {
   const around = picture.offsetParent as HTMLElement | null;
@@ -82,24 +113,35 @@ function needed(words: Element, picture: HTMLImageElement): number {
 /**
  * The shade under the words of the element it stands in, a hero's over its picture: it goes softly
  * out into the picture, further on a wide screen, or it would look like a box on a light one. It
- * reaches twice its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, whose pictures
- * change under the words, it stays as dark as a white one needs.
+ * reaches twice its blur past the words, so that it is whole under them. It is measured again when the words or the picture change. Over a film, and a
+ * picture that may move, it stays as dark as a white one needs: a canvas sees the first frame alone.
  */
 export function WordShade({ film }: { film?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [shade, setShade] = useState(FULL);
+  const [{ shade, darker }, set] = useState({ shade: FULL, darker: false });
   // Each time it is drawn: other words can take another place in a block that keeps its size.
   useEffect(() => {
+    const setShade = (next: number) =>
+      set((was) => (was.shade === next ? was : { shade: next, darker: next > was.shade }));
     const words = ref.current?.parentElement;
     const picture = words
       ?.closest("[data-hero]")
       ?.querySelector<HTMLImageElement>("img.object-cover");
     if (film || !words || !picture) return setShade(FULL);
-    const measure = () => {
+    let here = true;
+    const measure = async () => {
       if (!picture.complete) return;
-      // One that did not come leaves the page's own ground, which may be white; a moving one is
-      // read by its first frame alone, so it counts as a film.
-      if (!picture.naturalWidth || /\.gif($|[?#])/i.test(picture.currentSrc)) return setShade(FULL);
+      const src = picture.currentSrc;
+      // One that did not come leaves the page's own ground, which may be white.
+      if (!picture.naturalWidth) return setShade(FULL);
+      if (!STILL.has(src)) {
+        setShade(FULL);
+        STILL.set(src, readStill(src));
+      }
+      const still = await STILL.get(src);
+      // Another picture has come meanwhile, or the hero is drawn anew: that one is measured itself.
+      if (!here || !picture.complete || picture.currentSrc !== src) return;
+      if (!still) return setShade(FULL);
       try {
         setShade(needed(words, picture));
       } catch {
@@ -117,6 +159,7 @@ export function WordShade({ film }: { film?: boolean }) {
     const mode = new MutationObserver(measure);
     mode.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
     return () => {
+      here = false;
       document.fonts.removeEventListener("loadingdone", measure);
       mode.disconnect();
       sizes.disconnect();
@@ -129,7 +172,8 @@ export function WordShade({ film }: { film?: boolean }) {
       aria-hidden
       data-part="word-shade"
       className="pointer-events-none absolute -inset-10 -z-10 rounded-[2.5rem] bg-black blur-[1.25rem] lg:-inset-32 lg:rounded-[8rem] lg:blur-[4rem] transition-opacity duration-(--motion-slow)"
-      style={{ opacity: shade }}
+      // At once where the words need it, slowly where they no longer do.
+      style={{ opacity: shade, transitionDuration: darker ? "0s" : undefined }}
     />
   );
 }
