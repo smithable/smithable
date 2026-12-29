@@ -27,6 +27,7 @@ import {
   type Followed,
   lapped,
 } from "./change-timing.js";
+import { SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import { devServerEnv } from "./dev.js";
 import { sayAsApp } from "./dev-server.js";
 import {
@@ -87,6 +88,7 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
+import { endLeftovers, keepRecord, openStudio } from "./server-record.js";
 import { specOf } from "./spec-of.js";
 import { sweepScratch } from "./stale-work.js";
 import type { StudioContext } from "./studio-context.js";
@@ -275,6 +277,15 @@ export async function studio(
   const folder = resolve(dir);
   const manifest = join(folder, "smithable.yml");
   const previewPort = port + 1;
+  // A second Studio on a project would share its preview's files and close its old version: it is
+  // told of the first instead. Behind a proxy a workspace has one, and always starts.
+  const open = options.host ? undefined : await openStudio(folder);
+  if (open !== undefined) {
+    io.err(`Studio is already open on this project: http://localhost:${open}\n`);
+    return 1;
+  }
+  // What a closed terminal or a crash left running has the port.
+  await endLeftovers(folder, io.err);
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
   const taken =
     (options.host ? undefined : await portFault(port)) ?? (await portFault(previewPort, 5000));
@@ -521,12 +532,14 @@ export async function studio(
       ),
     );
   writePreviewConfig();
+  let record: ReturnType<typeof keepRecord> | undefined;
   const previewServer = previewProcess(() => {
     const child = spawn(...devServer(dir, previewPort, { config, host: options.host }), {
       cwd: dir,
       ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
       detached: true,
     });
+    record?.server(child.pid);
     if (options.host) child.stdout?.on("data", (d) => log(String(d)));
     else void sayAsApp(child.stdout, log);
     child.stderr?.on("data", (d) => log(String(d)));
@@ -1443,6 +1456,9 @@ export async function studio(
     const without = await listenAlsoOn(server, port, eachAddress());
     if (without.length) io.err(`Studio does not listen on ${without.join(", ")} by itself.\n`);
   }
+  record = keepRecord(folder, "studio", port, log);
+  // Where this process ends with no stop asked for (a crash), its preview does not outlive it.
+  process.once("exit", previewServer.drop);
   startApp();
   // The first operation then finds its tools loaded.
   void warmTools(dir);
@@ -1506,12 +1522,14 @@ export async function studio(
       log(String(error));
     });
   }, 3_000).unref();
+  // A closed terminal sends SIGHUP.
   await new Promise<void>((resolve) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const)
-      process.once(signal, () => {
-        stopping = true;
-        resolve();
-      });
+    const asked = () => {
+      for (const signal of SHUTDOWN_SIGNALS) process.off(signal, asked);
+      stopping = true;
+      resolve();
+    };
+    for (const signal of SHUTDOWN_SIGNALS) process.on(signal, asked);
   });
   clearInterval(revisionTimer);
   // Asked to stop once more: nothing is waited for any longer.
@@ -1519,11 +1537,13 @@ export async function studio(
     previewServer.hurry();
     server.closeAllConnections();
   };
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, hurry);
+  for (const signal of SHUTDOWN_SIGNALS) process.on(signal, hurry);
   const previewGone = previewServer.close();
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
   await previewGone;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, hurry);
+  process.off("exit", previewServer.drop);
+  record.end();
+  for (const signal of SHUTDOWN_SIGNALS) process.off(signal, hurry);
   return 0;
 }

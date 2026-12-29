@@ -1,0 +1,270 @@
+// What a Studio or `smithable preview` leaves running when its terminal closes or it is killed, what
+// the next start ends and leaves alone, and what a second Studio says (host side read, F2 and F10).
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { preview } from "./preview.js";
+import {
+  endLeftovers,
+  identify,
+  keepRecord,
+  readRecord,
+  type ServerRecord,
+} from "./server-record.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+
+// The app is not generated again first: what matters is the server that is started.
+vi.mock("./generate.js", async (original) => ({
+  ...(await original<typeof import("./generate.js")>()),
+  generateStandalone: () => 0,
+}));
+
+const root = new URL("../../../", import.meta.url).pathname;
+const bin = join(root, "packages/cli/dist/bin.js");
+let dir = "";
+let port = 0;
+const started: ChildProcess[] = [];
+
+/** A dev server that answers as an app does and writes down its process. */
+const vite = `#!/usr/bin/env node
+const args = process.argv;
+require("node:fs").appendFileSync("pids", process.pid + "\\n");
+require("node:http").createServer((req, res) => res.end("{}"))
+  .listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+`;
+
+beforeEach(() => {
+  // Off the gates' port ranges, and new each time.
+  port = 32000 + Math.floor(Math.random() * 4000) * 2;
+  dir = realpathSync(tempDir("server-record-"));
+  cpSync(join(root, "examples/booking/samples"), join(dir, "samples"), { recursive: true });
+  for (const name of ["", "auth.", "ux.", "content."])
+    cpSync(join(root, `examples/booking/smithable.${name}yml`), join(dir, `smithable.${name}yml`));
+  const auth = join(dir, "smithable.auth.yml");
+  writeFileSync(auth, readFileSync(auth, "utf8").replaceAll("stillwater.example", "smithable.ai"));
+  writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');
+  mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
+  writeFileSync(join(dir, "node_modules/.bin/vite"), vite);
+  chmodSync(join(dir, "node_modules/.bin/vite"), 0o755);
+});
+
+const servers = (): number[] =>
+  existsSync(join(dir, "pids"))
+    ? readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number)
+    : [];
+const alive = (pid: number) => identify(pid) !== undefined;
+
+afterEach(() => {
+  // Only what a test started: its own children, and the servers they wrote down.
+  for (const child of started.splice(0)) child.kill("SIGKILL");
+  for (const pid of servers()) if (alive(pid)) process.kill(pid, "SIGKILL");
+});
+
+/** A process of this test's own, leading a group of its own unless asked not to. */
+function sleeper(cwd = dir, detached = true) {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    cwd,
+    detached,
+    stdio: "ignore",
+  });
+  started.push(child);
+  return identify(child.pid ?? 0) ?? expect.unreachable("the process did not start");
+}
+
+const GONE = { pid: 999_999_999, started: "never", port: 1 };
+
+function record(kind: string, fields: Partial<ServerRecord>) {
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  writeFileSync(
+    join(dir, `data/.smithable/${kind}.json`),
+    JSON.stringify({ folder: dir, owner: GONE, ...fields }),
+  );
+}
+
+const ended = async () => {
+  const lines: string[] = [];
+  await endLeftovers(dir, (line) => lines.push(line));
+  return lines.join("");
+};
+
+test("a process is told by its number and its start", () => {
+  const one = sleeper();
+  expect(identify(one.pid)).toEqual(one);
+  expect(identify(GONE.pid)).toBeUndefined();
+  for (const pid of [0, -1, 1.5]) expect(identify(pid)).toBeUndefined();
+});
+
+test.skipIf(!existsSync("/proc/self/stat"))(
+  "the server a gone Studio or preview left is ended",
+  async () => {
+    for (const kind of ["studio", "preview"]) {
+      const server = sleeper();
+      record(kind, { server });
+      expect(await ended()).toBe("");
+      expect(alive(server.pid)).toBe(false);
+    }
+  },
+);
+
+test("a process that is not certainly that server is left alone", async () => {
+  // Another program has the number now.
+  const reused = sleeper();
+  record("studio", { server: { pid: reused.pid, started: `${reused.started} earlier` } });
+  expect(await ended()).toBe("");
+  // Its Studio still runs.
+  const owned = sleeper();
+  const me = identify(process.pid);
+  record("studio", { owner: { ...(me ?? GONE), port: 1 }, server: owned });
+  expect(await ended()).toBe("");
+  // The record came along with a copy of the project.
+  const copied = sleeper();
+  record("studio", { folder: `${dir}-elsewhere`, server: copied });
+  expect(await ended()).toBe("");
+  for (const { pid } of [reused, owned, copied]) expect(alive(pid)).toBe(true);
+});
+
+test("one that may be it, but works elsewhere or leads no group, is named and left", async () => {
+  for (const server of [sleeper(root), sleeper(dir, false)]) {
+    record("studio", { server });
+    expect(await ended()).toBe(
+      `The preview of an earlier Studio may still be running (process ${server.pid}).\n`,
+    );
+    expect(alive(server.pid)).toBe(true);
+  }
+});
+
+test("a record is not written over one whose process runs, and goes only with its own", () => {
+  const other = sleeper();
+  record("preview", { owner: { ...other, port: 7 } });
+  const second = keepRecord(dir, "preview", 8, () => {});
+  second.end();
+  expect(readRecord(dir, "preview")?.owner.port).toBe(7);
+
+  record("preview", {});
+  const mine = keepRecord(dir, "preview", 8, () => {});
+  mine.server(other.pid);
+  expect(readRecord(dir, "preview")).toMatchObject({ owner: { port: 8 }, server: other });
+  mine.end();
+  expect(readRecord(dir, "preview")).toBeUndefined();
+});
+
+test("`smithable preview` ends what an earlier one left, and ends its own on a closed terminal", async () => {
+  const left = spawn(join(dir, "node_modules/.bin/vite"), ["--port", String(port)], {
+    cwd: dir,
+    detached: true,
+    stdio: "ignore",
+  });
+  started.push(left);
+  await vi.waitFor(() => expect(servers()).toHaveLength(1), { timeout: 10_000 });
+  record("preview", { server: identify(left.pid ?? 0) });
+
+  const before = process.listeners("SIGHUP");
+  const io = captureIo();
+  const run = preview(dir, io, { live: false, fast: true, minutes: 1, port });
+  await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
+  expect(alive(left.pid ?? 0)).toBe(false);
+  const [mine] = process.listeners("SIGHUP").filter((listener) => !before.includes(listener));
+  mine?.("SIGHUP");
+  expect(await run).toBe(0);
+  expect(readRecord(dir, "preview")).toBeUndefined();
+}, 40_000);
+
+/** `smithable studio` in a process of its own, as a terminal runs it. */
+function studio(on: number, ...extra: string[]) {
+  const child = spawn(process.execPath, [bin, "studio", dir, "--port", String(on), ...extra]);
+  started.push(child);
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (output += chunk));
+  const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
+  const answers = (at: number) =>
+    fetch(`http://127.0.0.1:${at}/`).then(
+      () => true,
+      () => false,
+    );
+  return {
+    child,
+    exited,
+    output: () => output,
+    /** Waits until its preview answers; its process number. */
+    async up() {
+      const count = servers().length;
+      await vi.waitFor(
+        async () => {
+          expect(servers().length, output).toBeGreaterThan(count);
+          expect(await answers(on + 1)).toBe(true);
+        },
+        { timeout: 30_000, interval: 100 },
+      );
+      return servers().at(-1) ?? 0;
+    },
+  };
+}
+
+const posix = process.platform !== "win32";
+
+test.runIf(posix)(
+  "a closed terminal ends Studio's preview with it",
+  async () => {
+    const first = studio(port);
+    const server = await first.up();
+    first.child.kill("SIGHUP");
+    expect(await first.exited, first.output()).toBe(0);
+    expect(alive(server)).toBe(false);
+  },
+  60_000,
+);
+
+test.runIf(existsSync("/proc/self/stat")).each([
+  ["", []],
+  [" behind a proxy", ["--host", "127.0.0.1", "--insecure"]],
+])(
+  "after Studio is killed, the next start%s ends its preview and starts",
+  async (_, extra) => {
+    const first = studio(port, ...extra);
+    const server = await first.up();
+    first.child.kill("SIGKILL");
+    await first.exited;
+    expect(alive(server)).toBe(true);
+    const next = studio(port, ...extra);
+    const fresh = await next.up();
+    expect(fresh).not.toBe(server);
+    expect(alive(server)).toBe(false);
+    next.child.kill("SIGTERM");
+    expect(await next.exited, next.output()).toBe(0);
+  },
+  90_000,
+);
+
+test.runIf(posix)(
+  "a second Studio on the project names the first and touches nothing of it",
+  async () => {
+    const first = studio(port);
+    const server = await first.up();
+    const second = studio(port + 2);
+    expect(await second.exited, second.output()).toBe(1);
+    expect(second.output()).toContain(
+      `Studio is already open on this project: http://localhost:${port}\n`,
+    );
+    expect(servers()).toEqual([server]);
+    expect(alive(server)).toBe(true);
+    // Ctrl+C, and at once a new start: the old one is waited for, not reported as open.
+    first.child.kill("SIGINT");
+    const again = studio(port);
+    await again.up();
+    again.child.kill("SIGTERM");
+    expect(await again.exited, again.output()).toBe(0);
+    expect(readRecord(dir, "studio")).toBeUndefined();
+  },
+  90_000,
+);

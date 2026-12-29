@@ -26,6 +26,8 @@ export interface PreviewProcess {
   close: () => Promise<void>;
   /** Cuts the grace short: a server that is still ending goes now. */
   hurry: () => void;
+  /** This process is ending with no time to ask: the server goes now. */
+  drop: () => void;
   /** Aborts on `close`: what waits for the preview stops waiting. */
   closed: AbortSignal;
 }
@@ -62,6 +64,10 @@ export function previewProcess(
   };
   const hurry = () => {
     if (ending) kill(ending.child, "SIGKILL");
+  };
+  const drop = () => {
+    if (current) kill(current, "SIGKILL");
+    hurry();
   };
   const stop = () => {
     clearTimeout(waiting);
@@ -117,5 +123,5 @@ export function previewProcess(
     if (!ending) gone.resolve();
     return gone.promise;
   };
-  return { start, stop, close, hurry, closed: closing.signal };
+  return { start, stop, close, hurry, drop, closed: closing.signal };
 }

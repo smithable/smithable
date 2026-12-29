@@ -9,12 +9,14 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { providersFor } from "./ask.js";
+import { SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import { prepareDevApp } from "./dev.js";
 import { sayAsApp } from "./dev-server.js";
 import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
 import { childOptions } from "./secrets.js";
+import { endLeftovers, keepRecord } from "./server-record.js";
 
 /** A feed line as the terminal shows it. */
 export function feedText(line: FeedLine): string {
@@ -48,6 +50,8 @@ export async function preview(
   io: Io,
   options: { live: boolean; fast: boolean; everything?: boolean; minutes: number; port: number },
 ): Promise<number> {
+  // What a closed terminal or a crash left running has the database, and may have the port.
+  await endLeftovers(dir, io.err);
   const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
   const base = `http://localhost:${options.port}`;
@@ -74,6 +78,8 @@ export async function preview(
     detached: true,
   });
   void sayAsApp(server.stdout, io.out);
+  const record = keepRecord(dir, "preview", options.port, io.err);
+  record.server(server.pid);
   // Whether the server ends because this command stops it, or by itself.
   let stopping = false;
   const exited = new Promise<number>((resolve) =>
@@ -86,17 +92,24 @@ export async function preview(
       if (server.pid) process.kill(-server.pid);
     } catch {}
   };
-  // The server is in a process group of its own: Ctrl+C stops it from here, whenever it comes.
+  // The server is in a process group of its own: Ctrl+C or a closed terminal stops it from here,
+  // whenever it comes, and so does a crash of this command.
   let interrupted = () => {};
   const interrupt = () => {
     stopServer();
     interrupted();
   };
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", interrupt);
+  for (const signal of SHUTDOWN_SIGNALS) process.once(signal, interrupt);
+  const drop = () => {
+    try {
+      if (server.pid) process.kill(-server.pid, "SIGKILL");
+    } catch {}
+  };
+  process.once("exit", drop);
   void exited.then(() => {
-    process.removeListener("SIGINT", interrupt);
-    process.removeListener("SIGTERM", interrupt);
+    for (const signal of SHUTDOWN_SIGNALS) process.removeListener(signal, interrupt);
+    process.removeListener("exit", drop);
+    record.end();
   });
   let gone = false;
   void exited.then(() => {
