@@ -112,9 +112,11 @@ const childrenMatching = (node: unknown, filter: (e: Element) => boolean): Eleme
 const byRole = (node: Element, role: string) =>
   childrenMatching(node, (e) => e.props.role === role);
 
-function render(Component: Component, props: Props) {
+/** `attach` sets the refs of what was drawn, which React does before the effects run. */
+function render(Component: Component, props: Props, attach?: (node: Element) => void) {
   hooks.cursor = 0;
   const node = Component(props);
+  attach?.(node);
   for (const effect of hooks.pending.splice(0)) effect();
   return node;
 }
@@ -993,6 +995,40 @@ test("an Undo that is refused says why and stays offered (T5168)", async () => {
   await press(draw(), "Undo");
   expect(draw()).toBeNull();
   expect(onUndo).toHaveBeenCalledTimes(2);
+});
+
+test("an order page opened at its details leaves the focus; going there later moves it", async () => {
+  const { OrderPage } = await kitFile("OrderPage");
+  vi.stubGlobal("window", { location: { pathname: "/" } });
+  vi.stubGlobal("sessionStorage", { getItem: () => '{"1":2}', setItem() {}, removeItem() {} });
+  vi.stubGlobal("document", { hasFocus: () => true });
+  const focus = vi.fn();
+  const props = {
+    title: "Menu",
+    menu: { choices: [{ id: 1, name: "Soup", price: 500, available: true }], open: true },
+    sections: [],
+    app: { currency: "EUR" },
+    ui: { fields: [] },
+    least: 1,
+    most: 9,
+  };
+  const attach = (node: Element) => {
+    (node.props.ref as { current: unknown }).current = {
+      querySelector: () => ({ tabIndex: 0, focus }),
+    };
+  };
+  const draw = () => render(OrderPage as Component, props, attach);
+  // Reloaded at the details: the basket is read after the first draw.
+  hooks.search = { step: "details" };
+  draw();
+  draw();
+  expect(focus).not.toHaveBeenCalled();
+  hooks.search = {};
+  draw();
+  expect(focus).toHaveBeenCalledTimes(1);
+  hooks.search = { step: "details" };
+  draw();
+  expect(focus).toHaveBeenCalledTimes(2);
 });
 
 test("an export that fails says so, and one that works after it clears it (T5168)", async () => {

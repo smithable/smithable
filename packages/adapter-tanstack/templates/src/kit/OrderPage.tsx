@@ -102,6 +102,8 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     props;
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [placed, setPlaced] = useState<{ number: string; lines: PlacedLine[] }>();
+  // The tab's basket is read once the page is in the browser: until then, its step is not known.
+  const [read, setRead] = useState(false);
   const router = useRouter();
   // The details are a step in the browser's history, so Back leads to what was chosen.
   const search: { step?: string } = useSearch({ strict: false });
@@ -111,6 +113,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     navigate({ to: ".", search: ((now: object) => ({ ...now, step })) as never, replace: !step });
   useEffect(() => {
     setChosen(basket.read());
+    setRead(true);
   }, []);
   const choose = (next: Record<number, number>) => {
     basket.keep(next);
@@ -123,7 +126,10 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   });
   // Still the details when the last thing chosen has just sold out: the form says so.
   const step = search.step === "details" && Object.keys(chosen).length ? "details" : "choose";
-  const root = useStepFocus(placed ? "placed" : step, !placed && step === "details" ? "h2" : "h1");
+  const root = useStepFocus(
+    placed ? "placed" : read ? step : undefined,
+    !placed && step === "details" ? "h2" : "h1",
+  );
   const count = lines.reduce((sum, [, q]) => sum + q, 0);
   const total = lines.reduce((sum, [c, q]) => sum + c.price * q, 0);
   const change = (id: number, by: 1 | -1) => {

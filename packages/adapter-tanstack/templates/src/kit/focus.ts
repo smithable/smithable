@@ -1,12 +1,14 @@
 // Smithable app kit: keep the place of someone working by keyboard.
 import { useEffect, useRef } from "react";
 
-/** A step replaces the previous one in place. Leave opening the page to the page itself. */
-export function useStepFocus(step: string | number, selector: string) {
+/** A step replaces the previous one in place. Leave opening the page to the page itself: a step
+ * not known yet (undefined) is followed by the one the page opens on. */
+export function useStepFocus(step: string | number | undefined, selector: string) {
   const root = useRef<HTMLDivElement>(null);
   const previous = useRef(step);
   useEffect(() => {
-    if (previous.current !== step) focusTarget(root.current?.querySelector<HTMLElement>(selector));
+    if (previous.current !== undefined && previous.current !== step)
+      focusTarget(root.current?.querySelector<HTMLElement>(selector));
     previous.current = step;
   }, [step, selector]);
   return root;
