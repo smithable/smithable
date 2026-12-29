@@ -92,14 +92,13 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   // Also while they lean back together as the page scrolls on (styles.css, --hero-recede).
   if (!around || !place || !context || Math.abs(place.width - around.offsetWidth) > 1) return FULL;
-  // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave), and the picture
-  // sink by 18% of its height and lean back to 3/4 of its size (--hero-recede). So what is above
-  // them counts, as far as that way, and what is beside them, by half their way from the middle.
+  // Lively motion lets the words rise 6rem as the page scrolls on (--hero-leave): from their place
+  // at rest, all of that way counts. A picture that leans back (--hero-recede) takes them with it.
   const risen = Number.parseFloat(getComputedStyle(words).translate.split(" ")[1] ?? "") || 0;
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   // The picture's place without the motion it may be in; it covers it (object-fit).
   const [width, height] = [picture.offsetWidth, picture.offsetHeight];
-  const way = words.getAnimations().length ? Math.ceil(6 * rem + 0.18 * height) : 0;
+  const way = words.getAnimations().length ? Math.ceil(6 * rem) : 0;
   const scale = Math.max(width / file.naturalWidth, height / file.naturalHeight);
   const [drawnWidth, drawnHeight] = [file.naturalWidth * scale, file.naturalHeight * scale];
   const { filter, objectPosition } = getComputedStyle(picture);
@@ -109,8 +108,9 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
   // Only shares of the room left are reckoned with; any other place gets what a white picture needs.
   if (position.length !== 2 || !position.every((part) => /^[\d.]+%$/.test(part))) return FULL;
   const [x = 0.5, y = 0.5] = position.map((part) => Number.parseFloat(part) / 100);
-  const [start, head] = [place.left + picture.offsetLeft, place.top + picture.offsetTop];
-  const [left, top] = [start + (width - drawnWidth) * x, head + (height - drawnHeight) * y];
+  const head = place.top + picture.offsetTop;
+  const left = place.left + picture.offsetLeft + (width - drawnWidth) * x;
+  const top = head + (height - drawnHeight) * y;
   let shade = 0;
   // As fine as the file is, for any screen, or thin light lines would be read as grey.
   const fine = Math.max(1, 1 / scale);
@@ -125,25 +125,19 @@ function needed(words: Element, picture: HTMLImageElement, file: HTMLImageElemen
     const button = texts.currentNode.parentElement?.closest("[data-part='second-button']");
     for (const line of (button ?? range).getClientRects()) {
       if (line.width <= 1) continue;
-      const middle = start + width / 2;
-      const aside = (room: number) => (way ? Math.max(0, room / 2) : 0);
-      // Two pixels more on each side, for the letters' own reach; the rest only within the picture.
-      const from = Math.min(line.left - 2, Math.max(start, line.left - aside(middle - line.left)));
-      const to = Math.max(
-        line.right + 2,
-        Math.min(start + width, line.right + aside(line.right - middle)),
-      );
+      // Two pixels more on each side, for the letters' own reach; the way up ends with the picture.
       const up = Math.min(way, Math.max(0, line.top - risen - head - 2));
-      const [w, h] = [Math.ceil(to - from), Math.ceil(line.height + 4 + up)];
+      const [w, h] = [Math.ceil(line.width) + 4, Math.ceil(line.height + 4 + up)];
       const [across, down] = [Math.ceil(w * fine), Math.ceil(h * fine)];
       Object.assign(context.canvas, { width: across, height: down });
       context.scale(fine, fine);
+      context.imageSmoothingEnabled = false;
       // Where the picture is clear, or ends, the page may be white.
       context.fillStyle = "white";
       context.fillRect(0, 0, w, h);
       context.filter = filter;
       const above = top - (line.top - risen) + 2 + up;
-      context.drawImage(file, left - from, above, drawnWidth, drawnHeight);
+      context.drawImage(file, left - line.left + 2, above, drawnWidth, drawnHeight);
       shade = Math.max(shade, shadeFor(context.getImageData(0, 0, across, down).data));
       if (shade >= FULL - 0.02) return shade;
     }
