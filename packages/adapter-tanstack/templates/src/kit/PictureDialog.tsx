@@ -63,7 +63,7 @@ export function PictureDialog({
               data-photo="full"
               src={current.image.src}
               alt={current.image.alt}
-              // Shown whole: a theme's round corners would cut the picture's own away here.
+              // Never rounder than a card: fully round corners would cut the picture's ends away.
               className="mx-auto block max-h-[80vh] max-w-full rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] object-contain"
             />
           </AiMarked>
