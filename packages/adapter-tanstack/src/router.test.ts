@@ -64,3 +64,111 @@ it("focuses a replacement page, keeps menu focus and ignores filter changes", ()
   vi.runAllTimers();
   expect(status.textContent).toBe("Invoices");
 });
+
+/** A page with one link to a part of it, and the way to press that link and to show a page. */
+function linkedPage(options: { tabIndex?: number; found?: boolean } = {}) {
+  const part = { tabIndex: options.tabIndex ?? -1, scrollIntoView: vi.fn(), focus: vi.fn() };
+  const heading = { focus: vi.fn(), textContent: "Guide" };
+  const status = { textContent: "" };
+  const body = {};
+  const doc = {
+    title: "Guide - App",
+    hasFocus: () => true,
+    body,
+    activeElement: body as object,
+    addEventListener: vi.fn(),
+    querySelector: (selector: string) => (selector === "h1" ? heading : null),
+    querySelectorAll: () => [],
+    getElementById: (id: string) =>
+      id === "announcer" ? status : options.found === false ? null : part,
+  };
+  vi.useFakeTimers();
+  vi.stubGlobal("document", doc);
+  const router = getRouter();
+  const rendered = router.subscribe.mock.calls.find(
+    ([event]: string[]) => event === "onRendered",
+  )[1];
+  const clicked = doc.addEventListener.mock.calls.find(([event]) => event === "click")?.[1];
+  const link = { hash: "#more%20help" };
+  return {
+    doc,
+    part,
+    heading,
+    status,
+    link,
+    press: (keys: object = {}) =>
+      clicked({ button: 0, target: { closest: () => link }, ...keys }),
+    show: (pathname: string, hash = "more help") => rendered({ toLocation: { pathname, hash } }),
+  };
+}
+
+it("moves to the part a pressed link names, and only for that press", () => {
+  const page = linkedPage();
+  page.doc.activeElement = page.link;
+  page.press();
+  page.show("/");
+  expect(page.part.scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(page.part.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(page.part.tabIndex).toBe(-1);
+  // Shown again with no new press (a page loading its data again).
+  page.show("/");
+  expect(page.part.focus).toHaveBeenCalledTimes(1);
+});
+
+it("gives a part that cannot take the focus a way to, and leaves one that can as it is", () => {
+  for (const [before, after] of [
+    [-2, -1],
+    [0, 0],
+  ]) {
+    const page = linkedPage({ tabIndex: before });
+    page.press();
+    page.show("/");
+    expect(page.part.tabIndex).toBe(after);
+  }
+});
+
+it("leaves alone someone who has gone on to something else", () => {
+  const page = linkedPage();
+  page.press();
+  page.doc.activeElement = {};
+  page.show("/other");
+  expect(page.part.focus).not.toHaveBeenCalled();
+  vi.runAllTimers();
+  expect(page.status.textContent).toBe("");
+});
+
+it("treats a link opened elsewhere, or one the address did not follow, as no press", () => {
+  for (const keys of [
+    { button: 1 },
+    { metaKey: true },
+    { ctrlKey: true },
+    { shiftKey: true },
+    { altKey: true },
+  ]) {
+    const page = linkedPage();
+    page.press(keys);
+    page.show("/");
+    expect(page.part.focus).not.toHaveBeenCalled();
+  }
+  const page = linkedPage();
+  page.press();
+  page.show("/other", "");
+  expect(page.part.focus).not.toHaveBeenCalled();
+  expect(page.heading.focus).toHaveBeenCalledTimes(1);
+});
+
+it("goes to the heading when the named part is not there", () => {
+  const page = linkedPage({ found: false });
+  page.press();
+  page.show("/other");
+  expect(page.heading.focus).toHaveBeenCalledTimes(1);
+});
+
+it("tells the page's title when the heading has no words", () => {
+  const page = linkedPage();
+  page.heading.textContent = "";
+  page.doc.activeElement = {};
+  page.show("/other", "");
+  vi.runAllTimers();
+  expect(page.status.textContent).toBe("Guide - App");
+});
