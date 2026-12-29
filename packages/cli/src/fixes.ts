@@ -296,11 +296,15 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
   const names = new Set(carried.flatMap(split));
   const adds = (s: string) =>
     names.has(s) ||
-    /^create (?:table|index) /.test(s) ||
+    // Its own columns: one made "as select" copies records.
+    /^create table (?:if not exists )?\S+ \(/.test(s) ||
+    s.startsWith("create index ") ||
     (/^alter table \S+ add /.test(s) &&
       // One clause only: "ADD a text, DROP b" is not an addition.
       !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      (!/\bnot null\b/.test(s) || /\bdefault\b/.test(s)) &&
+      // After the column's name, which may itself be "default".
+      (!/\bnot null\b/.test(s) ||
+        /\bdefault\b/.test(s.replace(/^alter table \S+ add (?:column )?\S+/, ""))) &&
       !/\b(?:unique|primary key|references|check|constraint)\b/.test(s));
   return all.every(adds) ? "additive" : "destructive";
 }

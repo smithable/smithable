@@ -9,6 +9,7 @@ import {
   copyForTrial,
   databasePath,
   dropTrials,
+  keepForPerson,
   migratedSince,
   migrationsWait,
   restoreDatabase,
@@ -25,6 +26,8 @@ export interface UpgradeRecords {
   id: string;
   /** A development database from before the upgrade, copied under `id`. */
   snapshot: boolean;
+  /** The marker is there, by which the next change puts a cut-off upgrade back. */
+  began: boolean;
   /** How many migrations the project had, and those of them the database had yet to run (undefined: not known). */
   from: number;
   waited: string[] | undefined;
@@ -38,15 +41,10 @@ export function beginRecords(dir: string): UpgradeRecords {
   // An app told of another data folder does not use this one: it is left alone.
   const snapshot =
     otherData(dir) === undefined && existsSync(databasePath(dir)) && snapshotDatabase(dir, id);
-  const records = {
-    id,
-    snapshot,
-    from: projectMigrations(dir).length,
-    waited: snapshot ? migrationsWait(dir) : [],
-    committed: false,
-  };
-  beginOp(dir, { id, snapshot, importing: false });
-  return records;
+  const from = projectMigrations(dir).length;
+  const waited = snapshot ? migrationsWait(dir) : [];
+  const began = beginOp(dir, { id, snapshot, importing: false });
+  return { id, snapshot, began, from, waited, committed: false };
 }
 
 /**
@@ -57,7 +55,7 @@ export function beginRecords(dir: string): UpgradeRecords {
 export async function migrateRecords(
   dir: string,
   io: Io,
-  { id, snapshot, from, waited }: UpgradeRecords,
+  { id, snapshot, began, from, waited }: UpgradeRecords,
   additive: boolean,
 ): Promise<string | undefined> {
   if (!snapshot) return "";
@@ -92,8 +90,9 @@ export async function migrateRecords(
   } finally {
     dropTrials(dir);
   }
-  // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
-  if (!additive || asks || waited.length)
+  // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to; and
+  // without the marker nothing would put a cut-off one back.
+  if (!additive || !began || asks || waited.length)
     return migratedSince(dir, id)
       ? "The running app has taken it into your development database.\n"
       : `It ran on a copy of your records. Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
@@ -108,7 +107,7 @@ export async function migrateRecords(
 
 /** After an upgrade that was not kept: the database as it was, when a migration ran on it. */
 export function endRecords(dir: string, io: Io, records: UpgradeRecords): void {
-  const { id, snapshot, committed } = records;
+  const { id, snapshot, began, committed } = records;
   try {
     if (!committed && snapshot && migratedSince(dir, id)) {
       // An upgrade takes minutes: what was entered in the running app meanwhile stays in a copy.
@@ -124,10 +123,10 @@ export function endRecords(dir: string, io: Io, records: UpgradeRecords): void {
   } catch (error) {
     // The marker stays, so that the next change puts the database back before anything else.
     io.err(
-      `The development database could not be put back (${error instanceof Error ? error.message : String(error)}), so it is ahead of the files. The next change tries again.\n`,
+      `The development database could not be put back (${error instanceof Error ? error.message : String(error)}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the upgrade it is the snapshot ${keepForPerson(dir, id)}.`}\n`,
     );
     return;
   }
   endOp(dir);
-  if (snapshot) pruneToRecent(dir);
+  if (snapshot && committed) pruneToRecent(dir);
 }

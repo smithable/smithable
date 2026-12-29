@@ -36,13 +36,14 @@ vi.mock(import("./generate.js"), async (original) => ({
   generate: async (dir, _io, flags) => {
     const journal = join(dir, "drizzle/meta/_journal.json");
     const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
-    const more = { ...entries[0], idx: 1, when: 200, tag: "0001_upgrade" };
+    const n = `000${entries.length}`;
+    const more = { ...entries[0], idx: entries.length, when: 200, tag: `${n}_upgrade` };
     flags.writes?.change([
-      { path: join(dir, "drizzle/0001_upgrade.sql"), data: writes },
+      { path: join(dir, `drizzle/${n}_upgrade.sql`), data: writes },
       { path: journal, data: JSON.stringify({ ...rest, entries: [...entries, more] }) },
       {
-        path: join(dir, "drizzle/meta/0001_snapshot.json"),
-        data: snapshot("id1", "allergens", "note"),
+        path: join(dir, `drizzle/meta/${n}_snapshot.json`),
+        data: snapshot(`id${n}`, "allergens", "note"),
       },
       { path: join(dir, "src/db/schema.ts"), data: schema("allergens", "note") },
     ]);
@@ -269,6 +270,37 @@ test.each([
     tidy(dir);
   },
 );
+
+test("a migration that opens another database is refused before it runs", async () => {
+  const dir = app();
+  writes = `ATTACH DATABASE '${databasePath(dir)}' AS live;--> statement-breakpoint\nUPDATE live.dishes SET name = 'x';`;
+  const io = captureIo();
+  expect(await upgrade(dir, io)).toBe(1);
+  expect(io.stderr).toContain("attaches another database");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+});
+
+test("an addition behind a migration the database has yet to run waits for the start with it", async () => {
+  const dir = app();
+  // Somebody else's change, pulled: the project has two migrations, the database has run one.
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
+  const theirs = { ...entries[0], idx: 1, when: 150, tag: "0001_theirs" };
+  writeFileSync(journal, JSON.stringify({ ...rest, entries: [...entries, theirs] }));
+  writeFileSync(join(dir, "drizzle/0001_theirs.sql"), "CREATE TABLE `theirs` (`id` integer);");
+  writeFileSync(join(dir, "drizzle/meta/0001_snapshot.json"), snapshot("id1", "allergens"));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "Theirs"]);
+  writes = ADDS;
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("gets it when the app next starts");
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(startApp(dir)).toBe(true);
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+});
 
 test("a commit that Git refuses puts the records back with the files", async () => {
   const dir = app();

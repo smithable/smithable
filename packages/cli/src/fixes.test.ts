@@ -218,6 +218,14 @@ test("a migration only adds, or the build before it may not run on it", () => {
     "destructive",
   );
   expect(migrationKind(["ALTER TABLE `customer` DROP COLUMN `notes`;"])).toBe("destructive");
+  expect(migrationKind(["CREATE TABLE `copied` AS SELECT * FROM `customer`;"])).toBe("destructive");
+  expect(migrationKind(['ALTER TABLE `t` ADD "default" text NOT NULL;'])).toBe("destructive");
+  expect(migrationKind(['ALTER TABLE `t` ADD COLUMN "default" text NOT NULL;'])).toBe(
+    "destructive",
+  );
+  expect(migrationKind(["ALTER TABLE `t` ADD `default` text DEFAULT '' NOT NULL;"])).toBe(
+    "additive",
+  );
   // A text is no comment, and what follows it is a statement of its own.
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--';"])).toBe("additive");
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT '--'; DELETE FROM `t`;"])).toBe(
