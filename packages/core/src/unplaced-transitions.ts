@@ -52,6 +52,11 @@ export function transitionWarnings(
     const node = doc.getIn(path, true);
     const { line, col } = lines.linePos(isNode(node) && node.range ? node.range[0] : 0);
     const [page] = pages;
+    const place = !page
+      ? `Add a crud page for ${action.on} and list "${action.name}" in its actions`
+      : pages.length === 1
+        ? `Add "${action.name}" to pages.${page.id}.actions`
+        : `Choose a crud page for ${action.on} (${pages.map((p) => p.id).join(", ")}) and list "${action.name}" in its actions`;
     return {
       severity: "warning",
       code: "unplaced-transition",
@@ -59,11 +64,8 @@ export function transitionWarnings(
       line,
       column: col,
       message: `The action "${action.name}" sets ${action.on}.${stage.name}, but no page offers it.`,
-      hint: !page
-        ? `Add a crud page for ${action.on} and list "${action.name}" in its actions.`
-        : pages.length === 1
-          ? `Add "${action.name}" to pages.${page.id}.actions.`
-          : `Choose a crud page for ${action.on} (${pages.map((p) => p.id).join(", ")}) and list "${action.name}" in its actions.`,
+      // The spec does not say what custom code calls, so the reader is told where to look.
+      hint: `${place}, unless a page of your own already runs it: look for "${action.name}" in src/custom/ first.`,
     };
   });
 }

@@ -354,6 +354,11 @@ test("unplaced transitions warn in the project without guessing or replacing a p
         message: expect.stringContaining("contact"),
         hint: expect.stringContaining(hint),
       });
+    // Custom page code may run the action, which the spec cannot say: each hint tells where to look.
+    for (const { hint: said, message } of warnings)
+      expect(said).toContain(
+        `, unless a page of your own already runs it: look for ${message.match(/"\w+"/)?.[0]} in src/custom/ first.`,
+      );
   }
 });
 
