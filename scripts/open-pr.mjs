@@ -10,6 +10,8 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { outOfLane } from "./lane-scope.mjs";
+import { globToRegExp } from "./sensitive-read.mjs";
 
 const STARTED = ["in_progress", "completed"];
 /** Seconds between two questions, and how long a run is waited for. */
@@ -24,8 +26,9 @@ export function split(args) {
   const labels = [];
   const create = [];
   let repo;
+  let pr;
   for (let i = 0; i < args.length; i++) {
-    const [, name, inline] = /^(--label|-l|--repo|-R)(?:=(.*))?$/s.exec(args[i]) ?? [];
+    const [, name, inline] = /^(--label|-l|--repo|-R|--pr)(?:=(.*))?$/s.exec(args[i]) ?? [];
     if (!name) {
       create.push(args[i]);
       // The text of a title or a body is never read as an option.
@@ -35,28 +38,101 @@ export function split(args) {
     const value = inline ?? args[++i];
     if (!value) throw new Error(`${name} needs a value`);
     if (name === "--label" || name === "-l") labels.push(...value.split(","));
+    else if (name === "--pr") pr = value;
     else {
       repo = value;
       create.push("--repo", value);
     }
   }
-  return { labels, create, repo };
+  return { labels, create, repo, pr };
+}
+
+/** Warn from GitHub's PR paths and its base's sensitive list, including paths renamed away. */
+export function warnScope({ changed, files, list, labels, say }) {
+  if (files.length !== changed || files.some((file) => !file.filename))
+    throw new Error("could not list all changed paths");
+  const globs = list
+    .split("\n")
+    .map((line) => line.replace(/#.*/, "").trim())
+    .filter(Boolean);
+  if (!globs.length) throw new Error("the base's sensitive list is empty");
+  const paths = files.flatMap(({ filename, previous_filename }) =>
+    previous_filename ? [filename, previous_filename] : [filename],
+  );
+  const patterns = globs.map(globToRegExp);
+  const sensitive = paths.filter((path) => patterns.some((pattern) => pattern.test(path)));
+  if (sensitive.length)
+    say(
+      `Sensitive review required for ${[...new Set(sensitive)].map((path) => JSON.stringify(path)).join(", ")}.`,
+    );
+  const why = outOfLane(paths, globs);
+  if (why && !labels.some((label) => FULL.includes(label)))
+    say(
+      `Outside the wide lane (${JSON.stringify(why)}). No full-ci or all-apps label was requested. Add full-ci before review if a full run is needed.`,
+    );
+}
+
+function inspectScope(gh, url, headRefOid, labels, say) {
+  const [, endpoint] = /\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(url) ?? [];
+  const number = url.split("/").at(-1);
+  if (!endpoint) throw new Error("could not determine the pull request's repository");
+  const meta = `repos/${endpoint}/pulls/${number}`;
+  const files = JSON.parse(
+    gh(["api", "--paginate", "--slurp", `${meta}/files?per_page=100`]),
+  ).flat();
+  const { base, head, changed_files, labels: existing } = JSON.parse(gh(["api", meta]));
+  if (headRefOid && head.sha !== headRefOid) throw new Error("the pull request head changed");
+  const list = gh([
+    "api",
+    "-H",
+    "Accept: application/vnd.github.raw",
+    `repos/${endpoint}/contents/scripts/sensitive-paths.txt?ref=${base.sha}`,
+  ]);
+  warnScope({
+    changed: changed_files,
+    files,
+    list,
+    labels: [...labels, ...existing.map((l) => l.name)],
+    say,
+  });
 }
 
 /**
  * `gh` takes arguments and gives its output; `wait` sleeps the given seconds; `turn` says of an address
  * whether its full run may start.
  */
-export async function openPr(args, { gh, wait, say, turn }) {
-  const { labels, create, repo } = split(args);
+export async function openPr(args, { gh, wait, say, turn, localHead, scope = inspectScope }) {
+  const { labels, create, repo, pr } = split(args);
   const there = repo ? ["--repo", repo] : [];
-  const url = gh(["pr", "create", ...create])
-    .trim()
-    .split("\n")
-    .at(-1);
+  if (pr && (!labels.length || create.length !== there.length))
+    throw new Error("--pr takes --label and optional --repo only");
+  const expected = pr ? localHead() : undefined;
+  const view = (target, fields) =>
+    JSON.parse(gh(["pr", "view", target, ...there, "--json", fields]));
+  const current = pr && view(pr, "url,headRefOid,labels");
+  const url =
+    current?.url ??
+    gh(["pr", "create", ...create])
+      .trim()
+      .split("\n")
+      .at(-1);
   say(url);
+  if (pr && expected !== current.headRefOid)
+    throw new Error(
+      `${url} is still on ${current.headRefOid}; wait for checked-out head ${expected} to be visible before labelling.`,
+    );
+  let headRefOid = current?.headRefOid;
+  try {
+    headRefOid ??= view(url, "headRefOid").headRefOid;
+    scope(gh, url, headRefOid, labels, say);
+  } catch (error) {
+    say(
+      `Could not classify ${url}: ${error.message}. Check its sensitive paths and CI labels before requesting review.`,
+    );
+  }
   if (!labels.length) return url;
-  const { headRefOid } = JSON.parse(gh(["pr", "view", url, ...there, "--json", "headRefOid"]));
+  if (!headRefOid)
+    throw new Error(`${url} is open, but its head could not be read; no label was added.`);
   const runs = () =>
     JSON.parse(
       gh([
@@ -76,6 +152,7 @@ export async function openPr(args, { gh, wait, say, turn }) {
   const seen = new Set();
   let asked = false;
   for (const [at, label] of labels.entries()) {
+    if (current?.labels.some(({ name }) => name === label)) continue;
     const left = labels.slice(at).join(", ");
     if (!asked && FULL.includes(label)) {
       const { ok, text } = turn(url);
@@ -85,7 +162,7 @@ export async function openPr(args, { gh, wait, say, turn }) {
     }
     for (let waited = 0; ; waited += EVERY) {
       const fresh = runs().filter((run) => !seen.has(run.databaseId));
-      if (fresh.some((run) => STARTED.includes(run.status))) {
+      if (fresh.length && STARTED.includes(fresh[0].status)) {
         for (const run of fresh) seen.add(run.databaseId);
         break;
       }
@@ -96,6 +173,8 @@ export async function openPr(args, { gh, wait, say, turn }) {
         );
       await wait(EVERY);
     }
+    if (pr && view(url, "headRefOid").headRefOid !== headRefOid)
+      throw new Error(`${url} changed head while waiting; no ${label} label was added.`);
     gh(["pr", "edit", url, ...there, "--add-label", label]);
     say(`Labelled ${label}.`);
   }
@@ -123,6 +202,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       wait: (seconds) => new Promise((done) => setTimeout(done, seconds * 1000)),
       say: (line) => console.log(line),
       turn: askTurn,
+      localHead: () => execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     });
   } catch (error) {
     console.error(`open-pr: ${error.message}`);
