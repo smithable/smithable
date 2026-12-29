@@ -4,7 +4,6 @@ import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "..
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
 import { article, capitalize, humanize, listed, several } from "../../naming.js";
 import { clockText } from "../timers.js";
-import { withinText } from "./list.js";
 import { readTo, toArg } from "./recipients.js";
 
 const EVENT_WORDS = { created: "added", changed: "changed", deleted: "deleted" } as const;
@@ -81,11 +80,12 @@ function listText(
 }
 
 /** "the follow ups due no later than 1 week from now"; past dates are among them. */
-function dueText(many: string, path: string[], within: Parameters<typeof withinText>[0]): string {
+function dueText(many: string, path: string[], within: { amount: number; unit: string }): string {
   const field = path.map((p) => humanize(p).toLowerCase()).join("'s ");
-  const span = withinText(within);
-  const until = span === "1 day" ? "tomorrow" : `${span} from now`;
-  // A date named by what happened ("detected at") is said as that: "detected up to tomorrow".
+  // The timer's own day is the first of the span (withinRange), so the last one is a day short of it.
+  const last = within.amount * (within.unit === "week" ? 7 : 1) - 1;
+  const until = last === 0 ? "today" : last === 1 ? "tomorrow" : `${last} days from now`;
+  // A date named by what happened ("detected at") is said as that: "detected up to today".
   const happened = path.length === 1 ? /^(\w+ed) (at|on)$/.exec(field)?.[1] : undefined;
   if (happened) return `the ${many} ${happened} up to ${until}`;
   if (path.length === 1 && /^due( at| on)?$/.test(field))
