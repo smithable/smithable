@@ -414,9 +414,11 @@ unheld and unpaid, as today, and validation's warning (§3.6) says so.
 - It is asked in the change's own transaction, where every way to a record passes: a form, the
   API, Ask, an action (one granted to the payer too), an import, a merge, a split, their undo, and
   a record that goes to the trash with another. The generated `paid.guard.server.ts` holds it.
-- The amount is compared as the payment reads it, before and after, so a worked-out amount holds
-  what it is worked out from. In a list it adds up, a record that comes, goes, moves or changes a
+- What is compared, before and after, are the stored fields the amount is worked out from, not the
+  amount alone: two at 50 € is not the purchase that one at 100 € was. In a list it adds up, a record that comes, goes, moves or changes a
   field the amount reads is refused; a note on an order's line is not.
+- Someone with a record in the list of a paid one they may not read is refused as for anything they
+  may not change, without a word of a payment.
 - A paid record in the trash may come back, and is not removed for good by its payer. The daily
   emptying of the trash and the removal of a person go on as before.
 - What a payment sets, and the release of a held record, are the app's own and are not asked.

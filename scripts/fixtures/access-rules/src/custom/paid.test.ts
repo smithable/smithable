@@ -68,7 +68,9 @@ test("a paid record's own amount: refused to its payer, by a form and by an acti
   await refused(() => billData.update(payer, id, { total: 1 }));
   await refused(() => runReprice(payer, id));
   await refused(() => billData.remove(payer, id));
-  await refused(() => billData.removeMany(payer, [bill(), id]));
+  const kept = bill();
+  await refused(() => billData.removeMany(payer, [kept, id]));
+  expect(await billData.get(admin, kept)).toBeTruthy();
   // The rest of it stays theirs, the amount sent back as it is too.
   await done(() => billData.update(payer, id, { name: "Mine", total: 1000 }));
   const app: Viewer = { id: "app", name: "", email: "", role: "", system: true };
@@ -107,6 +109,8 @@ test("the lines a paid amount adds up: added, changed, moved, deleted and put ba
   await done(() => lineData.remove(admin, trashed));
   const before = await total(id);
   await refused(() => orderData.update(payer, id, { fee: 1 }));
+  // The same total from other numbers is another purchase.
+  await refused(() => orderData.update(payer, id, { fee: 250, seats: 2 }));
   await refused(() =>
     lineData.create(payer, { name: "More", note: null, price: 1, count: 1, orderId: id }),
   );
@@ -117,6 +121,8 @@ test("the lines a paid amount adds up: added, changed, moved, deleted and put ba
   await refused(() => lineData.update(payer, loose, { orderId: id }));
   await refused(() => lineData.remove(payer, its));
   await refused(() => lineData.removeMany(payer, [loose, its]));
+  expect(await lineData.get(admin, loose)).toBeTruthy();
+  await refused(() => lineData.update(payer, its, { price: 500, count: 2 }));
   await refused(() => lineData.restore(payer, [trashed]));
   await refused(() => orderData.remove(payer, id, true));
   expect(await total(id)).toBe(before);
@@ -215,6 +221,18 @@ test("whether another person's record is paid is not told by a refusal", async (
   expect(await into(paid)).toBe(await into(open));
   expect(await added(paid)).toBeDefined();
   expect(await added(paid)).toBe(await added(open));
+  // A line of their own in it is kept, in the words for whatever they may not change.
+  const [its, gone] = [line(paid), line(paid)];
+  await done(() => lineData.remove(admin, gone));
+  for (const run of [
+    () => lineData.update(payer, its, { price: 1 }),
+    () => lineData.update(payer, its, { orderId: order("Mine") }),
+    () => lineData.remove(payer, its),
+    () => lineData.removeMany(payer, [its]),
+    () => lineData.restore(payer, [gone]),
+  ])
+    expect(await said(run)).toBe(w.notAllowed);
+  await done(() => lineData.update(payer, its, { note: "Mine" }));
 });
 
 test("what a paid record in the trash adds up stays as it was paid", async () => {

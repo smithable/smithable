@@ -1,26 +1,17 @@
 // The app's paid.guard.server.ts: who may change what a record was paid for, once it is paid
 // (docs/design/payments.md §4.8). Asked wherever a record, or a list its amount adds up, is written.
 
-import { type AuthIR, type FieldIR, type ModelIR, modelAccess, type SpecIR } from "@smithable/core";
-import { liveListWith, windowedLists } from "../data.js";
 import {
-  fieldsRead,
-  formulasModule,
-  hasFormulas,
-  listedModel,
-  listsRead,
-  listTree,
-  withFormulasName,
-} from "../formulas.js";
-import {
-  dataKey,
-  HEADER,
-  literal,
-  modelNamed,
-  SCHEMA_IMPORT,
-  tableNames,
-  tableRef,
-} from "../shared.js";
+  type AuthIR,
+  camel,
+  type FieldIR,
+  kebab,
+  type ModelIR,
+  modelAccess,
+  type SpecIR,
+} from "@smithable/core";
+import { fieldsRead, listedModel, listsRead } from "../formulas.js";
+import { dataKey, HEADER, literal, SCHEMA_IMPORT, tableRef } from "../shared.js";
 
 /** A list that a paid record's amount adds up: the reference its records have, and what is read of them. */
 interface Counted {
@@ -70,7 +61,7 @@ function countedLists(ir: SpecIR): Counted[] {
   return found;
 }
 
-/** The stored fields that say what a record costs, for its page to show unchanged once it is paid. */
+/** The stored fields that say what a record costs: they stay as they were once it is paid. */
 export const costFields = (ir: SpecIR, model: ModelIR): string[] => {
   const read = fieldsRead(model, amountsOf(ir, model));
   return model.fields
@@ -91,41 +82,38 @@ export function paidModule(ir: SpecIR, auth: AuthIR): string {
   const counted = countedLists(ir);
   const paid = ir.models.filter((m) => amountsOf(ir, m).length);
   const kinds = [...new Set([...paid, ...counted.flatMap((c) => [c.parent, c.child])])];
-  const worked = kinds.filter((m) => hasFormulas(m));
-  let windowed = false;
   const rows = kinds.map((m) => {
-    const tree = listTree(m, ir);
-    if (windowedLists(m, ir, tree)) windowed = true;
-    const lists = Object.entries(tree).map(([list, under]) => liveListWith(m, list, ir, under));
+    const table = tableRef(m);
     return `  ${m.name}: {
-    rows: (tx, ids) => tx.query.${tableNames(m).table}.findMany({ where: inArray(${tableRef(m)}.id, ids)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync(),
-    worked: (row) => ${worked.includes(m) ? `${withFormulasName(m)}(row)` : "row"},
+    rows: (tx, ids) => tx.select().from(${table}).where(inArray(${table}.id, ids)).all(),
 ${
   m.trash
-    ? `    along: (tx, tag) => tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(eq(${tableRef(m)}.deletedWith, tag)).all().map((r) => r.id),\n`
+    ? `    along: (tx, tag) => tx.select({ id: ${table}.id }).from(${table}).where(eq(${table}.deletedWith, tag)).all().map((r) => r.id),\n`
     : ""
-}
-  },`;
+}  },`;
   });
   return `${HEADER}// Once a record is paid, only a role that changes everyone's, or the app itself, changes its amount
 // or deletes it (docs/design/payments.md §4.8). Asked in the change's own transaction.
 import { and, ${kinds.some((m) => m.trash) ? "eq, " : ""}inArray } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import type { Viewer } from "#/kit/access";
+import { AccessDenied, type Viewer } from "#/kit/access";
 import { BadInput } from "#/kit/refusal";
-${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}import { w } from "#/kit/words";
-${worked.map((m) => `import { ${withFormulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
+import { w } from "#/kit/words";
+${paid.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";\n`).join("")}
 /** The database or a transaction in it. */
-type Tx = Pick<typeof db, "select" | "query">;
+type Tx = Pick<typeof db, "select">;
 type Row = Record<string, unknown>;
 
-/** The models that are paid for: their payments entries, the amounts asked, and the roles that change everyone's. */
-const PAID: Record<string, { entries: string[]; amounts: string[]; roles: readonly string[] }> = {
+/**
+ * The models that are paid for: their payments entries, the fields the amounts are worked out from,
+ * the roles that change everyone's, and which of the records the viewer may read, those in the trash too.
+ */
+const PAID: Record<string, { entries: string[]; fields: string[]; roles: readonly string[]; seen(tx: Tx, viewer: Viewer | null, ids: number[]): unknown[] }> = {
 ${paid
   .map(
     (m) =>
-      `  ${m.name}: { entries: ${literal(ir.payments.filter((p) => p.on === m.name).map((p) => p.name))}, amounts: ${literal(amountsOf(ir, m).map(dataKey))}, roles: ${literal(modelAccess(m, auth).write.roles)} },`,
+      `  ${m.name}: { entries: ${literal(ir.payments.filter((p) => p.on === m.name).map((p) => p.name))}, fields: ${literal(costFields(ir, m))}, roles: ${literal(modelAccess(m, auth).write.roles)}, seen: (tx, viewer, ids) => tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(and(inArray(${tableRef(m)}.id, ids), ${camel(m.name)}Data.${m.trash ? "scoped" : "readable"}(viewer))).all() },`,
   )
   .join("\n")}
 };
@@ -148,7 +136,7 @@ const COUNTED: Counted[] = [${counted
     .map((line) => `\n${line}`)
     .join("")}${counted.length ? "\n" : ""}];
 
-const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; worked(row: Row): Row; along?(tx: Tx, tag: string): number[] }> = {
+const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; along?(tx: Tx, tag: string): number[] }> = {
 ${rows.join("\n")}
 };
 
@@ -164,14 +152,15 @@ const rowsOf = (tx: Tx, model: string, ids: number[]): Row[] => inParts(ids, (pa
 const held = (viewer: Viewer | null, model: string): boolean =>
   !!PAID[model] && !(viewer && (viewer.system || PAID[model].roles.includes(viewer.role)));
 
-/** Whether one of these records is paid; one whose money is on its way back still is, one paid back in full is not. */
-function anyPaid(tx: Tx, model: string, ids: number[]): boolean {
+/** Which of these records are paid; one whose money is on its way back still is, one paid back in full is not. */
+function paidOf(tx: Tx, model: string, ids: number[]): number[] {
   const entries = PAID[model]?.entries ?? [];
-  return inParts(ids, (part) =>
-    tx.select({ id: schema.payments.id }).from(schema.payments)
+  const rows = inParts(ids, (part) =>
+    tx.select({ id: schema.payments.record }).from(schema.payments)
       .where(and(inArray(schema.payments.entry, entries), inArray(schema.payments.record, part), inArray(schema.payments.status, ["paid", "refunding"])))
-      .limit(1).all(),
-  ).length > 0;
+      .all(),
+  );
+  return [...new Set(rows.map((r) => r.id))];
 }
 
 /** The lists that records of a model are in. */
@@ -184,47 +173,53 @@ function counts(tx: Tx, c: Counted, row: Row): boolean {
   return !!tag && typeof parent === "number" && (tag === \`\${c.parent}:\${parent}\` || rowsOf(tx, c.parent, [parent]).some((r) => r.deletedWith === tag));
 }
 
-/** Whether these rows are, or would be, in one of these lists of a paid record; one in the trash too, which comes back as it was paid. */
-function inPaid(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): boolean {
-  return lists.some((c) => {
+/**
+ * Refuses what is, or would be, in one of these lists of a paid record; one in the trash too, which
+ * comes back as it was paid. A record the viewer may not read is refused as any they may not change.
+ */
+function keepLists(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): void {
+  for (const c of lists) {
     const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
-    if (!ids.length) return false;
+    if (!ids.length) continue;
     const up = c.up === undefined ? undefined : COUNTED[c.up];
-    return up ? inPaid(tx, viewer, rowsOf(tx, c.parent, ids).filter((row) => counts(tx, up, row)), [up]) : held(viewer, c.parent) && anyPaid(tx, c.parent, ids);
-  });
+    if (up) keepLists(tx, viewer, rowsOf(tx, c.parent, ids).filter((row) => counts(tx, up, row)), [up]);
+    else if (held(viewer, c.parent)) {
+      const paid = paidOf(tx, c.parent, ids);
+      if (inParts(paid, (part) => PAID[c.parent]?.seen(tx, viewer, part) ?? []).length < paid.length) throw new AccessDenied(viewer !== null);
+      if (paid.length) throw new BadInput(w.paidKept);
+    }
+  }
 }
 
 const differ = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 
 /** Refuses a new record in a list that a paid record's amount adds up. */
 export function keepPaidNew(tx: Tx, viewer: Viewer | null, model: string, row: object): void {
-  if (inPaid(tx, viewer, [row as Row], listsOf(model))) throw new BadInput(w.paidKept);
+  keepLists(tx, viewer, [row as Row], listsOf(model));
 }
 
 /** Refuses a change of a paid record's amount: its own, what it is worked out from, or in a list it adds up. */
 export function keepPaidAmount(tx: Tx, viewer: Viewer | null, model: string, id: number, given: object): void {
-  const [row] = rowsOf(tx, model, [id]);
-  const kind = KINDS[model];
-  if (!row || !kind) return;
-  const next = { ...row, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
-  const [was, now] = [kind.worked(row), kind.worked(next)];
-  if (held(viewer, model) && PAID[model]?.amounts.some((key) => differ(was[key], now[key])) && anyPaid(tx, model, [id])) throw new BadInput(w.paidKept);
+  const [was] = rowsOf(tx, model, [id]);
+  if (!was) return;
+  const now: Row = { ...was, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
+  const changed = (keys: string[] = []) => keys.some((key) => differ(was[key], now[key]));
+  if (held(viewer, model) && changed(PAID[model]?.fields) && paidOf(tx, model, [id]).length) throw new BadInput(w.paidKept);
   // The lists it stays in only when what is read of it changes; those it leaves or comes into, always.
   for (const c of listsOf(model))
-    if ((differ(was[c.key], now[c.key]) || c.fields.some((key) => differ(was[key], now[key]))) && inPaid(tx, viewer, [was, now], [c]))
-      throw new BadInput(w.paidKept);
+    if (changed([c.key, ...c.fields])) keepLists(tx, viewer, [was, now], [c]);
 }
 
 /** Refuses to take away a paid record, or one in a list that a paid record's amount adds up. */
 export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  if (held(viewer, model) && anyPaid(tx, model, ids)) throw new BadInput(w.paidKept);
+  if (held(viewer, model) && paidOf(tx, model, ids).length) throw new BadInput(w.paidKept);
   const rows = listsOf(model).length ? rowsOf(tx, model, ids) : [];
-  for (const c of listsOf(model)) if (inPaid(tx, viewer, rows.filter((row) => counts(tx, c, row)), [c])) throw new BadInput(w.paidKept);
+  for (const c of listsOf(model)) keepLists(tx, viewer, rows.filter((row) => counts(tx, c, row)), [c]);
 }
 
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */
 export function keepPaidBack(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
-  if (inPaid(tx, viewer, rowsOf(tx, model, ids), listsOf(model))) throw new BadInput(w.paidKept);
+  keepLists(tx, viewer, rowsOf(tx, model, ids), listsOf(model));
 }
 
 /**
@@ -239,7 +234,7 @@ export function keepPaidGroup(tx: Tx, viewer: Viewer | null, model: string, id: 
       const parent = row[c.key] as number;
       return !(c.parent === model && parent === id) && !along[c.parent]?.has(parent);
     });
-    if (inPaid(tx, viewer, rows, [c])) throw new BadInput(w.paidKept);
+    keepLists(tx, viewer, rows, [c]);
   }
 }
 
@@ -252,11 +247,10 @@ export function keepPaidMoves(
   for (const { model, id } of plan.gone ?? []) keepPaid(tx, viewer, model, [id]);
   for (const { model, id } of plan.back ?? []) keepPaidBack(tx, viewer, model, [id]);
   for (const { model, key, id, to } of plan.moved ?? [])
-    if (inPaid(tx, viewer, [...rowsOf(tx, model, [id]), { [key]: to }], listsOf(model).filter((c) => c.key === key)))
-      throw new BadInput(w.paidKept);
+    keepLists(tx, viewer, [...rowsOf(tx, model, [id]), { [key]: to }], listsOf(model).filter((c) => c.key === key));
 }
 
 /** Whether the viewer may not change this record's amount or delete it, for its page to offer neither. */
-export const paidAndKept = (viewer: Viewer | null, model: string, id: number): boolean => held(viewer, model) && anyPaid(db, model, [id]);
+export const paidAndKept = (viewer: Viewer | null, model: string, id: number): boolean => held(viewer, model) && paidOf(db, model, [id]).length > 0;
 `;
 }

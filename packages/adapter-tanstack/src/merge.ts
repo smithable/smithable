@@ -342,7 +342,7 @@ const KEYS: Record<string, string> = ${literal(
 const REFS: Record<string, [string, string]> = ${literal(refs)};
 ${combine ? "" : `/** The models whose records move, as the form names them. */\nconst COUNTED${others.length ? "" : ": { model: string; label: string; plural: string }[]"} = ${counted};\n`}
 /** The database or a transaction in it: what the plan reads with. */
-type Tx = Pick<typeof db, "select"${closing.size || paying ? ' | "query"' : ""}>;
+type Tx = Pick<typeof db, "select"${closing.size ? ' | "query"' : ""}>;
 type Raw = typeof ${n.table}.$inferSelect;
 
 /** No value: nothing, or an empty text (no and zero are values). */
