@@ -1,6 +1,6 @@
 # Quiet edges: handover
 
-Status: 2026-12-27. Part 1 is built (T6099): what is clicked keeps a field's edge in every theme, with no key and no setting (Johan, H778). Part 2, pale lines and a soft shadow in Modern, is not built. Builds on [theme-lab.md](theme-lab.md).
+Status: 2026-12-29. Both parts are built. Part 1 (T6099): what is clicked keeps a field's edge in every theme, with no key and no setting. Part 2 (T6100): pale lines, a soft shadow and the firmer dark step are in Modern itself. Builds on [theme-lab.md](theme-lab.md).
 
 ## What was found
 
@@ -41,8 +41,6 @@ In dark mode the voter refused both today's design (edges too white) and quiet e
 These were measured with the key, before it was taken out. Chips and free times measured the same as they do now where a theme had it on.
 
 ## What is left
-
-Modern's pale lines and soft shadow, in the theme below. Modern is changed itself, not copied under a new name.
 
 Smaller things seen on the way:
 

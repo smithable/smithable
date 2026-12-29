@@ -1,0 +1,4 @@
+{
+  "limit": 508,
+  "reason": "Preview checks unique values, and undo reports the records it keeps."
+}

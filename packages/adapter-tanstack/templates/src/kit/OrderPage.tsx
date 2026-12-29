@@ -106,8 +106,9 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   // The details are a step in the browser's history, so Back leads to what was chosen.
   const search: { step?: string } = useSearch({ strict: false });
   const navigate = useNavigate();
+  // Only the step changes: what stands beside the order keeps its own place in the address.
   const goTo = (step?: "details") =>
-    navigate({ to: ".", search: { step } as never, replace: !step });
+    navigate({ to: ".", search: ((now: object) => ({ ...now, step })) as never, replace: !step });
   useEffect(() => {
     setChosen(basket.read());
   }, []);

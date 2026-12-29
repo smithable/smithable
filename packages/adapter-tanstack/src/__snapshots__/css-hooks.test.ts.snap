@@ -36,7 +36,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="back"",
     "data-part="last-change"",
     "data-part="actions"",
-    "data-part=save])]:flex-1 print:hidden"",
+    "data-part=save])]:flex-1"",
   ],
   "src/kit/AppearancePicker.tsx": [
     "data-part="appearance"",

@@ -330,8 +330,8 @@ function InlineRow({
                     if (fields.some((x) => x.name === name && !x.computed))
                       setInputs((now) => ({ ...now, [name]: value }));
                   }}
-                  // Not of a value written since the save went, which nobody has refused.
-                  refused={refused?.sent[f.name] === inputs[f.name] ? refused?.error : undefined}
+                  refused={refused?.error}
+                  sent={refused?.sent[f.name]}
                   timeZone={app.timeZone}
                   onChange={(value) => {
                     unanswered.current = false;

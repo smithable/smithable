@@ -26,8 +26,9 @@ interface FieldInputProps {
   set?: (name: string, value: string) => void;
   working?: (on: boolean) => void;
   timeZone?: string;
-  /** What the form's last save was refused with. */
+  /** What the form's last save was refused with, and what this field held in it. */
   refused?: unknown;
+  sent?: string | boolean;
   /** What the browser may offer of the person's own details, in a plain input. */
   autoComplete?: string;
   onChange: (value: string | boolean) => void;
@@ -56,6 +57,7 @@ export function FieldInput({
   working,
   timeZone,
   refused,
+  sent,
   autoComplete,
   onChange,
 }: FieldInputProps) {
@@ -125,6 +127,7 @@ export function FieldInput({
         working={working}
         timeZone={timeZone}
         refused={refused}
+        sent={sent}
         onChange={onChange}
       />
     );
