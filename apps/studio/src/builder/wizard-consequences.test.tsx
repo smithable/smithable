@@ -126,6 +126,20 @@ test("a moved app with no new answer shows none of the old one", async () => {
   expect(w.container.textContent).not.toContain("What else it touches");
 });
 
+test("a moved app with nothing to list promises no list", async () => {
+  const w = await wizard(proposed(records("4 visits so far.")));
+  w.apply.mockResolvedValueOnce({
+    ok: false,
+    stale: true,
+    output: "apply again",
+    verification: verification(),
+  });
+  await w.press("Create");
+  expect(w.container.textContent).toContain(
+    "The app changed since this was proposed. Press Create again if you still want it.",
+  );
+});
+
 test("an edited proposal shows nothing that was worked out for the one proposed", async () => {
   const w = await wizard(proposed(records("4 visits so far.")));
   w.apply.mockResolvedValueOnce({
