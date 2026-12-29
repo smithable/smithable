@@ -93,10 +93,13 @@ interface OrderPageProps<S extends z.ZodType> {
   ) => Promise<{ number: unknown; lines: PlacedLine[]; pay?: string }>;
   /** Paid to be placed (payments.md §4.1): the button pays, and the provider's page follows. */
   pays?: boolean;
+  /** Visitors order here: their browser may offer their own details (ModelForm). */
+  ownDetails?: boolean;
 }
 
 export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
-  const { title, menu, sections, app, ui, schema, least, most, wanted, place, pays } = props;
+  const { title, menu, sections, app, ui, schema, least, most, wanted, place, pays, ownDetails } =
+    props;
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [placed, setPlaced] = useState<{ number: string; lines: PlacedLine[] }>();
   const router = useRouter();
@@ -156,7 +159,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
       <div ref={root} data-kit="order-placed" className="mx-auto max-w-xl space-y-4 p-5">
         <PageHeader title={w.orderPlaced(placed.number)} />
         <Card>
-          <ul className="divide-y">
+          <ul className="divide-y divide-divider">
             {placed.lines.map((line, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a placed order never change
               <li key={i} className="flex justify-between gap-3 p-3">
@@ -200,6 +203,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
               app={app}
               schema={schema}
               submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}
+              ownDetails={ownDetails}
               onCancel={() => goTo()}
               onSubmit={async (values, once) => {
                 if (!lines.length) throw new Error(w.orderEmpty);
@@ -229,7 +233,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             <section key={label || "more"} aria-label={label || undefined} className="px-5 pt-5">
               {label && <h2 className="mb-2 text-lg">{label}</h2>}
               <Card>
-                <ul className="divide-y">
+                <ul className="divide-y divide-divider">
                   {choices.map((c) => (
                     <li key={c.id} data-part="choice" className="flex items-center gap-3 p-3">
                       {c.picture && (

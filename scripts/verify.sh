@@ -238,9 +238,9 @@ list=$(mktemp) || exit 1
 if changed_files_z > "$list" 2>/dev/null; then
   mapfile -d '' -t filters < <(sed -z -nE 's#^((packages|apps)/[^/]+/src/(.*/)?)__snapshots__/([^/]+\.test\.ts)\.snap$#\1\4#p; /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/p' "$list" | sort -zu |
     while IFS= read -r -d '' f; do [ -f "$f" ] && ! slow "$f" && printf '%s\0' "$f"; done)
-  if grep -zq '^packages/adapter-tanstack/templates/' "$list"; then
+  if grep -zqE '^packages/adapter-tanstack/(templates/|src/__snapshots__/generated/)' "$list"; then
     templates_changed=1
-    echo "verify: kit templates changed: running the generated-code snapshot test."
+    echo "verify: kit templates or snapshots changed: running the generated-code snapshot test."
   fi
   if [ -n "${VERIFY_SNAPSHOT:-}$templates_changed" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
   # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).

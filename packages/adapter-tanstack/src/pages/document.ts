@@ -159,24 +159,22 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     add(serverImports, server(settings), sn.data, sn.access);
     add(uiImports, sn.module, sn.ui);
     add(serverImports, "#/kit/access", "AccessDenied");
-    // Whose business details: where they are each person's own, those of the record's owner, read
-    // from the row itself, since a reader by another rule sees no owner on the record (a record
-    // with no owner, a seeded sample, is from whoever reads or sends it: their own, never another
-    // member's); where they are the app's, the app's. A record owned by an address has no member
-    // as its owner: the reader's own, as for one without an owner (T1013).
-    const own =
-      hasSignIn(auth) && !addressOwned(settings) && creatorOwned(settings)
-        ? `  if (${sn.access}.read.owner) {${
-            addressOwned(model)
-              ? `
+    // Read the owner from the row itself: a reader by another rule sees no owner on the record.
+    // An ownerless or address-owned record takes the reader's own details (T1013).
+    const personal = hasSignIn(auth) && !addressOwned(settings) && creatorOwned(settings);
+    const addressOwner = addressOwned(model);
+    const own = personal
+      ? `  if (${sn.access}.read.owner) {${
+          addressOwner
+            ? `
     const owner = viewer?.id;`
-              : `
+            : `
     const row = q.query.${n.tableKey}
       .findFirst({ where: eq(${n.table}.id, id), columns: { ${ownerKey(model)}: true } })
       .sync();
     if (!row) return null;
     const owner = row.${ownerKey(model)} ?? viewer?.id;`
-          }
+        }
     const theirs =
       owner == null
         ? undefined
@@ -187,14 +185,18 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return { refused: "settings" as const };
-    from = ${sn.data}.getIn(q, viewer, theirs.id);
-    if (!from) return { refused: "read" as const };
-  } else {
+    if (theirs) {
+      from = ${sn.data}.getIn(q, viewer, theirs.id);
+      if (!from) return { refused: "read" as const };
+    } else${addressOwner ? "" : ` if (row.${ownerKey(model)} == null)`} {
+      return { refused: "settings" as const };
+    }
+  }
+  if (!from) {
 `
-        : "  {\n";
+      : "  {\n";
     body.push(`  // Who it is from: the business details on the settings page.
-  let from: Found | null;
+  let from: Found | null${personal ? " = null" : ""};
 ${own}    try {
       from = ${sn.data}.firstIn(q, viewer);
     } catch (error) {

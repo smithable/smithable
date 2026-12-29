@@ -260,7 +260,7 @@ export function DueList({
     <Card data-kit="tile" data-part="due" className="space-y-3 p-card">
       <h2 className="text-sm font-semibold text-muted-foreground">{label}</h2>
       {rows.length ? (
-        <ul className="divide-y">
+        <ul className="divide-y divide-divider">
           {rows.map((row) => (
             <li
               key={row.id}
@@ -323,7 +323,7 @@ export function RecentChanges({
         </AppLink>
       </div>
       {lines.length ? (
-        <ul className="divide-y text-sm">
+        <ul className="divide-y divide-divider text-sm">
           {lines.map((line) => (
             <li key={line.id} className="flex items-baseline justify-between gap-3 py-2">
               <span className="min-w-0">

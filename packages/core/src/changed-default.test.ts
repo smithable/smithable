@@ -55,7 +55,7 @@ test("the first value gone changes the default, and one renamed does not", () =>
   const gone = change("placed | shipped");
   expect(gone.description).toContain("now start as placed, not draft");
   expect(gone.records).toEqual([
-    ["WorkOrder.status changes; values that do not fit are cleared.", "data-snapshot"],
+    ["WorkOrder.status changes; values that do not fit are cleared or replaced.", "data-snapshot"],
   ]);
   expect(change("open | placed | shipped", ["draft=open"]).description).not.toContain("now start");
   expect(change("placed | shipped", ["draft=placed"]).description).not.toContain("now start");

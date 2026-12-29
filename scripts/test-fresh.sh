@@ -24,7 +24,7 @@ t $cli new my-crm >/tmp/new.log 2>&1 || { tail -20 /tmp/new.log; fail "smithable
 cd my-crm
 step "a change from the command line, and its undo"
 $cli op addField Customer region string 2>&1 | tail -1 | grep -q "Undo with" || fail "the first change"
-$cli undo 2>&1 | grep -q "Undid\|back as it was" || fail "undo"
+$cli undo --yes 2>&1 | grep -q "Undid\|back as it was" || fail "undo"
 step "Studio, a change through it, and the preview"
 ($cli studio >/tmp/studio.log 2>&1 &)
 for i in $(seq 120); do curl -s -o /dev/null http://localhost:4321/api/project && break; sleep 1; done

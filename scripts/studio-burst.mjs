@@ -198,7 +198,17 @@ const op = (name, args) => ({
   label: `${name} ${Object.values(args).join(" ")}`,
   send: () => api("/api/op", { name, args, confirm: true }),
 });
-const undo = { label: "undo", send: () => api("/api/undo", { confirm: true }) };
+const undo = {
+  label: "undo",
+  // One that takes values away asks first: what it showed is the yes.
+  send: async () => {
+    const asked = await api("/api/undo", {});
+    const { confirmation } = asked.result.undoPreview ?? {};
+    return asked.result.needsConfirm && confirmation
+      ? api("/api/undo", { undoConfirmation: confirmation })
+      : asked;
+  },
+};
 const redo = {
   label: "redo",
   // One that takes values away asks first: the digest of what it showed is the yes.
