@@ -23,6 +23,7 @@ import {
   studioPort,
   studioReady,
 } from "../../../scripts/studio-test-processes.mjs";
+import { STATUS_TEXT } from "./rules.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const port = await studioPort();
@@ -195,6 +196,11 @@ test("a read of the project and the event stream's opening say alike until the p
   const after = await opening();
   expect(after).not.toBe(before);
   expect(await read()).toBe(after);
+});
+
+test("a read of the project carries the words for a rule's status", async () => {
+  const project = (await (await get("/api/project")).json()) as { ruleStatusText: object };
+  expect(project.ruleStatusText).toEqual(STATUS_TEXT);
 });
 
 test("an AI policy that cannot be read holds what asks a model, not the project", async () => {

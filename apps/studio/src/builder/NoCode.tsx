@@ -454,6 +454,7 @@ export function NoCode({
                   run={run}
                   ir={spec.ir}
                   samples={project.samples ?? {}}
+                  ruleStatus={{ concepts: project.concepts, words: project.ruleStatusText }}
                   hosted={project.hosted}
                   open={opened}
                   scope={`${project.name}/1`}
