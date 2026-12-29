@@ -188,6 +188,26 @@ test("a restore that comes late, after another try put the database back, leaves
   expect(names()).toEqual(["Ada", "Entered after"]);
 });
 
+test("a snapshot of an empty database goes back in more than one step, and is empty", () => {
+  recoverCutOff(dir);
+  const empty = tempDir("smithable-empty-");
+  mkdirSync(dirname(databasePath(empty)), { recursive: true });
+  sql(databasePath(empty), "PRAGMA application_id = 0");
+  sql(databasePath(empty), "VACUUM");
+  expect(snapshotDatabase(empty, "op")).toBe(true);
+  sql(databasePath(empty), "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)");
+  expect(keepCutOff(empty, "op")).toBe(1);
+  const over = { mark: 7, kept: "cut-off-op" };
+  expect(restoreDatabase(empty, "op", undefined, undefined, over)).toBe(true);
+  expect(sql(databasePath(empty), "SELECT name FROM sqlite_master")).toEqual([]);
+  // The look inside the lock comes between two steps, so there must be two pages.
+  expect(sql(databasePath(empty), "PRAGMA page_count")).toEqual([{ page_count: 2 }]);
+  expect(readdirSync(join(empty, "data/.smithable/snapshots")).sort()).toEqual([
+    "cut-off-op.db",
+    "op.db",
+  ]);
+});
+
 test("a record written after the copy, before the restore starts: nothing goes back", () => {
   enter("Bo");
   failedTry();

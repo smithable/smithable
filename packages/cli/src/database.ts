@@ -738,7 +738,9 @@ function restoreDatabaseHere(
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return { restored: false };
   const target = databasePath(dir);
-  const incoming = `${target}.incoming`;
+  // Its own: a try that was killed may still have a child that reads what it was given. Left behind,
+  // it goes with the snapshots that undo no longer reaches.
+  const incoming = snapshotPath(dir, `incoming-${randomUUID()}`);
   const check = snapshotPath(dir, `compare-${randomUUID()}`);
   copyFileSync(source, incoming);
   try {
@@ -747,6 +749,10 @@ function restoreDatabaseHere(
       const db = new DatabaseSync(incoming);
       try {
         db.exec(`PRAGMA application_id = ${Math.trunc(over.mark)}`);
+        // One page would go in with one step, past the look inside the lock: an empty database gets
+        // a second one, unused.
+        if (Number(db.prepare("PRAGMA page_count").get()?.page_count) < 2)
+          db.exec("CREATE TABLE second_page (x); DROP TABLE second_page");
       } finally {
         db.close();
       }
