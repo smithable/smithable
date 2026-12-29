@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   git,
   gitRead,
+  gitUnusable,
   history,
   ownRepository,
   standing,
@@ -54,7 +55,7 @@ async function redoLocked(
   run: LockedOperation,
 ): Promise<number> {
   if (!ownRepository(dir)) {
-    io.err("There is nothing to redo: this project has no history yet.\n");
+    io.err(gitUnusable(dir) ?? "There is nothing to redo: this project has no history yet.\n");
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.

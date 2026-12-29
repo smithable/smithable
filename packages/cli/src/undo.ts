@@ -27,6 +27,7 @@ import {
   discardChanges,
   git,
   gitRead,
+  gitUnusable,
   HistoryError,
   history,
   ownRepository,
@@ -299,7 +300,7 @@ async function undoChangeLocked(
   run: LockedOperation,
 ): Promise<number> {
   if (!ownRepository(dir)) {
-    io.err("There is nothing to undo: this project has no history yet.\n");
+    io.err(gitUnusable(dir) ?? "There is nothing to undo: this project has no history yet.\n");
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.
@@ -701,7 +702,7 @@ async function undoLocked(
   expectedChange?: string,
 ): Promise<number> {
   if (!ownRepository(dir)) {
-    io.err("There is nothing to undo: this project has no history yet.\n");
+    io.err(gitUnusable(dir) ?? "There is nothing to undo: this project has no history yet.\n");
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.

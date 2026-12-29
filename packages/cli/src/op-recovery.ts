@@ -255,7 +255,7 @@ function keepTree(dir: string, ref: string, base: string, what: string): boolean
  * commit, or undefined when it could not be kept.
  */
 export function keepFailed(dir: string, id: string): string | undefined {
-  const status = git(dir, ["status", "--porcelain"]);
+  const status = git(dir, ["status", "--porcelain", "--untracked-files=normal"]);
   const head = git(dir, ["rev-parse", "HEAD"]);
   if (!status.ok || !head.ok) return undefined;
   if (!status.out) return "";

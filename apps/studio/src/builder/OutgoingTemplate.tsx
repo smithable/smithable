@@ -70,13 +70,16 @@ const shown = (value: unknown): string | undefined =>
 export type Labels = {
   model: (model: string) => string;
   field: (model: string, field: string) => string;
+  action: (action: string) => string;
 };
 type ContentLabels = {
   models?: Record<string, { label?: string; fields?: Record<string, { label?: string }> }>;
+  actions?: Record<string, { label?: string }>;
 };
 export const labelsOf = (content: ContentLabels | undefined): Labels => ({
   model: (m) => content?.models?.[m]?.label ?? humanize(m),
   field: (m, f) => content?.models?.[m]?.fields?.[f]?.label ?? humanize(f),
+  action: (a) => content?.actions?.[a]?.label ?? humanize(a),
 });
 
 /**
@@ -105,7 +108,8 @@ export function defaultWords(
 /**
  * The subject the app sends when the template has none of its own, by the generator's rule
  * (adapter-tanstack outgoing.ts): a mail thread's records keep the thread's title, which replies
- * hang on; any other record its model's label and title; a list mail its entry's name.
+ * hang on; any other record its model's label and title; a custom action's its label, else its
+ * name in words; a list mail its entry's name.
  */
 export function appSubject(
   entry: OutgoingIR,
@@ -113,6 +117,7 @@ export function appSubject(
   ir: SpecIR,
   labels: Labels = labelsOf(undefined),
 ): { subject: string; thread: boolean } {
+  if ("custom" in entry.when) return { subject: labels.action(entry.when.custom), thread: false };
   if (!model || entry.list) return { subject: humanize(entry.name), thread: false };
   for (const i of ir.incoming ?? []) {
     if (!i.reply || !i.create) continue;
