@@ -383,7 +383,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     // Saving moved the hold column to Customer. Undo removes it, which can lose values
     // in a published app even though the fixture has no customer holds to lose.
     const warning =
-      "Only if you published this change: the next publish deletes the marks on customers that wait for payment in the published app, and they do not come back.";
+      "Only if this change is published: the next publish deletes the marks on customers that wait for payment in the published app, and they do not come back.";
     assert.ok(asked.undoPreview.warning === warning, "Unexpected payment Undo warning");
     assert.equal(asked.undoPreview.added, 0);
     assert.equal(asked.undoPreview.changed, 0);

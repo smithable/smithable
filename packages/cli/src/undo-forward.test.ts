@@ -607,7 +607,7 @@ async function filled(recorded: boolean): Promise<string> {
 
 test.each([
   ["recorded here", true, "The next publish"],
-  ["not recorded here", false, "Only if you published this change: the next publish"],
+  ["not recorded here", false, "Only if this change is published: the next publish"],
 ] as const)(
   "undoing a field published and filled there, the publish %s, names what goes and asks (T6224)",
   async (_, recorded, begins) => {
