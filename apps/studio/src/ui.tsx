@@ -179,6 +179,7 @@ export function Panel({
   className,
   busy,
   panel,
+  onKeyDown,
   scroll = true,
 }: {
   title?: ReactNode;
@@ -190,11 +191,13 @@ export function Panel({
   busy?: boolean;
   /** Its name in a phone's row of panels (data-panel). */
   panel?: string;
+  onKeyDown?: React.KeyboardEventHandler<HTMLElement>;
   /** False when the child owns its scrolling region, as Smith's thread does. */
   scroll?: boolean;
 }) {
   return (
     <section
+      onKeyDown={onKeyDown}
       data-panel={panel}
       aria-label={label}
       aria-busy={busy || undefined}

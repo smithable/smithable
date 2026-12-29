@@ -68,12 +68,12 @@ export async function checkStudioOverlays(browser, base) {
     const smith = page.getByRole("complementary", { name: "Smith", exact: true });
     await panelPosition(smith, "Smith", "Top left");
     assert.ok((await smith.boundingBox()).x <= 16);
-    await face.click();
+    await smith.getByRole("button", { name: "Close Smith", exact: true }).click();
     await face.click();
     assert.ok((await smith.boundingBox()).x <= 16);
     await panelPosition(smith, "Smith", "Reset position");
     assert.ok((await smith.boundingBox()).x > 300);
-    await face.click();
+    await smith.getByRole("button", { name: "Close Smith", exact: true }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/?guide=off`);

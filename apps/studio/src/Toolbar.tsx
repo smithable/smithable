@@ -2,11 +2,11 @@
 
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { PeopleState, Project } from "./api";
+import smithCut from "./brand/smith/smith-cut.webp";
 import wordmark from "./brand/wordmark.svg";
 import wordmarkDark from "./brand/wordmark-dark.svg";
 import type { AudioActivity } from "./builder/Ask";
 import { MEDIA_LIBRARY } from "./builder/photo-library";
-import { SmithFace } from "./builder/SmithFace";
 import type { useChanges } from "./changes";
 import type { usePan } from "./pan";
 import type { useReleaseReview } from "./ReleaseReview";
@@ -53,7 +53,6 @@ export function Toolbar({
   lookAlone,
   toggleSmith,
   speakingHidden,
-  guiding,
   onCall,
   audio,
   listening,
@@ -102,7 +101,6 @@ export function Toolbar({
   lookAlone: boolean;
   toggleSmith: () => void;
   speakingHidden: boolean;
-  guiding: boolean;
   onCall: boolean;
   audio: AudioActivity | undefined;
   listening: boolean;
@@ -115,6 +113,23 @@ export function Toolbar({
   setOutbox: (open: boolean) => void;
   setMediaOpen: (open: boolean) => void;
 }) {
+  useEffect(() => {
+    const button = smithFace.current;
+    if (!button || smithVisible) return;
+    const still = () => button.removeAttribute("data-colours");
+    const timer = setInterval(() => {
+      if (!document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        button.setAttribute("data-colours", "");
+    }, 60_000);
+    button.addEventListener("animationend", still);
+    button.addEventListener("animationcancel", still);
+    return () => {
+      clearInterval(timer);
+      button.removeEventListener("animationend", still);
+      button.removeEventListener("animationcancel", still);
+      still();
+    };
+  }, [smithFace, smithVisible]);
   const undoArrow = <path d="M4 10a8 8 0 1 1 1 8M4 4v6h6" />;
   const undoHistory = (
     <>
@@ -310,6 +325,7 @@ export function Toolbar({
               <button
                 type="button"
                 ref={smithFace}
+                hidden={smithVisible}
                 aria-label={questionWaiting ? "Smith, a question is waiting" : "Smith"}
                 aria-describedby={audioHidden ? "smith-hidden-audio" : undefined}
                 aria-pressed={smithVisible}
@@ -317,7 +333,8 @@ export function Toolbar({
                 title={smithVisible ? "Hide Smith" : "Show Smith"}
                 onClick={toggleSmith}
                 className={cx(
-                  "smith-chip relative -my-1 flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border",
+                  "smith-chip relative -my-1 size-10 shrink-0 items-center justify-center rounded-full border",
+                  smithVisible ? "hidden" : "flex",
                   smithVisible
                     ? "border-accent bg-accent-soft"
                     : speakingHidden
@@ -325,10 +342,7 @@ export function Toolbar({
                       : "border-line hover:border-accent",
                 )}
               >
-                {/* The 48 px badge, made to fit the button's 38. */}
-                <span className="scale-[0.8]">
-                  <SmithFace mood={guiding ? "pointing" : "waiting"} />
-                </span>
+                <img src={smithCut} alt="" className="smith-chip-face" />
                 {questionWaiting && (
                   <span
                     data-question-waiting

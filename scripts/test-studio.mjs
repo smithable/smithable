@@ -517,12 +517,13 @@ try {
       await docked.waitFor();
       await page.locator("iframe[title='App preview']").waitFor();
       const face = await openSmith(page);
+      if (await face.isVisible()) throw new Error("Smith's badge remains visible while open");
       const hint = page.getByRole("button", {
         name: "Tap or click Smith to bring him back.",
         exact: true,
       });
       await openSuggestedTopics(page);
-      await face.click();
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
       await docked.waitFor({ state: "hidden" });
       await hint.waitFor();
       await hint.hover();
@@ -536,7 +537,7 @@ try {
       await docked.waitFor();
       if (!(await page.getByRole("group", { name: "Ready prompts" }).isVisible()))
         throw new Error("hiding docked Smith reset his thread controls");
-      await face.click();
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
       await docked.waitFor({ state: "hidden" });
       if (await hint.isVisible()) throw new Error("the first-hide hint was shown twice");
 
@@ -640,8 +641,11 @@ try {
       if (!(await help.evaluate((button) => document.activeElement === button)))
         throw new Error("Help did not return focus");
       const smith = page.getByRole("button", { name: "Smith", exact: true });
+      await page.getByRole("button", { name: "Close Smith", exact: true }).press("Enter");
+      if (!(await smith.evaluate((button) => document.activeElement === button)))
+        throw new Error("Smith did not return focus");
       await smith.press("Enter");
-      await smith.press("Enter");
+      await page.getByRole("button", { name: "Close Smith", exact: true }).waitFor();
       if ((await draft.inputValue()) !== "Unsubmitted customer")
         throw new Error("the preview lost the unsubmitted form");
       const encodedPath = "/customers?label=two%20words&kind=member#results";
