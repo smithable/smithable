@@ -46,6 +46,31 @@ test("the hero names its wash (brand or paper) and the stylesheet gives each its
   );
 });
 
+// T6558: the bar's strip was the primary itself, gone behind the bar's own words on a wide window.
+test("a bar over a hero has its whole strip behind its words at every width, the brand's as strong as the hero's own wash", () => {
+  const landing = kit("src/kit/Landing.tsx");
+  const strip = landing.split('data-wash={over === "brand" ? "brand" : undefined}')[1];
+  const looks = strip?.split("clear ?")[0]?.match(/"-bottom-8 [^"]+"/g) ?? [];
+  // Dark, paper and brand: each keeps its color to the bar's foot and clears in the 2rem under it.
+  expect(looks).toHaveLength(3);
+  for (const look of looks) {
+    const [, from] = / from-(\S+)/.exec(look) ?? [];
+    expect(look).toContain(` via-${from} via-[calc(100%_-_2rem)] `);
+  }
+  expect(looks[2]).toContain(
+    "[--strip:color-mix(in_oklab,var(--wash-color)_calc(var(--wash-from)*100%),transparent)]",
+  );
+  // Over the shapes the bar is on their field, not on a picture: the field's own color, whole.
+  const shapes = kit("src/kit/looks/hero-shapes.css");
+  expect(shapes.match(/\[data-part="header"\]\s*> \[data-wash\] \{/g)).toHaveLength(2);
+  // The bar stands on the page's first hero: one that comes later says nothing of it.
+  const first =
+    ':has([data-hero][data-field-tone="wash"]:not([data-hero] ~ *)) [data-part="header"]';
+  expect(shapes.replace(/\s+/g, " ").split(first)).toHaveLength(3);
+  // On the wash a button answers the pointer with its outline: a tint would take from the contrast.
+  expect(landing).not.toMatch(/hover:bg-(?:primary-)?foreground\/10!/);
+});
+
 // T6066: no dark film over a picture. White words have a shade of their own, only as dark as needed.
 test("a hero with white words lays nothing over its picture but the shade under them", () => {
   const landing = kit("src/kit/Landing.tsx");
