@@ -116,6 +116,11 @@ test("a rebase of the fix's branch, on no branch while it runs, keeps the fix's 
   held.close();
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1 # fix\n");
   commit(dir, "fix");
+  for (const [key, value] of [
+    ["user.name", "T"],
+    ["user.email", "t@example.com"],
+  ] as const)
+    expect(git(dir, ["config", key, value]).ok).toBe(true);
   expect(git(dir, ["rebase", "--exec", "false", "main~0", "--force-rebase"]).ok).toBe(false);
   expect(git(dir, ["symbolic-ref", "-q", "HEAD"]).ok).toBe(false);
   expect(backFromFix(dir)).toBe(false);

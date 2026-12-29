@@ -81,6 +81,9 @@ beforeEach(async () => {
   write("smithable.ux.yml", "smithableUx: 0.1\ntheme: { preset: modern }\n");
   write(".smithable/files.json", '{"files":{}}\n');
   ensureRepository(dir);
+  // Git begins no merge for a person without a name, as on a machine where none is set.
+  run("config", "user.name", "T");
+  run("config", "user.email", "t@example.com");
   run("branch", "-M", "main");
   const io = captureIo();
   expect(
