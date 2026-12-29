@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -10,6 +11,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -101,17 +103,24 @@ function copyTo(dir: string, target: string): void {
 const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
 
 /**
- * A folder to start the app in on a copy of the dev database as it is now: the project's own code
- * and packages by links, and a data folder that is the copy, so that neither DATA_DIR nor the app's
- * own `data` leads to the database itself.
+ * A folder to start the app in on a copy of the dev database as it is now. It has the project's
+ * migrations and `files`, copied, the installed packages, and a data folder that is the copy. Where
+ * the app's imports lead is said here and not by the project, so they stay in this folder, and
+ * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
-function copyForTrialHere(dir: string, id: string): string {
+function copyForTrialHere(dir: string, id: string, files: string[]): string {
   const folder = join(trials(dir), id);
   copyTo(dir, databasePath(folder));
-  for (const name of ["src", "drizzle", "node_modules"])
-    symlinkSync(join(resolve(dir), name), join(folder, name), "junction");
-  for (const name of ["package.json", "tsconfig.json"])
-    if (existsSync(join(dir, name))) copyFileSync(join(dir, name), join(folder, name));
+  for (const path of ["drizzle", ...files])
+    if (existsSync(join(dir, path)))
+      cpSync(join(dir, path), join(folder, path), { recursive: true });
+  symlinkSync(join(resolve(dir), "node_modules"), join(folder, "node_modules"), "junction");
+  const own = { type: "module", imports: { "#/*": "./src/*.ts" } };
+  writeFileSync(join(folder, "package.json"), JSON.stringify(own));
+  writeFileSync(
+    join(folder, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { paths: { "#/*": ["./src/*"] } } }),
+  );
   return folder;
 }
 

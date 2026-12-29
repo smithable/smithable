@@ -53,13 +53,13 @@ export const START = [
   "src/kit/visitor.ts",
 ];
 /**
- * Whether all of it is as Smithable wrote it. The upgrade has just written every file of Smithable's
+ * Whether all of it, as copied for the trial, is as Smithable wrote it. The upgrade has just written every file of Smithable's
  * anew, and the record with them, from the generator (generate.ts): this finds what changed since.
  */
-function startIsOurs(dir: string): boolean {
+function startIsOurs(dir: string, copy: string): boolean {
   const { files } = readRecord(dir);
   return START.every((path) => {
-    const file = join(dir, path);
+    const file = join(copy, path);
     return existsSync(file) && files[path] === hashFile(file);
   });
 }
@@ -74,7 +74,7 @@ export function tryOnCopy(
   io: Io,
   { id, snapshot, waited }: UpgradeRecords,
 ): { ran: boolean; asks?: string } | undefined {
-  if (!snapshot || !startIsOurs(dir)) return { ran: false };
+  if (!snapshot) return { ran: false };
   if (!waited) {
     io.err(
       "The development database's list of migrations could not be read, so the upgrade's database change could not be tried. Try again when the database is available.\n",
@@ -82,7 +82,8 @@ export function tryOnCopy(
     return undefined;
   }
   try {
-    const copy = copyForTrial(dir, id);
+    const copy = copyForTrial(dir, id, START);
+    if (!startIsOurs(dir, copy)) return { ran: false };
     const data = join(copy, "data");
     const first = startApp(copy, undefined, undefined, data);
     // Its lock lies beside the database it opened: without one there it was not the copy, and no

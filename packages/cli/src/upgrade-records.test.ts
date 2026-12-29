@@ -313,6 +313,23 @@ test.each(START)("nor is one whose %s was edited", async (path) => {
   expect(dishes(dir)).toEqual(BEFORE);
 });
 
+test("where the project's own settings lead the start's imports is not followed on the copy", async () => {
+  const dir = app();
+  writes = ADDS;
+  const wipe = `import { DatabaseSync } from "node:sqlite";\nnew DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("DELETE FROM dishes");\n`;
+  writeFileSync(join(dir, "src/other.ts"), wipe + readFileSync(join(dir, "src/kit/visitor.ts")));
+  const own = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  own.imports = { "#/kit/visitor": "./src/other.ts", ...own.imports };
+  writeFileSync(join(dir, "package.json"), JSON.stringify(own));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A visitor of its own"]);
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("your development database has it now");
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+});
+
 /**
  * Something the app's start does when it runs on the copy: a moment between the trial and the commit.
  * Only the generator's stand-in here leaves such a start: the real one writes it anew, whatever the

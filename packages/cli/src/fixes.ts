@@ -280,6 +280,10 @@ export function fixesCommand(io: Io, json: boolean): number {
   return 0;
 }
 
+// Read from the text itself: only there is a quoted "default", part of a type, told from the word.
+const FILLED =
+  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob) DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false) NOT NULL;?$/i;
+
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
  * `additive` when every statement only adds (a table, a plain index, a column that may be
@@ -290,10 +294,13 @@ export function fixesCommand(io: Io, json: boolean): number {
 export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
   // Split as the migrator splits it, and each piece read as SQLite does: quotes, comments and all.
   const split = (text: string) => text.split("--> statement-breakpoint").flatMap(statements);
-  const all = sql.flatMap(split);
+  const pieces = sql.flatMap((text) => text.split("--> statement-breakpoint"));
+  const all = pieces.flatMap(statements);
   if (all.length === 0) return "none";
   // Rows given the names the build before already looks them up by: it runs on them as well.
   const names = new Set(carried.flatMap(split));
+  // Required columns with a plain value for the rows there are, as the migrator writes them.
+  const filled = new Set(pieces.filter((p) => FILLED.test(p.trim())).flatMap(statements));
   const adds = (s: string) =>
     names.has(s) ||
     // Its own columns: one made "as select" copies records.
@@ -302,10 +309,7 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
     (/^alter table \S+ add /.test(s) &&
       // One clause only: "ADD a text, DROP b" is not an addition.
       !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      // After the column's name, which may itself be "default". A default that is worked out, in
-      // brackets, may come to null.
-      (!/\bnot null\b/.test(s) ||
-        /\bdefault (?!null\b|\()/.test(s.replace(/^alter table \S+ add (?:column )?\S+/, ""))) &&
+      (!/\bnot null\b/.test(s) || filled.has(s)) &&
       !/\b(?:unique|primary key|references|check|constraint)\b/.test(s) &&
       // Such a column takes the place of the row's own number, which queries may read.
       !/^alter table \S+ add (?:column )?(?:rowid|_rowid_|oid)(?: |$)/.test(s));
