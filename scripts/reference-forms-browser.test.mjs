@@ -68,6 +68,17 @@ test("typed reference forms write complete operations and protect unfinished dra
   await new Promise((resolve) => fake.listen(0, "127.0.0.1", resolve));
   env.SMITHABLE_LOCAL_MODEL = "fixture-model";
   env.SMITHABLE_LOCAL_URL = `http://127.0.0.1:${fake.address().port}/v1`;
+  let diagnosingPayment = false;
+  let paymentEvent = 0;
+  // Number equivalent change IDs without logging any request or response bodies.
+  const paymentChanges = new Map();
+  const changeNumber = (id) => {
+    if (typeof id !== "string") return null;
+    if (!paymentChanges.has(id)) paymentChanges.set(id, paymentChanges.size + 1);
+    return paymentChanges.get(id);
+  };
+  const tracePayment = (event, data, order = ++paymentEvent) =>
+    console.log(`T6492 ${JSON.stringify({ order, event, ...data })}`);
   let studio,
     browser,
     page,
@@ -141,9 +152,76 @@ test("typed reference forms write complete operations and protect unfinished dra
           window.followReports.push(event.data);
       });
     });
+    await page.addInitScript(() => {
+      document.addEventListener(
+        "click",
+        (event) => {
+          const button = event.target instanceof Element && event.target.closest("button");
+          if (button && button.getAttribute("aria-label") === "Undo") {
+            const focus = document.activeElement;
+            const focused = focus === button ? "undo" : focus === document.body ? "body" : "other";
+            console.debug(`T6492-undo-click ${button.disabled} ${focused}`);
+          }
+        },
+        true,
+      );
+    });
     const operations = [];
+    page.on("console", (message) => {
+      if (!diagnosingPayment) return;
+      const click = /^T6492-undo-click (true|false) (undo|body|other)$/.exec(message.text());
+      if (click) tracePayment("click", { disabled: click[1] === "true", focused: click[2] });
+    });
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/op") operations.push(request.postDataJSON());
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/op") operations.push(request.postDataJSON());
+      if (diagnosingPayment && path === "/api/undo") {
+        const data = request.postDataJSON();
+        tracePayment("undo-request", {
+          newest: changeNumber(data?.newest),
+        });
+      }
+    });
+    page.on("response", async (response) => {
+      if (!diagnosingPayment) return;
+      const path = new URL(response.url()).pathname;
+      if (path !== "/api/op" && path !== "/api/undo" && path !== "/api/project") return;
+      const order = ++paymentEvent;
+      try {
+        const data = await response.json();
+        if (path === "/api/project") {
+          const last = data.trace?.find((item) => !item.undone && !item.isUndo);
+          tracePayment(
+            "project-response",
+            {
+              status: response.status(),
+              newest: changeNumber(last?.id),
+            },
+            order,
+          );
+        } else {
+          tracePayment(
+            `${path.slice(5)}-response`,
+            {
+              status: response.status(),
+              ok: Boolean(data.ok),
+              change: changeNumber(data.change),
+              needsConfirm: Boolean(data.needsConfirm),
+              stale:
+                path === "/api/undo" &&
+                typeof data.output === "string" &&
+                data.output.startsWith("Another change came between."),
+            },
+            order,
+          );
+        }
+      } catch {
+        tracePayment("response-unreadable", { path, status: response.status() }, order);
+      }
+    });
+    page.on("requestfailed", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (diagnosingPayment && path === "/api/undo") tracePayment("undo-request-failed", {});
     });
     await page.goto(`${base}?guide=off`);
     const noCode = page.locator("[data-no-code]");
@@ -333,6 +411,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       .getByRole("combobox", { name: "Amount", exact: true })
       .selectOption("creditLimit");
     assert.equal(operations.length, beforeParent);
+    diagnosingPayment = true;
     await save(payment, "Save Reference payment");
     await waitStored(["payments", "referencePayment", "on"], "Customer");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
@@ -346,6 +425,8 @@ test("typed reference forms write complete operations and protect unfinished dra
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["payments", "referencePayment", "on"], "Order");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "total");
+    tracePayment("payment-restored", {});
+    diagnosingPayment = false;
     console.log("PASS payment parent/dependent draft writes once and real Undo restores both");
 
     const query = await entry("queries", "referenceRecords");
