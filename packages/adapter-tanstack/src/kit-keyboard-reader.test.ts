@@ -309,6 +309,51 @@ test("a booking's question and its answer take the focus once drawn", async () =
   expect(seen.focused).toBe("Keep it");
 });
 
+test("a refused booking puts the focus on why", async () => {
+  const { Reserve } = await kit("Reserve");
+  const state = { left: 3, max: 8, own: [], canBook: true, signedIn: true };
+  const load = vi.fn().mockResolvedValue(state);
+  const book = vi.fn().mockRejectedValue(new Error("closed"));
+  const { seen, attach } = page();
+  const draw = () => render(Reserve as Component, { id: 1, load, book, cancel: vi.fn() }, attach);
+  draw();
+  await vi.waitFor(() => expect(buttons(draw())).toHaveLength(1));
+  press(draw(), "Book a place");
+  await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalled());
+  draw();
+  expect(seen.focused).toBe("Booking for this has closed.");
+});
+
+/** The one file waiting on the review page, drawn by itself. */
+async function waiting(onDecide: () => Promise<unknown>) {
+  const { Review } = await kit("Review");
+  const item = { id: 1, label: "Item", title: "Lamp", fieldLabel: "Photo", kind: "file" };
+  const node = render(Review as Component, {
+    app: {},
+    waiting: [{ ...item, sender: "Ada", sentAt: "2026-03-01T10:00:00.000Z" }],
+    decided: [],
+    fileUrl: () => "/file",
+    onDecide,
+  });
+  const one = all(node).find((e) => typeof e.type === "function") as Element;
+  hooks.values.clear();
+  const { seen, attach } = page();
+  return { seen, draw: () => render(one.type as Component, one.props, attach) };
+}
+
+test("a refused decision says why and puts the focus there", async () => {
+  const onDecide = vi.fn().mockRejectedValueOnce(new Error("Not now")).mockResolvedValue(undefined);
+  const { seen, draw } = await waiting(onDecide);
+  const alerts = () => all(draw()).filter((e) => e.props.role === "alert");
+  press(draw(), "Approve");
+  await vi.waitFor(() => expect(button(draw(), "Approve").props.disabled).toBe(false));
+  expect(alerts().map(text)).toEqual(["Not now"]);
+  expect(seen.focused).toBe("Not now");
+  press(draw(), "Approve");
+  await vi.waitFor(() => expect(button(draw(), "Approve").props.disabled).toBe(false));
+  expect(alerts()).toEqual([]);
+});
+
 test("the form tells a screen reader which fields are required, as things stand", async () => {
   const { ModelForm } = await kit("ModelForm");
   const { FieldInput } = await kit("FieldInput");

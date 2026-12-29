@@ -91,6 +91,7 @@ export function Reserve({
     afterDraw(() => (on ? keepButton.current : cancelButtons.current.get(booking))?.focus());
   };
   const booked = useRef<HTMLParagraphElement>(null);
+  const failed = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
@@ -116,7 +117,8 @@ export function Reserve({
       // A refusal is an alert of its own.
       if (done && after)
         announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max));
-      if (!places.own.length) afterDraw(() => focusIfLost(() => booked.current));
+      // A booking's button is replaced by "you are booked", or a refused one by why.
+      if (!places.own.length) afterDraw(() => focusIfLost(() => booked.current ?? failed.current));
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
     }
@@ -241,7 +243,7 @@ export function Reserve({
         </>
       ) : null}
       {failure && (
-        <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
+        <p ref={failed} role="alert" className="flex items-center gap-2 text-sm text-destructive">
           <CircleAlert aria-hidden className="size-4 shrink-0" />
           {failure}
         </p>

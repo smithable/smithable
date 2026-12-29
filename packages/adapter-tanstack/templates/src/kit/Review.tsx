@@ -5,9 +5,10 @@
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
-import { focusAfter } from "./focus";
+import { focusAfter, focusIfLost, useAfterDraw } from "./focus";
 import { formatValue } from "./format";
 import type { AppUi, FieldUi } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface ReviewItem {
@@ -105,10 +106,17 @@ function Waiting({
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const failed = useRef<HTMLParagraphElement>(null);
+  const afterDraw = useAfterDraw();
   const decide = async (approve: boolean) => {
     setBusy(true);
+    setFailure(undefined);
     try {
       await onDecide(item.id, approve, approve ? undefined : reason.trim() || undefined);
+    } catch (error) {
+      setFailure(refusalText(error, w.tryAgain, { changes: true }));
+      afterDraw(() => focusIfLost(() => failed.current));
     } finally {
       setBusy(false);
     }
@@ -174,6 +182,11 @@ function Waiting({
             {w.reject}
           </Button>
         </div>
+      )}
+      {failure && (
+        <p ref={failed} role="alert" className="text-sm text-destructive">
+          {failure}
+        </p>
       )}
     </Card>
   );
