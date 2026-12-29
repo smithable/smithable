@@ -32,7 +32,8 @@ models:
   Bill: { fields: { name: string!, total: money!, state: open | paid, due: datetime, sent: datetime, day: date, other: date, start: datetime! } }
   # Paid for by what its lines add up to, and what a payer may not change once it is (payments.md §4.8).
   Order: { trash: true, fields: { name: string!, note: string, state: { type: open | paid, default: open }, fee: money, lines: "Line[]", total: { type: money, formula: SUM(lines.cost) + fee }, shop: Shop } }
-  Line: { trash: true, fields: { name: string!, note: string, price: money!, count: { type: int!, default: 1 }, cost: { type: money, formula: price * count }, order: Order!, freight: money, parcel: Parcel } }
+  Line: { trash: true, fields: { name: string!, note: string, price: money!, count: { type: int!, default: 1 }, extras: "Extra[]", cost: { type: money, formula: price * count + SUM(extras.price) }, order: Order!, freight: money, parcel: Parcel } }
+  Extra: { trash: true, fields: { name: string!, price: money!, line: Line! } }
   # The same lines added up by another record paid for apart, and a record that paid ones only name.
   Parcel: { fields: { name: string!, state: { type: open | paid, default: open }, lines: "Line[]", total: { type: money, formula: SUM(lines.freight) } } }
   Shop: { trash: true, fields: { name: string! } }
@@ -95,6 +96,7 @@ pages:
   bills: { crud: Bill }
   orders: { crud: Order }
   lines: { crud: Line }
+  extras: { crud: Extra }
   parcels: { crud: Parcel }
   shops: { crud: Shop }
   answers: { crud: Answer }

@@ -1,11 +1,12 @@
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { bills, lines, orders, parcels, payments } from "#/db/schema";
+import { bills, extras, lines, orders, parcels, payments } from "#/db/schema";
 import { runJoinOrders } from "#/generated/actions/join-orders.server";
 import { runReprice } from "#/generated/actions/reprice.server";
 import { runSplitOrder, undoSplitOrder } from "#/generated/actions/split-order.server";
 import { billData } from "#/generated/bill.server";
+import { extraData } from "#/generated/extra.server";
 import { lineData } from "#/generated/line.server";
 import { orderData } from "#/generated/order.server";
 import type { Viewer } from "#/kit/access";
@@ -178,6 +179,26 @@ test("a line that two records add up is held by the paid one alone, for what tha
   pay("parcelPaid", parcel);
   await refused(() => lineData.update(payer, open, { freight: 300 }));
   await done(() => lineData.update(payer, open, { price: 1 }));
+});
+
+test("what a line itself adds up is held with it, and not once the line had gone before the payment", async () => {
+  const id = order("Nested");
+  const [its, went] = [line(id), line(id)];
+  const extra = (lineId: number) =>
+    db.insert(extras).values({ name: "Extra", price: 100, lineId, ownerId }).returning().get().id;
+  const [on, off] = [extra(its), extra(went)];
+  await done(() => lineData.remove(payer, went, true));
+  pay("orderPaid", id);
+  const before = await total(id);
+  await refused(() => extraData.update(payer, on, { price: 1 }));
+  await refused(() => extraData.remove(payer, on));
+  await refused(() => lineData.restore(payer, [went]));
+  await done(() => lineData.erase(payer, [went]));
+  expect(db.select().from(extras).where(eq(extras.id, off)).get()).toBeUndefined();
+  expect(await total(id)).toBe(before);
+  // Gone with the paid order, it comes back with it, so it stays.
+  await done(() => orderData.remove(admin, id, true));
+  await refused(() => extraData.erase(payer, [on]));
 });
 
 test("whether another person's record is paid is not told by a refusal", async () => {

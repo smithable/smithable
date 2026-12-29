@@ -100,12 +100,11 @@ export function paidModule(ir: SpecIR, auth: AuthIR): string {
     return `  ${m.name}: {
     rows: (tx, ids) => tx.query.${tableNames(m).table}.findMany({ where: inArray(${tableRef(m)}.id, ids)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync(),
     worked: (row) => ${worked.includes(m) ? `${withFormulasName(m)}(row)` : "row"},
-    trash: ${Boolean(m.trash)},${
-      m.trash
-        ? `
-    along: (tx, tag) => tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(eq(${tableRef(m)}.deletedWith, tag)).all().map((r) => r.id),`
-        : ""
-    }
+${
+  m.trash
+    ? `    along: (tx, tag) => tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(eq(${tableRef(m)}.deletedWith, tag)).all().map((r) => r.id),\n`
+    : ""
+}
   },`;
   });
   return `${HEADER}// Once a record is paid, only a role that changes everyone's, or the app itself, changes its amount
@@ -149,7 +148,7 @@ const COUNTED: Counted[] = [${counted
     .map((line) => `\n${line}`)
     .join("")}${counted.length ? "\n" : ""}];
 
-const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; worked(row: Row): Row; trash: boolean; along?(tx: Tx, tag: string): number[] }> = {
+const KINDS: Record<string, { rows(tx: Tx, ids: number[]): Row[]; worked(row: Row): Row; along?(tx: Tx, tag: string): number[] }> = {
 ${rows.join("\n")}
 };
 
@@ -178,13 +177,20 @@ function anyPaid(tx: Tx, model: string, ids: number[]): boolean {
 /** The lists that records of a model are in. */
 const listsOf = (model: string): Counted[] => COUNTED.filter((c) => c.child === model);
 
+/** Whether a list counts this row: one in the trash only in the list of a record that went there with it, since they come back as they were. */
+function counts(tx: Tx, c: Counted, row: Row): boolean {
+  const [tag, parent] = [row.deletedWith, row[c.key]];
+  if (!row.deletedAt) return true;
+  return !!tag && typeof parent === "number" && (tag === \`\${c.parent}:\${parent}\` || rowsOf(tx, c.parent, [parent]).some((r) => r.deletedWith === tag));
+}
+
 /** Whether these rows are, or would be, in one of these lists of a paid record; one in the trash too, which comes back as it was paid. */
 function inPaid(tx: Tx, viewer: Viewer | null, rows: Row[], lists: Counted[]): boolean {
   return lists.some((c) => {
     const ids = rows.map((row) => row[c.key]).filter((id): id is number => typeof id === "number");
     if (!ids.length) return false;
     const up = c.up === undefined ? undefined : COUNTED[c.up];
-    return up ? inPaid(tx, viewer, rowsOf(tx, c.parent, ids), [up]) : held(viewer, c.parent) && anyPaid(tx, c.parent, ids);
+    return up ? inPaid(tx, viewer, rowsOf(tx, c.parent, ids).filter((row) => counts(tx, up, row)), [up]) : held(viewer, c.parent) && anyPaid(tx, c.parent, ids);
   });
 }
 
@@ -212,16 +218,8 @@ export function keepPaidAmount(tx: Tx, viewer: Viewer | null, model: string, id:
 /** Refuses to take away a paid record, or one in a list that a paid record's amount adds up. */
 export function keepPaid(tx: Tx, viewer: Viewer | null, model: string, ids: number[]): void {
   if (held(viewer, model) && anyPaid(tx, model, ids)) throw new BadInput(w.paidKept);
-  // One in the trash is in no list any more, but in that of a record that went with it, or it with that: they come back as they were.
   const rows = listsOf(model).length ? rowsOf(tx, model, ids) : [];
-  for (const c of listsOf(model)) {
-    const its = rows.filter((row) => {
-      if (!KINDS[model]?.trash || !row.deletedAt) return true;
-      const tag = row.deletedWith;
-      return !!tag && (tag === \`\${c.parent}:\${row[c.key]}\` || rowsOf(tx, c.parent, [row[c.key] as number]).some((parent) => parent.deletedWith === tag));
-    });
-    if (inPaid(tx, viewer, its, [c])) throw new BadInput(w.paidKept);
-  }
+  for (const c of listsOf(model)) if (inPaid(tx, viewer, rows.filter((row) => counts(tx, c, row)), [c])) throw new BadInput(w.paidKept);
 }
 
 /** Refuses to put records back into a list that a paid record's amount adds up; a paid one itself may come back. */
