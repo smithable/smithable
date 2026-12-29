@@ -54,12 +54,14 @@ export function globToRegExp(glob) {
 /** Who wrote a commit: the models in its message's Co-Authored-By trailers. */
 export function authorsOf(message) {
   // Only the trailers at the message's end: a line in its body that looks like one names nobody.
-  // "Fix file: none, because ..." (fixes/README.md) may stand among them, though a trailer's name has no blank.
+  // "Fix file: none" and "Fix file: none, because ..." (fixes/README.md) may stand among them, and no other words with a blank.
   const blocks = message.trim().split(/\n\s*\n/);
   let from = blocks.length;
   while (
     from > 1 &&
-    blocks[from - 1].split("\n").every((l) => /^(?:[\w-]+|Fix file): |^\s+\S/.test(l))
+    blocks[from - 1]
+      .split("\n")
+      .every((l) => /^[\w-]+: |^Fix file: none(?:$|, because \S)|^\s+\S/.test(l))
   )
     from--;
   const names = [

@@ -152,7 +152,16 @@ test("a line that says no fix file is needed may stand among the trailers", () =
     assert.match(run(["LICENSE"], [r("fable")], `x\n\n${line}`), /known model/);
   }
   // Any other line of words before a colon is still text.
-  for (const line of ["Some words: none", "Fix files: none", "The Fix file: none"])
+  for (const line of [
+    "Some words: none",
+    "Fix files: none",
+    "The Fix file: none",
+    "Fix file: example of the required attribution",
+    "Fix file: fixes/a.yml",
+    "Fix file: nonesuch",
+    "Fix file: none of these",
+    "Fix file: none, because ",
+  ])
     assert.deepEqual(authorsOf(`x\n\n${line}\n${trailer}`), [], line);
 });
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
