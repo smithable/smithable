@@ -48,3 +48,15 @@ test("this repository's workflows pass", () => {
   );
   assert.deepEqual(findings(files), []);
 });
+
+// An app walk writes its failed page as smithable-failure-<time>.png in the temp folder itself
+// (test-apps.mjs), a Studio check as failure.png in a folder of its own (T6528).
+test("a failed app walk's picture is kept with the run", () => {
+  const walk = readFileSync(new URL("test-apps.mjs", import.meta.url), "utf8");
+  assert.ok(walk.includes("join(tmpdir(), `smithable-failure-${Date.now()}.png`)"), "the walk's file name");
+  for (const file of ["ci.yml", "one.yml"]) {
+    const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+    for (const name of ["smithable-*/failure.png", "smithable-failure-*.png"])
+      assert.ok(text.includes(`            \${{ runner.temp }}/${name}\n`), `${file} uploads ${name}`);
+  }
+});
