@@ -406,3 +406,43 @@ test("a draft leaves a status that controls publication to the author", () => {
   expect(readProject(files).auth?.public.readWhere.Enquiry).toEqual({ stage: "won" });
   expect(offerTransitions(files, [])).toBe(files);
 });
+
+test("a transition can publish through a computed flag or select records for scheduled messages", () => {
+  const spec =
+    enquiries.replace("due: date", 'due: date\n      live: bool = (stage = "contacted")') + inbox;
+  for (const files of [
+    {
+      spec,
+      auth: auth.replace("create: [Enquiry]", "read: [{ Enquiry: { where: { live: true } } }]"),
+    },
+    {
+      spec: `${spec}timers: { follow: { on: Enquiry, at: due } }
+outgoing: { nudge: { when: follow, where: { stage: contacted }, to: mail, recipient: admin } }
+`,
+      auth,
+    },
+    {
+      spec: `${spec}timers: { weekly: { every: week, at: "08:00" } }
+outgoing:
+  digest:
+    when: weekly
+    to: mail
+    recipient: admin
+    list: { model: Enquiry, columns: [subject], where: { stage: contacted } }
+`,
+      auth,
+    },
+  ]) {
+    const diagnostics = readProject(files).files.flatMap((f) => f.diagnostics);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(diagnostics.filter((d) => d.code === "unplaced-transition")).toHaveLength(2);
+    expect(offerTransitions(files, [])).toBe(files);
+  }
+});
+
+test("a draft without sign-in leaves record buttons to the author", () => {
+  const spec = enquiries + inbox;
+  for (const files of [{ spec }, { spec, auth: "smithableAuth: 0.1\nsignIn: none\n" }]) {
+    expect(offerTransitions(files, [])).toBe(files);
+  }
+});

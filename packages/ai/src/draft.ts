@@ -4,6 +4,7 @@
 import {
   applyOperation,
   buildJsonSchema,
+  type Condition,
   type Diagnostic,
   formatDiagnostic,
   type Language,
@@ -232,11 +233,9 @@ export const toProject = (files: SpecFiles): ProjectFiles => ({
 export function offerTransitions(files: ProjectFiles, done: Step[]): ProjectFiles {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
   if (!ir?.actions.length) return files;
-  const auth =
-    files.auth === undefined
-      ? undefined
-      : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
-  if ((files.auth !== undefined && !auth) || auth?.signIn === "none") return files;
+  if (!files.auth) return files;
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
+  if (!auth || auth.signIn === "none") return files;
   const spec = new YamlEditor(files.spec);
   const buttons = new Map<string, string[]>();
   for (const { action, stage, pages } of unplacedTransitions(ir, auth)) {
@@ -245,6 +244,15 @@ export function offerTransitions(files: ProjectFiles, done: Step[]): ProjectFile
     // One fixed status only. Leave publication, payments and notifications to the author.
     // A change can send a message under its own name or as a model edit.
     const [set] = action.set;
+    // A computed flag can depend on the status through other formulas. Leave such
+    // conditions alone too, even when they do not name the status directly.
+    const fields = ir.models.find((m) => m.name === action.on)?.fields;
+    const mayDepend = (where?: Condition) =>
+      Object.keys(where ?? {}).some(
+        (key) =>
+          key === stage.name ||
+          fields?.some((f) => f.name === key && (f.formula || f.defaultFormula)),
+      );
     if (
       action.add ||
       action.set.length !== 1 ||
@@ -252,12 +260,14 @@ export function offerTransitions(files: ProjectFiles, done: Step[]): ProjectFile
       !("value" in set) ||
       action.when?.[stage.name] === set.value ||
       stage.byPerson ||
-      auth?.public.readWhere[action.on]?.[stage.name] !== undefined ||
-      ir.timers.some((t) => t.on === action.on && t.where?.[stage.name] !== undefined) ||
+      mayDepend(auth.public.readWhere[action.on]) ||
+      ir.timers.some((t) => t.on === action.on && mayDepend(t.where)) ||
       action.asksRequired?.length ||
       ir.payments.some((p) => p.on === action.on) ||
       ir.outgoing.some(
-        ({ when }) =>
+        ({ when, where, list }) =>
+          ("model" in when && when.model === action.on && mayDepend(where)) ||
+          (list?.model === action.on && mayDepend(list.where)) ||
           ("action" in when && when.action === action.name) ||
           ("event" in when && when.event === "changed" && when.model === action.on),
       )
