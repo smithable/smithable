@@ -250,8 +250,8 @@ test("a migration only adds, or the build before it may not run on it", () => {
   const alike = ["CREATE INDEX `main.i` ON `t` (`1`);", "CREATE INDEX main.`i` ON `t` (1);"];
   expect(migrationKind([alike[0] ?? ""])).toBe("additive");
   expect(migrationKind([alike.join("--> statement-breakpoint\n")])).toBe("destructive");
-  // SQLite's own names for a row's number.
-  for (const name of ["rowid", '"RowID"', "`_rowid_`", "COLUMN oid"])
+  // SQLite's own names for a row's number, and its words for 1 and 0.
+  for (const name of ["`true`", "`False`", "rowid", '"RowID"', "`_rowid_`", "COLUMN oid"])
     expect(migrationKind([`ALTER TABLE t ADD ${name} text;`]), name).toBe("destructive");
   expect(migrationKind(["ALTER TABLE t ADD rowid_note text;"])).toBe("additive");
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT (NULL) NOT NULL;"])).toBe(

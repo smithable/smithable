@@ -6,6 +6,7 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -91,6 +92,11 @@ function snapshotDatabaseHere(dir: string, id: string): boolean {
 function copyTo(dir: string, target: string): void {
   mkdirSync(join(target, ".."), { recursive: true });
   rmSync(target, { force: true });
+  vacuumInto(dir, target);
+}
+
+/** The dev database written to `target`, where nothing may be. */
+function vacuumInto(dir: string, target: string): void {
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
   try {
     db.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`);
@@ -108,9 +114,13 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
  * the app's imports lead is said here and not by the project, so they stay in this folder, and
  * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
-function copyForTrialHere(dir: string, id: string, files: string[]): string {
-  const folder = join(trials(dir), id);
-  copyTo(dir, databasePath(folder));
+function copyForTrialHere(dir: string, files: string[]): string {
+  // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
+  dropTrialsHere(dir);
+  mkdirSync(trials(dir), { recursive: true });
+  const folder = mkdtempSync(join(trials(dir), "trial-"));
+  mkdirSync(join(folder, "data", "db"), { recursive: true });
+  vacuumInto(dir, databasePath(folder));
   // What a link leads to, and not the link: a file's imports are found beside it.
   cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
   for (const path of files.filter((path) => existsSync(join(dir, path)))) {

@@ -71,7 +71,7 @@ const startIsOurs = (copy: string, ours: Record<string, string>) =>
 export function tryOnCopy(
   dir: string,
   io: Io,
-  { id, snapshot, from, waited }: UpgradeRecords,
+  { snapshot, from, waited }: UpgradeRecords,
   ours: Record<string, string>,
   written: string[],
 ): { ran: boolean; asks?: string } | undefined {
@@ -83,7 +83,7 @@ export function tryOnCopy(
     return undefined;
   }
   try {
-    const copy = copyForTrial(dir, id, START);
+    const copy = copyForTrial(dir, START);
     if (!startIsOurs(copy, ours)) return { ran: false };
     if (migrationHashes(copy).slice(from).join() !== written.map(hash).join()) {
       io.err(

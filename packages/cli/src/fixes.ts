@@ -281,10 +281,10 @@ export function fixesCommand(io: Io, json: boolean): number {
 }
 
 // A column as the migrator writes one: a plain type and a plain value, or empty. Nothing is worked
-// out when a record is written, and it is not named as SQLite names a row's own number. Read from the
-// text itself: only there is a quoted "default", part of a type, told from the word.
+// out when a record is written, and it is not named as SQLite names a row's own number, or true or
+// false, which what is there may read. Read from the text itself: only there is a quoted "default", part of a type, told from the word.
 const COLUMN =
-  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
+  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid|true|false)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
 // An index as the migrator writes one: of columns by their quoted names, of all records or of those
 // where one is empty or is not.
 const INDEX =

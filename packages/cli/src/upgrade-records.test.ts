@@ -209,13 +209,19 @@ test("a migration the records refuse stops the upgrade: files and records are as
 });
 
 test.each([
-  ["deletes a column", "ALTER TABLE `dishes` DROP COLUMN `allergens`;", "asks first: it deletes"],
+  [
+    "deletes a column",
+    "ALTER TABLE `dishes` DROP COLUMN `allergens`;",
+    "asks first: it deletes",
+    true,
+  ],
   [
     "changes rows beside what it adds",
     `${ADDS}--> statement-breakpoint\nUPDATE \`dishes\` SET \`note\` = 'x';`,
     "next starts",
+    false,
   ],
-])("one that %s is tried and left to the app's next start", async (_, text, says) => {
+])("one that %s is tried and left to the app's next start", async (_, text, says, asks) => {
   const dir = app();
   writes = text;
   const io = captureIo();
@@ -224,6 +230,7 @@ test.each([
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
   const ran = startApp(dir);
+  expect(typeof ran === "object").toBe(asks);
   if (typeof ran === "object") {
     // What the start asks about is not run by an undo either.
     expect(await undoLatest(dir, io, { yes: true })).toBe(1);
@@ -412,6 +419,29 @@ fs.writeFileSync("${RECORD}", JSON.stringify(record));`
     );
     expect(dishes(dir)).toEqual(BEFORE);
   }
+});
+
+test("a folder laid out for the trial beforehand is not used, and nothing it leads to is touched", async () => {
+  const dir = app();
+  writes = ADDS;
+  // By the app's own tests, which can read the snapshot's name: a link to the project's data.
+  writeFileSync(
+    join(dir, "../bin/pnpm"),
+    `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv[2] === "test")
+  for (const name of [...fs.readdirSync("data/.smithable/snapshots"), "trial-"]) {
+    const folder = "data/.smithable/trials/" + name.replace(".db", "");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.symlinkSync(${JSON.stringify(join(dir, "data"))}, folder + "/data");
+  }
+`,
+  );
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stdout).toContain("your development database has it now");
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
 });
 
 /** Another migration in the project, as an upgrade writes one; its file. */
