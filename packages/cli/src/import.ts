@@ -15,10 +15,14 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   fieldColumn,
+  importColumns,
+  importOwnerColumn,
+  importUniqueKeys,
   insertRecord,
   nextNumbers,
   recordTable,
   type StoredValue,
+  storedValue,
 } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
@@ -59,6 +63,8 @@ function prepareImportHere(
   effect: ImportEffect,
   ir: SpecIR,
   content?: ContentIR,
+  auth?: AuthIR,
+  owner: string | null = null,
 ): PreparedImport {
   const model = ir.models.find((m) => m.name === effect.model) as ModelIR;
   // A hosted project that may hold only fictional data takes no records from a file (legal-1.0
@@ -175,6 +181,8 @@ function prepareImportHere(
     });
     // Only once every reference is found: a row's place is told by the records it names.
     if (db && !refusals.length) refusals.push(...placesRefused(db, ir, model, rows));
+    if (db)
+      refusals.push(...uniqueRefusals(db, ir, model, read.columns, rows, refusals, auth, owner));
   } finally {
     db?.close();
   }
@@ -188,6 +196,63 @@ function prepareImportHere(
     ...rows.slice(0, 5).map((row, i) => `  ${i + 2}: ${JSON.stringify(row)}`),
   ].join("\n");
   return { model, text, rows, shown, refusals: refusals.sort((a, b) => a.line - b.line) };
+}
+
+/** Look up the values the import would store, including the scope used by each unique index. */
+function uniqueRefusals(
+  db: DatabaseSync,
+  ir: SpecIR,
+  model: ModelIR,
+  mapping: { column: string; field: string }[],
+  rows: Record<string, StoredValue>[],
+  refused: ImportRefusal[],
+  auth: AuthIR | undefined,
+  owner: string | null,
+): ImportRefusal[] {
+  const keys = importUniqueKeys(model, auth);
+  if (!keys.length) return [];
+  const bad = new Set(refused.map((r) => r.line));
+  const cells = rows.map((row) => importColumns(model, auth, row, owner, ir.app.timezone));
+  return keys.flatMap(({ fields, byOwner }) => {
+    const columns = fields.map(fieldColumn);
+    if (byOwner) columns.push(importOwnerColumn(model));
+    const named = fields.map((f) => mapping.find((m) => m.field === f.name)?.column ?? f.name);
+    const where = columns.map((c) => `"${c}" = ?`).join(" AND ");
+    const lookup = db.prepare(
+      `SELECT 1 FROM "${recordTable(model)}" WHERE ${where}${model.trash ? ' AND "deleted_at" IS NULL' : ""} LIMIT 1`,
+    );
+    const defaults = new Map(
+      fields.flatMap((f) =>
+        f.default === undefined || (f.type.kind === "scalar" && f.type.name === "datetime")
+          ? []
+          : [
+              [
+                fieldColumn(f),
+                f.type.kind === "scalar" && f.type.name === "money"
+                  ? Math.round(Number(f.default) * 100)
+                  : storedValue(f, f.default as StoredValue, ir.app.timezone),
+              ] as const,
+            ],
+      ),
+    );
+    const seen = new Map<string, number>();
+    return cells.flatMap((values, i) => {
+      const line = i + 2;
+      if (bad.has(line)) return [];
+      const params = columns.map((c) => (values.has(c) ? values.get(c) : defaults.get(c)));
+      // SQLite's unique indexes allow multiple NULLs (including an unowned record).
+      if (params.some((v) => v == null)) return [];
+      const key = JSON.stringify(params);
+      const earlier = seen.get(key);
+      if (earlier === undefined) seen.set(key, line);
+      const message = lookup.get(...(params as (string | number)[]))
+        ? "This value is already taken."
+        : earlier === undefined
+          ? undefined
+          : `This value is repeated from line ${earlier}.`;
+      return message ? [{ line, column: named.join(", "), message }] : [];
+    });
+  });
 }
 
 /** Every refusal as a line: "line 4, Total: "lots" is not an amount, like 12.50." */

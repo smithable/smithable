@@ -219,6 +219,8 @@ export async function checkStudioGuideSpeech(browser, base) {
     await reachDemo();
     await visibleCard.getByRole("button", { name: "Undo", exact: true }).click();
     await done.waitFor();
+    // A field that may be published asks first: its values there go at the next publish.
+    await page.getByRole("button", { name: "Undo anyway", exact: true }).click({ timeout: 60000 });
     await page.getByRole("status").filter({ hasText: "Undid:" }).waitFor({ timeout: 60000 });
     assert.ok(await input.isDisabled(), "guide's own Undo paused the remaining tour");
     await done.click();
@@ -230,8 +232,11 @@ export async function checkStudioGuideSpeech(browser, base) {
     await done.click();
     assert.ok(await input.isEnabled(), "Smith's input stayed disabled after Keep and Done");
     // Keep is a real local operation; restore the fixture after checking that path too.
-    const undo = await write(`${base}/api/undo`, { body: "{}" });
-    const undone = await undo.json();
+    const undo = async (undoConfirmation) =>
+      (await write(`${base}/api/undo`, { body: JSON.stringify({ undoConfirmation }) })).json();
+    const asked = await undo();
+    assert.ok(asked.needsConfirm, `Undo of the kept field did not ask: ${JSON.stringify(asked)}`);
+    const undone = await undo(asked.undoPreview.confirmation);
     assert.equal(
       undone.ok,
       true,

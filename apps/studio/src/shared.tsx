@@ -89,6 +89,9 @@ export function Preview({
   onQuietReady,
   onStuck,
   updating,
+  late,
+  onReload,
+  onDismiss,
   checkingRuntime,
   runtimeProgress,
   selecting,
@@ -113,6 +116,10 @@ export function Preview({
   onStuck?: (stuck: boolean) => void;
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
+  /** The reload a change should bring has not come: the page is still the one from before it. */
+  late?: boolean;
+  onReload?: () => void;
+  onDismiss?: () => void;
   checkingRuntime?: boolean;
   runtimeProgress?: RuntimeProgress | null;
   /** Select mode: clicking in the preview selects a part of the spec instead of using the app. */
@@ -792,6 +799,29 @@ export function Preview({
                     }}
                   />
                 </div>
+              )}
+              {late && !stale && (
+                <p
+                  role="status"
+                  className="absolute top-3 left-1/2 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
+                >
+                  The preview is slow: it may still show the page from before your change.
+                  <button
+                    type="button"
+                    onClick={onReload}
+                    className="shrink-0 rounded-full bg-panel px-2 py-1 font-semibold text-fg"
+                  >
+                    Reload preview
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss"
+                    onClick={onDismiss}
+                    className="shrink-0 rounded-full px-2 py-1 font-semibold"
+                  >
+                    ×
+                  </button>
+                </p>
               )}
               {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
                 <p

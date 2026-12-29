@@ -330,6 +330,16 @@ export const COMMANDS: Command[] = [
     options: ["json", "dir"],
   },
   {
+    name: "release-deletes",
+    usage: "release-deletes --from <commit> [--json] [--dir <dir>]",
+    text: [
+      "Say which tables, columns and values this version deletes in an app that runs the version",
+      "of the commit after --from, where it has any: the new one asks for MIGRATION_DELETES when it",
+      "starts. It fails when the project does not go on from that version (--json for programs)",
+    ],
+    options: ["from", "json", "dir"],
+  },
+  {
     name: "inspect",
     usage: "inspect [c]",
     text: [
@@ -410,6 +420,7 @@ export const COMMANDS: Command[] = [
       "--target compose prepares compose.yaml without running release checks and keeps an existing file.",
       "--port sets the published port when deploying or writing a new compose.yaml.",
       "--url sets the public address; with compose it goes in .env.compose.local.",
+      "A version that deletes values in the app deployed before stops and says how to agree.",
     ],
     options: ["target", "port", "url", "dir"],
   },

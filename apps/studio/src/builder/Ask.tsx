@@ -157,11 +157,14 @@ export function Ask({
   onApplyingChange,
   asked,
   onAsked,
+  onTyped,
 }: {
   /** Words offered from outside for the box (asked.ts): put there to read and send, never sent. */
   asked?: string;
   /** The offer was answered: put in the box, or not because the person's own words are there. */
   onAsked?: (put: boolean) => void;
+  /** The person typed or dictated into the box. */
+  onTyped?: () => void;
   /** Initial words for Smith inside the reference creation dialog. Uses its own draft. */
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
@@ -540,6 +543,7 @@ export function Ask({
       );
       interimNow.current = state;
       if (next === current) return;
+      onTyped?.();
       const at = box.current;
       if (at && document.activeElement === at && at.selectionStart < current.length)
         caret.current = [at.selectionStart, at.selectionEnd];
@@ -556,6 +560,7 @@ export function Ask({
         state,
       } = heardFinal(requestNow.current, interimNow.current, text);
       interimNow.current = state;
+      onTyped?.();
       const [before, trimmed] = [typed, typed.trim()];
       const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
       requestNow.current = next;
@@ -1373,6 +1378,7 @@ export function Ask({
                 onChange={(e) => {
                   // Any touch of the box keeps a spoken message from going by itself.
                   clearTimeout(sendLater.current);
+                  onTyped?.();
                   interimNow.current = afterTypedEdit(
                     interimNow.current,
                     request,

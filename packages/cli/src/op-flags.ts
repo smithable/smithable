@@ -52,6 +52,8 @@ export interface AskedApart {
    * points at.
    */
   inNames: string;
+  /** All that is asked for, in full sentences; "" where the change takes nothing away. */
+  asks: string;
 }
 
 /** How the question about an interrupted change is answered, for what is no operation. */
@@ -83,6 +85,8 @@ export interface OpFlags {
     /** A direct media choice in Look already showed the affected slots at this revision. */
     mediaChoice: boolean;
     offer: (digest: string, impact: string, apart: AskedApart) => void;
+    /** Only the question, or that there is none: offered in any case, and nothing is written. */
+    only?: true;
   };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;

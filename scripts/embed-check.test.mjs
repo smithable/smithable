@@ -15,6 +15,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { STARTER_ASSETS } from "../packages/cli/src/starters.gen.ts";
+import { kitFingerprint } from "./theme-lab-kit-fingerprint.mjs";
 
 function embedFixture(t) {
   const repo = mkdtempSync(join(tmpdir(), "embed-check-"));
@@ -53,6 +54,39 @@ test("embed --check names a generated file that no longer matches, and writes no
   assert.match(checked.stderr, /packages\/cli\/src\/fixes\.gen\.ts\. Run "pnpm build"/);
   assert.doesNotMatch(checked.stderr, /templates|starters/);
   assert.equal(readFileSync(fixes, "utf8"), before);
+});
+
+test("template edits change their payload and the theme-lab kit fingerprint", (t) => {
+  const { repo, embed } = embedFixture(t);
+  const template = join(repo, "packages/adapter-tanstack/templates/new.txt");
+  const source = join(repo, "packages/adapter-tanstack/src");
+  const payload = join(source, "template-payloads/_new.txt.gen.ts");
+  const index = join(source, "templates.gen.ts");
+  writeFileSync(template, "first\n");
+  assert.equal(embed().status, 0);
+  const before = readFileSync(index, "utf8");
+  const previous = readFileSync(payload, "utf8");
+  writeFileSync(template, "second\n");
+  const checked = embed("--check");
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /template-payloads\/_new\.txt\.gen\.ts/);
+  assert.equal(readFileSync(payload, "utf8"), previous);
+  assert.equal(embed().status, 0);
+  assert.equal(readFileSync(index, "utf8"), before);
+  assert.match(readFileSync(payload, "utf8"), /"second\\n"/);
+  rmSync(template);
+  assert.equal(embed("--check").status, 1);
+  assert.equal(embed().status, 0);
+  assert.throws(() => readFileSync(payload), { code: "ENOENT" });
+
+  const base = { "new.txt": "first\n", "old.txt": "unchanged" };
+  assert.equal(
+    kitFingerprint(base),
+    kitFingerprint({ "old.txt": "unchanged", "new.txt": "first\n" }),
+  );
+  assert.notEqual(kitFingerprint(base), kitFingerprint({ ...base, "new.txt": "second\n" }));
+  assert.notEqual(kitFingerprint(base), kitFingerprint({ ...base, "extra.txt": "" }));
+  assert.notEqual(kitFingerprint(base), kitFingerprint({ "old.txt": "unchanged" }));
 });
 
 test("starter asset embedding shares only identical bytes and preserves all paths", async (t) => {

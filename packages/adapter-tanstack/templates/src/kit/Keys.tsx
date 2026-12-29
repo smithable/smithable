@@ -248,7 +248,7 @@ export function Keys({
       )}
       {keys.length > 0 && (
         <Card>
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-divider">
             {keys.map((k) => (
               <li
                 key={k.id}
