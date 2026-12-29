@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:f
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, test, vi } from "vitest";
-import { applyProposal, confirmGoingBack } from "./ask.js";
+import { applyProposal, confirmGoingBack, goBackFirst } from "./ask.js";
 import { databasePath, keepForPerson, pruneSnapshots, snapshotDatabase } from "./database.js";
 import { discardChanges, ensureRepository } from "./git.js";
 import { runOperation } from "./op.js";
@@ -202,8 +202,11 @@ test("a proposal from Ask in a terminal: going back is a question of its own", a
     if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
     else Reflect.deleteProperty(process.stdin, "isTTY");
   }
+  // The yes to the proposal alone goes back over nothing.
+  expect(await propose({})).toBe(1);
+  held("Bo");
   // Without a terminal only --yes goes on.
-  expect(await confirmGoingBack(dir, captureIo(), true)).toBe(true);
+  expect(await goBackFirst(dir, captureIo(), { yes: true })).toBe(true);
   expect(await propose({})).toBe(0);
   expect(names(databasePath(dir))).toEqual(["Ada"]);
 });

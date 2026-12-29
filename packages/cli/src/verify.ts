@@ -33,7 +33,7 @@ import {
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
 import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
-import { countValues, databasePath, heldRecords } from "./database.js";
+import { countFailed, countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
@@ -313,7 +313,7 @@ export function countConsequences(
       stored ? storageOf(stored) === "reference" : false,
     );
     const n = countValues(dir, table, column);
-    if (!n && strict) heldRecords(dir, [`SELECT "${column}" FROM "${table}" LIMIT 1`]);
+    if (!n && strict) countFailed(dir, table, column);
     if (!n) continue;
     const noun = plural(c.model).toLowerCase();
     c.says = stored

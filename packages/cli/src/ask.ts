@@ -609,8 +609,13 @@ export function planLines(plan: Extract<Proposal, { kind: "plan" }>, build?: Bui
  * The yes to a change is none to what an interrupted one takes with it: that is asked by itself.
  * True to go on, otherwise the exit code (confirm).
  */
-export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promise<true | number> {
-  const asked = cutOffQuestion(dir);
+export async function confirmGoingBack(
+  dir: string,
+  io: Io,
+  yes: boolean,
+  read = () => cutOffQuestion(dir),
+): Promise<true | number> {
+  const asked = read();
   if (!asked) return true;
   io.out(`${asked.question}\n`);
   return confirm(io, "Go back and continue?", yes);
@@ -624,9 +629,11 @@ export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promi
  */
 export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Promise<true | number> {
   const terminal = !flags.cutOffApart && !flags.mcp;
-  const shown = terminal && !flags.yes ? cutOffQuestion(dir)?.digest : undefined;
+  // Read once: what is printed is what the yes is held to.
+  const question = terminal ? cutOffQuestion(dir) : undefined;
+  const shown = flags.yes ? undefined : question?.digest;
   if (terminal) {
-    const agreed = await confirmGoingBack(dir, io, flags.yes === true);
+    const agreed = await confirmGoingBack(dir, io, flags.yes === true, () => question);
     if (agreed !== true) return agreed;
   }
   const code = await projectCommand(dir, io, async (root) => {

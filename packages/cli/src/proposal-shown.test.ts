@@ -28,8 +28,21 @@ vi.mock("./generate.js", async (actual) => ({
     return 0;
   }),
 }));
-/** What a person does in the running app before the answer to "Apply it?", and as a step is made. */
-const meanwhile = vi.hoisted(() => ({ run: () => {}, generating: () => {} }));
+/** What a person does in the running app before the answer to "Apply it?", as a step is made and as it is committed. */
+const meanwhile = vi.hoisted(() => ({
+  run: () => {},
+  generating: () => {},
+  committed: () => {},
+}));
+vi.mock("./verify.js", async (actual) => {
+  const real = await actual<typeof import("./verify.js")>();
+  // The first thing a change does once it is committed.
+  const countsSaidAfter: typeof real.countsSaidAfter = (consequences) => {
+    meanwhile.committed();
+    real.countsSaidAfter(consequences);
+  };
+  return { ...real, countsSaidAfter };
+});
 vi.mock("node:readline/promises", () => ({
   createInterface: () => ({
     question: async () => {
@@ -42,6 +55,7 @@ vi.mock("node:readline/promises", () => ({
 afterEach(() => {
   meanwhile.run = () => {};
   meanwhile.generating = () => {};
+  meanwhile.committed = () => {};
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -109,6 +123,8 @@ function studio(
   dir: string,
   steps: Step | Step[],
   works: () => ProposalShown | undefined = () => undefined,
+  /** It could not be worked out when it was proposed. */
+  unseen = false,
 ) {
   const proposal: Extract<Proposal, { kind: "change" }> = {
     kind: "change",
@@ -131,7 +147,8 @@ function studio(
         request: "Do it",
         proposal,
         base: shown.base,
-        ...(shown.takes ? { takes: shown.takes } : {}),
+        ...(shown.takes && !unseen ? { takes: shown.takes } : {}),
+        ...(unseen ? { unseen } : {}),
       },
     },
     capture: async (work: (io: object) => Promise<number>) => {
@@ -471,6 +488,54 @@ test("a proposal says how many records go for good with a trash", async () => {
   expect(shown).toContainEqual(
     expect.stringContaining("This removes the 1 customer in the trash for good"),
   );
+});
+
+test("a value edited in a kind that goes whole is asked about, though its records are the same", async () => {
+  const dir = project(["1"]);
+  const text = spec(dir)
+    .replace(/ {2}Customer:[\s\S]*?(?=pages:)/, "  Note:\n    fields:\n      text: string\n")
+    .replace("customers: { crud: Customer }", "notes: { crud: Note }");
+  const { apply } = studio(dir, { op: "editSpec", args: { text }, destructive: true });
+  sql(dir, `UPDATE "${table}" SET phone = '2'`);
+  const again = await apply();
+  expect(again, JSON.stringify(again)).toMatchObject({ ok: false, stale: true });
+  expect(spec(dir)).toContain("Customer");
+});
+
+test("someone given a role as the change that takes it is committed is told of", async () => {
+  const dir = project([], ["sales"]);
+  const { apply } = studio(dir, ONLY_SALES);
+  meanwhile.committed = () => person(dir, "support");
+  expect(await apply()).toMatchObject({
+    ok: true,
+    recovered: expect.stringMatching(/1 person has the role support, which is gone.*undo/),
+  });
+  // As it is each time else.
+  const quiet = await studio(project([], ["support"]), ONLY_SALES).apply();
+  expect(quiet).toMatchObject({ ok: true });
+  expect(quiet).not.toHaveProperty("recovered");
+});
+
+test("a proposal whose effect could not be worked out at first is shown before it is applied", async () => {
+  const dir = project([]);
+  const args = { model: "Customer", field: "city", type: "string!" };
+  const { apply } = studio(dir, { op: "addField", args }, () => undefined, true);
+  const again = await apply();
+  expect(again).toMatchObject({ ok: false, stale: true });
+  expect(again.says).toContainEqual(expect.stringContaining("Customer.city is required"));
+  expect(await apply()).toMatchObject({ ok: true });
+});
+
+test("an app that makes its database during a look is not read halfway", () => {
+  const dir = project([]);
+  const saved = readFileSync(databasePath(dir));
+  rmSync(databasePath(dir));
+  const counted = atOneMoment(dir, (records, had) => {
+    writeFileSync(databasePath(dir), saved);
+    customer(dir, "1");
+    return { had, held: heldRecords(records, [`SELECT "phone" FROM "${table}"`]) };
+  });
+  expect(counted).toEqual({ had: false, held: heldRecords(dir, []) });
 });
 
 test("what is shown is read from a copy that is gone afterwards, and nothing is shown without one", () => {

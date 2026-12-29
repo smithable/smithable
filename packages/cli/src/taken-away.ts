@@ -6,6 +6,7 @@ import {
   type OperationResult,
   type ProjectFiles,
   type SpecIR,
+  storageOf,
   validateAuth,
 } from "@smithable/core";
 import { lossRecords, misfits, saysMisfits } from "./convert-fields.js";
@@ -25,6 +26,8 @@ export interface TakenAway {
   /** Those of the queries that read who holds a role that goes, and what they find. */
   roles: string[];
   holders: string;
+  /** The roles that go. */
+  gone: string[];
   /** Names what is lost, by whom or by which record; none while nobody and nothing loses. */
   takes?: string;
 }
@@ -115,7 +118,12 @@ export function takenAway(
       );
     } else if (e.kind === "remove-model") {
       const { table } = columnOf(e.model, "id");
-      queries.push(`SELECT ${heldColumns("id")} FROM "${table}" ORDER BY "id"`);
+      const stored = was.models.find((m) => m.name === e.model)?.fields ?? [];
+      const columns = stored
+        .filter((f) => storageOf(f) !== "none")
+        .map((f) => columnOf(e.model, f.name, storageOf(f) === "reference").column);
+      for (const column of ["id", ...columns])
+        queries.push(`SELECT ${heldColumns(column)} FROM "${table}" ORDER BY "id"`);
     }
   queries.push(...trashRecords(dir, effects), ...trashValues(dir, was, effects));
 
@@ -125,10 +133,11 @@ export function takenAway(
     result.files.auth === files.auth
       ? []
       : [auth(files.auth, before), auth(result.files.auth, after)];
-  const gone = rolesGone(authWas, authNow).map((name) => `'${name.replaceAll("'", "''")}'`);
+  const gone = rolesGone(authWas, authNow);
+  const quoted = gone.map((name) => `'${name.replaceAll("'", "''")}'`);
   const roles = gone.length
     ? [
-        `SELECT CAST("id" AS TEXT) AS "id", "role" FROM "user" WHERE "role" IN (${gone.join(", ")}) ORDER BY "id"`,
+        `SELECT CAST("id" AS TEXT) AS "id", "role" FROM "user" WHERE "role" IN (${quoted.join(", ")}) ORDER BY "id"`,
       ]
     : [];
   queries.push(...roles);
@@ -169,6 +178,7 @@ export function takenAway(
     held,
     roles,
     holders,
+    gone,
     ...(loses ? { takes: createHash("sha256").update(found).digest("hex") } : {}),
   };
 }

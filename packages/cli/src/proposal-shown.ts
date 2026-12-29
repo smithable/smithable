@@ -35,12 +35,13 @@ export function proposalShown(
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
-  return atOneMoment(dir, (records) => workedOut(dir, records, steps, where));
+  return atOneMoment(dir, (records, had) => workedOut(dir, records, had, steps, where));
 }
 
 function workedOut(
   dir: string,
   records: string,
+  had: boolean,
   steps: { op: string; args: OperationArgs }[],
   where?: Where,
 ): ProposalShown {
@@ -57,7 +58,7 @@ function workedOut(
   });
   const first = specOf(files);
   if (result.ok && first)
-    countConsequences(records, first, result.effects, verification.consequences, true);
+    countConsequences(records, first, result.effects, verification.consequences, had);
   // Step by step, as they are applied: what one clears, a later one may hide.
   const takes: ProposalShown["takes"] = [];
   let current: ProjectFiles = files;

@@ -183,6 +183,12 @@ project, and what it finds there is what its migration compares in the transacti
 step that would take something else stops, and Studio asks about the steps that are left. A question
 asked again has a name of its own, and only an Apply that carries it answers it. When what is taken
 away cannot be worked out, nothing is applied.
+
+One gap is accepted. A role that goes is compared until just before the commit, and the app's own
+database is not locked while Git commits: someone given the role in that moment keeps signing in
+without what it let them do. No record is lost, and a lock over a commit would cost more than it
+saves. So who has the role is looked at once more right after the commit, and when that changed, the
+change says how many now have a role that is gone, and that it can be undone.
 This is A 232.
 
 ## 5. Where it shows

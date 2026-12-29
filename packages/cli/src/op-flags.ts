@@ -36,6 +36,8 @@ export interface Outcome {
   signInsGone?: number;
   /** A change cut off earlier went back first: that, in plain words, and the copy that is kept. */
   recovered?: string;
+  /** Who was given a role that this change took away while it was made. */
+  given?: string;
   /** It has not begun: an earlier change was cut off, and going back takes records with it. */
   cutOff?: CutOffQuestion;
   /** The change it made, by its id; none when there was nothing to change. */

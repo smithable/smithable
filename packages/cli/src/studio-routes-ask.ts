@@ -149,6 +149,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           proposal,
           ...(base ? { base } : {}),
           ...(before?.takes ? { takes: before.takes } : {}),
+          ...(before?.failed ? { unseen: true as const } : {}),
         }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
@@ -204,11 +205,12 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         id,
       });
     const usage = current.proposal.usage;
-    const { verification, takes } = proposalVerification(part.operations);
+    const { verification, takes, failed: unseen } = proposalVerification(part.operations);
     // The plan's own base stays: an app that changed since is found at Apply, and asked again.
     pending[slot] = {
       ...current,
       ...(takes ? { takes } : {}),
+      ...(unseen ? { unseen } : {}),
       proposal: { ...part, usage },
       ...(current.proposal.kind === "plan" ? { plan: current.proposal } : {}),
     };
@@ -318,7 +320,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       const operations = proposal.operations.slice(done);
       const next = randomUUID();
       const partly = done > 0 || confirmed.partly;
-      const { takes: _shown, ...rest } = confirmed;
+      const { takes: _shown, unseen: _unseen, ...rest } = confirmed;
       pending[slot] = {
         ...rest,
         proposal: {
@@ -340,12 +342,13 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ...(now.takes ? { takes: now.takes } : {}),
         again: next,
         ...(partly ? { partly } : {}),
+        ...(now.failed ? { unseen: true as const } : {}),
       };
       return json({
         ok: false,
         stale: true,
         again: next,
-        output: `${what} ${partly ? "A part of it is in. Here is what the rest" : "Here is what it"} does now; apply again if you still want it.`,
+        output: `${outcome.given ? `${outcome.given} ` : ""}${what} ${partly ? "A part of it is in. Here is what the rest" : "Here is what it"} does now; apply again if you still want it.`,
         // A page that shows the whole of it must not send again what is in.
         ...(partly ? { operations } : {}),
         ...(now.verification ? { verification: now.verification } : {}),
@@ -370,6 +373,8 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       confirmed.base !== projectRevision(dir) &&
       !runtimeContinues(dir, confirmed.base);
     if (moved) return askAgain(now, "The app changed since this was proposed.");
+    if (confirmed.unseen)
+      return askAgain(now, "What this does could not be worked out when it was proposed.");
     if (takesOther(confirmed.takes, now.takes) || confirmed.again !== again)
       return askAgain(now, OTHER);
     const packages = ctx.installed();
@@ -440,13 +445,15 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ...(smithReportOffered(left) ? { report: "offer" } : {}),
       };
     }
+    // Said after the change, whatever else its answer says.
+    const besides = [outcome.recovered, outcome.given].filter(Boolean).join(" ");
     return json({
       ...result,
       ...(rest ? { rest } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
       ...(outcome.plain ? { plain: outcome.plain } : {}),
       ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
-      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
+      ...(besides ? { recovered: besides } : {}),
       ...(retry ? { retry } : {}),
     });
   }

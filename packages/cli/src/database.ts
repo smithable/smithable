@@ -150,9 +150,9 @@ function dropTrialHere(folder: string): void {
 const LOOK = "look-";
 const LOOK_LEFT_MS = 60 * 60 * 1000;
 
-/** A folder with the dev database as it is at one moment, to read from; none without a database. */
-function copyForLookHere(dir: string): string | undefined {
-  if (!existsSync(databasePath(dir))) return undefined;
+/** A folder with the dev database as it is at one moment, to read from, and whether there is one. */
+function copyForLookHere(dir: string): { folder: string; had: boolean } {
+  const had = existsSync(databasePath(dir));
   mkdirSync(trials(dir), { recursive: true });
   for (const name of readdirSync(trials(dir)).filter((name) => name.startsWith(LOOK))) {
     const left = statSync(join(trials(dir), name), { throwIfNoEntry: false });
@@ -161,8 +161,8 @@ function copyForLookHere(dir: string): string | undefined {
   const folder = mkdtempSync(join(trials(dir), LOOK));
   try {
     mkdirSync(join(folder, "data", "db"), { recursive: true });
-    vacuumInto(dir, databasePath(folder));
-    return folder;
+    if (had) vacuumInto(dir, databasePath(folder));
+    return { folder, had };
   } catch (error) {
     dropTrialHere(folder);
     throw error;
@@ -887,15 +887,27 @@ const copyForLook = asProject("copyForLook", copyForLookHere);
 
 /**
  * Reads the records at one moment: whatever `look` counts, names and compares in the folder it is
- * given is of the same state, however busy the app is. Throws when no copy can be made.
+ * given is of the same state, however busy the app is; `had`: whether there was a database. Throws
+ * when no copy can be made.
  */
-export function atOneMoment<T>(dir: string, look: (records: string) => T): T {
-  const copy = copyForLook(dir);
+export function atOneMoment<T>(dir: string, look: (records: string, had: boolean) => T): T {
+  const { folder, had } = copyForLook(dir);
   try {
-    return look(copy ?? dir);
+    return look(folder, had);
   } finally {
-    if (copy) dropTrial(copy);
+    dropTrial(folder);
   }
+}
+
+/** Throws where a count that gave nothing failed, and not because the database lacks the column. */
+export function countFailed(dir: string, table: string, column: string): void {
+  try {
+    heldRecords(dir, [`SELECT "${column}" FROM "${table}" LIMIT 1`], true);
+  } catch (error) {
+    if (/no such (table|column)/.test(error instanceof Error ? error.message : "")) return;
+    throw error;
+  }
+  throw new Error(`the records of ${table} could not be counted`);
 }
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
