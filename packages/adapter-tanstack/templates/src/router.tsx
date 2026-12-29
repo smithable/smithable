@@ -14,7 +14,8 @@ const ssrOptions = createIsomorphicFn().server(() => ({
 }));
 
 /**
- * Announces page changes or focuses the new heading when the old control disappears.
+ * Announces page changes, or focuses the new heading when the old control disappears: the main
+ * region where a page has no heading.
  * Moves the keyboard to the part a pressed link names, once its page shows. Only the visitor's own
  * press does: not a first load, Back or a page loading its data again, and not once they have gone
  * on to something else.
@@ -51,13 +52,24 @@ function followNavigation(router: AnyRouter) {
     // A filter changes only the search. Leave its control and the reader alone.
     if (!changed) return;
     const heading = document.querySelector("h1");
+    const target = heading ?? document.querySelector("main");
     // A framed app the person is not in (Studio's preview) must not take the keyboard.
-    if (heading && held === document.body && document.hasFocus()) {
+    if (target && held === document.body && document.hasFocus()) {
       // The last page's words leave with it; what still waits to be told (a "Saved") is told.
       const told = document.getElementById(ANNOUNCER);
       if (told) told.textContent = "";
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
+      target.tabIndex = -1;
+      if (!heading) {
+        // No ring around the whole region. Another window taking over leaves it focused, and
+        // no ring comes with the return.
+        target.style.outline = "none";
+        target.onblur = () => {
+          if (document.activeElement !== target) target.style.outline = "";
+        };
+        // The region's name does not say which page this is.
+        announce(document.title);
+      }
+      target.focus({ preventScroll: true });
     } else {
       // Say where it led without moving the keyboard: a menu link can keep it.
       announce(heading?.textContent || document.title);

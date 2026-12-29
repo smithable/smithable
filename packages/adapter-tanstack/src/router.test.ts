@@ -172,3 +172,44 @@ it("tells the page's title when the heading has no words", () => {
   vi.runAllTimers();
   expect(page.status.textContent).toBe("Guide - App");
 });
+
+it("focuses the main region of a page without a heading, with no ring, and names the page", () => {
+  const main = {
+    tabIndex: 0,
+    style: { outline: "" },
+    onblur: undefined as (() => void) | undefined,
+    focus: vi.fn(),
+  };
+  const status = { textContent: "Earlier" };
+  const body = {};
+  const doc = {
+    title: "Pay - App",
+    hasFocus: () => true,
+    body,
+    activeElement: body as object,
+    addEventListener: vi.fn(),
+    querySelector: (selector: string) => (selector === "main" ? main : null),
+    querySelectorAll: () => [],
+    getElementById: (id: string) => (id === "announcer" ? status : null),
+  };
+  vi.useFakeTimers();
+  vi.stubGlobal("document", doc);
+  const router = getRouter();
+  const rendered = router.subscribe.mock.calls.find(
+    ([event]: string[]) => event === "onRendered",
+  )[1];
+  rendered({ toLocation: { pathname: "/pay" } });
+  expect(main.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(main.tabIndex).toBe(-1);
+  expect(main.style.outline).toBe("none");
+  vi.runAllTimers();
+  expect(status.textContent).toBe("Pay - App");
+  // Another window takes over: the region stays the focused part, still with no ring.
+  doc.activeElement = main;
+  main.onblur?.();
+  expect(main.style.outline).toBe("none");
+  // The person moves on: the region is as it was.
+  doc.activeElement = body;
+  main.onblur?.();
+  expect(main.style.outline).toBe("");
+});
