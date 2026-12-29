@@ -900,3 +900,33 @@ test("records and an FAQ may have their heading beside the content, no other sec
   for (const look of ["aside, columns: 3", "above, columns: 5"])
     expect(read("prices", look).diagnostics, look).toEqual([]);
 });
+
+test("columns beside a heading are told when a theme gives the one and the owner the other", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Service: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n      prices: { records: Service }\n",
+  }).ir as SpecIR;
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("missing theme");
+  const read = (records: Record<string, string | number>, own?: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: direction }\n${own ? `pages:\n  home:\n    sections:\n      prices: ${own}\n` : ""}`,
+      },
+      spec,
+      [{ ...base, name: "direction", source: "project", defaults: { sections: { records } } }],
+    );
+  const said =
+    '"columns" of the look of prices on page "home" is 3 at most beside its heading, which leaves two thirds of the width.';
+  const heading = read({ columns: 5 }, "{ heading: aside }");
+  expect(heading.diagnostics).toMatchObject([
+    { severity: "warning", line: 6, column: 26, message: said },
+  ]);
+  expect(heading.ux?.pages.home?.looks?.prices).toEqual({ heading: "aside" });
+  const columns = read({ heading: "aside" }, "{ columns: 5 }");
+  expect(columns.diagnostics).toMatchObject([{ line: 6, column: 26, message: said }]);
+  // The theme's both: no line in the file to say it on.
+  for (const own of [undefined, "{ layout: grid }"])
+    expect(read({ columns: 5, heading: "aside" }, own).diagnostics, own).toEqual([]);
+});
