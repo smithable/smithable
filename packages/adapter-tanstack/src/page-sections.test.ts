@@ -9,6 +9,21 @@ import {
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
+/** The link in the header of a page in the site's frame, as the generated root works it out for a
+ * viewer who may open every page of the workspace. */
+function siteHeader(root = "") {
+  const way = /sitePageRoutes\.some\(.*?\n\s*<LandingLayout .*? link=\{(.*?)\} site=/.exec(root);
+  const link = new Function("viewer", "workspacePages", "allows", "w", `return ${way?.[1]};`);
+  const words = { signIn: "Sign in", workspace: "Workspace" };
+  return (viewer: object | null): { to: string; label: string } | undefined =>
+    link(
+      viewer,
+      [{ to: root.match(/const workspacePages = \[\s*\{ to: "([^"]+)"/)?.[1] }],
+      () => true,
+      words,
+    );
+}
+
 // Pages as a list of sections (docs/design/page-sections.md): a page of sections alone is laid
 // out as a landing page's parts are, in the frame the root gives it; a page of a kind with parts
 // beside it generates as before.
@@ -293,12 +308,7 @@ navigation:
     auth,
     ux: ux && { ...ux, pages: { ...ux.pages, schedule: {} } },
   }).find((f) => f.path === "src/routes/__root.tsx")?.content;
-  const way = /sitePageRoutes\.some\(.*?\n\s*<LandingLayout .*? link=\{(.*?)\} site=/.exec(
-    unframed ?? "",
-  );
-  const link = new Function("viewer", "workspacePages", "allows", "w", `return ${way?.[1]};`);
-  const header = (viewer: object | null) =>
-    link(viewer, [{ to: "/schedule" }], () => true, { signIn: "Sign in", workspace: "Workspace" });
+  const header = siteHeader(unframed);
   expect(header(null)).toEqual({ to: "/sign-in", label: "Sign in" });
   expect(header({ id: "1" })).toEqual({ to: "/schedule", label: "Workspace" });
   // The members' page is in the site's menu for those who may open it.
@@ -336,6 +346,34 @@ siteNavigation:
     /label: "Studio",\s*items: \[\s*\{ to: "\/prices"[^}]*\},\s*\{[^}]*to: "\/mine"/,
   );
   expect(site).toContain('import { pageAccess, pageUi } from "#/generated/pages";');
+});
+
+// The frame leaves out a link to signing in when the look file says so (Landing.tsx), so a guest
+// sees neither Sign in nor Workspace only while signing in is the one way they are offered (T3902).
+test("with Sign in hidden from visitors, a guest's header offers no other way in", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Quay }\nmodels:\n  Session: { fields: { startsAt: datetime } }\npages:\n  about: { sections: { story: { text: } } }\n  sessions: { crud: Session }\nnavigation:\n  main: [sessions]\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\npublic: { pages: [about, sessions], read: [Session] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\nheader: { signIn: false }\npages:\n  about: { frame: site }\n",
+    },
+    ir,
+  ).ux;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
+  const file = (path: string) => files.find((f) => f.path === path)?.content;
+  expect(file("src/generated/site.ts")).toContain('hidden: ["signIn"]');
+  const header = siteHeader(file("src/routes/__root.tsx"));
+  expect(header(null)?.to).toBe("/sign-in");
 });
 
 test("the site's frame says what its top bar leaves out, and nothing when all is shown (T3868)", () => {
