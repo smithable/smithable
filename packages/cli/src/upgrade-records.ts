@@ -15,7 +15,7 @@ import {
   migrationsWait,
   snapshotDatabase,
 } from "./database.js";
-import { applyPending, hashFile, migrationHashes, readRecord } from "./generate.js";
+import { applyPending, hash, hashFile, readRecord } from "./generate.js";
 import type { Io } from "./io.js";
 import { otherData, startApp } from "./pending-first.js";
 import { projectMigrations } from "./taken-back.js";
@@ -44,8 +44,15 @@ export function beginRecords(dir: string): UpgradeRecords {
   };
 }
 
-/** What the app's start is, and where it finds its database: as Smithable wrote them. */
-const START = ["src/db/index.ts", "src/db/changed-values.ts", "src/kit/visitor.ts"];
+/** All the app's own code that its start runs (src/db/index.ts and what it imports). */
+export const START = [
+  "src/db/index.ts",
+  "src/db/changed-values.ts",
+  "src/db/schema.ts",
+  "src/kit/people-match.ts",
+  "src/kit/visitor.ts",
+];
+/** Whether all of it is as Smithable wrote it. */
 function startIsOurs(dir: string): boolean {
   const { files } = readRecord(dir);
   return START.every((path) => {
@@ -95,22 +102,25 @@ export function tryOnCopy(
   }
 }
 
-/** After the commit: runs a migration that only adds on the records. What to say of it. */
+/**
+ * After the commit: runs a migration that only adds on the records. `adds` is its SQL as it was read
+ * to be that: with anything else in the files by now, nothing is run. What to say of it.
+ */
 export async function applyToRecords(
   dir: string,
   io: Io,
   { id, snapshot, from, waited }: UpgradeRecords,
-  additive: boolean,
+  adds: string[] | undefined,
   { ran, asks }: { ran: boolean; asks?: string },
 ): Promise<string> {
   if (!snapshot) return "";
   const next = `Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
   // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
-  if (!additive || !ran || asks || waited?.length)
+  if (!adds || !ran || asks || waited?.length)
     return migratedSince(dir, id)
       ? "The running app has taken it into your development database.\n"
-      : `${ran ? "It ran on a copy of your records. " : "It was not tried on your records, since the app's start was edited (src/db/index.ts). "}${next}`;
-  const listed = { from, hashes: migrationHashes(dir).slice(from) };
+      : `${ran ? "It ran on a copy of your records. " : "It was not tried on your records, since the app's start was edited (src/db/index.ts or a file it uses). "}${next}`;
+  const listed = { from, hashes: adds.map(hash) };
   const plan = { name: "upgrade", renames: [], apply: true, listed };
   try {
     if (await applyPending(dir, io, undefined, plan))

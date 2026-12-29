@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
-import { hashFile } from "./generate.js";
+import { hash, hashFile } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
@@ -25,7 +25,10 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
 import { upgrade } from "./upgrade.js";
+import { applyToRecords, beginRecords, START } from "./upgrade-records.js";
 
+const RECORD = ".smithable/files.json";
+const record = (files: Record<string, string>) => JSON.stringify({ files });
 /** The migration the upgrade writes. */
 let writes = "";
 /** What a test does once it is written, before the type check. */
@@ -45,6 +48,13 @@ vi.mock(import("./generate.js"), async (original) => ({
         data: snapshot(`id${n}`, "allergens", "note"),
       },
       { path: join(dir, "src/db/schema.ts"), data: schema("allergens", "note") },
+      {
+        path: join(dir, RECORD),
+        data: record({
+          ...JSON.parse(readFileSync(join(dir, RECORD), "utf8")).files,
+          "src/db/schema.ts": hash(schema("allergens", "note")),
+        }),
+      },
     ]);
     written?.(dir);
     return 0;
@@ -125,10 +135,9 @@ function app(): string {
 
 /** Smithable's record of the app's start, as it is. */
 function recorded(dir: string): void {
-  const paths = ["src/db/index.ts", "src/db/changed-values.ts", "src/kit/visitor.ts"];
-  const files = Object.fromEntries(paths.map((path) => [path, hashFile(join(dir, path))]));
   mkdirSync(join(dir, ".smithable"), { recursive: true });
-  writeFileSync(join(dir, ".smithable/files.json"), JSON.stringify({ files }));
+  const files = Object.fromEntries(START.map((path) => [path, hashFile(join(dir, path))]));
+  writeFileSync(join(dir, RECORD), record(files));
 }
 
 function sql(dir: string, text: string): unknown[] {
@@ -285,6 +294,70 @@ test.each([
     tidy(dir);
   },
 );
+
+test.each(START)("nor is one whose %s was edited", async (path) => {
+  const dir = app();
+  writes = ADDS;
+  // It would empty the project's own database as soon as it is imported.
+  written = () => {
+    const text = readFileSync(join(dir, path), "utf8");
+    const wipe = `import { DatabaseSync as Own } from "node:sqlite";\nnew Own(${JSON.stringify(databasePath(dir))}).exec("DELETE FROM dishes");\n`;
+    writeFileSync(join(dir, path), wipe + text);
+  };
+  const io = captureIo();
+  // The schema is one of the files the upgrade writes: changed under it, the commit stops as well.
+  const kept = path !== "src/db/schema.ts";
+  expect(await upgrade(dir, io), io.stderr).toBe(kept ? 0 : 1);
+  if (kept) expect(io.stdout).toContain("It was not tried on your records");
+  else expect(io.stderr).toContain("schema.ts changed while the command was running");
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+/** Something the app's start does when it runs on the copy: a moment between the trial and the commit. */
+function onTheCopy(dir: string, code: string): void {
+  const index = join(dir, "src/db/index.ts");
+  writeFileSync(index, `${readFileSync(index, "utf8")}\nif (process.env.DATA_DIR) { ${code} }\n`);
+  recorded(dir);
+  git(dir, ["commit", "-qam", "A start that does more"]);
+}
+
+test("a migration that is no longer the one that was read is not run", async () => {
+  const dir = app();
+  const records = beginRecords(dir);
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
+  const more = { ...entries[0], idx: 1, when: 200, tag: "0001_upgrade" };
+  writeFileSync(journal, JSON.stringify({ ...rest, entries: [...entries, more] }));
+  const file = join(dir, "drizzle/0001_upgrade.sql");
+  writeFileSync(file, "UPDATE dishes SET name = 'x';");
+  const io = captureIo();
+  const apply = () => applyToRecords(dir, io, records, [ADDS], { ran: true });
+  expect(await apply()).toContain("could not be run on your development database now");
+  expect(io.stderr).toContain("Nothing was applied");
+  expect(dishes(dir)).toEqual(BEFORE);
+  // The one that was read is.
+  writeFileSync(file, ADDS);
+  expect(await apply(), io.stderr).toContain("your development database has it now");
+});
+
+test("one that fails on the records after its first statement leaves nothing of itself", async () => {
+  const dir = app();
+  writes = `${ADDS}--> statement-breakpoint\nCREATE TABLE \`extra\` (\`id\` integer);`;
+  // The table is there by then, so the second statement fails.
+  onTheCopy(
+    dir,
+    `const { DatabaseSync } = await import("node:sqlite"); new DatabaseSync(${JSON.stringify(databasePath(dir))}).exec("CREATE TABLE extra (id integer)");`,
+  );
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(io.stderr).toContain("extra");
+  expect(io.stdout).toContain("could not be run on your development database now");
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
+  sql(dir, "DROP TABLE extra");
+  expect(startApp(dir)).toBe(true);
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+});
 
 test("a migration that opens another database is refused before it runs", async () => {
   const dir = app();

@@ -307,7 +307,9 @@ export function migrationKind(sql: string[], carried: string[] = []): Fix["migra
         /\bdefault (?!(?:\( )*null\b)/.test(
           s.replace(/^alter table \S+ add (?:column )?\S+/, ""),
         )) &&
-      !/\b(?:unique|primary key|references|check|constraint)\b/.test(s));
+      !/\b(?:unique|primary key|references|check|constraint)\b/.test(s) &&
+      // Such a column takes the place of the row's own number, which queries may read.
+      !/^alter table \S+ add (?:column )?(?:rowid|_rowid_|oid)(?: |$)/.test(s));
   return all.every(adds) ? "additive" : "destructive";
 }
 

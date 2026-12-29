@@ -143,7 +143,13 @@ async function upgradeFiles(
   const database =
     migration === "none"
       ? ""
-      : await applyToRecords(dir, io, records, migrationKind(written) === "additive", tried);
+      : await applyToRecords(
+          dir,
+          io,
+          records,
+          migrationKind(written) === "additive" ? written : undefined,
+          tried,
+        );
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length

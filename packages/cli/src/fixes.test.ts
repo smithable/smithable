@@ -226,6 +226,10 @@ test("a migration only adds, or the build before it may not run on it", () => {
   expect(migrationKind(["ALTER TABLE `t` ADD `default` text DEFAULT '' NOT NULL;"])).toBe(
     "additive",
   );
+  // SQLite's own names for a row's number.
+  for (const name of ["rowid", '"RowID"', "`_rowid_`", "COLUMN oid"])
+    expect(migrationKind([`ALTER TABLE t ADD ${name} text;`]), name).toBe("destructive");
+  expect(migrationKind(["ALTER TABLE t ADD rowid_note text;"])).toBe("additive");
   expect(migrationKind(["ALTER TABLE `t` ADD `a` text DEFAULT (NULL) NOT NULL;"])).toBe(
     "destructive",
   );

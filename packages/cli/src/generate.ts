@@ -1046,7 +1046,7 @@ function serializeRecord(record: FileRecord): string {
   return `${JSON.stringify(saved, null, 2)}\n`;
 }
 
-function hash(text: string | Buffer): string {
+export function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
