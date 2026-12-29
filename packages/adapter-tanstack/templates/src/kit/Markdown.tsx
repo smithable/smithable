@@ -38,6 +38,8 @@ export function MarkdownEditor({
           type="button"
           className={tab(!preview)}
           aria-pressed={!preview}
+          // Where focusField (focus.ts) finds the field while its control is not drawn.
+          data-writes={preview ? control.id : undefined}
           onClick={() => setPreview(false)}
         >
           {w.write}

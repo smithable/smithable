@@ -48,3 +48,19 @@ export function stripFocus(root: HTMLDivElement | null, index: number, move?: "e
       : root.querySelector<HTMLButtonElement>("button");
   });
 }
+
+/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
+export function focusField(id: string) {
+  const field = document.getElementById(id);
+  if (!field) {
+    // A Markdown field in Preview has no control: it turns to its writing side first.
+    const write = document.querySelector<HTMLElement>(`[data-writes="${id}"]`);
+    if (!write) return;
+    write.click();
+    requestAnimationFrame(() => document.getElementById(id)?.focus());
+    return;
+  }
+  const control = "a[href], button, input, select, textarea";
+  const first = field.matches(control) ? field : field.querySelector<HTMLElement>(control);
+  (first ?? field).focus();
+}

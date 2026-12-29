@@ -79,6 +79,17 @@ interface UserUse {
   count: number;
 }
 
+/** A row's cell; the one that names the person heads the row, and looks as the others (TableCell). */
+function WhoCell({
+  names,
+  className = "font-normal",
+  ...props
+}: React.ComponentProps<"th"> & { names: boolean }) {
+  if (!names) return <TableCell className={className} {...props} />;
+  const look = "h-row px-cell py-2 text-left align-middle";
+  return <th scope="row" className={`${look} ${className}`} {...props} />;
+}
+
 export function Users({
   viewerId,
   roles,
@@ -389,11 +400,11 @@ export function Users({
             <TableBody>
               {users.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="font-medium">
+                  <WhoCell names={Boolean(u.name)} className="font-medium">
                     {u.name}
                     {you(u)}
-                  </TableCell>
-                  <TableCell>{u.email}</TableCell>
+                  </WhoCell>
+                  <WhoCell names={!u.name}>{u.email}</WhoCell>
                   <TableCell>{roleControl(u)}</TableCell>
                   <TableCell>{status(u)}</TableCell>
                   <TableCell className="text-right">{removeButton(u)}</TableCell>
@@ -402,7 +413,7 @@ export function Users({
               {invitations.map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="text-muted-foreground">—</TableCell>
-                  <TableCell>{i.email}</TableCell>
+                  <WhoCell names>{i.email}</WhoCell>
                   <TableCell>{label(i.role)}</TableCell>
                   <TableCell>{invitationStatus(i)}</TableCell>
                   <TableCell className="text-right">{invitationActions(i)}</TableCell>

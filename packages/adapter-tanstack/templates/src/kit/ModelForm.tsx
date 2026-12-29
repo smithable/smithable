@@ -14,6 +14,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
 import { pictureSet, versioned } from "./file-address";
+import { focusField } from "./focus";
 import { fileSize, formatValue, fromInput, toInput } from "./format";
 import {
   type AppUi,
@@ -888,14 +889,6 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       </form>
     </Card>
   );
-}
-
-/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
-function focusField(id: string) {
-  const field = document.getElementById(id);
-  const control = "a[href], button, input, select, textarea";
-  const first = field?.matches(control) ? field : field?.querySelector<HTMLElement>(control);
-  (first ?? field)?.focus();
 }
 
 /** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */

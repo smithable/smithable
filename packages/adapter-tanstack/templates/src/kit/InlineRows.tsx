@@ -15,6 +15,7 @@ import {
 } from "#/components/ui/table";
 import { cn } from "#/lib/utils";
 import { FieldInput } from "./FieldInput";
+import { focusField } from "./focus";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
 import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
@@ -268,7 +269,7 @@ function InlineRow({
       unsaved: () => now.current.unsaved,
       save: async () => {
         const mend = await now.current.commit();
-        if (mend !== undefined) document.getElementById(`${id}-${mend}`)?.focus();
+        if (mend !== undefined) focusField(`${id}-${mend}`);
         return mend === undefined;
       },
     };

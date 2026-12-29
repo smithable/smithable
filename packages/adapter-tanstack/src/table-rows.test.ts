@@ -331,3 +331,50 @@ test("card text and phone fields are independent in a cards view", async () => {
   expect(part(withoutText.cards, "description")).toEqual([]);
   expect(part(withoutText.cards, "phone-fields").map(text)).toEqual(["Phone123"]);
 });
+
+test("each Restore in the trash is named with its record as the row shows it, and reads Restore", async () => {
+  const { TrashTable } = await kit("Trash");
+  const drawn = draw(
+    element(TrashTable, {
+      // The title is a choice: the row shows its label, not what is stored.
+      ui: {
+        ...ui,
+        columns: ["name"],
+        fields: [{ ...field("name", "choice"), choices: [{ value: "ada", label: "Ada L." }] }],
+      },
+      app: {},
+      rows: [{ id: 1, name: "ada" }],
+      onOpen() {},
+    }),
+  );
+  const restores = all(drawn).filter((e) => e.type === "button" && text(e) === "Restore");
+  // On the phone's card and in the table.
+  expect(restores.map((e) => e.props["aria-label"])).toEqual(["Restore Ada L.", "Restore Ada L."]);
+});
+
+test("under Users the name heads its row, or the mail address where there is no name", async () => {
+  const { Users } = await kit("Users");
+  const user = (id: string, name: string) => ({ id, name, email: `${id}@a.se`, role: "staff" });
+  const drawn = draw(
+    element(Users, {
+      roles: [{ value: "staff", label: "Staff" }],
+      users: [user("ada", "Ada"), user("bo", "")],
+      invitations: [
+        { id: "i", email: "cy@a.se", role: "staff", expiresAt: "2030-01-01", link: "" },
+      ],
+    }),
+  );
+  const heads = all(drawn).filter((e) => e.props.scope === "row");
+  expect(heads.map((e) => [e.type, text(e)])).toEqual([
+    ["th", "Ada"],
+    ["th", "bo@a.se"],
+    ["th", "cy@a.se"],
+  ]);
+  // It looks as the cell it was: a cell's own classes, to the left, and never a heading's bold.
+  const { TEMPLATES } = await import("./templates.gen.js");
+  const cell = /<td className=\{cn\("([^"]+)"/.exec(
+    TEMPLATES["src/components/ui/table.tsx"] as string,
+  )?.[1];
+  for (const [at, weight] of ["font-medium", "font-normal", "font-normal"].entries())
+    expect(classes(heads[at]).sort()).toEqual([...`${cell} text-left ${weight}`.split(" ")].sort());
+});

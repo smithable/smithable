@@ -30,6 +30,7 @@ vi.mock("react", () => {
     useRef: (current: unknown) => useState(() => ({ current }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
     useId: () => `id${hooks.cursor++}-`,
+    lazy: () => "lazy",
     useEffect(effect: () => void, deps: unknown[]) {
       const at = hooks.cursor++;
       const before = hooks.effects.get(at);
@@ -625,3 +626,54 @@ test("a form tells a field what was refused, not only what it holds by then", as
   await save(undefined, true);
   expect(time()).toMatchObject({ refused: undefined, sent: undefined });
 });
+
+test("a refused Markdown field in Preview turns to its writing side and gets the focus", async () => {
+  const { MarkdownEditor } = await kit("Markdown");
+  const file = "focus";
+  const { focusField } = await import(`../templates/src/kit/${file}.ts`);
+  const draw = () =>
+    render(MarkdownEditor as Component, { id: "f-body", name: "body", value: "", onChange() {} });
+  const focused: unknown[] = [];
+  // The page as the browser has it: what is drawn now, by its id or by what a selector asks.
+  const found = (fits: (e: Element) => boolean) => {
+    const e = all(draw()).find(fits);
+    return (
+      e && {
+        matches: () => ["button", "textarea"].includes(e.type as string),
+        click: () => (e.props.onClick as () => void)(),
+        focus: () => focused.push(e.type),
+      }
+    );
+  };
+  vi.stubGlobal("document", {
+    getElementById: (id: string) => found((e) => e.props.id === id) ?? null,
+    querySelector: (asked: string) =>
+      found((e) => asked === `[data-writes="${e.props["data-writes"]}"]`) ?? null,
+  });
+  const settle = () => {
+    for (const frame of frames.splice(0)) frame();
+  };
+
+  press(draw(), "Preview");
+  expect(all(draw()).some((e) => e.type === "textarea")).toBe(false);
+  focusField("f-body");
+  settle();
+  expect(all(draw()).some((e) => e.type === "textarea")).toBe(true);
+  expect(focused).toEqual(["textarea"]);
+
+  // On its writing side already, it only gets the focus; a field that is not there moves nothing.
+  focusField("f-body");
+  focusField("f-other");
+  settle();
+  expect(focused).toEqual(["textarea", "textarea"]);
+});
+
+test.each(["ModelForm", "InlineRows"])(
+  "%s puts the focus on a refused field by focusField",
+  async (file) => {
+    const { TEMPLATES } = await import("./templates.gen.js");
+    const source = TEMPLATES[`src/kit/${file}.tsx`] as string;
+    expect(source).toContain('import { focusField } from "./focus";');
+    expect(source).not.toMatch(/getElementById\([^)]*\)\?\.focus/);
+  },
+);
