@@ -336,6 +336,9 @@ export async function create(
   }
 }
 
+const NO_RETRY =
+  "--retry-saved cannot be used for this run: it needs --from <website>, sample content and a set up model, on your own machine. Nothing was asked of a model.\n";
+
 async function createApp(
   dir: string,
   io: Io,
@@ -482,6 +485,11 @@ async function createApp(
       return 1;
     }
   }
+  // Without its saved answers a retry would be an ordinary run, which pays for its calls.
+  if (options.retrySaved && !run.saved) {
+    io.err(NO_RETRY);
+    return 1;
+  }
   let website: WebsiteContext | undefined;
   let websiteAssets: WebsiteAsset[] = [];
   let websiteTheme: { path: string; text: string }[] = [];
@@ -603,6 +611,11 @@ async function createApp(
         run.saved,
       )
     : rawAvailable;
+  // With no model set up, nothing would ask for the answers and the run would go on without them.
+  if (run.saved?.retry && !available.length) {
+    io.err(NO_RETRY);
+    return 1;
+  }
   const budget = generationBudget(available, options);
   const { providers } = budget;
   const budgetFailed = () => {
