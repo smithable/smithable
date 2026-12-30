@@ -138,6 +138,8 @@ test("customize updates an old app first: its own commit holds the page's files 
     PAGE,
     ROUTE,
   ]);
+  expect(text(dir, PAGE)).toContain('"#/kit/ImportDialog"');
+  expect(text(dir, "src/kit/ImportDialog.tsx")).toContain("export function ImportDialog");
   expect([stages[0], stages.at(-1)]).toEqual(["preparing", null]);
   // One undo takes the page back, and leaves the app updated.
   expect(await undoLatest(dir, io), io.stderr).toBe(0);
