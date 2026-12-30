@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import {
   type AuthIR,
   type ContentIR,
@@ -7,8 +8,15 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
-import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
+import {
+  customPageFromEdit,
+  customPageSource,
+  type GeneratedFile,
+  generateApp,
+} from "./generate.js";
+import { surfaceOf } from "./surface.js";
 import { TEMPLATES } from "./templates.gen.js";
 
 const examples = import.meta.glob("../../../examples/*/smithable.yml", {
@@ -99,8 +107,64 @@ const generatedExamples = Object.entries(examples)
   .sort()
   .map(([path, text]) => {
     const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
-    return { path, text, auth, files: generateApp(ir(path, text), { ...options, auth }) };
+    const spec = ir(path, text);
+    return { path, text, auth, spec, files: generateApp(spec, { ...options, auth }) };
   });
+
+function kitReferences(spec: SpecIR, files: GeneratedFile[]) {
+  const contents = new Map(files.map(({ path, content }) => [path, content]));
+  const kit = (path: string) => path.startsWith("src/kit/");
+  const visited = new Set<string>();
+  const missing = new Set<string>();
+  const queue = files.filter(({ path }) => !kit(path)).map(({ path }) => path);
+  const follow = (from: string, imported: string) => {
+    const path = imported.startsWith("#/")
+      ? `src/${imported.slice(2)}`
+      : imported.startsWith(".")
+        ? posix.normalize(posix.join(posix.dirname(from), imported))
+        : undefined;
+    if (!path) return;
+    const base = path.replace(/\.jsx?$/, "");
+    const target = [
+      path,
+      `${base}.ts`,
+      `${base}.tsx`,
+      `${base}/index.ts`,
+      `${base}/index.tsx`,
+    ].find((candidate) => contents.has(candidate));
+    if (target) queue.push(target);
+    else if (kit(path)) missing.add(`${from}: ${imported}`);
+  };
+  for (const { module } of surfaceOf(spec)) follow("custom-code surface", module);
+
+  while (queue.length) {
+    const path = queue.pop() as string;
+    if (visited.has(path)) continue;
+    visited.add(path);
+    const content = contents.get(path) ?? "";
+    if (path.endsWith(".css")) {
+      for (const [, imported] of content.matchAll(/@import\s+["']([^"']+)["']/g))
+        follow(path, imported as string);
+    } else if (/\.[cm]?[jt]sx?$/.test(path)) {
+      for (const { fileName } of ts.preProcessFile(content, true, true).importedFiles)
+        follow(path, fileName);
+    }
+  }
+  return {
+    missing: [...missing].sort(),
+    unreachable: files
+      .map(({ path }) => path)
+      .filter((path) => kit(path) && !visited.has(path))
+      .sort(),
+  };
+}
+
+test.each(generatedExamples)(
+  "$path includes exactly the kit files it reaches",
+  ({ spec, files }) => {
+    expect(kitReferences(spec, files)).toEqual({ missing: [], unreachable: [] });
+  },
+);
 
 test("generated outputs match the reviewed files", async () => {
   const directory = "./__snapshots__/generated";
