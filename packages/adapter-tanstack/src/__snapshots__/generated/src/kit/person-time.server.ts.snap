@@ -8,7 +8,6 @@
 {"path":"src/kit/person-time.server.ts","examples":{"kiosk":{"zone":"kit","hash":"5d9e216d"}}}
 {"path":"src/kit/person-time.server.ts","examples":{"marketplace":{"zone":"kit","hash":"5d9e216d"}}}
 {"path":"src/kit/person-time.server.ts","examples":{"painter":{"zone":"kit","hash":"5d9e216d"}}}
-{"path":"src/kit/person-time.server.ts","examples":{"product":{"zone":"kit","hash":"5d9e216d"}}}
 {"path":"src/kit/person-time.server.ts","examples":{"records":{"zone":"kit","hash":"5d9e216d"}}}
 {"path":"src/kit/person-time.server.ts","examples":{"restaurant":{"zone":"kit","hash":"5d9e216d"}}}
 {"path":"src/kit/person-time.server.ts","examples":{"status":{"zone":"kit","hash":"5d9e216d"}}}
