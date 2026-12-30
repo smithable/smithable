@@ -414,7 +414,7 @@ export function detailRoute(
               key={row.id}
               title={String(${heading})}
               ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
-              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${readingProps(read, read.model ? read.picture && read.model : model.name, "canWrite", 14)}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${readingProps(read, read.model ? (read.picture || read.sound) && read.model : model.name, "canWrite", 14)}
             />`
     : !within && ux.pages[page.id]?.listRead
       ? // From one record of a list into the list's own view, unfiltered, where this one stands.

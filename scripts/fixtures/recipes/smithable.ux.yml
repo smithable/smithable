@@ -9,7 +9,7 @@ pages:
   steps:
     table:
       sort: place
-      read: { text: text, turn: timed, opens: page }
+      read: { text: text, turn: sound, opens: page }
   shelf:
     table:
       sort: title

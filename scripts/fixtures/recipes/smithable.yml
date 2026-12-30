@@ -24,6 +24,7 @@ models:
       place: int
       text: markdown
       photo: picture
+      voice: sound
       ready: { type: bool, default: true }
       papers: files
       read: bool # a filter of the same name as the view's word (reading-view.md §4)

@@ -423,7 +423,7 @@ export function listParts(
         ? `<ListReading
           title={${t.pageTitleOf(page.id)}}
           ui={${n.ui}}
-          load={async (id) => (await ${loading}({ data: { ${readArgs}around: true, at: id } })).reading}${name !== "id" && name !== read.text ? `\n          name=${attr(name)}` : ""}${readingProps(read, read.picture && model.name, "canCreate", 10)}
+          load={async (id) => (await ${loading}({ data: { ${readArgs}around: true, at: id } })).reading}${name !== "id" && name !== read.text ? `\n          name=${attr(name)}` : ""}${readingProps(read, (read.picture || read.sound) && model.name, "canCreate", 10)}
         />`
         : "";
     return `function ${component}() {

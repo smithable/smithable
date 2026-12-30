@@ -2,6 +2,7 @@
 // pictures, summary, emphasis and what comes first.
 
 import type { YamlValue } from "../../edit.js";
+import { isSound, type SpecIR } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
 import { called, noSuch } from "../../plain.js";
@@ -306,6 +307,8 @@ type ReadArgs = {
   noText?: boolean;
   picture?: string;
   noPicture?: boolean;
+  sound?: string;
+  noSound?: boolean;
   turn?: string;
   seconds?: number | string;
   opens?: string;
@@ -320,7 +323,7 @@ type SaidRead = Partial<Record<ReadKey, YamlValue>>;
 const turningOptions = (one: string, stays: string) => ({
   turn: {
     enum: [...READ_TURNS, ""],
-    description: "hand (the default), or timed: the view offers Play too.",
+    description: `hand (the default); timed: the view offers Play too; or sound: a ${one} turns when its sound has ended.`,
   },
   seconds: {
     type: ["integer", "string"],
@@ -345,6 +348,7 @@ function readOff(args: ReadArgs): boolean {
   for (const [named, none] of [
     ["text", "noText"],
     ["picture", "noPicture"],
+    ["sound", "noSound"],
   ] as const)
     if (args[named] !== undefined && args[none])
       throw new OperationError(`Give a ${named} field or no ${named}, not both.`);
@@ -362,6 +366,7 @@ function say(next: SaidRead, key: ReadKey, value: YamlValue | undefined): void {
 function sayRead(next: SaidRead, args: ReadArgs): void {
   say(next, "text", args.noText ? false : args.text);
   say(next, "picture", args.noPicture ? false : args.picture);
+  say(next, "sound", args.noSound ? false : args.sound);
   say(next, "turn", args.turn);
   const seconds = args.seconds;
   if (typeof seconds === "string" && seconds !== "" && !/^\d+$/.test(seconds))
@@ -369,11 +374,23 @@ function sayRead(next: SaidRead, args: ReadArgs): void {
   say(next, "seconds", typeof seconds === "string" && seconds !== "" ? Number(seconds) : seconds);
   // The pace goes with the turning it is for.
   if (next.turn !== "timed" && seconds === undefined) delete next.seconds;
+  // So does turning by a sound that is taken away.
+  if (next.sound === false && next.turn === "sound" && args.turn === undefined) delete next.turn;
   say(next, "opens", args.opens);
   for (const key of ["fade", "awake"] as const) {
     const value = args[key];
     say(next, key, value === "true" ? true : value === "false" ? false : value);
   }
+}
+
+/** Whether a page's record has parts with a sound of their own. */
+function soundIn(ir: SpecIR, page: string, parts: YamlValue | undefined): boolean {
+  const found = ir.pages.find((p) => p.id === page);
+  const type = ir.models
+    .find((m) => found && m.name === pageModel(found))
+    ?.fields.find((f) => f.name === parts)?.type;
+  const target = type?.kind === "relation" && ir.models.find((m) => m.name === type.model);
+  return Boolean(target && target.fields.some(isSound));
 }
 
 export const setRecordRead: Operation<RecordReadArgs> = {
@@ -406,6 +423,11 @@ export const setRecordRead: Operation<RecordReadArgs> = {
         description: "The parts' picture field; unsaid, their one picture field.",
       },
       noPicture: { type: "boolean", description: "Parts without a picture." },
+      sound: {
+        type: "string",
+        description: "The parts' sound field; unsaid, their one sound field.",
+      },
+      noSound: { type: "boolean", description: "Parts without a sound." },
       ...turningOptions("part", "change the record"),
     },
   },
@@ -435,7 +457,9 @@ export const setRecordRead: Operation<RecordReadArgs> = {
     const next = { ...before };
     // Other parts have other fields: what named the earlier ones' goes with them.
     if (parts && before.parts !== undefined && parts !== before.parts)
-      for (const key of ["order", "text", "picture"] as const) delete next[key];
+      for (const key of ["order", "text", "picture", "sound"] as const) delete next[key];
+    // And a turn by the sound, where the new ones have none.
+    if (next.turn === "sound" && !soundIn(ir, page, parts ?? next.parts)) delete next.turn;
     say(next, "parts", parts);
     say(next, "order", args.order);
     sayRead(next, args);
@@ -472,6 +496,8 @@ export const setListRead: Operation<ReadArgs> = {
       noText: { type: "boolean", description: "Records without a text." },
       picture: refTo({ ref: "field", page: "page", label: "Picture" }),
       noPicture: { type: "boolean", description: "Records without a picture." },
+      sound: refTo({ ref: "field", page: "page", label: "Sound" }),
+      noSound: { type: "boolean", description: "Records without a sound." },
       ...turningOptions("record", "add to the list"),
     },
   },

@@ -267,12 +267,26 @@
                         ],
                         "description": "The records' picture field, or false for no picture; unsaid, their one picture field."
                       },
+                      "sound": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ],
+                        "description": "The records' sound field, or false for no sound; unsaid, their one sound field."
+                      },
                       "turn": {
                         "enum": [
                           "hand",
-                          "timed"
+                          "timed",
+                          "sound"
                         ],
-                        "description": "hand (the default), or timed: the view also offers Play, and the records then turn by themselves."
+                        "description": "hand (the default); timed: the view also offers Play, and the records then turn by themselves; or sound: after Play a record turns when its sound has ended."
                       },
                       "seconds": {
                         "type": "integer",
@@ -458,12 +472,26 @@
                         ],
                         "description": "The parts' picture field, or false for no picture; unsaid, their one picture field."
                       },
+                      "sound": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ],
+                        "description": "The parts' sound field, or false for no sound; unsaid, their one sound field."
+                      },
                       "turn": {
                         "enum": [
                           "hand",
-                          "timed"
+                          "timed",
+                          "sound"
                         ],
-                        "description": "hand (the default), or timed: the view also offers Play, and the parts then turn by themselves."
+                        "description": "hand (the default); timed: the view also offers Play, and the parts then turn by themselves; or sound: after Play a part turns when its sound has ended."
                       },
                       "seconds": {
                         "type": "integer",

@@ -968,14 +968,18 @@ function specExplanation(
     const how = (read: ListReadIR, key: (typeof READ_KEYS)[number], unsaid = "unsaid") =>
       read.said.includes(key) ? "(said)" : `(${unsaid})`;
     const shows = (read: ListReadIR) =>
-      (["text", "picture"] as const)
+      (["text", "picture", "sound"] as const)
         .map((key) => `${key} ${read[key] ?? "none"} ${how(read, key, "unsaid, by type")}, `)
         .join("");
     const turns = (read: ListReadIR) =>
       (["turn", "seconds", "opens", "fade", "awake"] as const)
         .filter((key) => key !== "seconds" || read.turn === "timed")
         .map((key) => `${key} ${read[key]} ${how(read, key)}`)
-        .join(", ");
+        .join(", ") +
+      // docs/design/sound.md §6.
+      (!read.awake && read.turn !== "hand"
+        ? "; the screen is not kept on, so a phone may go to sleep and the turning stop there"
+        : "");
     if (recordRead) {
       const order = recordRead.order
         ? `${recordRead.order.field}${recordRead.order.descending ? ", the largest or latest first" : ""} (said)`
