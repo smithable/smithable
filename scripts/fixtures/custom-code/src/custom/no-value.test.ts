@@ -79,6 +79,25 @@ test("a sum with a line that has no value has none either", async () => {
   expect(await kept(trip.id)).toMatchObject([{ total: 1_250, count: 1, records: 2 }]);
 });
 
+test("an average over a list is the dashboard's: an empty number skipped, a 0 counted (T6976)", async () => {
+  const trip = await tripData.create(admin, { name: "West" });
+  const figures = async () => {
+    const row = await tripData.get(admin, trip.id);
+    const [all] = await kept(trip.id);
+    // As a dashboard's tile works out its average from what the database added up.
+    expect(row?.usual).toBe(all?.count ? all.total / all.count : null);
+    return [row?.usual, row?.least];
+  };
+  expect(await figures()).toEqual([null, null]);
+  await add(5_000, 0, { tripId: trip.id });
+  expect(await figures()).toEqual([null, null]);
+  await add(5_000, 4, { tripId: trip.id });
+  await add(7_000, 4, { tripId: trip.id });
+  expect(await figures()).toEqual([1_500, 1_250]);
+  await add(0, 4, { tripId: trip.id });
+  expect(await figures()).toEqual([1_000, 0]);
+});
+
 test("a stored number that is none reads as empty, and is out of every sum", async () => {
   const trip = await tripData.create(admin, { name: "Old" });
   await add(5_000, 4, { tripId: trip.id });

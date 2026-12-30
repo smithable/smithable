@@ -175,9 +175,17 @@ function list(value: Value): Record<string, unknown>[] {
 }
 
 const SUM = (values: number[]) => values.reduce((a, b) => a + b, 0);
-const AVG = (values: number[]) => (values.length ? SUM(values) / values.length : 0);
-const MIN = (values: number[]) => (values.length ? Math.min(...values) : 0);
-const MAX = (values: number[]) => (values.length ? Math.max(...values) : 0);
+/** Whether a field of a listed record holds a number: AVG, MIN and MAX skip an empty one, as a dashboard does. */
+const has = (value: Value) =>
+  value != null && value !== "" && Math.abs(Number(value)) !== Number.POSITIVE_INFINITY;
+/** The numbers, when there are any: with none, their average, smallest and largest have no value. */
+function some(values: number[]): number[] {
+  if (!values.length) throw new NoValue();
+  return values;
+}
+const AVG = (values: number[]) => SUM(values) / some(values).length;
+const MIN = (values: number[]) => Math.min(...some(values));
+const MAX = (values: number[]) => Math.max(...some(values));
 /** The newest (LAST) or oldest (FIRST) record of a list by when it was made, then its number. */
 const when = (row: Record<string, unknown>) => [
   new Date(String(row.createdAt ?? 0)).getTime() || 0,
@@ -219,6 +227,7 @@ export const F = {
   DATEADD,
   DAYS,
   list,
+  has,
   SUM,
   AVG,
   MIN,

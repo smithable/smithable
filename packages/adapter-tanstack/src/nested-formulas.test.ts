@@ -292,3 +292,60 @@ pages:
   expect(tour.total({ trips: [{ total: 2.5 }, { total: 2 }] })).toBe(4.5);
   expect(tour.total({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
 });
+
+test("AVG, MIN and MAX skip an empty number, count a real 0, and give the dashboard's figure (T6976)", async () => {
+  const shops = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shops }
+models:
+  Shop:
+    fields:
+      name: string!
+      visits: Visit[]
+      usual: { type: decimal, formula: AVG(visits.score) }
+      worst: { type: decimal, formula: MIN(visits.score) }
+      best: { type: decimal, formula: MAX(visits.score) }
+      all: { type: decimal, formula: SUM(visits.score) }
+      guarded: { type: decimal, formula: "IF(COUNT(visits) = 0, 0, AVG(visits.score))" }
+  Visit:
+    fields:
+      shop: Shop!
+      score: decimal
+pages:
+  shops: { crud: Shop }
+`,
+  }).ir as SpecIR;
+  const made = generateApp(shops, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const code = objectOf("shop", (path) => made.find((f) => f.path === path)?.content ?? "").replace(
+    /\(r\) \| null/g,
+    "(r)",
+  );
+  const shop = new Function("F", `${code}\nreturn shopFormulas;`)(F) as Record<
+    string,
+    (row: Row) => number | null
+  >;
+  const kit: string = "../templates/src/kit/aggregate.ts";
+  const { average } = (await import(kit)) as {
+    average: (rows: Row[], value: (row: Row) => unknown) => number | null;
+  };
+  for (const [scores, usual, worst, best] of [
+    [[4, null, 5], 4.5, 4, 5],
+    [[4, 0, 5], 3, 0, 5],
+    [[4, "", undefined, 5], 4.5, 4, 5],
+    [[-3, null], -3, -3, -3],
+    [[4, Number.POSITIVE_INFINITY], 4, 4, 4],
+    [[null, null], null, null, null],
+    [[], null, null, null],
+  ] as const) {
+    const visits = scores.map((score) => ({ score }));
+    const row = { visits };
+    expect([shop.usual?.(row), shop.worst?.(row), shop.best?.(row)]).toEqual([usual, worst, best]);
+    // An empty text is no stored number: the dashboard reads the column, which holds none.
+    const read = visits.map((v) => ({ score: v.score === "" ? null : v.score }));
+    expect(average(read, (v) => v.score)).toBe(usual);
+  }
+  // A sum of nothing is still 0, and a guard still chooses.
+  expect(shop.all?.({ visits: [{ score: null }] })).toBe(0);
+  expect(shop.guarded?.({ visits: [] })).toBe(0);
+});
