@@ -17,6 +17,12 @@ export interface CutOffQuestion {
   question: string;
 }
 
+/** What is asked before an update that lets visitors read more, and the short name of exactly that. */
+export interface UpdateQuestion {
+  digest: string;
+  question: string;
+}
+
 /** What a change did, filled in for a host to read instead of its printed words. */
 export interface Outcome {
   /** The checked runtime commit, even if the user's change stopped afterwards. */
@@ -24,6 +30,8 @@ export interface Outcome {
   runtimeFailed?: boolean;
   /** The app needs `smithable upgrade` before any change: the silent update may not make this one. */
   updateNeeded?: true;
+  /** The silent update is ready and waits for a yes to this, which Studio's "Update the app" gives. */
+  updateAsks?: UpdateQuestion;
   /** It stopped on Smithable's side (not a refusal of the input), whether or not a report is offered. */
   failed?: boolean;
   /** It failed partway and its files and database were put back as they were. */

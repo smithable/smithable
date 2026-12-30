@@ -1,6 +1,14 @@
 // The fixes an update brings to an app, said to its owner: read before anything is generated, from
 // what the app's lock lists and what its spec and files are then.
-import { affects, allFixes, type Fix, opensReading, SEVERITIES, specOnce } from "./fixes.js";
+import {
+  affects,
+  allFixes,
+  type Fix,
+  opensModels,
+  opensReading,
+  SEVERITIES,
+  specOnce,
+} from "./fixes.js";
 import { recordedFixes } from "./generation-lock.js";
 
 export interface NewFixes {
@@ -8,6 +16,8 @@ export interface NewFixes {
   fixes: Fix[];
   /** The ones of them with which visitors may read more records: brought only after a yes. */
   opens: Fix[];
+  /** The models of those records. */
+  models: string[];
   /** False for an app from before its lock listed them: some may be in it already. */
   sure: boolean;
 }
@@ -18,7 +28,9 @@ export function newFixes(dir: string, all: Fix[] = allFixes()): NewFixes {
   const fixes = all
     .filter((fix) => !had?.has(fix.id) && affects(dir, fix, spec).answer !== "no")
     .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
-  return { fixes, opens: fixes.filter((fix) => opensReading(fix, spec())), sure: !!had };
+  const opens = fixes.filter((fix) => opensReading(fix, spec()));
+  const models = [...new Set(opens.flatMap((fix) => opensModels(fix, spec())))];
+  return { fixes, opens, models, sure: !!had };
 }
 
 const UNSURE =
@@ -43,9 +55,9 @@ export function fixesSaid({ fixes, sure }: NewFixes, shown = fixes.length): stri
 export const fixesShown = (news: NewFixes): string => fixesSaid(news, SHOWN);
 
 /** What is said before the yes to an update that lets visitors read more; empty when it does not. */
-export function opensSaid({ opens, sure }: NewFixes): string {
+export function opensSaid({ opens, models, sure }: NewFixes): string {
   if (!opens.length) return "";
-  return `With this update visitors may read more records than before. ${opens
+  return `With this update visitors may read more records than before${models.length ? ` (${models.join(", ")})` : ""}. ${opens
     .map((fix) => fix.ownerAction)
     .join(" ")}${sure ? "" : " The app does not tell whether it has this already."}`;
 }

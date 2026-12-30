@@ -392,6 +392,8 @@ export interface Result {
   failed?: boolean;
   /** The app has to be updated to this Smithable before it can be changed. */
   updateNeeded?: true;
+  /** The update is ready and waits for a yes to this (a hosted Studio). */
+  updateAsks?: { digest: string; question: string };
   /** A failure whose report can be offered (not when reports are set to never). */
   report?: "offer";
   /** The change it made, by its id; for an editSpec the newest after it, for the editor to grow. */
