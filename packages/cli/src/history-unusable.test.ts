@@ -2,10 +2,12 @@
 // a repository above it would answer in its place.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runCoder } from "./code.js";
 import { customize } from "./customize.js";
 import { detach } from "./detach.js";
+import { rememberBeforeFix } from "./fix-open.js";
 import { startGeneration } from "./generation-job.js";
 import { ensureRepository, git } from "./git.js";
 import { checkKept } from "./kept-run.js";
@@ -197,6 +199,23 @@ describe.each(["committed", "ignored"] as const)("a held fix, app %s", (parent) 
     } as never);
     return json.mock.calls[0] as unknown as [{ ok: boolean; message?: string }, number?];
   };
+
+  test("another fix's kept records are not put back first", async () => {
+    project(parent);
+    mkdirSync(join(app, "data/db"), { recursive: true });
+    const change = (sql: string) => {
+      const db = new DatabaseSync(join(app, "data/db/app.db"));
+      db.exec(sql);
+      db.close();
+    };
+    change("create table kept (id integer)");
+    rememberBeforeFix(app, "fix/other");
+    change("create table today (id integer)");
+    const before = files();
+    const [, status] = await open();
+    expect(status).toBe(409);
+    expect(files()).toEqual(before);
+  });
 
   test.each(["elsewhere", "on its branch"])("is not opened from above (%s)", async (at) => {
     project(parent);
