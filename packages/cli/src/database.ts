@@ -247,8 +247,8 @@ const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
  * database is in, when that is a link.
  */
 function sweepTrialsHere(dir: string): void {
-  if (!existsSync(trials(dir))) return;
   stopIfAlone(dir);
+  if (!existsSync(trials(dir))) return;
   const at = realpathSync(trials(dir));
   const own = existsSync(databasePath(dir)) ? realpathSync(databasePath(dir)) : "";
   for (const entry of readdirSync(at, { withFileTypes: true }))
@@ -256,8 +256,10 @@ function sweepTrialsHere(dir: string): void {
       entry.isDirectory() &&
       /^trial-\w{6}$/.test(entry.name) &&
       !own.startsWith(join(at, entry.name) + sep)
-    )
+    ) {
+      stopIfAlone(dir);
       rmSync(join(at, entry.name), { recursive: true, force: true });
+    }
 }
 
 /**
@@ -270,11 +272,17 @@ function standBefore(dir: string, target: string, first: number, older?: string)
     .map((f) => ({ ...f, hash: createHash("sha256").update(f.sql).digest("hex") }));
   if (older && hasSnapshot(dir, older)) {
     const from = snapshotPath(dir, older);
-    const has = appliedIn(from);
+    let has: ReturnType<typeof appliedIn> | undefined;
+    try {
+      has = appliedIn(from);
+    } catch {
+      // Without a list that can be read it does not say where it stands.
+    }
     if (
-      has.length === first &&
+      has?.length === first &&
       files.every((f, i) => has[i]?.hash === f.hash && Number(has[i]?.created_at) === f.when)
     ) {
+      stopIfAlone(dir);
       copyFileSync(from, target);
       return;
     }
@@ -330,6 +338,7 @@ function copyForTrialHere(
   stands?: { first: number; older?: string },
 ): string {
   sweepTrialsHere(dir);
+  stopIfAlone(dir);
   mkdirSync(trials(dir), { recursive: true });
   // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
   const folder = mkdtempSync(join(trials(dir), "trial-"));

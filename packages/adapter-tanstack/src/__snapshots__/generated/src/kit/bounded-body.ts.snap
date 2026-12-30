@@ -3,14 +3,11 @@
 {"path":"src/kit/bounded-body.ts","examples":{"booking":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"builder":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"business":{"zone":"kit","hash":"1ec0bcb1"}}}
-{"path":"src/kit/bounded-body.ts","examples":{"crm":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"invoicing":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"kiosk":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"marketplace":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"painter":{"zone":"kit","hash":"1ec0bcb1"}}}
-{"path":"src/kit/bounded-body.ts","examples":{"product":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"records":{"zone":"kit","hash":"1ec0bcb1"}}}
-{"path":"src/kit/bounded-body.ts","examples":{"restaurant":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"status":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"support":{"zone":"kit","hash":"1ec0bcb1"}}}
 {"path":"src/kit/bounded-body.ts","examples":{"ultra":{"zone":"kit","hash":"1ec0bcb1"}}}

@@ -8,7 +8,6 @@
 {"path":"src/kit/condition.ts","examples":{"kiosk":{"zone":"kit","hash":"a1f3472f"}}}
 {"path":"src/kit/condition.ts","examples":{"marketplace":{"zone":"kit","hash":"a1f3472f"}}}
 {"path":"src/kit/condition.ts","examples":{"painter":{"zone":"kit","hash":"a1f3472f"}}}
-{"path":"src/kit/condition.ts","examples":{"product":{"zone":"kit","hash":"a1f3472f"}}}
 {"path":"src/kit/condition.ts","examples":{"records":{"zone":"kit","hash":"a1f3472f"}}}
 {"path":"src/kit/condition.ts","examples":{"restaurant":{"zone":"kit","hash":"a1f3472f"}}}
 {"path":"src/kit/condition.ts","examples":{"status":{"zone":"kit","hash":"a1f3472f"}}}
