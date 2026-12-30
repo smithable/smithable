@@ -8,6 +8,7 @@
 // Usage: sensitive-read.mjs <list file> <read file> <commit messages file, a JSON string per line> <families file> [branch]   (changed paths on stdin)
 // Exit 0 and one line `ok` on stdout: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
 import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Which model family each reader belongs to is kept outside this public repository, in a file beside the
@@ -176,12 +177,25 @@ if (
     .map((l) => l.replace(/#.*/, "").trim())
     .filter(Boolean);
   const paths = readFileSync(0, "utf8").split("\n").filter(Boolean);
+  let verdictSince = "";
+  try {
+    verdictSince = readFileSync(join(dirname(famFile), "verdict-since"), "utf8").trim();
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   const reads = readFileSync(readFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((l) => {
       const f = l.split(" ");
-      return { reader: f[3]?.toLowerCase(), verdict: f[5] ?? "" };
+      const verdict = f[5] ?? "";
+      return {
+        reader: f[3]?.toLowerCase(),
+        verdict:
+          !verdict.startsWith("verdict=") && verdictSince && f[4] < verdictSince
+            ? "verdict=none"
+            : verdict,
+      };
     })
     .filter((r) => r.reader !== "weighed" && r.reader !== "merge-green");
   const messages = readFileSync(msgFile, "utf8")
