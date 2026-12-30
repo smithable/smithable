@@ -170,6 +170,21 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### Display of a number field
+
+An `int` or `decimal` field can say `numberFormat: plain`, `percent`, or an exact decimal
+place count. The adapter formats the value for reading in tables and record views. The browser's
+regional language preference supplies the marks. The page carries the locale chosen for server
+rendering into hydration. Fields without a format use the existing app convention.
+
+| Growth question | Concrete reason |
+|---|---|
+| Common? | Years, completion rates and numbers that need consistent precision occur across apps. |
+| Deterministic? | The field setting and the reader's locale determine the display. Without a region use the existing English convention, `en-US`. |
+| Less AI or ambiguity? | A single option distinguishes a year from a quantity and a percentage from a fraction. |
+| Technology-neutral? | The field describes grouping, a percent sign or precision. The adapter chooses how to render it. |
+| Better than text and custom code? | The value stays numeric for storage, ordering and formulas. One operation controls its display across views. |
+
 #### A button to a part of a page
 
 A landing section's `button` (and a hero's `secondButton`) takes a page's name or

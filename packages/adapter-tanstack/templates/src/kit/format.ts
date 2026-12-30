@@ -2,6 +2,7 @@
 
 import { FORMATS, MINUS, numberText } from "./formats";
 import type { AppUi, FieldUi, RecordFieldUi } from "./model";
+import { fieldNumberText } from "./number-display";
 import { clockText, dateText, shownZone, whenAt, whenOf } from "./time-text";
 import { language, w } from "./words";
 import { instantOf, wallTime } from "./zoned";
@@ -184,14 +185,14 @@ export function nameOf(parts: string[], fallback: string): string {
 }
 
 /** Text for showing a stored value in tables and headings. */
-export function formatValue(field: FieldUi, value: unknown, app: AppUi): string {
+export function formatValue(field: FieldUi, value: unknown, app: AppUi, locale?: string): string {
   if (isEmpty(value)) return "—";
   switch (field.kind) {
     case "money":
       return moneyText(Number(value), app.currency);
     case "int":
     case "decimal":
-      return numberText(Number(value));
+      return fieldNumberText(Number(value), field.numberFormat, locale);
     case "bool":
       return value ? w.yes : w.no;
     case "picture":
@@ -222,7 +223,7 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
 }
 
 /** Whether there is nothing to show: an empty value, or a number that is none (Infinity, NaN). */
-export const isEmpty = (value: unknown): value is null | undefined | "" =>
+export const isEmpty = (value: unknown): boolean =>
   (value ?? "") === "" || (typeof value === "number" && !Number.isFinite(value));
 
 /** The form input's text for a stored value, date-times in `timeZone`. Booleans stay booleans. */

@@ -3,6 +3,7 @@ import {
   type AnalyticsSetting,
   type AuthIR,
   type ContentIR,
+  type FieldIR,
   formForVisitors,
   hasAppearance,
   type Icon,
@@ -316,19 +317,45 @@ export function rootRoute(
   const pageRoutes = [...ir.pages]
     .sort((a, b) => b.route.length - a.route.length || (a.route < b.route ? -1 : 1))
     .map((p) => [p.route, p.id]);
+  const formatted = (field: FieldIR) => field.numberFormat !== undefined;
+  const regionalNumbers =
+    ir.models.some((model) => model.fields.some(formatted)) ||
+    ir.pages.some(({ pattern }) =>
+      pattern.kind === "calculator"
+        ? pattern.calculator.fields.some(formatted)
+        : pattern.kind === "landing" &&
+          pattern.sections.some((section) => section.calculator?.fields.some(formatted)),
+    );
+  const headers = `pageHeaders(ssr?.nonce${analytics ? ", analyticsAllow" : ""})`;
   const text = `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
-import { createServerFn } from "@tanstack/react-start";
+import { ${regionalNumbers ? "createIsomorphicFn, " : ""}createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
+${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming || regionalNumbers ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${regionalNumbers ? '\nimport { NUMBER_LOCALE_HEADER, numberLocale, numberLocaleFrom, requestNumberLocale } from "#/kit/number-display";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";\nimport { SkipLink } from "#/kit/SkipLink";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
 
-clockFrom(() => "${ir.app.clock ?? "24h"}");
+clockFrom(() => "${ir.app.clock ?? "24h"}");${
+    regionalNumbers
+      ? `
+
+const localeForPage = createIsomorphicFn()
+  .server(() => {
+    try {
+      return requestNumberLocale(getRequestHeaders());
+    } catch {
+      // There is no request when a job formats a number.
+      return undefined;
+    }
+  })
+  .client(() => document.documentElement.dataset.numberLocale);
+numberLocaleFrom(localeForPage);`
+      : ""
+  }
 
 const menus: MenuUi[] = [
 ${menus.join("\n")}
@@ -404,7 +431,7 @@ const confirmApp = createServerFn({ method: "POST" })
 export const Route = createRootRoute({
   // Every page knows who is signed in; pages check their access with it.
   beforeLoad: () => getViewer(),
-  headers: ({ ssr }) => pageHeaders(ssr?.nonce${analytics ? ", analyticsAllow" : ""}),
+  headers: ({ ssr }) => ${regionalNumbers ? `({ ...${headers}, Vary: NUMBER_LOCALE_HEADER })` : headers},
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -463,7 +490,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
     : ""
 }  return (
     // data-appearance is set by the head's script before React takes over (src/kit/appearance.ts).
-    <html lang=${t.translated ? "{language()}" : JSON.stringify(t.language)} suppressHydrationWarning>
+    <html lang=${t.translated ? "{language()}" : JSON.stringify(t.language)}${regionalNumbers ? " data-number-locale={numberLocale()}" : ""} suppressHydrationWarning>
       <head>
         <ScriptOnce children={${appearance}} />
         <HeadContent />${t.translated ? "\n        <Alternates path={pathname} />" : ""}

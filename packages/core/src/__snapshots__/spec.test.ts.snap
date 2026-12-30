@@ -9329,6 +9329,36 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "name": "firstOffered",
+          "numberFormat": "plain",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "name": "preparation",
+          "numberFormat": "percent",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "int",
+          },
+          "unique": false,
+        },
+        {
+          "name": "materialGrams",
+          "numberFormat": 2,
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "decimal",
+          },
+          "unique": false,
+        },
+        {
           "default": "textiles",
           "name": "topic",
           "required": true,

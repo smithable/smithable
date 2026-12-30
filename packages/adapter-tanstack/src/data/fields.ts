@@ -6,6 +6,7 @@ import {
   humanize,
   kebab,
   type ModelIR,
+  type NumberFormat,
   PHONE,
   PICTURES_MAX,
   type SpecIR,
@@ -32,6 +33,7 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
   const isUser = field.type.kind === "relation" && field.type.model === USER_MODEL;
   const kind = isUser ? "user" : field.type.kind === "scalar" ? field.type.name : field.type.kind;
   const own = t.field(model, field);
+  const numberFormat: NumberFormat | undefined = field.numberFormat;
   return {
     name: dataKey(field),
     label: own.label ?? humanize(field.name),
@@ -69,6 +71,7 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
       : {}),
     ...(field.min !== undefined && kind !== "string" && kind !== "text" ? { min: field.min } : {}),
     ...(field.max !== undefined && kind !== "string" && kind !== "text" ? { max: field.max } : {}),
+    ...(numberFormat !== undefined ? { numberFormat } : {}),
     ...(kind === "markdown" ? { input: code("MarkdownEditor"), view: code("MarkdownText") } : {}),
     // The start of a record that takes someone's time is chosen among their free times.
     ...(model.occupies?.starts === field.name

@@ -42,11 +42,11 @@ pages:
     record: { subtitle: role }
   sessions:
     table: { view: cards, sort: startsAt, cover: photos, columns: [title, topic, startsAt, durationMinutes, seats] }
-    record: { subtitle: mentor, detail: [topic, durationMinutes] }
+    record: { subtitle: mentor, detail: [topic, durationMinutes, firstOffered, preparation, materialGrams] }
     filters: { shown: [topic, startsAt] }
     form:
       sections:
-        - { name: schedule, fields: [startsAt, durationMinutes, seats, mentor] }
+        - { name: schedule, fields: [startsAt, durationMinutes, seats, mentor, firstOffered, preparation, materialGrams] }
         - { name: listing, fields: [title, introduction, topic, listed, photos, welcome] }
       columns: 2
       control: { topic: radio }

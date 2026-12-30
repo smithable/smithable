@@ -3,6 +3,9 @@
   startsAt: "2026-12-10 18:00"
   durationMinutes: 75
   seats: 8
+  firstOffered: 2026
+  preparation: 25
+  materialGrams: 1234.5
   topic: textiles
   listed: true
   mentor: Fenna Spindle

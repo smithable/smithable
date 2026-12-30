@@ -37,6 +37,7 @@ vi.mock("../templates/src/kit/mail", () => ({
   },
 }));
 const kitPath: string = "../templates/src/kit/contact.server.ts";
+const numberDisplayPath: string = "../templates/src/kit/number-display.ts";
 
 function app(contact: string, more = "", fields = "", less = "") {
   const ir = validateSpec({
@@ -71,6 +72,7 @@ async function contactOf(
   page: string,
   viewer: object | null = null,
   owner: string | undefined = "owner@shop.example",
+  headers = new Headers(),
 ) {
   // Run as JavaScript: the types of its one inner function are left out.
   const source = (/const contactProject = [\s\S]*?\n {2}\}\);\n/.exec(page)?.[0] ?? "").replace(
@@ -78,6 +80,11 @@ async function contactOf(
     "$1",
   );
   const kit = (await import(kitPath)) as Record<string, unknown>;
+  const { numberLocaleFrom, requestNumberLocale } = (await import(numberDisplayPath)) as {
+    numberLocaleFrom(source: () => string): void;
+    requestNumberLocale(headers: Headers): string;
+  };
+  numberLocaleFrom(() => requestNumberLocale(headers));
   const z = { object: () => z, int: () => z, email: () => z } as Record<string, () => unknown>;
   for (const k of ["string", "trim", "min", "max", "optional"]) z[k] = () => z;
   const chain = { validator: () => chain, handler: (run: unknown) => run };
@@ -91,7 +98,7 @@ async function contactOf(
     createServerFn: () => chain,
     currentViewer: async () => viewer,
     writeAllowed: () => {},
-    getRequestHeaders: () => ({}),
+    getRequestHeaders: () => headers,
     mailConfigured: () => true,
     user: { email: 0, id: 0 },
     eq: () => 0,
@@ -118,6 +125,7 @@ async function contactOf(
       fields: [
         { name: "phone", label: "Phone", kind: "string" },
         { name: "visits", label: "Home visit", kind: "bool" },
+        { name: "area", label: "Area", kind: "decimal", numberFormat: 2 },
       ],
     },
     app: { name: "Joinery", currency: "EUR" },
@@ -152,6 +160,18 @@ test("a kept message is kept before its mail is sent, once however often it is p
   // Changed and sent again, it is another message.
   await contact({ data: { ...data, message: "And the door?" } });
   expect(m.did).toHaveLength(4);
+});
+
+test("the owner sees the fallback number format when the contact form names the visitor's region", async () => {
+  const page = pageOf(
+    app("{ to: owner, keep: Enquiry }", "", ", area: { type: decimal, numberFormat: 2 }"),
+  );
+  const headers = new Headers({ "Accept-Language": "sv-SE" });
+  const contact = await contactOf(page, null, "owner@shop.example", headers);
+  await contact({ data: { ...data, area: 1234.5 } });
+  expect(m.kept[0]?.area).toBe(1234.5);
+  expect(m.did).toContain("queued owner@shop.example");
+  expect(m.texts[0]).toContain("Area: 1,234.50");
 });
 
 test("with keep alone the message is only kept, once, and the app's outgoing entries tell of it", async () => {
