@@ -16071,7 +16071,6 @@ test("the session cookie's name and attributes", async () => {
         await invoiceMailFlow(dir, base);
         await sentLinkFlow(dir, base);
         await copyFlow(dir, base);
-        await actionWordsFlow(dir, base);
         await documentFlow(dir, base);
         await formulaFlow(base);
         await periodFlow(dir, base);
@@ -16083,6 +16082,8 @@ test("the session cookie's name and attributes", async () => {
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);
         await invoicePaymentFlow(dir, base);
+        // Last: it changes the project's files by an operation while the app runs.
+        await actionWordsFlow(dir, base);
       }
     } finally {
       stop();
