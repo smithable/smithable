@@ -20,7 +20,22 @@ test("one table added by hand: its bills and their dishes are left out, the reci
   expect(db.select().from(schema.recipes).all()).not.toEqual([]);
   expect(db.select().from(schema.steps).all()).not.toEqual([]);
   expect(said.mock.calls.map(([line]) => String(line).split(":")[0])).toEqual([
-    "Left out the sample bills",
-    "Left out the sample dishes",
+    "Left out samples (bills)",
+    "Left out samples (dishes)",
   ]);
+});
+
+test("a reference that is wrong for another reason still stops the seed", async () => {
+  const { db } = await import("#/db");
+  const schema = await import("#/db/schema");
+  // The recipes have none of their own, and lose their first while the samples go in.
+  db.delete(schema.steps).run();
+  db.delete(schema.recipes).run();
+  db.$client.exec(
+    "create trigger lost after insert on recipes when new.id = 1 begin delete from recipes where id = 1; end",
+  );
+  vi.resetModules();
+  vi.doMock("#/db", () => ({ db }));
+  vi.doMock("#/db/index", () => ({ db }));
+  await expect(import("#/db/seed")).rejects.toThrow("FOREIGN KEY constraint failed");
 });

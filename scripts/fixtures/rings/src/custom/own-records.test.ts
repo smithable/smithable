@@ -19,7 +19,7 @@ test("one copy added by hand: no samples go in, and the seed says so", async () 
   for (const table of [schema.loans, schema.crates, schema.remarks])
     expect(db.select().from(table).all()).toEqual([]);
   expect(said.mock.calls.map(([line]) => String(line).split(":")[0])).toEqual([
-    "Left out all the samples",
+    "Left out samples (all)",
   ]);
   expect(db.$client.inTransaction).toBe(false);
 });

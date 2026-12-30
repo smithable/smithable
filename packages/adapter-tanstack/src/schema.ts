@@ -869,10 +869,8 @@ export function seedModule(
   );
   // The tables the samples refer to: records of the developer's own there may leave out those named.
   const referred = new Set<string>();
-  const refers = (samples: string, code: string) =>
-    referred.size
-      ? `addSamples(${JSON.stringify(samples)}, () => {\n  ${indent(code, 2).replace(/^ +$/gm, "")}\n});`
-      : code;
+  const refers = (samples: string, tables: Iterable<string>, code: string) =>
+    `addSamples(${JSON.stringify(samples)}, [${[...tables].map((t) => JSON.stringify(t)).join(", ")}], () => {\n  ${indent(code, 2).replace(/^ +$/gm, "")}\n});`;
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
@@ -1005,14 +1003,14 @@ export function seedModule(
     // A sample file that is an empty list: the model starts empty, and the seed inserts nothing
     // (an insert of no rows is refused).
     if (!rows.length) return [];
-    const targets = references(model)
-      .filter((f) => f.type.model !== model.name && seeded.some((r) => r[f.name] != null))
-      .map((f) => tableNames(modelNamed(ir, f.type.model)).table);
+    const targets = new Set(
+      references(model)
+        .filter((f) => f.type.model !== model.name && seeded.some((r) => r[f.name] != null))
+        .map((f) => tableNames(modelNamed(ir, f.type.model)).table),
+    );
     for (const table of targets) referred.add(table);
     const added = (block: string) =>
-      targets.length && !rings
-        ? refers(`the sample ${humanize(n.table).toLowerCase()}`, block)
-        : block;
+      targets.size && !rings ? refers(n.table, targets, block) : block;
     // A required picture may have no sample to come from: such a row is left out, not inserted
     // without its picture (the column refuses it, and the types would too).
     const needed = model.fields.filter((f) => isPicture(f) && f.required).map(dataKey);
@@ -1078,16 +1076,14 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
     .run();
 }`);
   const ring = rings && blocks.length > 0;
-  const body = ring
-    ? `// Some of these records refer to each other: the references are checked once all are in.
-${refers(
-  "all the samples",
-  `db.transaction((tx) => {
+  const together = `db.transaction((tx) => {
   tx.run(sql\`pragma defer_foreign_keys = on\`);
 
   ${blocks.map((b) => indent(b, 2)).join("\n\n  ")}
-});`,
-)}`
+});`;
+  const body = ring
+    ? `// Some of these records refer to each other: the references are checked once all are in.
+${referred.size ? refers("all", referred, together) : together}`
     : blocks.join("\n\n");
   const counts = blocks.some((b) => b.includes("numbered(tx, "));
   // Only when a sample row has a picture: samples may leave every picture out.
@@ -1121,19 +1117,20 @@ function aroundToday(sample: Date, week: number): string {
 }${
   referred.size
     ? `
-/** Whether a table the samples refer to had records before them: it keeps those, and gets no samples. */
-const hadRecords = [
-${[...referred].map((table) => `  db.select().from(schema.${table}).limit(1).all(),`).join("\n")}
-].some((records) => records.length > 0);
+/** The tables that lack samples others refer to: they had records before, or their samples were left out. */
+const lacking = new Set<string>();
+${[...referred].map((t) => `if (db.select().from(schema.${t}).limit(1).all().length > 0) lacking.add(${JSON.stringify(t)});`).join("\n")}
 
-/** Adds samples, or says why it leaves them out: those they refer to may be missing where a table had records. */
-function addSamples(samples: string, add: () => void) {
+/** Adds samples, or says why it leaves them out: a table they refer to lacks its own. Any other error stops the seed. */
+function addSamples(samples: string, refersTo: string[], add: () => void) {
   try {
     add();
   } catch (error) {
-    if (!hadRecords || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_FOREIGNKEY") throw error;
+    const lacks = refersTo.filter((table) => lacking.has(table));
+    if (!lacks.length || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_FOREIGNKEY") throw error;
+    lacking.add(samples);
     console.log(
-      \`Left out \${samples}: they refer to samples that are not there, because a table that already has records gets none.\`,
+      \`Left out samples (\${samples}): they refer to samples that are not in \${lacks.join(", ")}. A table that already has records gets none.\`,
     );
   }
 }
