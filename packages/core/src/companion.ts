@@ -9,7 +9,7 @@ import { validateContent } from "./content.js";
 import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { YamlEditor } from "./edit.js";
-import { type Condition, type SpecIR, storesPictures } from "./ir.js";
+import { type Condition, isSound, type SpecIR, storesPictures } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
 import { fieldEffect, namedAfter } from "./patterns/shared.js";
@@ -78,7 +78,8 @@ function followValueKeys(
 /**
  * A field that is no longer a picture field (removed, or its type changed): a card cover naming it
  * goes, so the rule picks the next picture field, and with no picture field left the cards'
- * pictures no longer open (open: picture needs one).
+ * pictures no longer open and the list's picture marks go (open: picture and mark: picture
+ * need one).
  */
 function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
   const isPicture = (f: SpecIR["models"][number]["fields"][number]) =>
@@ -90,9 +91,11 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
     const cover = ["pages", page.id, "table", "cover"];
     if (editor.has(cover) && editor.get(cover) === gone) editor.removeAndPrune(cover, 0);
-    const opens = ["pages", page.id, "table", "open"];
-    if (!left && editor.has(opens) && editor.get(opens) === "picture")
-      editor.removeAndPrune(opens, 0);
+    if (left) continue;
+    for (const key of [["open"], ["mark"], ["phone", "mark"]]) {
+      const at = ["pages", page.id, "table", ...key];
+      if (editor.has(at) && editor.get(at) === "picture") editor.removeAndPrune(at, 0);
+    }
   }
 }
 
@@ -500,6 +503,11 @@ const ux: Companion = {
       if (next.length) editor.set(at, next);
       else editor.removeAndPrune(at, 0);
     }
+    /** A view that turned by the model's one sound, which goes: its screens turn by hand again. */
+    const lastSound = (said: Record<string, unknown>) =>
+      !to &&
+      said.turn === "sound" &&
+      !ir.models.find((x) => x.name === m)?.fields.some((f) => f.name !== from && isSound(f));
     // A reading view (docs/design/reading-view.md §3.1): its parts are a field of the page's model,
     // the rest fields of the parts' own. Without its list the view has nothing to read, and goes.
     for (const page of ir.pages) {
@@ -512,7 +520,7 @@ const ux: Companion = {
         .find((x) => x.name === pageModel(page))
         ?.fields.find((f) => f.name === said.parts);
       if (parts?.type.kind === "relation" && parts.type.model === m)
-        for (const key of ["order", "text", "picture"]) {
+        for (const key of ["order", "text", "picture", "sound"]) {
           const named = said[key];
           if (typeof named !== "string") continue;
           const name = key === "order" ? named.replace(/^-/, "") : named;
@@ -520,6 +528,8 @@ const ux: Companion = {
           if (to) editor.set([...at, key], named.slice(0, named.length - name.length) + to);
           else editor.removeAndPrune([...at, key], 0);
         }
+      if (parts?.type.kind === "relation" && parts.type.model === m && lastSound(said))
+        editor.removeAndPrune([...at, "turn"], 0);
       if (pageModel(page) !== m || said.parts !== from) continue;
       if (to) editor.set(short ? at : [...at, "parts"], to);
       else editor.removeAndPrune(at, 0);
@@ -531,12 +541,17 @@ const ux: Companion = {
       const at = ["pages", page.id, "table", "read"];
       const read = editor.has(at) ? editor.get(at) : undefined;
       if (typeof read !== "object" || read === null) continue;
-      for (const key of ["text", "picture"]) {
-        if ((read as Record<string, unknown>)[key] !== from) continue;
-        if (to) editor.set([...at, key], to);
-        else if (Object.keys(editor.get(at) as object).length === 1) editor.set(at, true);
+      const said = read as Record<string, unknown>;
+      const unsay = (key: string) => {
+        if (Object.keys(editor.get(at) as object).length === 1) editor.set(at, true);
         else editor.removeAndPrune([...at, key], 0);
+      };
+      for (const key of ["text", "picture", "sound"]) {
+        if (said[key] !== from) continue;
+        if (to) editor.set([...at, key], to);
+        else unsay(key);
       }
+      if (lastSound(said)) unsay("turn");
     }
     for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
       // A list shown as a thread follows its field, and goes with it.

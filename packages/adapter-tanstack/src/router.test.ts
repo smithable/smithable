@@ -4,6 +4,8 @@ vi.mock("@tanstack/react-router", () => ({
   createRouter: () => ({ state: { location: { pathname: "/" } }, subscribe: vi.fn() }),
   parseSearchWith: vi.fn(),
 }));
+// kit/focus.ts has hooks beside the condition the router takes from it.
+vi.mock("react", () => ({ useEffect: vi.fn(), useRef: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
   createIsomorphicFn: () => ({ server: () => vi.fn() }),
 }));
@@ -211,4 +213,35 @@ it("focuses the main region of a page without a heading, with no ring, and names
   doc.activeElement = body;
   main.onblur?.();
   expect(main.style.outline).toBe("");
+});
+
+it("scrolls to the part a pressed link names, taking the keyboard only where the person is", () => {
+  const part = { tabIndex: -1, scrollIntoView: vi.fn(), focus: vi.fn() };
+  const link = { hash: "#part" };
+  const body = {};
+  let framedElsewhere = true;
+  const doc = {
+    hasFocus: () => !framedElsewhere,
+    body,
+    activeElement: body,
+    addEventListener: vi.fn(),
+    querySelector: () => null,
+    getElementById: (id: string) => (id === "part" ? part : null),
+  };
+  vi.stubGlobal("document", doc);
+  const router = getRouter();
+  const rendered = router.subscribe.mock.calls.find(
+    ([event]: string[]) => event === "onRendered",
+  )[1];
+  const click = doc.addEventListener.mock.calls[0]?.[1];
+  const press = () => {
+    click({ target: { closest: () => link }, button: 0 });
+    rendered({ toLocation: { pathname: "/", hash: "part" } });
+  };
+  press();
+  expect(part.scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(part.focus).not.toHaveBeenCalled();
+  framedElsewhere = false;
+  press();
+  expect(part.focus).toHaveBeenCalledTimes(1);
 });

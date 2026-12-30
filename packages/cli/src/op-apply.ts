@@ -60,9 +60,9 @@ import { generate, type MigrationPlan } from "./generate.js";
 import {
   detachedNote,
   discardChanges,
-  ensureRepository,
   git,
   gitUnusable,
+  historyReady,
   ownRepository,
   ROUTE_TREE,
   trailer,
@@ -414,11 +414,7 @@ export async function applyAndCheckpoint(
       io.err(inTheWay);
       return 1;
     }
-    const why = ensureRepository(dir);
-    if (why) {
-      io.err(why);
-      return 1;
-    }
+    if (!historyReady(dir, io)) return 1;
   }
   lap("repository");
   const own = ownRepository(dir);
@@ -872,11 +868,7 @@ export async function applyAndCheckpoint(
     // Establish existing history only for a real change. Its initial checkpoint changes HEAD,
     // which is our own change; verify all working source bytes independently across it.
     const workingRevision = projectRevision(dir, false);
-    const why = ensureRepository(dir);
-    if (why) {
-      io.err(why);
-      return 1;
-    }
+    if (!historyReady(dir, io)) return 1;
     if (projectRevision(dir, false) !== workingRevision) {
       io.err(
         "The project source changed while history was initialized. The draft was not written.\n",

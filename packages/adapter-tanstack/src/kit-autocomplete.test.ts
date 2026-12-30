@@ -15,6 +15,7 @@ vi.mock("react", () => ({
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("react-dom", () => ({ flushSync: (change: () => unknown) => change() }));
 vi.mock("lucide-react", () =>
   Object.fromEntries(
     "Calculator ChevronDown ChevronUp CircleAlert FilePlus FileText ImageIcon ImagePlus Send X"

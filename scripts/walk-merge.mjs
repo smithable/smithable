@@ -24,9 +24,10 @@ export function walkOf(job) {
  * commit cannot be had, so its run can count against the file, not for it) and `partOf` the walks the
  * file was part of there: one that did not import it yet says nothing of it. A pass noted here counts
  * until a run asked for by name fails after it. A run that is going is waited for also when
- * an earlier one passed: it can fail.
+ * an earlier one passed: it can fail. The pair apps a file names (`pairs`) must each have passed on
+ * `head` itself, in a job of their own: no other app's run and no note from here counts (T6084).
  */
-export function walksPassed(files, runs, jobsOf, blobAt, partOf) {
+export function walksPassed(files, runs, jobsOf, blobAt, partOf, head) {
   const jobs = new Map();
   const jobsIn = (run) => {
     if (!jobs.has(run.id)) jobs.set(run.id, jobsOf(run.id));
@@ -72,6 +73,30 @@ export function walksPassed(files, runs, jobsOf, blobAt, partOf) {
       lacks.push(
         `${file}: no run has passed with it; run ${walks[0]}${gone ? ` (the commit run ${gone.id} tested is gone)` : ""}`,
       );
+  }
+  for (const name of new Set(files.flatMap((f) => f.pairs ?? []))) {
+    let passed;
+    let newest;
+    for (const run of runs) {
+      if (![ONE, CI].includes(run.path) || run.conclusion === "skipped") continue;
+      if (run.head_sha !== head) continue;
+      const listed = jobsIn(run);
+      const mine = listed.filter((job) =>
+        [`one app ${name}`, `full-apps ${name}`].includes(job.name),
+      );
+      for (const job of mine) {
+        if (job.conclusion === "success") passed ??= { job, run };
+        if (run.path !== ONE || !["success", "failure", "timed_out"].includes(job.conclusion))
+          continue;
+        if (!newest || Date.parse(job.completed_at) > Date.parse(newest.job.completed_at))
+          newest = { job, run };
+      }
+      if (run.status !== "completed" && mayRun(run, listed, mine)) going ??= run;
+    }
+    if (newest && newest.job.conclusion !== "success")
+      lacks.push(`${name}: "${newest.job.name}" failed on this head (run ${newest.run.id})`);
+    else if (passed) said.push(`${name} passed "${passed.job.name}" (run ${passed.run.id})`);
+    else lacks.push(`${name}: no run of it has passed on this head; run scripts/ci-one.sh ${name}`);
   }
   if (going)
     return { verdict: "wait", why: [`run ${going.id} is ${going.status}`, ...lacks].join("; ") };
@@ -159,6 +184,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (!parts.has(commit)) parts.set(commit, walksAt(commit));
         return parts.get(commit).get(file) ?? [];
       },
+      head,
     );
     if (verdict.verdict === "refuse")
       verdict.why += `. Run it with scripts/ci-one.sh <example | studio:walk | studio:look> --pr ${pr}, or give the content a commit trailer "${WAY_OUT}: <reason>"`;

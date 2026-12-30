@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { announce } from "./announce";
-import { focusIfLost, useAfterDraw } from "./focus";
+import { focusIfLost, focusTarget, useAfterDraw } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -88,7 +88,7 @@ export function Reserve({
   const afterDraw = useAfterDraw();
   const ask = (booking: number, on: boolean) => {
     setAsking(on ? booking : undefined);
-    afterDraw(() => (on ? keepButton.current : cancelButtons.current.get(booking))?.focus());
+    afterDraw(() => focusTarget(on ? keepButton.current : cancelButtons.current.get(booking)));
   };
   const booked = useRef<HTMLParagraphElement>(null);
   const failed = useRef<HTMLParagraphElement>(null);

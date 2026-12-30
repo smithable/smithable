@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import {
   accessSync,
+  chmodSync,
   constants,
   existsSync,
   lstatSync,
@@ -80,6 +81,8 @@ interface Lock {
   database: DatabaseSync;
   /** Beside the lock: what its holder does. Read only while the lock is held. */
   note: string;
+  /** What both files are made with, before the umask. */
+  mode: number;
 }
 
 const refusal = (what: string) =>
@@ -105,8 +108,11 @@ function lockFiles(root: string): string[] {
   return existsSync(inData) ? [inData, inGit] : [inGit];
 }
 
+const privatePath = () =>
+  join(tmpdir(), `sm-project-mutation-locks-${process.getuid?.() ?? "user"}`);
+
 function privateFolder(): string {
-  const data = join(tmpdir(), `sm-project-mutation-locks-${process.getuid?.() ?? "user"}`);
+  const data = privatePath();
   mkdirSync(data, { recursive: true, mode: 0o700 });
   const owner = lstatSync(data);
   if (
@@ -132,6 +138,8 @@ function writable(path: string): boolean {
 /** One lock file, held; or a refusal that says who holds it. Never waits. */
 function lockFile(path: string): Lock {
   const note = path.replace(/\.db$/, ".json");
+  // In this user's own folder the files are the user's alone too; a project's may be a group's.
+  const mode = dirname(path) === privatePath() ? 0o600 : 0o666;
   let database: DatabaseSync | undefined;
   try {
     const folder = dirname(path);
@@ -153,11 +161,13 @@ function lockFile(path: string): Lock {
       );
     // SQLite would make it writable by this user alone; made here, a project that a group shares
     // (its umask says so) has a lock the group can take.
-    if (!file) writeFileSync(path, "", { flag: "a" });
+    if (!file) writeFileSync(path, "", { flag: "a", mode });
+    // One made before this was so.
+    else if (mode === 0o600 && (file.mode & 0o077) !== 0) chmodSync(path, mode);
     database = new DatabaseSync(path);
     database.exec("PRAGMA busy_timeout = 0");
     database.exec("BEGIN IMMEDIATE");
-    return { database, note };
+    return { database, note, mode };
   } catch (error) {
     database?.close();
     // SQLite's kind of error is in the low byte. Only a busy file (5) is worth waiting for.
@@ -250,11 +260,11 @@ function release(locks: Lock[]): void {
 
 /** Only for what a refusal says: a change does not fail for a note that cannot be written. */
 function writeNotes(locks: Lock[], work: Work): void {
-  for (const { note } of locks)
+  for (const { note, mode } of locks)
     try {
       // First gone: one a killed writer of another user left cannot be written over.
       rmSync(note, { force: true });
-      writeFileSync(note, JSON.stringify(work));
+      writeFileSync(note, JSON.stringify(work), { mode });
     } catch {}
 }
 

@@ -1,13 +1,16 @@
 // Smithable app kit: the audit log (docs/design/logging.md §3.3): who changed what, written in
 // the same transaction as the change, so there is no change without its line and no line for a
 // change that did not happen. Nothing in the app edits or deletes these lines; only pruning
-// blanks the client's details and removes lines after their time.
-import { and, eq, lt, sql } from "drizzle-orm";
+// blanks who they name and removes lines after their time, and with them what the app has sent.
+import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "#/db";
+import * as schema from "#/db/schema";
 import { auditLog } from "#/db/schema";
 import { AccessDenied, type Viewer } from "./access";
 import { log } from "./log.server";
 import { traceDetails } from "./trace.server";
+import { w } from "./words";
 
 /** The database, or a transaction in it: what a line is written with. */
 type Writer = {
@@ -79,62 +82,117 @@ const DAY = 24 * 60 * 60 * 1000;
 /** A deleted record (its model and id) or a removed user (their id), to forget in the log. */
 export type Forgotten = { model: string; record: number } | { user: string };
 
+/** A transaction in the database. */
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Whether a part of a line's details has an address in it: this one, or any. */
+function names(value: unknown, address?: string): boolean {
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  if (!address) return text.includes("@");
+  const words = text.toLowerCase().split(/[\s"'<>(),:;=]+|\.(?=[\s"]|$)/);
+  return words.includes(address.toLowerCase());
+}
+
+/**
+ * Blanks these lines, and of their details each part with an address in it, whatever it is called
+ * (a mail's, a link's, a mail server's words), and the values a merge keeps from before and after
+ * it (intents.md §3). A mail or call given up is not offered again: the outbox lets it go too.
+ */
+function blankLines(tx: Tx, where: SQL | undefined, address?: string): number {
+  const lines = tx
+    .select({ id: auditLog.id, action: auditLog.action, details: auditLog.details })
+    .from(auditLog)
+    .where(where)
+    .all()
+    .filter((l) => !address || Object.values(l.details ?? {}).some((v) => names(v, address)));
+  for (const { id, action, details } of lines) {
+    const gone = ["before", "after", ...(/ not (sent|made)$/.test(action) ? ["mail", "call"] : [])];
+    const kept = Object.entries(details ?? {}).filter(
+      ([key, value]) => !gone.includes(key) && !names(value, address),
+    );
+    const blank = { title: null, address: null, browser: null };
+    tx.update(auditLog)
+      .set({ ...blank, details: details && Object.fromEntries(kept) })
+      .where(eq(auditLog.id, id))
+      .run();
+  }
+  return lines.length;
+}
+
+/** What the outboxes have in common; who a row is for is an address or a user, by how it goes. */
+type Outbox = SQLiteTable & Record<string, SQLiteColumn>;
+
+/** Removes rows from the outboxes named, of those the app has (src/db/schema.ts). */
+function letGo(tx: Tx, outboxes: string[], where: (box: Outbox) => SQL | undefined): void {
+  for (const name of outboxes) {
+    const box = (schema as unknown as Record<string, Outbox | undefined>)[name];
+    if (box) tx.delete(box).where(where(box)).run();
+  }
+}
+
+/** Sent, or given up: nothing of it waits. */
+const settled = (box: Outbox) => or(isNotNull(box.sentAt), isNotNull(box.failedAt));
+
 /**
  * "Forget in the log" (docs/design/logging.md §3.3), for administrators: blanks every stored
  * name, title, address and browser in the lines about a deleted record or a removed user, and
- * keeps what was done and when. The only change to existing lines, and it can only blank; it is
- * logged itself, by the id and never the name.
+ * keeps what was done and when. What the app has sent about the record, or to the person, goes
+ * from the outbox, and what still waits is not sent, but for a call that tells another service the
+ * record is deleted: that service is to know. The only change to existing lines, and it can only
+ * blank; it is logged itself, by the id and never the name.
  */
 export function forgetInLog(viewer: Viewer | null, target: Forgotten): number {
   if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
   return db.transaction((tx) => {
-    const blank = { title: null, address: null, browser: null };
-    // A person is named by their id on what they did and on the line that removed them, and by
-    // their address on invitations and refused sign-ins: both go.
-    const address =
-      "user" in target
-        ? // A removed user's row is gone; the line that removed them has their address.
-          tx
-            .select({ email: sql<string | null>`json_extract(${auditLog.details}, '$.email')` })
-            .from(auditLog)
-            .where(
-              sql`json_extract(${auditLog.details}, '$.user') = ${target.user} and json_extract(${auditLog.details}, '$.email') is not null`,
-            )
-            .get()?.email
-        : undefined;
-    const withoutEmail = { ...blank, details: sql`json_remove(${auditLog.details}, '$.email')` };
-    const changed =
-      "user" in target
-        ? tx.update(auditLog).set(blank).where(eq(auditLog.who, target.user)).run().changes +
-          tx
-            .update(auditLog)
-            .set(withoutEmail)
-            .where(
-              address
-                ? sql`json_extract(${auditLog.details}, '$.user') = ${target.user} or json_extract(${auditLog.details}, '$.email') = ${address}`
-                : sql`json_extract(${auditLog.details}, '$.user') = ${target.user}`,
-            )
-            .run().changes
-        : tx
-            .update(auditLog)
-            .set(blank)
-            .where(and(eq(auditLog.model, target.model), eq(auditLog.recordId, target.record)))
-            .run().changes +
-          // A merge's line keeps the kept record's values from before and after it (intents.md
-          // §3): they go when either of the two is forgotten.
-          tx
-            .update(auditLog)
-            .set({ details: sql`json_remove(${auditLog.details}, '$.before', '$.after')` })
-            .where(
-              and(
-                eq(auditLog.model, target.model),
-                sql`${auditLog.action} in ('merged', 'merged, kept')`,
-                // Only lines that still hold values: one forgotten before is not counted again.
-                sql`(json_type(${auditLog.details}, '$.before') is not null or json_type(${auditLog.details}, '$.after') is not null)`,
-                sql`(${auditLog.recordId} = ${target.record} or json_extract(${auditLog.details}, '$.into') = ${target.record})`,
-              ),
-            )
-            .run().changes;
+    let changed: number;
+    if ("user" in target) {
+      // A person is named by their id on what they did and on the line that removed them, and by
+      // their address on invitations, refused sign-ins and mails: both go. Their row is gone; the
+      // line that removed them has their address.
+      const about = sql`json_extract(${auditLog.details}, '$.user') = ${target.user}`;
+      const address = tx
+        .select({ email: sql<string | null>`json_extract(${auditLog.details}, '$.email')` })
+        .from(auditLog)
+        .where(and(about, sql`json_extract(${auditLog.details}, '$.email') is not null`))
+        .get()?.email;
+      changed =
+        tx
+          .update(auditLog)
+          .set({ title: null, address: null, browser: null })
+          .where(eq(auditLog.who, target.user))
+          .run().changes + blankLines(tx, about);
+      if (address) {
+        changed += blankLines(tx, sql`instr(${auditLog.details}, '@') > 0`, address);
+        letGo(tx, ["outgoingMail"], (box) => sql`lower(${box.to}) = lower(${address})`);
+      }
+      letGo(tx, ["outgoingSms", "outgoingPush"], (box) => eq(box.userId, target.user));
+    } else {
+      const { model, record } = target;
+      changed =
+        blankLines(tx, and(eq(auditLog.model, model), eq(auditLog.recordId, record))) +
+        // The line of a record merged into this one keeps this one's values from before and after
+        // it (intents.md §3): they go, on lines that still hold them.
+        tx
+          .update(auditLog)
+          .set({ details: sql`json_remove(${auditLog.details}, '$.before', '$.after')` })
+          .where(
+            and(
+              eq(auditLog.model, model),
+              sql`${auditLog.action} in ('merged', 'merged, kept')`,
+              sql`(json_type(${auditLog.details}, '$.before') is not null or json_type(${auditLog.details}, '$.after') is not null)`,
+              sql`json_extract(${auditLog.details}, '$.into') = ${record}`,
+            ),
+          )
+          .run().changes;
+      const its = (box: Outbox) => and(eq(box.model, model), eq(box.recordId, record));
+      letGo(tx, ["outgoingMail", "outgoingSms", "outgoingPush"], its);
+      letGo(tx, ["outgoingCall"], (box) =>
+        and(
+          its(box),
+          or(settled(box), sql`json_extract(${box.body}, '$.happened') is not 'deleted'`),
+        ),
+      );
+    }
     audit(tx, viewer, {
       action: "forgotten in the log",
       details:
@@ -146,34 +204,92 @@ export function forgetInLog(viewer: Viewer | null, target: Forgotten): number {
 
 /**
  * How long the log keeps things (docs/design/logging.md §3.3), as settings in the environment:
- * the client's address and browser 90 days (AUDIT_CLIENT_DAYS), a line 12 months (AUDIT_DAYS).
+ * who a line names and where from, and what the app has sent, 90 days (AUDIT_CLIENT_DAYS); a line
+ * 12 months (AUDIT_DAYS).
  */
 export function auditKeeping(env: Record<string, string | undefined> = process.env) {
   const days = (value: string | undefined, fallback: number) =>
     Number(value) > 0 ? Number(value) : fallback;
-  return { client: days(env.AUDIT_CLIENT_DAYS, 90), lines: days(env.AUDIT_DAYS, 365) };
+  const access = Number(env.ACCESS_LOG_DAYS);
+  const lines = days(env.AUDIT_DAYS, 365);
+  return {
+    client: Math.ceil(days(env.AUDIT_CLIENT_DAYS, 90)),
+    lines: Math.ceil(lines),
+    linesAnnual: lines === 365,
+    access: Number.isSafeInteger(access) && access > 0 ? access : null,
+  };
 }
 
 /**
- * Blanks what names someone on lines older than their time (the client's address and browser,
- * and a deleted record's title: it then reads "a deleted customer (#42)"), and removes lines
+ * Blanks what names someone on lines older than their time (the client's address and browser, the
+ * addresses in the details, and a deleted record's title: it then reads "a deleted customer
+ * (#42)"), removes what was sent or given up from the outbox at the same age, and removes lines
  * older than theirs.
  */
 export function pruneAudit(
   now = Date.now(),
-  keep = auditKeeping(),
+  keep: Pick<ReturnType<typeof auditKeeping>, "client" | "lines"> = auditKeeping(),
 ): { blanked: number; removed: number } {
-  return db.transaction((tx) => ({
-    blanked: tx
+  const old = new Date(now - keep.client * DAY);
+  return db.transaction((tx) => {
+    const { details, action } = auditLog;
+    const blanked = tx
       .update(auditLog)
       .set({ address: null, browser: null, title: null })
-      .where(lt(auditLog.at, new Date(now - keep.client * DAY)))
-      .run().changes,
-    removed: tx
+      .where(lt(auditLog.at, old))
+      .run().changes;
+    // Of those, the lines whose details still hold something: each is rewritten once.
+    blankLines(
+      tx,
+      and(
+        lt(auditLog.at, old),
+        sql`(instr(${details}, '@') > 0 or json_type(${details}, '$.before') is not null or json_type(${details}, '$.after') is not null or (${action} = 'call not made' and json_type(${details}, '$.call') is not null))`,
+      ),
+    );
+    // Calls that have never been attempted because their connection has no settings cannot
+    // wait forever. The sender clears the waiting marker before starting a transport.
+    const calls = (schema as unknown as { outgoingCall?: Outbox }).outgoingCall;
+    if (calls) {
+      const waiting = and(
+        lt(calls.createdAt, old),
+        eq(calls.error, "waiting for its address"),
+        eq(calls.tries, 0),
+        isNull(calls.sentAt),
+        isNull(calls.failedAt),
+      );
+      const rows = tx
+        .select({
+          model: calls.model,
+          record: calls.recordId,
+          entry: calls.entry,
+          target: calls.target,
+        })
+        .from(calls)
+        .where(waiting)
+        .all() as { model: string | null; record: number | null; entry: string; target: string }[];
+      for (const call of rows) {
+        audit(tx, null, {
+          action: "call not made",
+          model: call.model ?? undefined,
+          record: call.record ?? undefined,
+          details: {
+            outgoing: call.entry,
+            target: call.target,
+            error: w.callExpired,
+          },
+        });
+      }
+      tx.delete(calls).where(waiting).run();
+    }
+    letGo(tx, ["outgoingMail", "outgoingSms", "outgoingPush", "outgoingCall"], (box) =>
+      and(lt(box.createdAt, old), settled(box)),
+    );
+    const removed = tx
       .delete(auditLog)
       .where(lt(auditLog.at, new Date(now - keep.lines * DAY)))
-      .run().changes,
-  }));
+      .run().changes;
+    return { blanked, removed };
+  });
 }
 
 // In production: a minute after the server starts and then once a day, so an app that restarts

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { Io } from "./io.js";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -133,6 +134,19 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/**
+ * Whether the folder has no entry named `.git` at all, so no change has ever been recorded in it.
+ * One that is damaged, unreadable or a link to nowhere counts as there: nothing is said then.
+ */
+export function noHistory(dir: string): boolean {
+  try {
+    lstatSync(join(dir, ".git"));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 const unusable = (said: string) =>
   `Git cannot be used here, so nothing was changed. It said:\n${said}\n`;
 
@@ -208,6 +222,13 @@ export function ensureRepository(dir: string): string | undefined {
     if (!step.ok) return unusable(step.out);
   }
   return undefined;
+}
+
+/** `ensureRepository`, saying why it could not: false means stop, with nothing written. */
+export function historyReady(dir: string, io: Io): boolean {
+  const why = ensureRepository(dir);
+  if (why) io.err(why);
+  return !why;
 }
 
 export const ROUTE_TREE = "src/routeTree.gen.ts";

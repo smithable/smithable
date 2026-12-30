@@ -28,7 +28,9 @@ import { buttonVariants } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { pictureSet, versioned } from "./file-address";
+import { focusTarget } from "./focus";
 import type { FieldUi, ModelUi, Row } from "./model";
+import { sounding } from "./sounding";
 import {
   inOrder,
   type Lock,
@@ -68,6 +70,12 @@ interface Part {
   name?: string;
   text?: string;
   picture?: Picture;
+  sound?: Sound;
+}
+interface Sound {
+  src: string;
+  /** Made by an AI, as whoever sent it has said. */
+  generated?: boolean | undefined;
 }
 type Stored = {
   alt?: string;
@@ -85,6 +93,12 @@ function pictureOf(address: string, stored: unknown): Picture | undefined {
     generated: p.generated,
     kind: p.kind,
   };
+}
+
+function soundOf(address: string, stored: unknown): Sound | undefined {
+  if (!stored) return undefined;
+  const s = stored as { file?: string; generated?: boolean };
+  return { src: versioned(address, s), generated: s.generated };
 }
 
 /**
@@ -113,6 +127,7 @@ export function Reading({
   descending,
   text,
   picture,
+  sound,
   pictures,
   files,
   atOnce = false,
@@ -127,14 +142,18 @@ export function Reading({
   descending?: boolean;
   text?: string;
   picture?: string;
+  /** The field whose sound is heard with a part. */
+  sound?: string;
   /** Instead of a text and a picture: the field of the one row whose pictures are the parts. */
   pictures?: string;
-  /** Where the parts' pictures are, up to the record's number; said when they have any. */
+  /** Where the parts' pictures and sounds are, up to the record's number; said when they have any. */
   files?: string;
   /** The page opens in the view: for whoever may not change the record. */
   atOnce?: boolean;
-  /** The view offers Play. */
+  /** The view offers Play, and a part then has its time. */
   timed?: boolean;
+  /** Once Play is pressed, the next part comes when the sound of this one has ended. */
+  bySound?: boolean;
   seconds?: number;
   fade?: boolean;
   awake?: boolean;
@@ -151,8 +170,9 @@ export function Reading({
       id: row.id,
       text: text ? String(row[text] ?? "") : "",
       picture: picture ? pictureOf(`${files}/${row.id}/${picture}`, row[picture]) : undefined,
+      sound: sound ? soundOf(`${files}/${row.id}/${sound}`, row[sound]) : undefined,
     }));
-  }, [files, rows, order, descending, text, picture, pictures]);
+  }, [files, rows, order, descending, text, picture, sound, pictures]);
   // Which part the address asks for, from 0; none while the view is closed. Known in the browser
   // alone: without scripts the page is the record's, with no button that does nothing.
   const [asked, setAsked] = useState<{ at: number }>();
@@ -200,6 +220,7 @@ export function Reading({
       {asked && (
         <View
           {...view}
+          sounds={Boolean(sound)}
           title={title}
           parts={parts}
           shown={ui.fields.find((f) => f.name === text)?.view}
@@ -212,7 +233,7 @@ export function Reading({
             left.current = true;
             setAsked(undefined);
             // Also when the page opened in the view, and the focus had nowhere to go back to.
-            requestAnimationFrame(() => button.current?.focus());
+            requestAnimationFrame(() => focusTarget(button.current));
           }}
         />
       )}
@@ -245,6 +266,7 @@ export function ListReading<R extends Row>({
   name,
   text,
   picture,
+  sound,
   files,
   atOnce = false,
   ...view
@@ -257,10 +279,12 @@ export function ListReading<R extends Row>({
   name?: string;
   text?: string;
   picture?: string;
+  sound?: string;
   files?: string;
   /** The page opens in the view: for whoever may not add to the list. */
   atOnce?: boolean;
   timed?: boolean;
+  bySound?: boolean;
   seconds?: number;
   fade?: boolean;
   awake?: boolean;
@@ -325,9 +349,10 @@ export function ListReading<R extends Row>({
           name: name && String(row[name] ?? ""),
           text: text ? String(row[text] ?? "") : "",
           picture: picture ? pictureOf(`${files}/${row.id}/${picture}`, row[picture]) : undefined,
+          sound: sound ? soundOf(`${files}/${row.id}/${sound}`, row[sound]) : undefined,
         }),
       ),
-    [list, files, name, text, picture],
+    [list, files, name, text, picture, sound],
   );
 
   const asking = useRef(false);
@@ -380,6 +405,7 @@ export function ListReading<R extends Row>({
       {open && (
         <View
           {...view}
+          sounds={Boolean(sound)}
           title={title}
           parts={parts}
           from={open.list.from}
@@ -405,7 +431,7 @@ export function ListReading<R extends Row>({
             left.current = true;
             asks.drop();
             setOpen(undefined);
-            requestAnimationFrame(() => button.current?.focus());
+            requestAnimationFrame(() => focusTarget(button.current));
           }}
         />
       )}
@@ -460,7 +486,9 @@ function View({
   total = parts.length,
   shown,
   asked,
+  sounds,
   timed = false,
+  bySound = false,
   seconds = 20,
   fade = false,
   awake = true,
@@ -477,7 +505,10 @@ function View({
   /** How the text's own field is shown, when plain text does not do (Markdown). */
   shown: FieldUi["view"];
   asked: Asked;
+  /** The parts may have a sound: the view offers Play for it. */
+  sounds: boolean;
   timed?: boolean;
+  bySound?: boolean;
   seconds?: number;
   fade?: boolean;
   awake?: boolean;
@@ -493,6 +524,7 @@ function View({
     over: false,
     fade: false,
     dark: false,
+    silent: false,
   });
   const [pace, setPace] = useState(() => keptPace(seconds));
   const [full, setFull] = useState<"cannot" | "off" | "on">("cannot");
@@ -501,6 +533,8 @@ function View({
   const words = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const teller = useRef<ReturnType<typeof turning>>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const plays = timed || sounds;
   /** Where the teller is, a drawing ahead of `now`. */
   const place = useRef(now.at);
   /**
@@ -522,12 +556,24 @@ function View({
     return there;
   });
 
-  const begin = useEffectEvent(() =>
+  const source = useEffectEvent((at: number) => parts[at - start]?.sound?.src);
+  const playing = useEffectEvent(
+    () =>
+      audio.current &&
+      sounding(
+        audio.current,
+        (at) => source(at),
+        () => teller.current,
+      ),
+  );
+  const begin = useEffectEvent((player: ReturnType<typeof playing>) =>
     turning({
       count: total,
       at: now.at,
       has: (at) => has(at),
       seconds: pace,
+      turns: bySound ? "sound" : timed ? "time" : "hand",
+      sounds: player ?? undefined,
       askForScreen: awake && "wakeLock" in navigator ? askForScreen : null,
       changed: (next) => {
         place.current = next.at;
@@ -536,7 +582,8 @@ function View({
     }),
   );
   useEffect(() => {
-    const mine = begin();
+    const player = playing();
+    const mine = begin(player);
     teller.current = mine;
     const shown = () => mine.setShown(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", shown);
@@ -544,6 +591,7 @@ function View({
       document.removeEventListener("visibilitychange", shown);
       clearTimeout(owed.current);
       mine.close();
+      player?.leave();
     };
   }, []);
 
@@ -552,7 +600,7 @@ function View({
   useLayoutEffect(() => {
     const view = dialog.current;
     view?.showModal();
-    first.current?.focus();
+    focusTarget(first.current);
     return () => view?.close();
   }, []);
 
@@ -583,7 +631,7 @@ function View({
     }
     const at = held.current.ids.findIndex((p) => p === id);
     const nearest = Math.max(start, Math.min(place.current, start + parts.length - 1));
-    teller.current?.recount(total, at < 0 ? nearest : start + at);
+    teller.current?.recount(total, at < 0 ? nearest : start + at, at < 0);
   });
   // Before anything is drawn: other parts at the old place would be another part.
   // biome-ignore lint/correctness/useExhaustiveDependencies: other parts are why it counts again
@@ -644,7 +692,7 @@ function View({
     if (across) {
       // A key held down turns one part, not all of them.
       if (!e.repeat) turn((e.key === "ArrowRight") !== mirrored());
-    } else if (e.key === " " && timed && !pressed) {
+    } else if (e.key === " " && plays && !pressed) {
       if (!e.repeat) playOrPause();
     } else return;
     e.preventDefault();
@@ -710,7 +758,7 @@ function View({
   };
 
   if (!part) return null;
-  const { name, picture, text } = part;
+  const { name, picture, text, sound } = part;
   const worded = Boolean(name || text);
   const icon = "rtl:-scale-x-100";
   return (
@@ -819,7 +867,7 @@ function View({
               {w.partOf(now.at + 1, total)}
             </span>
             <button
-              ref={timed ? undefined : first}
+              ref={plays ? undefined : first}
               type="button"
               aria-label={w.next}
               aria-disabled={last}
@@ -829,7 +877,7 @@ function View({
               <ChevronRight aria-hidden className={icon} />
             </button>
           </div>
-          {timed && (
+          {plays && (
             <div className="flex items-center gap-2">
               <button
                 ref={first}
@@ -846,27 +894,32 @@ function View({
                 )}
                 {now.playing ? w.pause : now.over ? w.again : w.play}
               </button>
-              <select
-                aria-label={w.pace}
-                value={pace}
-                onChange={(e) => {
-                  const chosen = Number(e.target.value);
-                  setPace(chosen);
-                  teller.current?.pace(chosen);
-                  try {
-                    localStorage.setItem(PACE, String(chosen));
-                  } catch {
-                    // A browser that keeps nothing: chosen for this time.
-                  }
-                }}
-                className="h-11 rounded-md border border-input bg-card px-2 text-sm"
-              >
-                {paces(seconds).map((n) => (
-                  <option key={n} value={n}>
-                    {w.secondsEach(n)}
-                  </option>
-                ))}
-              </select>
+              {timed && (
+                <select
+                  aria-label={w.pace}
+                  value={pace}
+                  onChange={(e) => {
+                    const chosen = Number(e.target.value);
+                    setPace(chosen);
+                    teller.current?.pace(chosen);
+                    try {
+                      localStorage.setItem(PACE, String(chosen));
+                    } catch {
+                      // A browser that keeps nothing: chosen for this time.
+                    }
+                  }}
+                  className="h-11 rounded-md border border-input bg-card px-2 text-sm"
+                >
+                  {paces(seconds).map((n) => (
+                    <option key={n} value={n}>
+                      {w.secondsEach(n)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {sound?.generated && (
+                <span className="text-sm text-muted-foreground">{w.aiGenerated}</span>
+              )}
             </div>
           )}
           {(full !== "cannot" || fade) && (
@@ -901,7 +954,16 @@ function View({
               )}
             </div>
           )}
+          {sounds && (
+            <p role="status" className="w-full text-center text-sm empty:sr-only">
+              {now.silent && w.noSound}
+            </p>
+          )}
         </footer>
+        {sounds && (
+          // biome-ignore lint/a11y/useMediaCaption: a person's own sound; no captions are stored with it.
+          <audio ref={audio} preload="none" hidden />
+        )}
 
         {/* The dark is paint over everything. It takes no press itself: see down and click above. */}
         <div

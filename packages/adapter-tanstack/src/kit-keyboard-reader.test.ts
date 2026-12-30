@@ -43,6 +43,7 @@ vi.mock("react", () => {
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("react-dom", () => ({ flushSync: (change: () => unknown) => change() }));
 vi.mock("lucide-react", () =>
   Object.fromEntries(
     "Calculator ChevronDown ChevronLeft ChevronRight ChevronUp CircleAlert CircleCheck FilePlus FileText ImageIcon ImagePlus X"
@@ -213,6 +214,8 @@ test.each([
     const props = { id: 1, load: async () => state, book: vi.fn(), cancel: vi.fn() };
     let focused: string | undefined;
     const draw = () => render(page, props);
+    let inApp = true;
+    vi.stubGlobal("document", { hasFocus: () => inApp });
     // As the browser has it: each button drawn is there for its ref, and then the frame comes.
     const settle = () => {
       const node = render(page, props, (drawn) => {
@@ -239,6 +242,12 @@ test.each([
     press(draw(), "Keep it");
     expect(buttons(settle()).map(text)).toEqual(["Cancel booking"]);
     expect(focused).toBe("Cancel booking");
+    // Gone to the page around a framed app before the frame came: the keyboard stays there.
+    inApp = false;
+    focused = undefined;
+    press(draw(), "Cancel booking");
+    settle();
+    expect(focused).toBeUndefined();
     expect(props.cancel).not.toHaveBeenCalled();
   },
 );
@@ -838,7 +847,7 @@ test.each(["ModelForm", "InlineRows"])(
   async (file) => {
     const { TEMPLATES } = await import("./templates.gen.js");
     const source = TEMPLATES[`src/kit/${file}.tsx`] as string;
-    expect(source).toContain('import { focusField } from "./focus";');
+    expect(source).toMatch(/import \{ focusField[^}]*\} from "\.\/focus";/);
     expect(source).not.toMatch(/getElementById\([^)]*\)\?\.focus/);
   },
 );

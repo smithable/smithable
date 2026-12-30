@@ -67,6 +67,12 @@ export function targetSettings(target: string): {
   };
 }
 
+/** Whether calls to a target are made: its address and secret are set. */
+export function targetReady(target: string): boolean {
+  const { url, secret } = targetSettings(target);
+  return Boolean(process.env[url] && process.env[secret]);
+}
+
 /**
  * Why a call may not go to its target by the target's own limits, or nothing: `only`, the marks of
  * the entries that may be sent there, and `since`, the time from which on. Asked at each try, so a

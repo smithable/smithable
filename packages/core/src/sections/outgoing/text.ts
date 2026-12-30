@@ -105,7 +105,7 @@ function listText(
   return `${clock}, mails ${to} ${what}${only}${first}, with ${columns}. ${empty}`;
 }
 
-/** "the follow ups due no later than 1 week from now"; past dates are among them. */
+/** "the follow ups due no later than 6 days from now"; past dates are among them. */
 function dueText(
   many: string,
   model: string,
@@ -122,8 +122,17 @@ function dueText(
   if (happened) return `the ${many} ${happened} up to ${until}`;
   if (path.length === 1 && /^due( at| on)?$/.test(field))
     return `the ${many} due no later than ${until}`;
-  return `the ${many} whose ${said.thing?.(model, path) ?? field} is no later than ${until}`;
+  // Any other date is no deadline: its field is named as a name, and the span said around it.
+  const named = said.name?.(model, path) ?? quotedLast(path);
+  const span = last < 2 ? `${until} or earlier` : `within ${until}, or earlier`;
+  return `the ${many} whose ${named} falls ${span}`;
 }
+
+/** "session's “Starts at”": the path's last field by its label, as the app writes it. */
+const quotedLast = (path: string[]) =>
+  path
+    .map((p, i) => (i === path.length - 1 ? `“${humanize(p)}”` : humanize(p).toLowerCase()))
+    .join("'s ");
 
 /** Everyone with a role: "every admin", "all staff". */
 const everyOf = (role: string) => `${several(role) === role ? "all" : "every"} ${role}`;

@@ -449,6 +449,8 @@ interface FormNamed {
   the: boolean;
   /** Which form it is by its name; without one it may be any. */
   kind?: string | undefined;
+  /** Said as something visitors send, not by the form's name. */
+  sent?: boolean;
 }
 
 function formsNamed(text: string, signsUp: boolean): FormNamed[] {
@@ -473,13 +475,23 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
     const closes = (of: RegExp) => some && (FOR_WHOM.test(next) || of.test(next));
     const named: FormNamed[] = [];
     const seen = new Set<number>();
+    // What is sent is a quote or an enquiry; a clause that says both may mean either form.
+    const sentKind = (at: number) => {
+      const kinds = new Set(
+        sent
+          .filter((m) => clauses.index(m.index + m[0].length - 1) === at)
+          .map((m) => (/quote|estimate|offert/i.test(m[0]) ? "quote" : "enquiry")),
+      );
+      return kinds.size === 1 ? [...kinds][0] : undefined;
+    };
     for (const m of sent) {
       const end = m.index + m[0].length;
       const at = clauses.index(end - 1);
       if (seen.has(at)) continue;
       seen.add(at);
       const { kept, the } = clauses.says(at, end, true);
-      named.push({ off, the, kept: kept || closes(SEND_IT) || closes(THE_FORM) });
+      const closed = kept || closes(SEND_IT) || closes(THE_FORM);
+      named.push({ off, the, kind: sentKind(at), sent: true, kept: closed });
     }
     for (const m of called) {
       // A name found from an early word ("contact us through a form") is at its end.
@@ -497,7 +509,11 @@ function formAsked(own: string, signsUp: boolean): boolean {
   const named = formsNamed(own, signsUp);
   // "The contact form is for members" speaks for that form wherever it is named, not for another.
   const shut = named.filter((f) => f.kept && f.the);
-  const same = (a: FormNamed, b: FormNamed) => !a.kind || !b.kind || a.kind === b.kind;
+  // An enquiry that visitors send goes through the contact form too.
+  const through = (a: FormNamed, b: FormNamed) =>
+    a.sent && a.kind === "enquiry" && b.kind === "contact";
+  const same = (a: FormNamed, b: FormNamed) =>
+    !a.kind || !b.kind || a.kind === b.kind || through(a, b) || through(b, a);
   const asks = named.some((f) => !f.kept && !shut.some((s) => same(s, f)));
   return asks && !named.some((f) => f.off);
 }

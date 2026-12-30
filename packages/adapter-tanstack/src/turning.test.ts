@@ -8,6 +8,12 @@ interface Turned {
   over: boolean;
   fade: boolean;
   dark: boolean;
+  silent: boolean;
+}
+interface Sounds {
+  has: (at: number) => boolean;
+  play: (at: number, anew: boolean) => void;
+  pause: () => void;
 }
 interface Lock {
   release: () => Promise<void>;
@@ -27,6 +33,8 @@ const { inOrder, lastAsked, paces, partAt, turning } = (await import(path)) as {
     count: number;
     at: number;
     seconds: number;
+    turns?: "hand" | "time" | "sound";
+    sounds?: Sounds;
     askForScreen: (() => Promise<Lock>) | null;
     has?: (at: number) => boolean;
     changed: (now: Turned) => void;
@@ -39,7 +47,10 @@ const { inOrder, lastAsked, paces, partAt, turning } = (await import(path)) as {
     show: (at: number) => void;
     pace: (seconds: number) => void;
     setFade: (fade: boolean) => void;
-    recount: (count: number, at: number) => void;
+    recount: (count: number, at: number, another?: boolean) => void;
+    sounding: (is: boolean) => void;
+    ended: () => void;
+    failed: () => void;
     setShown: (shown: boolean) => void;
     close: () => void;
   };
@@ -65,7 +76,7 @@ function reading({
   ask?: (() => Promise<Lock>) | null;
   has?: (at: number) => boolean;
 } = {}) {
-  let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
+  let now: Turned = { at, playing: false, over: false, fade: false, dark: false, silent: false };
   const teller = turning({
     count,
     at,

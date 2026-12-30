@@ -2,6 +2,7 @@ import { type AnyRouter, createRouter, parseSearchWith } from "@tanstack/react-r
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
 import { ANNOUNCER, announce } from "./kit/announce";
+import { focusTarget } from "./kit/focus";
 import { asTyped } from "./kit/params";
 import { routeTree } from "./routeTree.gen";
 
@@ -44,9 +45,7 @@ function followNavigation(router: AnyRouter) {
       if (part) {
         // A link pressed again leaves the address as it was, so it is scrolled to here.
         part.scrollIntoView();
-        if (part.tabIndex < 0) part.tabIndex = -1;
-        part.focus({ preventScroll: true });
-        return;
+        if (focusTarget(part, { preventScroll: true })) return;
       }
     }
     // A filter changes only the search. Leave its control and the reader alone.

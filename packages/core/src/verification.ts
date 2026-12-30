@@ -2,6 +2,7 @@ import { modelAccess, pageAccess } from "./access.js";
 import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
 import { conditionText, wantedValues } from "./condition.js";
+import { validateContent } from "./content.js";
 import type { Condition, SpecIR } from "./ir.js";
 import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
@@ -336,7 +337,10 @@ export function verificationBefore(
       namesAfter(result.effects),
     ),
     ...customConsequences(v.changed, result.effects, context.custom),
-    ...outsideConsequences(before.ir, after.ir, result.effects),
+    ...outsideConsequences(before.ir, after.ir, result.effects, {
+      before: mailTexts(files, before.ir),
+      after: mailTexts(result.files, after.ir),
+    }),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
     // names it (media-storage.md §2), since the person's Apply is that confirmation.
     ...(result.lostMedia ?? []).map((slot) => ({
@@ -353,6 +357,12 @@ export function verificationBefore(
   else setCheck(v, "outside", "not-configured", "Nothing outside the app is touched.");
   return v;
 }
+
+/** The outgoing mails' subjects and texts, which pull fields in by their placeholders. */
+const mailTexts = (files: ProjectFiles, ir: SpecIR) =>
+  files.content === undefined
+    ? undefined
+    : validateContent({ path: "smithable.content.yml", text: files.content }, ir).content?.outgoing;
 
 /** An app's files as read: its spec, its access and what the validator warns about visitors. */
 interface Read {
@@ -744,7 +754,12 @@ function customConsequences(
  * Mail, calls and timers that change, and what a mail or a call carries when the change is to the
  * record's fields alone (§4): undo cannot take back what already went out.
  */
-function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): Consequence[] {
+function outsideConsequences(
+  before: SpecIR,
+  after: SpecIR,
+  effects: Effect[],
+  texts: Parameters<typeof carriesChanged>[3],
+): Consequence[] {
   const lists = [
     ["Outgoing", before.outgoing, after.outgoing],
     ["Incoming", before.incoming, after.incoming],
@@ -757,7 +772,7 @@ function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): 
       undo: "none" as const,
     })),
   );
-  const carried = carriesChanged(before, after, effects).map((c) => ({
+  const carried = carriesChanged(before, after, effects, texts).map((c) => ({
     about: "outside" as const,
     undo: "none" as const,
     ...c,

@@ -48,6 +48,7 @@ vi.mock("react", () => {
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("react-dom", () => ({ flushSync: (change: () => unknown) => change() }));
 vi.mock("lucide-react", () => ({
   ArrowDown: "i",
   ArrowUp: "i",
@@ -750,6 +751,126 @@ test.each([
     expect(native.close).toHaveBeenCalledTimes(2);
   },
 );
+
+const titlesLeft = (count: number) => [
+  {
+    model: "Series",
+    label: "Series",
+    loose: [{ model: "Title", label: "Title", plural: "Titles", count }],
+  },
+];
+const formProps = {
+  ui: { ...recordUi, fields: [{ name: "name", label: "Name", kind: "string", required: true }] },
+  app: {},
+  schema: {},
+  initial: twoRows[0],
+  submitLabel: "Save",
+  onSubmit: vi.fn(),
+};
+test.each([
+  {
+    file: "ModelForm",
+    component: "ModelForm",
+    opens: "Delete",
+    action: "Delete customer",
+    props: (onDelete: unknown, clears: unknown) => ({ ...formProps, onDelete, clears }),
+  },
+  {
+    file: "ModelForm",
+    component: "ModelForm",
+    opens: "Move to trash",
+    action: "Move to trash",
+    props: (onDelete: unknown, clears: unknown) => ({
+      ...formProps,
+      onDelete,
+      clears,
+      trash: true,
+    }),
+  },
+  {
+    file: "SelectionBar",
+    component: "SelectionBar",
+    opens: "Delete (2)",
+    action: "Delete",
+    props: (onDelete: unknown, clears: unknown) => ({
+      count: 2,
+      noun: ["customer", "customers"],
+      actions: [],
+      deletable: 2,
+      onDelete,
+      clears,
+      titleOf: String,
+      app: {},
+      onDone: async () => {},
+    }),
+  },
+  {
+    file: "Trash",
+    component: "TrashTable",
+    opens: "Empty trash",
+    action: "Empty trash",
+    props: (erase: unknown, clears: unknown) => ({
+      ui: { ...recordUi, columns: [], fields: [] },
+      app: {},
+      rows: twoRows,
+      restore: vi.fn(),
+      erase,
+      clears,
+      onDone: async () => {},
+      onOpen: vi.fn(),
+    }),
+  },
+])(
+  "$component says what would show no such record before $action (T5523)",
+  async ({ file, component, opens, action, props }) => {
+    const page = (await import(`../templates/src/kit/${file}.tsx`)) as Record<string, Component>;
+    const { ConfirmDialog } = (await kitFile("ConfirmDialog")) as { ConfirmDialog: Component };
+    const { WillShowNone } = (await kitFile("Together")) as { WillShowNone: Component };
+    const erase = vi.fn(async () => ({ deleted: 2, skipped: 0 }));
+    const clears = vi.fn(async (_ids?: number[]) => titlesLeft(3));
+    const draw = () => render(page[component] as Component, props(erase, clears));
+    const dialog = () => {
+      const [confirm] = childrenMatching(draw(), (e) => e.type === ConfirmDialog);
+      if (!confirm) throw new Error("no confirm dialog");
+      return ConfirmDialog(confirm.props);
+    };
+    const said = () =>
+      childrenMatching(dialog(), (e) => e.type === WillShowNone).flatMap((e) =>
+        (WillShowNone(e.props) as unknown as Element[]).map((p) => p.props.children),
+      );
+    const native = { showModal: vi.fn(), close: vi.fn() };
+    (dialog().props.ref as { current: unknown }).current = native;
+
+    // Read again each time it is asked for, and nothing goes before the button in the dialog.
+    await press(draw(), opens);
+    await vi.waitFor(() => expect(native.showModal).toHaveBeenCalledOnce());
+    expect(said()).toEqual(["3 titles will show no series."]);
+    if (component === "TrashTable") expect(clears).toHaveBeenCalledWith([1, 2]);
+    expect(erase).not.toHaveBeenCalled();
+    clears.mockResolvedValueOnce(titlesLeft(1));
+    await press(draw(), opens);
+    await vi.waitFor(() => expect(said()).toEqual(["1 title will show no series."]));
+    await press(dialog(), action);
+    expect(erase).toHaveBeenCalledOnce();
+
+    // A count that cannot be read opens nothing, and says so.
+    clears.mockRejectedValueOnce(new Error("No answer."));
+    await press(draw(), opens);
+    await vi.waitFor(() => expect(byRole(draw(), "alert")).toHaveLength(1));
+    expect(native.showModal).toHaveBeenCalledTimes(2);
+    expect(erase).toHaveBeenCalledOnce();
+  },
+);
+
+test("a record nothing points to goes to the trash at one press, as before (T5523)", async () => {
+  const { ModelForm } = (await kitFile("ModelForm")) as { ModelForm: Component };
+  const onDelete = vi.fn(async () => {});
+  const clears = vi.fn(async () => []);
+  const draw = () => render(ModelForm, { ...formProps, onDelete, clears, trash: true });
+  await Promise.all([press(draw(), "Move to trash"), press(draw(), "Move to trash")]);
+  expect(clears).toHaveBeenCalledOnce();
+  expect(onDelete).toHaveBeenCalledOnce();
+});
 
 test("a delete that waits says why and is tied to its reason (T5166)", async () => {
   const kit: string = "../templates/src/kit/ConfirmDialog.tsx";

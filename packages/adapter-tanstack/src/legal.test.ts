@@ -116,11 +116,11 @@ pages:
     )?.content ?? "";
   const asked = route(withAsk);
   expect(asked).toContain(
-    "const runningFacts = createServerFn().handler(async () => ({\n  ai: aiFacts(),\n}));",
+    "const keeping = auditKeeping();\n  return {\n    days: keeping.client,\n    lines: keeping.lines,\n    linesAnnual: keeping.linesAnnual,\n    access: keeping.access,\n    ai: aiFacts(),",
   );
   expect(asked).toContain("  loader: () => runningFacts(),\n");
   expect(asked).toContain("running={Route.useLoaderData()}");
-  // Without Ask or texts there is nothing running to read.
+  // Without Ask or texts, only how long the log keeps an address.
   const plain = validateAuth(
     {
       path: "smithable.auth.yml",
@@ -128,7 +128,9 @@ pages:
     },
     ir,
   ).auth as AuthIR;
-  expect(route(plain)).not.toContain("runningFacts");
+  expect(route(plain)).toContain(
+    "days: keeping.client,\n    lines: keeping.lines,\n    linesAnnual: keeping.linesAnnual,\n    access: keeping.access,",
+  );
 });
 
 test("the text provider is read from the running app through its own function", () => {
@@ -154,11 +156,74 @@ outgoing:
     },
     ir,
   ).auth as AuthIR;
-  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
-  const route = files.find((f) => f.path === "src/routes/privacy/index.tsx")?.content ?? "";
+  const routeOf = (spec: SpecIR) =>
+    generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/routes/privacy/index.tsx",
+    )?.content ?? "";
+  const route = routeOf(ir);
   expect(route).toContain('import { smsProvider } from "#/kit/sms.server";');
   expect(route).toContain("  sms: smsProvider(),");
   expect(route).not.toContain("SMS_PROVIDER");
+});
+
+test("the page tells of the copies kept as soon as one way of sending works, and of none while nothing is sent", () => {
+  const channels: Record<string, string> = {
+    mail: "to: mail, recipient: admin",
+    sms: "to: sms, recipient: phone",
+    push: "to: push, recipient: member",
+    feed: "to: feed",
+    board: "to: board",
+  };
+  /** Whether the page of an app with these ways of sending tells of copies, with these set up. */
+  const told = (has: string[], works: string[]) => {
+    const entries = has.map((c) => `  by${c}: { when: Order created, ${channels[c]} }\n`).join("");
+    const ir = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: X }
+models:
+  Order:
+    fields: { name: string!, phone: phone! }
+pages:
+  home: { route: /, landing: { hero: {}, footer: {} } }
+  orders: { crud: Order }
+  privacy: { route: /privacy, legal: privacy }
+${entries && `outgoing:\n${entries}`}`,
+    }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\npublic: { pages: [home, privacy] }\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const route =
+      generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+        (f) => f.path === "src/routes/privacy/index.tsx",
+      )?.content ?? "";
+    const asked = /^ {4}copies: (.*),$/m.exec(route)?.[1];
+    if (!asked) return false;
+    // What it asks with is imported, and nothing it has no use for.
+    for (const name of ["mailConfigured", "targetReady"])
+      expect(new RegExp(`import .*\\b${name}\\b`).test(route), name).toBe(asked.includes(name));
+    return new Function("mailConfigured", "smsProvider", "targetReady", `return ${asked};`)(
+      () => works.includes("mail"),
+      () => (works.includes("sms") ? "46elks" : null),
+      (target: string) => works.includes(target),
+    );
+  };
+  expect(told([], [])).toBe(false);
+  // Each alone: told when it works, silent when it is held or waits. Push needs no setting.
+  for (const c of ["mail", "sms", "feed"]) {
+    expect(told([c], [c]), c).toBe(true);
+    expect(told([c], []), c).toBe(false);
+  }
+  expect(told(["push"], [])).toBe(true);
+  // Each held beside one that sends.
+  for (const held of ["mail", "sms", "feed"])
+    for (const sends of ["mail", "sms", "push", "feed", "board"])
+      if (sends !== held) expect(told([held, sends], [sends]), `${held}, ${sends}`).toBe(true);
+  expect(told(["mail", "sms", "feed", "board"], [])).toBe(false);
 });
 
 test("what only the maker knows: how long records are kept, their other services, their own functions (legal-page.md §6.2)", () => {
@@ -347,9 +412,12 @@ ${outgoing}`,
   const none = app("");
   expect(none.route).not.toContain("mailContact");
   expect(none.route).not.toContain("mailServer");
+  expect(none.route).not.toContain("copies:");
   const kept = app(", contact: { to: owner, keep: Letter }");
   expect(kept.route).toContain('mailContact: [{ about: "boats", keeps: "letters" }]');
   expect(kept.route).toContain("  mail: mailServer(),\n");
+  // A copy of what goes by the outbox is told of, once mail is set up.
+  expect(kept.route).toContain("  copies: mailConfigured(),\n");
   expect(kept.facts).not.toBe(none.facts);
   // One that names nobody only keeps: the mail is the outgoing entry's, and said as that.
   const only = app(", contact: { keep: Letter }");
@@ -362,12 +430,15 @@ ${outgoing}`,
   expect(told.route).toContain('mailAbout: ["letters"]');
   const sent = app(", contact: owner");
   expect(sent.route).toContain('mailContact: [{ about: "boats" }]');
+  // Kept nowhere, it goes past the outbox: no copy is told of.
+  expect(sent.route).not.toContain("copies:");
   // Mail about records names the server too, without a contact form.
   const notice = app(
     "",
     "outgoing:\n  told: { when: Letter created, to: mail, recipient: staff }\n",
   );
   expect(notice.route).toContain("  mail: mailServer(),\n");
+  expect(notice.route).toContain("  copies: mailConfigured(),\n");
   expect(notice.route).toContain('mailAbout: ["letters"]');
   expect(notice.route).not.toContain("mailDone");
   // A custom action whose input names no record: told as a mail about none, the server named too.
@@ -381,11 +452,15 @@ ${outgoing}`,
   expect(done.route).toContain("  mail: mailServer(),\n");
   expect(done.facts).not.toBe(none.facts);
   // The same goes by push alone, or to a service: no mail, so none is told.
-  for (const to of ["to: push, recipient: member", "to: feed"]) {
+  for (const [to, copies] of [
+    ["to: push, recipient: member", "true"],
+    ["to: feed", 'targetReady("feed")'],
+  ]) {
     const other = app("", `${actions}  told: { when: callBack, ${to} }\n`);
     expect(other.route, to).toContain("mailAbout: []");
     expect(other.route, to).not.toContain("mailDone");
     expect(other.route, to).not.toContain("mailServer");
+    expect(other.route, to).toContain(`  copies: ${copies},\n`);
   }
 });
 
@@ -488,4 +563,26 @@ test("who reads what belongs to a record is named: whoever reads the record (T54
   expect(updates(route())).toContain('readers: ["admin", "board"]');
   // Faults open to anyone: what belongs to them is read by those who sign in, not by visitors.
   expect(updates(route(", read: [Fault]"))).toContain('readers: "members"');
+});
+
+test("the privacy page and card agree on both retention settings in both languages", async () => {
+  const enPath = "../templates/src/kit/words/en.ts",
+    svPath = "../templates/src/kit/words/sv.ts";
+  const { w: en } = await import(enPath);
+  const { w: sv } = await import(svPath);
+  for (const w of [en, sv]) {
+    for (const [days, lines, access, annual] of [
+      [90, 365, null, true],
+      [2, 365, 1, false],
+      [1, 1, 30, false],
+    ] as const) {
+      const page = w.legalLogs(days, lines, access, annual);
+      expect(w.card.auditLog(days, lines, access, annual)).toContain(page);
+      expect(page).toContain(annual ? "12 m" : String(lines));
+    }
+  }
+  expect(en.legalLogs(90, 365, null, true)).toContain("Whoever runs the app decides");
+  expect(sv.legalLogs(90, 365, null, true)).toContain("Den som driver appen bestämmer");
+  expect(en.legalLogs(1, 1, 1, false)).toContain("for 1 day,");
+  expect(sv.legalLogs(1, 1, 1, false)).toContain("i 1 dag,");
 });
